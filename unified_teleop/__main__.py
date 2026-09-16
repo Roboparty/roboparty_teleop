@@ -1,0 +1,67 @@
+"""Configuration and dependency checks for unified teleop."""
+
+from __future__ import annotations
+
+import argparse
+import faulthandler
+import importlib
+import json
+from pathlib import Path
+import signal
+
+from .config import body_processor_names, load_config, resolve_retargeter
+
+
+def main() -> int:
+    faulthandler.enable()
+    if hasattr(signal, "SIGUSR1"):
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    parser = argparse.ArgumentParser(description="Unified teleop configuration checker")
+    parser.add_argument("--config", default="unified_teleop/default.yaml")
+    parser.add_argument("--check-sdk", action="store_true")
+    parser.add_argument("--run", action="store_true", help="run live teleoperation until interrupted")
+    args = parser.parse_args()
+    config = load_config(args.config)
+    result = {
+        "config": args.config,
+        "source": config.source,
+        "source_mode": config.source_mode,
+        "components": list(config.components),
+        "input_fields": config.acquisition_plan.as_dict(),
+        "processors": list(config.processors),
+        "retarget": config.retarget,
+        "outputs": list(config.outputs),
+        "supervision": dict(config.supervision),
+        "visualization": dict(config.visualization),
+    }
+    if args.check_sdk:
+        try:
+            sdk = importlib.import_module("xrobotoolkit_sdk")
+            result["xrobotoolkit_sdk"] = getattr(sdk, "__file__", "unknown")
+            result["native_callback"] = all(hasattr(sdk, name) for name in ("register_frame_callback", "clear_frame_callback", "has_frame_callback"))
+        except ImportError as exc:
+            result["xrobotoolkit_sdk_error"] = str(exc)
+        names = body_processor_names(config.processors)
+        if config.retarget and names:
+            options = dict(config.processor_options.get(names[0]) or {})
+            if resolve_retargeter(names[0], options) == "gmr":
+                try:
+                    from .integrations import import_gmr_solver
+
+                    solver, _, _ = import_gmr_solver()
+                    result["general_motion_retargeting"] = getattr(solver, "__module__", "unknown")
+                except Exception as exc:
+                    result["general_motion_retargeting_error"] = str(exc)
+                for key in ("robot_xml", "ik_config"):
+                    path = Path(str(options.get(key) or ""))
+                    result[key] = str(path)
+                    result[f"{key}_exists"] = path.is_file()
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.run:
+        from .runner import UnifiedTeleopRunner
+        UnifiedTeleopRunner(config).run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

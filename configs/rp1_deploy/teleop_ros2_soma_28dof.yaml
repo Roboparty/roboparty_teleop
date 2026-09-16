@@ -1,0 +1,126 @@
+# Operator-PC SOMA profile for rp1_deploy_new inference.
+# Same 35-D ROS 2 contract as teleop_ros2_28dof.yaml; retargeter is soma.
+# Do not also run start_rp1_motion_tracking_teleop_local.sh on this machine.
+
+input:
+  source: xrobot
+  mode: "${XR_SOURCE_MODE}"
+  rate_hz: 50
+  components: [body, controllers, hands]
+  head:
+    pose: false
+  controllers:
+    pose: true
+    trigger: true
+    grip: true
+    axis: true
+    axis_click: true
+    primary: true
+    secondary: true
+  hands:
+    pose: true
+    active: true
+  body:
+    pose: true
+    velocity: false
+    acceleration: false
+  motion_trackers:
+    pose: false
+    velocity: false
+    acceleration: false
+
+processing:
+  retarget: true
+  processors: [rp1_gmr]
+  options:
+    rp1_gmr:
+      retargeter: soma
+      target_robot: rp1_3_28dof
+      joint_count: 28
+      actual_human_height: 1.75
+      build_fk_reference: true
+      align_pelvis_xy_yaw: true
+      min_link_height_m: -0.15
+      height_strategy: bootstrap
+      height_bootstrap_frames: 30
+      robot_xml: "${RP1_28DOF_ROBOT_XML}"
+      soma:
+        robot: rp1
+        calibration: "${RP1_SOMA_CALIBRATION}"
+        calibration_reference: smpl
+        rest_pose: bind
+        python: "${HHTOOLS_PYTHON}"
+        apply_feet_stabilizer: false
+        # Live uses a 2-frame window; HHTools per-clip floor snap / anti-float
+        # would glue airborne feet back to z=0. Toggle here, not robot.yaml.
+        clip_floor_snap: false
+        foot_clamp_anti_float: false
+        foot_clamp_anti_penetration: false
+        # Reuse the live IK solver across ticks (no solver.reset). Tracking
+        # loss still rebuilds. Does not edit the HHTools repo.
+        persist_ik_solver: true
+
+outputs:
+  - type: ros2_float_array
+    processor: rp1_gmr
+    topic: /tracking/current_reference
+    qos: reliable_history_21
+
+safety:
+  startup_timeout_ms: 60000
+  freshness_timeout_ms: 200
+  command_gate: always
+
+supervision:
+  enabled: true
+  output_rate_hz: 50
+  delayed_after_ms: 100
+  stale_after_ms: 200
+  rate_window_s: 1.0
+  stale_action: stop
+
+visualization:
+  enabled: true
+  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"
+  render_hz: 30
+  required: false
+  layers:
+    pico_body: true
+    pico_hands: true
+    pico_controllers: false
+    scaled_body: true
+    robot_reference: true
+
+pico_topics:
+  # Publish canonical hand/controller topics from the same PICO SDK owner
+  # as the full-body SOMA process.
+  enabled: true
+  required: false
+
+deploy:
+  enabled: true
+  idle_root_position: [0.0, 0.0, 0.78]
+  idle_root_orientation: [1.0, 0.0, 0.0, 0.0]
+  # Same 28-DoF stand as rp1_deploy_new inference joint_default_angle.
+  idle_joint_position:
+    [-0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
+      0.1, 0.0, 0.0,  0.3, -0.2, 0.0,
+      0.0, 0.0,
+      0.2, 0.2, 0.0, -1.2, 0.0, 0.0, 0.0,
+     -0.2, -0.2, 0.0, 1.2, 0.0, 0.0, 0.0]
+  # Applied when deploy ingests a live SOMA frame, not on the idle stand.
+  # Root height is metres. Root pitch is radians, a local Y rotation on wxyz.
+  # publish_root_height_offset: -0.15
+  # publish_root_pitch_offset: -0.2
+  # publish_joint_offsets:
+  #   left_hip_pitch_joint: -0.1
+  #   right_hip_pitch_joint: 0.1
+  #   left_knee_joint: -0.1
+  #   right_knee_joint: 0.1
+  # #   left_ankle_pitch_joint: -0.1
+  # #   right_ankle_pitch_joint: -0.1
+  transition_steps: 100
+  source_timeout_ms: 1000
+  services: true
+  start_service: start_teleop
+  stop_service: stop_teleop

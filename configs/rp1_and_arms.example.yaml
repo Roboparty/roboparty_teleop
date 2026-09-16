@@ -1,0 +1,66 @@
+input:
+  source: xrobot
+  # polling works with the official Pybind; callback requires callback-capable Pybind.
+  mode: polling
+  rate_hz: 50
+  components: [head, controllers, hands, body]
+  head:
+    pose: true
+  controllers:
+    pose: true
+    trigger: false
+    grip: false
+    axis: false
+    axis_click: false
+    primary: true
+    secondary: true
+  hands:
+    pose: true
+    active: true
+  body:
+    pose: true
+    velocity: false
+    acceleration: false
+  motion_trackers:
+    pose: false
+    velocity: false
+    acceleration: false
+
+processing:
+  processors: [rp1_gmr, roboparty_arm_ik]
+  options:
+    rp1_gmr:
+      retargeter: gmr
+      target_robot: rp1_3_24dof
+      actual_human_height: 1.75
+      # Required for sim2real-compatible ZMQ robot body poses.
+      build_fk_reference: true
+      robot_xml: "${TELEOP_ASSETS}/robots/rp1_description/mjcf/robot_24dof.teleop.xml"
+      ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_24dof.json"
+    roboparty_arm_ik:
+      repository: /absolute/path/to/roboparty_xr_teleop
+      visualization: false
+      # This calibration must be measured for XRobot controller poses.
+      robot_R_source:
+        - [1, 0, 0]
+        - [0, 1, 0]
+        - [0, 0, 1]
+      waist_offset_m: [0, 0, 0]
+      recenter_head_translation: true
+      wrist_source: controller
+
+outputs:
+  # Exact wire contract consumed by sim2real-rp1 RealtimeMotionBuffer.
+  - type: sim2real_zmq
+    processor: rp1_gmr
+    endpoint: tcp://*:28701
+    bind: true
+  - type: ros2_float_array
+    processor: rp1_gmr
+    topic: /tracking/current_reference
+  - type: ros2_joint_state
+    processor: roboparty_arm_ik
+    topic: /joint_ref_states
+
+safety:
+  freshness_timeout_ms: 200

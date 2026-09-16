@@ -1,0 +1,60 @@
+input:
+  source: xrobot
+  # polling works with the official getter API. Use callback only with a
+  # callback-capable xrobotoolkit_sdk build.
+  mode: "${XR_SOURCE_MODE}"
+  rate_hz: 30
+  components: [head, controllers]
+  head:
+    pose: true
+  controllers:
+    pose: true
+    trigger: false
+    grip: false
+    axis: false
+    axis_click: false
+    primary: true
+    secondary: true
+  hands:
+    pose: false
+    active: false
+  body:
+    pose: false
+    velocity: false
+    acceleration: false
+  motion_trackers:
+    pose: false
+    velocity: false
+    acceleration: false
+
+processing:
+  processors: [roboparty_arm_ik]
+  options:
+    roboparty_arm_ik:
+      repository: "${ROBOPARTY_XR_REPO}"
+      visualization: false
+      wrist_source: controller
+      # REQUIRED CALIBRATION: XRobot canonical frame -> robot waist frame.
+      # Identity/zero are placeholders and must be replaced before robot use.
+      robot_R_source:
+        - [1, 0, 0]
+        - [0, 1, 0]
+        - [0, 0, 1]
+      waist_offset_m: [0, 0, 0]
+      recenter_head_translation: true
+      # Optional end-effector axis corrections can be enabled after calibration.
+      # left_local_rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+      # right_local_rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+
+outputs:
+  # Same transport contract used by Roboparty xr_control_rpo.py.
+  - type: ros2_joint_state
+    processor: roboparty_arm_ik
+    topic: /joint_ref_states
+    qos: 10
+
+safety:
+  startup_timeout_ms: 5000
+  freshness_timeout_ms: 200
+  # Starts disarmed. Right controller A enables publishing; B disables it.
+  command_gate: controller

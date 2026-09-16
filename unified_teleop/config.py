@@ -1,0 +1,711 @@
+"""YAML configuration for the transport-neutral teleop adapter."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import re
+from typing import Any, Mapping, Sequence
+
+from .acquisition import AcquisitionPlan, COMPONENT_FIELDS
+from .contract import BODY_JOINT_NAMES, TeleopValidationError
+from .deploy.config import validate_deploy_options
+from .paths import resolve_config_environment
+from .pico_topics_names import resolve_topic_names
+
+RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
+VALID_PROCESSORS = RP1_BODY_PROCESSORS | {"roboparty_arm_ik"}
+VALID_RETARGETERS = frozenset({"gmr", "soma"})
+RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array"})
+DEFAULT_PICO_VISUALIZATION_LAYERS = {
+    "pico_body": True,
+    "pico_hands": True,
+    "pico_controllers": True,
+    "scaled_body": False,
+    "robot_reference": False,
+}
+_SOMA_REQUIRED_KEYS = ("robot", "calibration", "python")
+_ENV_VARIABLE_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_RETARGET_ASSET_KEYS = frozenset({"robot_xml", "ik_config"})
+
+
+def body_processor_names(processors: Sequence[str]) -> tuple[str, ...]:
+    return tuple(name for name in processors if name in RP1_BODY_PROCESSORS)
+
+
+def _config_bool(value: Any, name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "false"}:
+            return normalized == "true"
+    raise TeleopValidationError(f"{name} must be true or false")
+
+
+def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = None) -> str:
+    """Return ``gmr`` or ``soma`` for one configured body processor."""
+
+    options = dict(options or {})
+    explicit = options.get("retargeter")
+    kind = None if explicit is None else str(explicit).strip().lower()
+    if kind is not None and kind not in VALID_RETARGETERS:
+        raise TeleopValidationError(f"retargeter must be gmr or soma, got {explicit!r}")
+    if processor_name == "rp1_soma":
+        if kind is not None and kind != "soma":
+            raise TeleopValidationError("rp1_soma requires retargeter: soma")
+        return "soma"
+    if kind is None:
+        return "gmr"
+    return kind
+
+
+def validate_gmr_options(options: Mapping[str, Any] | None) -> None:
+    options = dict(options or {})
+    missing = [
+        key
+        for key in _RETARGET_ASSET_KEYS
+        if options.get(key) is None or (isinstance(options.get(key), str) and not str(options.get(key)).strip())
+    ]
+    if missing:
+        raise TeleopValidationError(
+            "gmr retargeter requires "
+            + ", ".join(sorted(missing))
+            + "; official GMR does not register RP1"
+        )
+
+
+def validate_soma_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
+    raw = (options or {}).get("soma")
+    if not isinstance(raw, Mapping):
+        raise TeleopValidationError("soma retargeter requires a soma options mapping")
+    soma = dict(raw)
+    missing = [
+        key
+        for key in _SOMA_REQUIRED_KEYS
+        if soma.get(key) is None or (isinstance(soma.get(key), str) and not str(soma.get(key)).strip())
+    ]
+    if missing:
+        raise TeleopValidationError(
+            "soma retargeter requires " + ", ".join(f"soma.{key}" for key in missing)
+        )
+    return soma
+
+
+def expand_config_value(value: Any, environ: Mapping[str, str] | None = None) -> Any:
+    """Expand ``${VAR}`` placeholders using the resolved config environment."""
+
+    environ = dict(environ if environ is not None else resolve_config_environment())
+
+    def expand(item: Any) -> Any:
+        if isinstance(item, str):
+            names = _ENV_VARIABLE_PATTERN.findall(item)
+            missing = [name for name in names if name not in environ]
+            if missing:
+                raise TeleopValidationError(
+                    f"undefined environment variable(s) in config: {', '.join(missing)}"
+                )
+            for name in names:
+                item = item.replace(f"${{{name}}}", environ[name])
+            return os.path.expandvars(os.path.expanduser(item))
+        if isinstance(item, list):
+            return [expand(child) for child in item]
+        if isinstance(item, Mapping):
+            return {key: expand(child) for key, child in item.items()}
+        return item
+
+    return expand(value)
+
+
+def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
+    """Read body-retargeter fields from YAML without expanding environment variables."""
+
+    try:
+        import yaml
+    except ImportError as exc:  # pragma: no cover - environment-specific
+        raise RuntimeError("PyYAML is required to inspect teleop YAML configuration") from exc
+    source = Path(path)
+    with source.open("r", encoding="utf-8") as stream:
+        data: Any = yaml.safe_load(stream)
+    if data is None:
+        data = {}
+    if not isinstance(data, Mapping):
+        raise TeleopValidationError("teleop config root must be a mapping")
+    processing = data.get("processing") or {}
+    processors = tuple(processing.get("processors") or ())
+    names = body_processor_names(processors)
+    if len(names) > 1:
+        raise TeleopValidationError("only one RP1 body processor may be configured")
+    if not names:
+        return {
+            "processor": None,
+            "kind": None,
+            "soma": {},
+        }
+    name = names[0]
+    options = dict((processing.get("options") or {}).get(name) or {})
+    kind = resolve_retargeter(name, options)
+    return {
+        "processor": name,
+        "kind": kind,
+        "soma": dict(options.get("soma") or {}),
+        "robot_xml": options.get("robot_xml"),
+        "ik_config": options.get("ik_config"),
+    }
+
+
+def _validate_configured_retargeter(
+    processors: Sequence[str],
+    processor_options: Mapping[str, Mapping[str, Any]],
+) -> None:
+    names = body_processor_names(processors)
+    if len(names) > 1:
+        raise TeleopValidationError("only one RP1 body processor may be configured")
+    for name in names:
+        options = dict(processor_options.get(name) or {})
+        kind = resolve_retargeter(name, options)
+        if kind == "soma":
+            validate_soma_options(options)
+        elif kind == "gmr":
+            validate_gmr_options(options)
+
+
+def parse_teleop_visualization_layers(raw: Any) -> dict[str, bool] | None:
+    """Return canonical teleop layers, or ``None`` when the YAML omitted them."""
+
+    if raw is None or raw == {}:
+        return None
+    if not isinstance(raw, Mapping):
+        raise TeleopValidationError("visualization.layers must be a mapping")
+    try:
+        from .visualization.config import TELEOP_LAYER_DEFAULTS, visualization_layers_from_mapping
+    except ImportError as exc:  # pragma: no cover - package layout
+        raise TeleopValidationError("visualization layers require unified_teleop.visualization") from exc
+    try:
+        layers = visualization_layers_from_mapping(raw, defaults=TELEOP_LAYER_DEFAULTS)
+    except ValueError as exc:
+        raise TeleopValidationError(str(exc)) from exc
+    return {
+        "pico_body": layers.pico_body,
+        "pico_hands": layers.pico_hands,
+        "pico_controllers": layers.pico_controllers,
+        "scaled_body": layers.scaled_body,
+        "robot_reference": layers.robot_reference,
+    }
+
+
+def _processor_asset_keys(processor_options: Mapping[str, Mapping[str, Any]]) -> set[str]:
+    found: set[str] = set()
+    for options in processor_options.values():
+        if not isinstance(options, Mapping):
+            continue
+        found.update(key for key in _RETARGET_ASSET_KEYS if options.get(key))
+    return found
+
+
+def _require_acquisition_fields(
+    plan: AcquisitionPlan,
+    component: str,
+    fields: Sequence[str],
+    context: str,
+) -> None:
+    missing = [field for field in fields if not plan.enabled(component, field)]
+    if missing:
+        requirements = ", ".join(
+            f"input.{component}.{field}: true" for field in missing
+        )
+        raise TeleopValidationError(f"{context} requires {requirements}")
+
+
+def _validate_processor_components(
+    processors: Sequence[str],
+    processor_options: Mapping[str, Mapping[str, Any]],
+    components: Sequence[str],
+    acquisition_plan: AcquisitionPlan,
+) -> None:
+    selected = set(components)
+    for name in body_processor_names(processors):
+        if "body" not in selected:
+            raise TeleopValidationError(
+                f"{name} requires 'body' in input.components"
+            )
+        _require_acquisition_fields(
+            acquisition_plan, "body", ("pose",), name
+        )
+    if "roboparty_arm_ik" not in processors:
+        return
+    raw_options = processor_options.get("roboparty_arm_ik") or {}
+    if not isinstance(raw_options, Mapping):
+        raise TeleopValidationError("roboparty_arm_ik options must be a mapping")
+    options = dict(raw_options)
+    wrist_source = str(options.get("wrist_source", "controller"))
+    required_component = {
+        "controller": "controllers",
+        "hand": "hands",
+        "body": "body",
+    }.get(wrist_source)
+    if required_component is None:
+        raise TeleopValidationError(
+            "roboparty_arm_ik.wrist_source must be controller, hand, or body"
+        )
+    if required_component not in selected:
+        raise TeleopValidationError(
+            f"roboparty_arm_ik wrist_source {wrist_source!r} requires "
+            f"{required_component!r} in input.components"
+        )
+    required_fields = {
+        "controller": ("pose",),
+        "hand": ("pose", "active"),
+        "body": ("pose",),
+    }[wrist_source]
+    _require_acquisition_fields(
+        acquisition_plan,
+        required_component,
+        required_fields,
+        f"roboparty_arm_ik wrist_source {wrist_source!r}",
+    )
+    recenter = _config_bool(
+        options.get("recenter_head_translation", True),
+        "roboparty_arm_ik.recenter_head_translation",
+    )
+    if recenter and "head" not in selected:
+        raise TeleopValidationError(
+            "roboparty_arm_ik recenter_head_translation requires 'head' in "
+            "input.components"
+        )
+    if recenter:
+        _require_acquisition_fields(
+            acquisition_plan,
+            "head",
+            ("pose",),
+            "roboparty_arm_ik recenter_head_translation",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class TeleopConfig:
+    source: str = "xrobot"
+    source_mode: str = "polling"
+    rate_hz: float = 50.0
+    freshness_timeout_ms: float = 200.0
+    startup_timeout_ms: float = 5000.0
+    components: tuple[str, ...] = ("head", "controllers", "hands", "body")
+    body_input: Mapping[str, bool] | None = None
+    input_fields: Mapping[str, Any] | None = None
+    acquisition_plan: AcquisitionPlan = field(init=False, repr=False)
+    processors: tuple[str, ...] = ("rp1_gmr", "roboparty_arm_ik")
+    retarget: bool | None = None
+    processor_options: Mapping[str, Mapping[str, Any]] = None
+    outputs: tuple[Mapping[str, Any], ...] = ()
+    body_joint_names: tuple[str, ...] = BODY_JOINT_NAMES
+    position_units: str = "m"
+    quaternion_order: str = "wxyz"
+    command_gate: str | None = None
+    supervision: Mapping[str, Any] = None
+    visualization: Mapping[str, Any] = None
+    pico_topics: Mapping[str, Any] = None
+    deploy: Mapping[str, Any] = None
+
+    def __post_init__(self) -> None:
+        if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
+            raise TeleopValidationError("rate_hz and safety timeouts must be positive")
+        if self.position_units != "m":
+            raise TeleopValidationError("position_units must be 'm'; SDK normalizers output metres")
+        if self.quaternion_order != "wxyz":
+            raise TeleopValidationError("quaternion_order must be 'wxyz'")
+        if tuple(self.body_joint_names) != BODY_JOINT_NAMES:
+            raise TeleopValidationError("body_joint_names must match the canonical 24-joint order")
+        object.__setattr__(self, "body_joint_names", tuple(self.body_joint_names))
+        if self.source_mode not in {"polling", "callback", "polling_callback"}:
+            raise TeleopValidationError("source_mode must be polling, callback, or polling_callback")
+        valid_components = {"head", "controllers", "hands", "body", "motion_trackers"}
+        if set(self.components) - valid_components:
+            raise TeleopValidationError("components contains an unsupported input")
+        if set(self.processors) - VALID_PROCESSORS:
+            raise TeleopValidationError("processors contains an unsupported processor")
+        command_gate = self.command_gate
+        if command_gate is None:
+            command_gate = (
+                "controller" if "controllers" in self.components else "always"
+            )
+        if command_gate not in {"controller", "always"}:
+            raise TeleopValidationError("command_gate must be controller or always")
+        object.__setattr__(self, "command_gate", command_gate)
+        object.__setattr__(self, "components", tuple(self.components))
+        if self.input_fields is None:
+            raw_input_fields: dict[str, Any] = {}
+        elif isinstance(self.input_fields, Mapping):
+            raw_input_fields = dict(self.input_fields)
+        else:
+            raise TeleopValidationError("input_fields must be a mapping")
+        if self.body_input is not None:
+            if "body" in raw_input_fields:
+                alias_body = AcquisitionPlan.from_input(
+                    self.components, {"body": self.body_input}
+                ).as_dict()["body"]
+                configured_body = AcquisitionPlan.from_input(
+                    self.components, {"body": raw_input_fields["body"]}
+                ).as_dict()["body"]
+                if alias_body != configured_body:
+                    raise TeleopValidationError(
+                        "body_input conflicts with input_fields.body"
+                    )
+            else:
+                raw_input_fields["body"] = self.body_input
+        acquisition_plan = AcquisitionPlan.from_input(
+            self.components, raw_input_fields
+        )
+        normalized_input_fields = acquisition_plan.fields
+        object.__setattr__(self, "acquisition_plan", acquisition_plan)
+        object.__setattr__(self, "input_fields", normalized_input_fields)
+        object.__setattr__(
+            self,
+            "body_input",
+            normalized_input_fields["body"],
+        )
+        if self.command_gate == "controller":
+            _require_acquisition_fields(
+                self.acquisition_plan,
+                "controllers",
+                ("primary", "secondary"),
+                "safety.command_gate: controller",
+            )
+        object.__setattr__(self, "processors", tuple(self.processors))
+        object.__setattr__(self, "outputs", tuple(self.outputs))
+        processor_options = dict(self.processor_options or {})
+        arm_options = processor_options.get("roboparty_arm_ik")
+        if isinstance(arm_options, Mapping):
+            arm_options = dict(arm_options)
+            if "recenter_head_translation" in arm_options:
+                arm_options["recenter_head_translation"] = _config_bool(
+                    arm_options["recenter_head_translation"],
+                    "roboparty_arm_ik.recenter_head_translation",
+                )
+            processor_options["roboparty_arm_ik"] = arm_options
+        object.__setattr__(self, "processor_options", processor_options)
+        _validate_processor_components(
+            self.processors,
+            self.processor_options,
+            self.components,
+            self.acquisition_plan,
+        )
+        _validate_configured_retargeter(self.processors, self.processor_options)
+        body_names = body_processor_names(self.processors)
+        if self.retarget is None:
+            retarget = bool(body_names)
+        else:
+            retarget = bool(self.retarget)
+        object.__setattr__(self, "retarget", retarget)
+        if retarget and not body_names:
+            raise TeleopValidationError("retarget: true requires exactly one RP1 body processor")
+        if not retarget and body_names:
+            raise TeleopValidationError("retarget: false cannot configure an RP1 body processor")
+        if not retarget:
+            asset_keys = _processor_asset_keys(self.processor_options)
+            if asset_keys:
+                raise TeleopValidationError(
+                    "retarget: false cannot set " + ", ".join(sorted(asset_keys))
+                )
+        output_types = {str(output.get("type")) for output in self.outputs if isinstance(output, Mapping)}
+        if not retarget:
+            blocked = sorted(output_types & RETARGET_OUTPUT_TYPES)
+            if blocked:
+                raise TeleopValidationError(
+                    "retarget: false cannot configure retarget outputs: " + ", ".join(blocked)
+                )
+        supervision = dict(self.supervision or {})
+        unknown_supervision = set(supervision) - {
+            "enabled",
+            "output_rate_hz",
+            "delayed_after_ms",
+            "stale_after_ms",
+            "stale_action",
+            "rate_window_s",
+        }
+        if unknown_supervision:
+            raise TeleopValidationError(
+                f"unsupported supervision options: {sorted(unknown_supervision)}"
+            )
+        if supervision.get("enabled", False):
+            if not retarget:
+                raise TeleopValidationError("retarget: false cannot enable supervision")
+            if len(self.processors) != 1 or len(body_processor_names(self.processors)) != 1:
+                raise TeleopValidationError(
+                    "same-process supervision currently requires exactly one RP1 body processor"
+                )
+            if self.command_gate != "always":
+                raise TeleopValidationError(
+                    "same-process supervision owns recovery gating and requires command_gate: always"
+                )
+            if "body" not in self.components or "controllers" not in self.components:
+                raise TeleopValidationError(
+                    "same-process supervision requires body and controllers components"
+                )
+            _require_acquisition_fields(
+                self.acquisition_plan,
+                "body",
+                ("pose",),
+                "same-process supervision",
+            )
+            deploy_enabled = (
+                isinstance(self.deploy, Mapping)
+                and _config_bool(
+                    self.deploy.get("enabled", False), "deploy.enabled"
+                )
+            )
+            _require_acquisition_fields(
+                self.acquisition_plan,
+                "controllers",
+                ("primary",) if deploy_enabled else ("primary", "secondary"),
+                "same-process supervision",
+            )
+            output_rate = float(supervision.get("output_rate_hz", self.rate_hz))
+            delayed = float(supervision.get("delayed_after_ms", self.freshness_timeout_ms / 2.0))
+            stale = float(supervision.get("stale_after_ms", self.freshness_timeout_ms))
+            rate_window = float(supervision.get("rate_window_s", 1.0))
+            stale_action = str(supervision.get("stale_action", "stop"))
+            if output_rate <= 0:
+                raise TeleopValidationError("supervision output_rate_hz must be positive")
+            if delayed <= 0 or stale <= delayed:
+                raise TeleopValidationError(
+                    "supervision stale_after_ms must exceed positive delayed_after_ms"
+                )
+            if stale > self.freshness_timeout_ms:
+                raise TeleopValidationError(
+                    "supervision stale_after_ms cannot exceed safety freshness_timeout_ms"
+                )
+            if rate_window <= 0:
+                raise TeleopValidationError("supervision rate_window_s must be positive")
+            if stale_action not in {"stop", "hold_last"}:
+                raise TeleopValidationError(
+                    "supervision stale_action must be stop or hold_last"
+                )
+            supervision.update(
+                output_rate_hz=output_rate,
+                delayed_after_ms=delayed,
+                stale_after_ms=stale,
+                stale_action=stale_action,
+                rate_window_s=rate_window,
+            )
+        object.__setattr__(self, "supervision", supervision)
+        visualization = dict(self.visualization or {})
+        unknown_visualization = set(visualization) - {
+            "enabled",
+            "robot_config",
+            "render_hz",
+            "required",
+            "port",
+            "layers",
+        }
+        if unknown_visualization:
+            raise TeleopValidationError(
+                f"unsupported visualization options: {sorted(unknown_visualization)}"
+            )
+        layers = parse_teleop_visualization_layers(visualization.get("layers"))
+        if visualization.get("enabled", False):
+            if float(visualization.get("render_hz", 30.0)) <= 0:
+                raise TeleopValidationError("visualization render_hz must be positive")
+            if visualization.get("port") is not None:
+                port = int(visualization["port"])
+                if not 0 <= port <= 65535:
+                    raise TeleopValidationError("visualization port must be in [0, 65535]")
+                visualization["port"] = port
+            if layers is None and not retarget:
+                layers = dict(DEFAULT_PICO_VISUALIZATION_LAYERS)
+            if layers is None:
+                if not visualization.get("robot_config"):
+                    raise TeleopValidationError(
+                        "enabled visualization with retarget requires robot_config or explicit layers"
+                    )
+                if "body" not in self.components or not body_names:
+                    raise TeleopValidationError(
+                        "RP1 visualization requires the body component and exactly one RP1 body processor"
+                    )
+                _require_acquisition_fields(
+                    self.acquisition_plan,
+                    "body",
+                    ("pose",),
+                    "RP1 visualization",
+                )
+            else:
+                if not any(layers.values()):
+                    raise TeleopValidationError("enabled visualization requires at least one layer")
+                if (layers["scaled_body"] or layers["robot_reference"]) and not retarget:
+                    raise TeleopValidationError(
+                        "scaled_body and robot_reference require processing.retarget: true"
+                    )
+                if layers["robot_reference"] and not visualization.get("robot_config"):
+                    raise TeleopValidationError("robot_reference requires visualization.robot_config")
+                layer_components = (
+                    ("pico_body", "body"),
+                    ("pico_hands", "hands"),
+                    ("pico_controllers", "controllers"),
+                )
+                missing = [
+                    f"{layer} requires the {component} component"
+                    for layer, component in layer_components
+                    if layers[layer] and component not in self.components
+                ]
+                if missing:
+                    raise TeleopValidationError("; ".join(missing))
+                if (
+                    layers["pico_body"]
+                    or layers["scaled_body"]
+                    or layers["robot_reference"]
+                ):
+                    _require_acquisition_fields(
+                        self.acquisition_plan,
+                        "body",
+                        ("pose",),
+                        "visualization Body layers",
+                    )
+                if layers["pico_hands"]:
+                    _require_acquisition_fields(
+                        self.acquisition_plan,
+                        "hands",
+                        ("pose", "active"),
+                        "visualization pico_hands layer",
+                    )
+                if layers["pico_controllers"]:
+                    _require_acquisition_fields(
+                        self.acquisition_plan,
+                        "controllers",
+                        ("pose",),
+                        "visualization pico_controllers layer",
+                    )
+                visualization["layers"] = layers
+            if visualization.get("robot_config") and not retarget:
+                raise TeleopValidationError("retarget: false cannot set visualization.robot_config")
+            visualization["enabled"] = True
+            visualization["render_hz"] = float(visualization.get("render_hz", 30.0))
+            visualization["required"] = bool(visualization.get("required", False))
+        elif visualization.get("robot_config") and not retarget:
+            raise TeleopValidationError("retarget: false cannot set visualization.robot_config")
+        object.__setattr__(self, "visualization", visualization)
+        pico_topics = dict(self.pico_topics or {})
+        unknown_pico_topics = set(pico_topics) - {"enabled", "required", "topics"}
+        if unknown_pico_topics:
+            raise TeleopValidationError(
+                f"unsupported pico_topics options: {sorted(unknown_pico_topics)}"
+            )
+        raw_topics = pico_topics.get("topics") or {}
+        if raw_topics and not isinstance(raw_topics, Mapping):
+            raise TeleopValidationError("pico_topics.topics must be a mapping")
+        try:
+            topics = resolve_topic_names(raw_topics)
+        except ValueError as exc:
+            raise TeleopValidationError(str(exc)) from exc
+        pico_topics_enabled = bool(pico_topics.get("enabled", False))
+        if pico_topics_enabled:
+            topic_requirements = {
+                "body": ("pose",),
+                "hands": ("pose", "active"),
+                "controllers": COMPONENT_FIELDS["controllers"],
+            }
+            for component, required_fields in topic_requirements.items():
+                if component in self.components:
+                    _require_acquisition_fields(
+                        self.acquisition_plan,
+                        component,
+                        required_fields,
+                        f"pico_topics for {component}",
+                    )
+        object.__setattr__(
+            self,
+            "pico_topics",
+            {
+                "enabled": pico_topics_enabled,
+                "required": bool(pico_topics.get("required", False)),
+                "topics": topics,
+            },
+        )
+        joint_count = None
+        for name in body_names:
+            raw_count = (self.processor_options.get(name) or {}).get("joint_count")
+            if raw_count is not None:
+                joint_count = int(raw_count)
+        object.__setattr__(
+            self,
+            "deploy",
+            validate_deploy_options(
+                self.deploy,
+                retarget=retarget,
+                outputs=self.outputs,
+                supervision_enabled=bool(supervision.get("enabled", False)),
+                joint_count=joint_count,
+            ),
+        )
+
+
+def load_config(path: str | Path) -> TeleopConfig:
+    """Load a YAML mapping and validate it as :class:`TeleopConfig`."""
+    try:
+        import yaml
+    except ImportError as exc:  # pragma: no cover - environment-specific
+        raise RuntimeError("PyYAML is required to load teleop YAML configuration") from exc
+    source = Path(path)
+    with source.open("r", encoding="utf-8") as stream:
+        data: Any = yaml.safe_load(stream)
+    if data is None:
+        data = {}
+    if not isinstance(data, Mapping):
+        raise TeleopValidationError("teleop config root must be a mapping")
+    data = expand_config_value(data)
+    values = dict(data)
+    source_config = values.pop("input", None)
+    if source_config is not None:
+        if not isinstance(source_config, Mapping):
+            raise TeleopValidationError("input must be a mapping")
+        unknown_input = set(source_config) - {
+            "source",
+            "mode",
+            "rate_hz",
+            "components",
+            *COMPONENT_FIELDS,
+        }
+        if unknown_input:
+            raise TeleopValidationError(
+                f"unsupported input options: {sorted(unknown_input)}"
+            )
+        values["source"] = source_config.get("source", values.get("source", "xrobot"))
+        values["source_mode"] = source_config.get("mode", values.get("source_mode", "polling"))
+        values["rate_hz"] = source_config.get("rate_hz", values.get("rate_hz", 50.0))
+        values["components"] = tuple(source_config.get("components", values.get("components", ("head", "controllers", "hands", "body"))))
+        configured_fields = {
+            component: source_config[component]
+            for component in COMPONENT_FIELDS
+            if component in source_config
+        }
+        if configured_fields:
+            if "input_fields" in values:
+                raise TeleopValidationError(
+                    "configure input fields either under input or with "
+                    "top-level input_fields, not both"
+                )
+            # Membership is significant: an absent block preserves legacy
+            # all-getter behavior, while an explicit null block selects the
+            # component's conservative defaults.
+            values["input_fields"] = configured_fields
+    safety = values.pop("safety", None)
+    if safety:
+        values["freshness_timeout_ms"] = safety.get("freshness_timeout_ms", values.get("freshness_timeout_ms", 200.0))
+        values["startup_timeout_ms"] = safety.get("startup_timeout_ms", values.get("startup_timeout_ms", 5000.0))
+        values["command_gate"] = safety.get(
+            "command_gate", values.get("command_gate")
+        )
+    if "supervision" in values:
+        values["supervision"] = dict(values["supervision"] or {})
+    processing = values.pop("processing", None)
+    if processing:
+        values["processors"] = tuple(processing.get("processors", values.get("processors", ())))
+        values["processor_options"] = processing.get("options", values.get("processor_options", {}))
+        if "retarget" in processing:
+            values["retarget"] = processing.get("retarget")
+    if "outputs" in values:
+        values["outputs"] = tuple(values["outputs"] or ())
+    if "pico_topics" in values:
+        values["pico_topics"] = dict(values["pico_topics"] or {})
+    if "deploy" in values:
+        values["deploy"] = dict(values["deploy"] or {})
+    return TeleopConfig(**values)

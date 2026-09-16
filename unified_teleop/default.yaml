@@ -1,0 +1,72 @@
+input:
+  source: xrobot
+  mode: polling
+  rate_hz: 50.0
+  components:
+    - head
+    - controllers
+    - hands
+    - body
+  head:
+    pose: true
+  controllers:
+    pose: true
+    trigger: false
+    grip: false
+    axis: false
+    axis_click: false
+    primary: true
+    secondary: true
+  hands:
+    pose: true
+    active: true
+  body:
+    pose: true
+    velocity: false
+    acceleration: false
+  motion_trackers:
+    pose: false
+    velocity: false
+    acceleration: false
+
+processing:
+  # Safe schema/SDK-check profile. Use configs/rp1_and_arms.example.yaml only
+  # after replacing its calibration placeholders. Robot XML and GMR IK
+  # default to files under assets/.
+  processors: []
+  options: {}
+
+outputs: []
+
+safety:
+  startup_timeout_ms: 5000.0
+  freshness_timeout_ms: 200.0
+  command_gate: controller
+
+body_joint_names:
+  - Pelvis
+  - Left_Hip
+  - Right_Hip
+  - Spine1
+  - Left_Knee
+  - Right_Knee
+  - Spine2
+  - Left_Ankle
+  - Right_Ankle
+  - Spine3
+  - Left_Foot
+  - Right_Foot
+  - Neck
+  - Left_Collar
+  - Right_Collar
+  - Head
+  - Left_Shoulder
+  - Right_Shoulder
+  - Left_Elbow
+  - Right_Elbow
+  - Left_Wrist
+  - Right_Wrist
+  - Left_Hand
+  - Right_Hand
+position_units: m
+quaternion_order: wxyz

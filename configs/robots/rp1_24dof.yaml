@@ -1,0 +1,74 @@
+name: rp1_3_24dof
+# Defaults to assets/robots/rp1_description/mjcf/robot_24dof.teleop.xml.
+mjcf_path: "${RP1_ROBOT_XML}"
+tracked_body_name: base_link
+port: 8080
+
+# This order is part of the RP1 policy and wire contract.
+joint_names:
+  - left_hip_pitch_joint
+  - left_hip_roll_joint
+  - left_hip_yaw_joint
+  - left_knee_joint
+  - left_ankle_pitch_joint
+  - left_ankle_roll_joint
+  - right_hip_pitch_joint
+  - right_hip_roll_joint
+  - right_hip_yaw_joint
+  - right_knee_joint
+  - right_ankle_pitch_joint
+  - right_ankle_roll_joint
+  - waist_roll_joint
+  - waist_yaw_joint
+  - left_shoulder_pitch_joint
+  - left_shoulder_roll_joint
+  - left_shoulder_yaw_joint
+  - left_elbow_joint
+  - left_wrist_roll_joint
+  - right_shoulder_pitch_joint
+  - right_shoulder_roll_joint
+  - right_shoulder_yaw_joint
+  - right_elbow_joint
+  - right_wrist_roll_joint
+
+# Exactly the 27 FK bodies consumed by sim2real-rp1.
+body_names:
+  - base_link
+  - left_hip_pitch_link
+  - left_hip_roll_link
+  - left_hip_yaw_link
+  - left_knee_link
+  - left_ankle_pitch_link
+  - left_ankle_roll_link
+  - left_toe_link
+  - right_hip_pitch_link
+  - right_hip_roll_link
+  - right_hip_yaw_link
+  - right_knee_link
+  - right_ankle_pitch_link
+  - right_ankle_roll_link
+  - right_toe_link
+  - waist_roll_link
+  - waist_yaw_link
+  - left_shoulder_pitch_link
+  - left_shoulder_roll_link
+  - left_shoulder_yaw_link
+  - left_elbow_link
+  - left_wrist_roll_link
+  - right_shoulder_pitch_link
+  - right_shoulder_roll_link
+  - right_shoulder_yaw_link
+  - right_elbow_link
+  - right_wrist_roll_link
+
+layers:
+  normalized_body: true
+  scaled_body: true
+  robot_reference: true
+
+# These defaults are replaced by the top-level teleop supervision thresholds
+# when supervision is enabled, so UI color and final-output decisions agree.
+gmr_health:
+  delayed_after_ms: 100
+  stale_after_ms: 200
+  rate_window_s: 1.0

@@ -1,0 +1,62 @@
+# Pico-only teleop: no GMR, no MJCF, no ZMQ.
+# Start: ./scripts/run_pico_topics.sh
+# Viewer: http://localhost:8080  (in-process PicoViserBackend, no DDS)
+
+input:
+  source: xrobot
+  mode: polling
+  rate_hz: 50
+  components: [body, controllers, hands]
+  head:
+    pose: false
+  controllers:
+    pose: true
+    trigger: true
+    grip: true
+    axis: true
+    axis_click: true
+    primary: true
+    secondary: true
+  hands:
+    pose: true
+    active: true
+  body:
+    pose: true
+    velocity: false
+    acceleration: false
+  motion_trackers:
+    pose: false
+    velocity: false
+    acceleration: false
+
+processing:
+  retarget: false
+  processors: []
+
+outputs: []
+
+visualization:
+  enabled: true
+  port: 8080
+  render_hz: 30
+  required: false
+  layers:
+    pico_body: true
+    pico_hands: true
+    pico_controllers: true
+    scaled_body: false
+    robot_reference: false
+
+pico_topics:
+  enabled: true
+  required: true
+  topics:
+    body_poses: /pico/body/poses
+    hand_left_poses: /pico/hand/left/poses
+    hand_right_poses: /pico/hand/right/poses
+    hand_left_active: /pico/hand/left/active
+    hand_right_active: /pico/hand/right/active
+    controller_left_pose: /pico/controller/left/pose
+    controller_right_pose: /pico/controller/right/pose
+    controller_left_joy: /pico/controller/left/joy
+    controller_right_joy: /pico/controller/right/joy

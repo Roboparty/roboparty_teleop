@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unified-teleop"
+version = "0.1.0"
+description = "Configurable XR teleoperation pipeline for RP1 full-body GMR and bilateral arm IK"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+zmq = ["pyzmq>=25"]
+ros2 = []
+gmr = ["general-motion-retargeting"]
+viewer = ["mujoco>=3.0", "viser>=1.0", "mjviser"]
+test = ["pytest>=8"]
+
+[tool.uv.sources]
+general-motion-retargeting = { git = "https://github.com/YanjieZe/GMR.git", rev = "bb1bbe40774794fceb2a7c579a3464a28e68c844" }
+
+# Official GMR setup.py also pulls SMPL-X, OpenCV, Redis, and video tooling
+# used only by offline scripts. Teleop loads motion_retarget and params
+# without executing the package __init__. The upstream git tree is large;
+# retry uv sync if the fetch drops, or clone --filter=blob:none.
+[[tool.uv.dependency-metadata]]
+name = "general-motion-retargeting"
+version = "0.2.0"
+requires-dist = [
+  "mink",
+  "mujoco>=3.0",
+  "numpy",
+  "scipy",
+  "rich",
+  "qpsolvers[proxqp]",
+  "daqp",
+]
+
+[tool.setuptools.packages.find]
+include = ["unified_teleop*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "unified_teleop/tests"]

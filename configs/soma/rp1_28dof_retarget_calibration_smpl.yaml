@@ -1,0 +1,181 @@
+robot: rp1
+reference: smpl
+calibrated_joint_q:
+  left_ankle_pitch_joint: 0.0
+  left_ankle_roll_joint: 0.0
+  left_elbow_joint: -1.5708
+  left_hip_pitch_joint: 0.0
+  left_hip_roll_joint: 0.0
+  left_hip_yaw_joint: 0.0
+  left_knee_joint: 0.0
+  left_shoulder_pitch_joint: 0.0
+  left_shoulder_roll_joint: 1.5708
+  left_shoulder_yaw_joint: 0.0
+  left_wrist_pitch_joint: 0.0
+  left_wrist_roll_joint: 0.0
+  left_wrist_yaw_joint: 0.0
+  right_ankle_pitch_joint: 0.0
+  right_ankle_roll_joint: 0.0
+  right_elbow_joint: 1.5708
+  right_hip_pitch_joint: 0.0
+  right_hip_roll_joint: 0.0
+  right_hip_yaw_joint: 0.0
+  right_knee_joint: 0.0
+  right_shoulder_pitch_joint: 0.0
+  right_shoulder_roll_joint: -1.5708
+  right_shoulder_yaw_joint: 0.0
+  right_wrist_pitch_joint: 0.0
+  right_wrist_roll_joint: 0.0
+  right_wrist_yaw_joint: 0.0
+  waist_roll_joint: 0.0
+  waist_yaw_joint: 0.0
+notes: saved from web UI
+derived:
+  robot_root_link: base_link
+  reference_root: pelvis
+  scales:
+    chest: 0.2436727539006311
+    hips: 1.0
+    left_ankle: 0.8566319761050379
+    left_elbow: 0.8828574721600058
+    left_hip: 1.7264375708205277
+    left_knee: 0.8947781232915181
+    left_shoulder: 0.8196120529208419
+    left_wrist: 1.0158824605626935
+    right_ankle: 0.8578265430408866
+    right_elbow: 0.892042680281606
+    right_hip: 1.7729381744386674
+    right_knee: 0.8977173662304655
+    right_shoulder: 0.824539105388017
+    right_wrist: 1.023523659302917
+  link_quaternions:
+    chest:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    hips:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    left_ankle:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    left_elbow:
+    - 0.5
+    - 0.5
+    - 0.500001847743988
+    - 0.49999815225601196
+    left_hip:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    left_knee:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    left_shoulder:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    left_wrist:
+    - 0.5
+    - 0.5
+    - 0.500001847743988
+    - 0.49999815225601196
+    right_ankle:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    right_elbow:
+    - 0.5
+    - -0.5
+    - 0.500001847743988
+    - -0.49999815225601196
+    right_hip:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    right_knee:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    right_shoulder:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    right_wrist:
+    - 0.5
+    - -0.5
+    - 0.500001847743988
+    - -0.49999815225601196
+  translation_offsets:
+    chest:
+    - -0.007579948753118515
+    - -0.003012699307873845
+    - -0.0006241773371584713
+    hips:
+    - 0.0
+    - 0.0
+    - 0.0
+    left_ankle:
+    - 0.07334303855895996
+    - 0.12424299865961075
+    - 0.006050514988601208
+    left_elbow:
+    - 0.3879716396331787
+    - -0.06251242756843567
+    - 0.32754412293434143
+    left_hip:
+    - 0.15749657154083252
+    - 0.12424100190401077
+    - -0.07778225094079971
+    left_knee:
+    - 0.03258991986513138
+    - 0.0934320017695427
+    - 0.00519693735986948
+    left_shoulder:
+    - 0.10090910643339157
+    - 0.1134834960103035
+    - 0.008018418215215206
+    left_wrist:
+    - 0.6191998720169067
+    - -0.05174446105957031
+    - 0.5571113228797913
+    right_ankle:
+    - -0.08953052014112473
+    - -0.13026703894138336
+    - 0.007077778223901987
+    right_elbow:
+    - 0.3939948081970215
+    - 0.06600236892700195
+    - -0.34691813588142395
+    right_hip:
+    - -0.17494411766529083
+    - -0.13026699423789978
+    - -0.0768522396683693
+    right_knee:
+    - -0.13769714534282684
+    - -0.09945803135633469
+    - 0.006548956502228975
+    right_shoulder:
+    - -0.1785966008901596
+    - -0.11950889229774475
+    - 0.006146117579191923
+    right_wrist:
+    - 0.6252250075340271
+    - 0.054647743701934814
+    - -0.6257443428039551
+  _comment: Informational cache of the closed-form scale + offset derivation at save
+    time.  Loader ignores this block and re-derives from calibrated_joint_q so stale
+    caches cannot silently misalign retarget.
