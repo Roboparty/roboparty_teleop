@@ -56,8 +56,8 @@
     ],
     "left_hip_yaw_link": [
       "Left_Hip",
-      0,
       10,
+      5,
       [
         0.0,
         0.0,
@@ -88,8 +88,8 @@
     ],
     "left_ankle_roll_link": [
       "Left_Ankle",
-      50,
-      50,
+      10,
+      10,
       [
         0.0,
         0.0,
@@ -104,8 +104,8 @@
     ],
     "right_hip_yaw_link": [
       "Right_Hip",
-      0,
       10,
+      5,
       [
         0.0,
         0.0,
@@ -136,8 +136,8 @@
     ],
     "right_ankle_roll_link": [
       "Right_Ankle",
-      50,
-      50,
+      10,
+      10,
       [
         0.0,
         0.0,
@@ -282,8 +282,8 @@
     ],
     "left_hip_yaw_link": [
       "Left_Hip",
-      0,
       10,
+      5,
       [
         0.0,
         0.0,
@@ -314,8 +314,8 @@
     ],
     "left_ankle_roll_link": [
       "Left_Ankle",
-      50,
-      50,
+      10,
+      10,
       [
         0.0,
         0.0,
@@ -330,8 +330,8 @@
     ],
     "right_hip_yaw_link": [
       "Right_Hip",
-      0,
       10,
+      5,
       [
         0.0,
         0.0,
@@ -362,8 +362,8 @@
     ],
     "right_ankle_roll_link": [
       "Right_Ankle",
-      100,
-      50,
+      10,
+      10,
       [
         0.0,
         0.0,
