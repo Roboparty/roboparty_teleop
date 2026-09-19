@@ -12,19 +12,14 @@
 
 以下步骤适用于 **Ubuntu 22.04 x86_64 + ROS 2 Humble + 系统 Python 3.10**。
 除明确写出的下载目录外，命令在**本仓库根目录、同一个 Bash 终端**中按顺序执行，
-每条成功后再执行下一条；出现报错时先停下，不要继续粘贴后续步骤。行末 `\` 表示命令续行；下划线 `_` 不需要转义。
-
-本项目用 `uv sync` 安装 Python 包和依赖，不需要 `colcon build`，也不会生成
-ROS 工作空间的 `install/setup.bash`。`.venv` 是将要创建的 Python 环境目录，
-无需预先存在，也不需要创建 `.env` 文件。
+每条成功后再执行下一条；出现报错时先停下，不要继续粘贴后续步骤。行末 `\` 表示命令续行。
 
 执行顺序：**系统准备 → 创建 `.venv` → 下载固定版本并编译 SDK → 检查 → 启动**。
-已有 uv、ROS 和 PC Service 时跳过它们的安装；没有 SDK 时完整执行第 3 步，
-已有配套 SDK 二进制时才选择第 3 步末尾的复用方案。首次创建环境前不要执行
-`source .venv/bin/activate`。
+已有 uv、ROS 和 PC Service 时跳过对应安装。第 2–4 步保持同一个终端；
+PC Service 到第 5 步再在独立终端启动。
 
-下面的系统准备不要求启动 PC Service。第 2–4 步保持同一个终端；源码虽然下载到
-`~/xrobotoolkit_src_pinned_20260917/`，命令使用绝对路径，因此无需切换到源码目录。
+`uv sync` 安装本项目和 Python 依赖，不会生成 ROS 工作空间的 `install/setup.bash`。
+`.venv` 在第 2 步创建，无需预先存在，也不需要 `.env` 文件。
 
 ### 1. 准备系统依赖和 PC Service
 
@@ -70,19 +65,14 @@ sudo apt install ./XRoboToolkit_PC_Service_版本号_ubuntu_22.04_amd64.deb
 准备 Qt 等依赖。下面只编译客户端 SDK 和 Python 扩展，不编译整个服务程序。
 
 **安装 PC Service 不等于安装了 Python SDK。** 系统中的原生 `.so` 不能直接作为
-`xrobotoolkit_sdk` 导入；仍需完成第 3 步。新机器不需要另一个项目的旧虚拟环境。
+`xrobotoolkit_sdk` 导入；仍需完成第 3 步。
 
 ### 2. 创建项目环境并安装 Python 依赖
 
 先进入你下载的 `roboparty_teleop` 仓库根目录（其中应有 `pyproject.toml`、`uv.lock`），
-然后执行下面的命令。若终端仍激活着已删除的旧 `.venv`，先退出旧环境：
+然后执行下面的命令。若终端还激活着其他 Python 环境，先退出该环境。
 
 ```bash
-if declare -F deactivate >/dev/null; then deactivate; fi
-
-# 记录当前仓库的绝对路径，后续编译 SDK 时使用。
-export TELEOP_ROOT="$PWD"
-
 source /opt/ros/humble/setup.bash
 export PYTHONNOUSERSITE=1
 
@@ -93,22 +83,20 @@ uv venv --python /usr/bin/python3 --system-site-packages .venv
 uv sync --locked --python /usr/bin/python3 --extra test --extra zmq --extra viewer --extra gmr
 # 环境创建并安装成功后再激活。
 source .venv/bin/activate
-
-python -c 'import sys; print(sys.executable)'
-python --version
-cat .venv/pyvenv.cfg
 ```
 
-应看到解释器位于当前仓库 `.venv/bin/python`、版本为 Python 3.10，以及 `include-system-site-packages = true`。
 使用系统解释器是为了匹配 ROS 原生扩展；`--system-site-packages` 不能替代
 `source /opt/ros/humble/setup.bash`。参见 [ROS Python 环境说明](https://docs.ros.org/en/humble/How-To-Guides/Using-Python-Packages.html)。
 
 ### 3. 从源码构建并接入 XRoboToolkit SDK
 
-已有在**当前项目环境**中可导入的 SDK 时，可以跳到第 4 步。
-否则执行下面的源码构建流程；只有已有匹配二进制时才使用末尾的可选复用方式。
+**请继续使用第 2 步的同一个 Bash 终端，依次执行 3.1–3.3，中途不要切换终端。**
+后续命令依赖前面定义的路径变量；新终端不会自动继承这些变量。
+所有命令从本仓库根目录执行，源码使用绝对路径，无需进入 SDK 源码目录。
 
-下面固定使用旧 SDK 构建目录对应的两个 Git 提交，不跟随上游 `main`：
+当前项目已按本节完成 SDK 构建时，可以跳到第 4 步。
+
+下面使用已验证的两个固定 Git 提交，不跟随上游 `main`：
 
 | 组件           | 源码仓库                                                                                             | 固定提交                                     |
 | -------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------- |
@@ -119,13 +107,15 @@ Python binding 使用带原生回调支持和 `$ORIGIN` 动态库搜索路径的
 配套 PC Service 的本机已验证版本为 `1.0.0.0`，重编 SDK 无需重装已有服务。
 SDK Git 提交和 PC Service 版本不由 `uv.lock` 管理；构建工具 pybind11 单独固定为 `3.0.1`。
 
-本次使用 Ubuntu 22.04 x86_64、系统 Python 3.10.12、GCC 11.4.0、CMake 3.22.1。
-
 **3.1 下载源码**
 
 ```bash
-# 独立源码目录，不依赖任何旧项目的 .venv。
+# 在仓库根目录集中定义路径，3.1–3.3 均在当前终端执行。
+export TELEOP_ROOT="$PWD"
 export XROBOT_SRC="$HOME/xrobotoolkit_src_pinned_20260917"
+export XROBOT_NATIVE="$XROBOT_SRC/XRoboToolkit-PC-Service/RoboticsService/PXREARobotSDK"
+export XROBOT_PYBIND="$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
+
 mkdir -p "$XROBOT_SRC"
 git clone https://github.com/XR-Robotics/XRoboToolkit-PC-Service.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service"
@@ -138,7 +128,7 @@ git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" checkout --detach \
 git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" checkout --detach \
   a7ae949849ef335f0fa7bbef1e741c5b35e2124e
 
-# 输出应分别与上表一致。
+# 推荐核对实际提交：输出应分别与上表一致；不一致时先修正版本再编译。
 git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" rev-parse HEAD
 git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" rev-parse HEAD
 ```
@@ -146,16 +136,12 @@ git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" rev-parse HEAD
 `HEAD 目前位于 ...` / `detached HEAD` 是切换固定提交后的正常提示。
 如果目录已存在，先确认其中版本，跳过对应 `git clone`，不要覆盖已有工作。
 
-第 3 步使用第 2 步设置的 `TELEOP_ROOT`。如果中途换了终端，先回到项目根目录，
-重新执行 `export TELEOP_ROOT="$PWD"` 和本节的三个路径变量定义
-（`XROBOT_SRC`、`XROBOT_NATIVE`、`XROBOT_PYBIND`），再继续编译。
+如果意外关闭或更换了终端，先回到本仓库根目录，重新执行 3.1 开头的四条 `export`
+路径定义，再从中断处继续；已完成的下载和构建无需重复。第 4 步的环境加载命令也需重新执行。
 
 **3.2 编译原生 SDK，并准备配套头文件**
 
 ```bash
-export XROBOT_NATIVE="$XROBOT_SRC/XRoboToolkit-PC-Service/RoboticsService/PXREARobotSDK"
-export XROBOT_PYBIND="$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
-
 cmake -S "$XROBOT_NATIVE" -B "$XROBOT_NATIVE/build-teleop" \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build "$XROBOT_NATIVE/build-teleop" --parallel 2
@@ -209,33 +195,6 @@ printf '%s\n' "$TELEOP_ROOT/.venv/vendor/xrobot" \
 无需 `sudo pip` 或把其他环境的整个 `site-packages` 加入 `PYTHONPATH`。
 后续 `uv sync` 管理项目依赖，SDK 的源码构建与版本由上述步骤单独管理。
 
-<details>
-<summary>可选：复用已有的匹配 SDK 二进制，替代 3.1–3.3</summary>
-
-来源可以是独立构建目录，也可以是以前的 Python 3.10 环境；必须同时包含以下两个文件，
-并确认它们是配套的 x86_64 构建：
-
-```text
-xrobotoolkit_sdk.cpython-310-x86_64-linux-gnu.so
-libPXREARobotSDK.so
-```
-
-完成第 2 步后，在当前仓库根目录执行，替换示例来源路径：
-
-```bash
-export XROBOT_BINARY_DIR=/absolute/path/to/matching/sdk
-mkdir -p .venv/vendor/xrobot
-cp "$XROBOT_BINARY_DIR/xrobotoolkit_sdk.cpython-310-x86_64-linux-gnu.so" .venv/vendor/xrobot/
-cp "$XROBOT_BINARY_DIR/libPXREARobotSDK.so" .venv/vendor/xrobot/
-printf '%s\n' "$PWD/.venv/vendor/xrobot" \
-  > .venv/lib/python3.10/site-packages/teleop_xrobot_sdk.pth
-```
-
-来源扩展的动态库搜索路径也必须支持复制后加载。下一步用 `ldd` 确认它加载的是
-当前 `.venv/vendor/xrobot/libPXREARobotSDK.so`；如仍依赖旧目录，按源码流程重新编译。
-
-</details>
-
 重建 `.venv` 后需要重做 SDK 接入；移动项目后建议重建环境，避免 `.pth` 和构建缓存中的旧绝对路径。
 
 ### 4. 验证环境和资源
@@ -248,23 +207,15 @@ export PYTHONNOUSERSITE=1
 source .venv/bin/activate
 export XR_SOURCE_MODE=polling
 
-# 动态库列表中不能出现 not found；SDK 应解析到当前 vendor/xrobot 目录。
-ldd .venv/vendor/xrobot/xrobotoolkit_sdk.cpython-310-x86_64-linux-gnu.so
-
-python -c 'import rclpy, std_msgs.msg, sensor_msgs.msg, geometry_msgs.msg, std_srvs.srv; print("ROS 2 imports: OK")'
-python -c 'import mujoco, viser, mjviser, zmq; from unified_teleop.integrations import import_gmr_solver; import_gmr_solver(); print("GMR and viewer imports: OK")'
-python -c 'import xrobotoolkit_sdk as sdk; print("SDK:", sdk.__file__); print("Native callback:", all(hasattr(sdk, n) for n in ("register_frame_callback", "clear_frame_callback", "has_frame_callback")))'
-
-python scripts/preflight_body_retarget.py --config configs/teleop_ros2.yaml
 python -m unified_teleop --config configs/teleop_ros2.yaml --check-sdk
 ```
 
-第 3 步的固定源码构建预期输出 `Native callback: True`，SDK 路径应位于当前项目的
-`.venv/vendor/xrobot/`。复用其他 SDK 时，`False` 不影响默认 polling 模式。
-`preflight_body_retarget.py` 成功时没有输出。
-预期 JSON 中没有 `*_error` 字段，`robot_xml_exists` 和 `ik_config_exists` 均为 `true`。
+预期 JSON 中没有 `*_error` 字段，`native_callback`、`robot_xml_exists` 和
+`ik_config_exists` 均为 `true`，`xrobotoolkit_sdk` 路径位于当前项目的 `.venv/vendor/xrobot/`。
 
-**检查范围**：`preflight_body_retarget.py` 检查后端导入与配置资源；`--check-sdk` 检查 SDK/GMR 导入，不连接头显、不启动实时输出，也不保证 IK 初始化或实时跟踪正常。`--check-sdk` 遇到导入错误仍可能返回退出码 0，必须查看 JSON。`unified_teleop/default.yaml` 没有处理器，只适合基础配置和 SDK 检查，不能用于验收 GMR。
+这一步仅检查配置、SDK/GMR 导入及资源路径，不连接头显，也不验证 ROS/viewer 依赖、
+IK 初始化或实时跟踪。**`--check-sdk` 遇到导入错误仍可能返回退出码 0，必须查看 JSON。**
+下一步的启动脚本会检查必要的 ROS/viewer 模块，并执行重定向预检查，无需在这里重复执行。
 
 ### 5. 启动与观察
 
@@ -281,7 +232,8 @@ python -m unified_teleop --config configs/teleop_ros2.yaml --check-sdk
 ./scripts/run_ros2.sh
 ```
 
-启动脚本会自动加载 ROS 2，并使用项目 `.venv/bin/python`。默认打开 [浏览器 viewer](http://localhost:8080)，在首个有效 Body 参考产生后发布 `/tracking/current_reference`。这是 **24 自由度、31 个浮点值的全身参考**，不会初始化双臂 IK。
+日常启动也只需在仓库根目录执行上述脚本，**无需先激活 `.venv` 或手动加载 ROS**。
+脚本会自动加载 ROS 2，默认使用项目 `.venv/bin/python`，并检查依赖与资源。默认打开 [浏览器 viewer](http://localhost:8080)，在首个有效 Body 参考产生后发布 `/tracking/current_reference`。这是 **24 自由度、31 个浮点值的全身参考**，不会初始化双臂 IK。
 
 启动日志应出现 `loaded rp1_3_24dof: nq=31`、viser 监听 `8080` 及 SDK 的
 `server connect`。这些表示模型和服务初始化成功；实时数据需要继续查看 viewer 和 ROS 话题。
@@ -331,14 +283,6 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | ROS 2 / PICO 话题  | 系统 ROS 包                | `ros2` extra 是空列表，不安装 ROS                                     |
 | SOMA 重定向        | 主环境保留 viewer 等依赖   | 单独的 HHTools Python 3.12 环境与 RP1 preset、SMPL 标定                 |
 | 双臂 IK            | 主环境与 ROS 2             | Roboparty 外部仓库、CasADi、Pinocchio、Meshcat、Atom/RPO 资源及实测标定 |
-
-按需精简 extras 时要同时考虑所选启动脚本的 import 检查。常用完整环境始终用同一条命令同步：
-
-```bash
-uv sync --locked --extra test --extra zmq --extra viewer --extra gmr
-```
-
-`uv sync` 默认精确同步，会移除本次没有选择的可选依赖；参见 [uv 同步说明](https://docs.astral.sh/uv/concepts/projects/sync/)。运行已配置环境中的命令可使用 `.venv/bin/python` 或 `uv run --no-sync python ...`，避免无意改变依赖选择。
 
 ### SOMA / HHTools
 
@@ -392,7 +336,7 @@ ros2 service call /start_teleop std_srvs/srv/Trigger '{}'
 ros2 service call /stop_teleop std_srvs/srv/Trigger '{}'
 ```
 
-不要同时启动 GMR 与 SOMA deploy，也不要同时运行外部 `start_rp1_motion_tracking_teleop_local.sh`。当前 deploy 配置存在一项偏移测试冲突，见下文测试说明。
+不要同时启动 GMR 与 SOMA deploy，也不要同时运行外部 `start_rp1_motion_tracking_teleop_local.sh`。
 
 ROS 两端需使用相同 `ROS_DOMAIN_ID`。本机调试可设 `ROS_LOCALHOST_ONLY=1`；跨机器通信需两端允许网络发现，并检查网卡、防火墙及 DDS 配置。deploy 脚本默认使用 `rmw_fastrtps_cpp`、domain 0、`ROS_LOCALHOST_ONLY=0` 和仓库内 Fast DDS XML。诊断终端应与启动进程使用相同的 domain 和相关中间件设置。
 
@@ -455,8 +399,8 @@ Body 参考的新鲜度只由 Body 更新决定，手柄或手部更新不会延
 | 现象                                               | 检查与处理                                                                                                                   |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 找不到 `rclpy` 或原生扩展                        | 加载 `/opt/ros/humble/setup.bash`；检查 `.venv/bin/python --version` 和 `.venv/pyvenv.cfg`，确认基于系统 Python 3.10   |
-| 找不到 `xrobotoolkit_sdk`                        | 按第 3 步编译或复用 SDK；检查 `.pth` 是否指向当前环境的 `.venv/vendor/xrobot`                                            |
-| SDK 导入提示 `.so` 缺失 / undefined symbol       | 对 SDK 扩展运行 `ldd`，检查 `not found`；使用同一套头文件/Pybind/原生库构建，不要随意混用不同版本                        |
+| 找不到 `xrobotoolkit_sdk`                        | 按第 3 步构建 SDK；检查 `.pth` 是否指向当前环境的 `.venv/vendor/xrobot`                                                  |
+| SDK 导入提示 `.so` 缺失 / undefined symbol       | 对 SDK 扩展运行 `ldd`，检查 `not found`；使用同一套头文件/Pybind/原生库构建，不要混用版本                                                       |
 | `undefined environment variable: XR_SOURCE_MODE` | 手动加载 YAML 前 `export XR_SOURCE_MODE=polling`，或使用会设置默认值的启动脚本                                             |
 | SDK 可导入但没有 Body 数据                         | 检查 PC Service 与头显应用的连接、人体跟踪是否启用及其他 SDK 客户端是否争用；导入检查不验证这些状态                          |
 | viewer 正常但无最终参考输出                        | 查看 Supervisor 是否 MANUAL_STOP/STALE；确认新 Body 数据恢复，再释放并按右 A；deploy 的站姿行为另见上文                      |
@@ -465,26 +409,7 @@ Body 参考的新鲜度只由 Body 更新决定，手柄或手部更新不会延
 | 8080 / 28701 端口占用                              | 关闭重复入口；需要改端口时修改所选 viewer YAML 或 `RP1_ZMQ_ENDPOINT`                                                       |
 | 无显示器时 viewer 报错                             | 先读取具体图形库异常；可在自定义 YAML 中关闭 visualization，但现有启动脚本仍检查 viewer 模块导入                             |
 | GMR 下载中断 / 同步后缺少 viewer                   | 重试完整的 `uv sync --locked --extra test --extra zmq --extra viewer --extra gmr`，不要只同步单一 extra                    |
-| `HHTOOLS_PYTHON is not set`                      | 指定能导入 `hhtools` 与 RP1 preset 的独立 Python 3.12 解释器，不依赖脚本中的机器特定候选目录                               |
-
-## 测试与构建
-
-完成上述环境配置后即可从源码运行，`uv sync` 已安装本项目。只有需要生成 wheel / sdist 分发文件时才执行 `uv build`；它不会编译或安装 XRoboToolkit SDK。
-
-无需连接头显即可运行测试和打包：
-
-```bash
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q
-uv build
-```
-
-禁用 pytest 自动插件发现，是为了避免 `--system-site-packages` 引入的外部插件影响项目测试；项目测试本身不依赖这些插件。
-
-2026-09-16 本机验证结果为 **329 passed、1 failed**。失败项 `test_deploy_yaml_matches_inference_35d_contract` 期望左右髋俯仰发布偏移为 -0.1 / +0.1，但 deploy YAML 将 `publish_joint_offsets` 注释，实际为零。需要根据部署标定确定正确值，再同步配置与测试；不要仅为使测试通过而改变机器人偏移。
-
-同次验证通过了 SDK 原生回调接口导入、ROS 2 本机 DDS 发布/订阅、24/28 DoF GMR 模型初始化和 wheel/sdist 构建。尚未验证实时头显链路、浏览器渲染、SOMA、双臂 IK 或实机执行。
-
-构建产物在 `dist/`。**当前 wheel 不包含 `configs/`、`assets/` 和 `unified_teleop/default.yaml`，路径解析也依赖仓库布局；请保留源码目录运行。** 构建成功不代表可以只分发 wheel 完成部署。`uv.lock` 也不锁定系统 ROS、PC Service 或 SDK 的版本。
+| `HHTOOLS_PYTHON is not set`                      | 指定能导入 `hhtools` 与 RP1 preset 的独立 Python 3.12 解释器，不依赖脚本中的机器特定候选目录                      |
 
 ## 更多文档
 
