@@ -9,3 +9,9 @@ data/pico/raw/*
 data/pico/npz/*
 !data/pico/**/README.md
 !data/pico/**/.gitkeep
+
+# Local copies of robot capture sessions
+/recordings/
+
+# Offline dataset conversion environment
+/.venv-lerobot/

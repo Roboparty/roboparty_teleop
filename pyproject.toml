@@ -19,7 +19,30 @@ gmr = ["general-motion-retargeting"]
 viewer = ["mujoco>=3.0", "viser>=1.0", "mjviser"]
 test = ["pytest>=8"]
 
+# Offline conversion uses a separate interpreter, but shares this lockfile.
+[dependency-groups]
+dataset = [
+  "lerobot[dataset,viz]==0.6.1",
+  "mcap==1.4.0",
+  "mcap-ros2-support==0.5.7",
+  "torch==2.11.0",
+  "torchvision==0.26.0",
+  "torchcodec==0.11.0",
+]
+
+[tool.uv.dependency-groups]
+dataset = { requires-python = ">=3.12" }
+
+# Explicit index: only these packages use the CPU wheel repository.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }
+torchvision = { index = "pytorch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }
+torchcodec = { index = "pytorch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }
 general-motion-retargeting = { git = "https://github.com/YanjieZe/GMR.git", rev = "bb1bbe40774794fceb2a7c579a3464a28e68c844" }
 
 # Official GMR setup.py also pulls SMPL-X, OpenCV, Redis, and video tooling
