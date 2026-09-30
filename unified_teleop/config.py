@@ -306,8 +306,14 @@ class TeleopConfig:
     visualization: Mapping[str, Any] = None
     pico_topics: Mapping[str, Any] = None
     deploy: Mapping[str, Any] = None
+    recording: Mapping[str, Any] = None
 
     def __post_init__(self) -> None:
+        from .recording.config import validate_recording
+        try:
+            object.__setattr__(self, "recording", validate_recording(self.recording))
+        except (TypeError, ValueError) as exc:
+            raise TeleopValidationError(str(exc)) from exc
         if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
             raise TeleopValidationError("rate_hz and safety timeouts must be positive")
         if self.position_units != "m":
@@ -583,6 +589,10 @@ class TeleopConfig:
         elif visualization.get("robot_config") and not retarget:
             raise TeleopValidationError("retarget: false cannot set visualization.robot_config")
         object.__setattr__(self, "visualization", visualization)
+        if self.recording["enabled"]:
+            if "controllers" not in self.components:
+                raise TeleopValidationError("recording requires input.components: controllers")
+            _require_acquisition_fields(self.acquisition_plan, "controllers", ("secondary",), "recording")
         pico_topics = dict(self.pico_topics or {})
         unknown_pico_topics = set(pico_topics) - {"enabled", "required", "topics"}
         if unknown_pico_topics:

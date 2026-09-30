@@ -396,6 +396,7 @@ class AsyncMjviserObserver:
         self.backend_factory = backend_factory or MjviserBackend
         self.render_hz = float(render_hz)
         self.required = bool(required)
+        self.recording_controller = None
         self._condition = threading.Condition()
         self._snapshot: VisualizationSnapshot | None = None
         self._generation = 0
@@ -479,6 +480,10 @@ class AsyncMjviserObserver:
         period_s = 1.0 / self.render_hz
         try:
             backend = self.backend_factory(self.config)
+            recording_panel = None
+            if self.recording_controller is not None:
+                from ..recording.panel import RecordingPanel
+                recording_panel = RecordingPanel(backend.server, self.recording_controller)
             while True:
                 with self._condition:
                     if self._stop:
@@ -497,6 +502,8 @@ class AsyncMjviserObserver:
                     supervisor_status_message = self._supervisor_status_message
                     supervisor_status_color = self._supervisor_status_color
                 started = time.monotonic()
+                if recording_panel is not None:
+                    recording_panel.refresh()
                 if update_status and status_message is not None:
                     setter = getattr(backend, "set_status", None)
                     if setter is not None:

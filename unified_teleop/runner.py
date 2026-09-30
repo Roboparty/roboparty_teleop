@@ -212,6 +212,11 @@ class UnifiedTeleopRunner:
             set(config.components), config.acquisition_plan
         )
         self._observers: list[Any] = []
+        self._recording = None
+        if config.recording["enabled"]:
+            from .recording.client import RecordingController
+            self._recording = RecordingController(config.recording)
+
         self._supervision_enabled = bool(config.supervision.get("enabled", False))
         self._supervisor_worker: SupervisedOutputWorker | None = None
         robot_visualization_config = None
@@ -299,6 +304,9 @@ class UnifiedTeleopRunner:
                 )
             if layers.any_pico() and not capture_visualization:
                 frame_snapshot_factory = VisualizationSnapshot.from_pico_frame
+        if self._recording is not None:
+            for observer in self._observers:
+                observer.recording_controller = self._recording
         if config.pico_topics.get("enabled", False):
             from .tools.pico_topics import PicoTopicObserver
 
@@ -326,6 +334,7 @@ class UnifiedTeleopRunner:
                 config.visualization.get("required", False)
             ),
         )
+        self.pipeline.recording_buttons = self._recording is not None
         if self._supervision_enabled:
             supervisor = ReferenceSupervisor(
                 delayed_after_ms=config.supervision["delayed_after_ms"],
@@ -373,6 +382,8 @@ class UnifiedTeleopRunner:
     def _open(self) -> None:
         opened = []
         try:
+            if self._recording is not None:
+                self._recording.start()
             for observer in self._observers:
                 observer.start()
             for processor in self._processors:
@@ -386,6 +397,8 @@ class UnifiedTeleopRunner:
             if self._supervisor_worker is not None:
                 self._supervisor_worker.start()
         except BaseException:
+            if self._recording is not None:
+                self._recording.close()
             if self._supervisor_worker is not None:
                 try:
                     self._supervisor_worker.stop()
@@ -414,6 +427,8 @@ class UnifiedTeleopRunner:
     def _close(self, *, source_close_timeout_s: float = 2.0) -> None:
         restore_default_signals()
         errors: list[BaseException] = []
+        if self._recording is not None:
+            self._recording.close()
         if self._supervisor_worker is not None:
             try:
                 self._supervisor_worker.stop()
@@ -480,13 +495,22 @@ class UnifiedTeleopRunner:
         return None if value is None else bool(value)
 
     def _observe_supervisor_buttons(self, frame: Any) -> None:
+        if self._recording is not None:
+            self._recording.observe_buttons(
+                self._raw_button(frame, "right", "secondary"),
+                self._raw_button(frame, "left", "secondary"),
+            )
         if self._supervisor_worker is None:
             return
         self._supervisor_worker.observe_buttons(
             right_primary=self._raw_button(frame, "right", "primary"),
-            right_secondary=self._raw_button(frame, "right", "secondary"),
+            right_secondary=False if self._recording is not None else self._raw_button(frame, "right", "secondary"),
             left_primary=self._raw_button(frame, "left", "primary"),
         )
+
+    def _buffer_recording_frame(self, frame: Any) -> None:
+        self._observe_supervisor_buttons(frame)
+        self._buffer.put(frame)
 
     def _buffer_supervised_callback_frame(self, frame: Any) -> None:
         """Latch controller state before latest-frame buffering can conflate it."""
@@ -596,6 +620,8 @@ class UnifiedTeleopRunner:
         while True:
             started = time.monotonic()
             frame = source.poll()
+            if frame is not None:
+                self._observe_supervisor_buttons(frame)
             now = time.monotonic()
             if (
                 ever_received
@@ -679,7 +705,7 @@ class UnifiedTeleopRunner:
             return
         if native:
             self._source = XRobotNativeCallbackSource(
-                self._buffer.put,
+                self._buffer_recording_frame,
                 self.sdk,
                 require_body="body" in self.config.components,
                 emit_without_body=True,
@@ -692,7 +718,7 @@ class UnifiedTeleopRunner:
                 emit_without_body=True,
                 acquisition_plan=self._input_selector.acquisition_plan,
             )
-            self._source = PollingCallbackAdapter(polling, self._buffer.put, period_s=1.0/self.config.rate_hz)
+            self._source = PollingCallbackAdapter(polling, self._buffer_recording_frame, period_s=1.0/self.config.rate_hz)
         self._source.start()
         generation = 0
         ever_received = False
