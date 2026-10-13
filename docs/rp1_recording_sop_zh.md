@@ -74,6 +74,10 @@ unset RP1_DEPLOY_CONFIG
 
 这里 source 本机独立构建的 `teleop_interfaces` 环境，供 teleop 加载 `StartRecording`、`StopRecording` 和 `RecordingStatus` 接口；不会启动节点。实际录制服务运行在第 3 步的 RP1 上。不要复制板端 ARM64 install 来用。
 
+`run_local_recording.sh` 和 `run_local_full.sh` 现在也会在启用录制且当前环境没有可用接口时，
+自动加载同级 `roboparty_capture/install/teleop_interfaces/setup.bash`，因此同级安装可省略手动 source。
+其他位置可用 `CAPTURE_SETUP=/absolute/path/to/setup.bash` 指定。
+
 本机环境已构建。如需重新构建，在新终端执行以下命令，仅构建 `capture_recorder` 包，不构建 EGO 驱动；该包同时安装录制脚本与 launch 文件，但 source 不会运行它们：
 
 ```bash

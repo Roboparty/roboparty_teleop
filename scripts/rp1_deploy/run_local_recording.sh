@@ -64,22 +64,9 @@ for module in "${required_modules[@]}"; do
   fi
 done
 
-# Check recording interfaces only when enabled in the selected configuration.
-"${teleop_python}" - "${config_path}" <<'PYTHON'
-import sys
-from unified_teleop.config import load_config
-
-if load_config(sys.argv[1]).recording["enabled"]:
-    try:
-        from capture_recorder.srv import StartRecording, StopRecording
-        from capture_recorder.msg import RecordingStatus
-    except ImportError as exc:
-        raise SystemExit(
-            "Recording interfaces unavailable. Source the workstation's "
-            "roboparty_capture install/teleop_interfaces/setup.bash before launching "
-            f"teleop: {exc}"
-        )
-PYTHON
+# shellcheck disable=SC1091
+source "${project_root}/scripts/lib/resolve_capture_environment.sh"
+resolve_capture_environment "${teleop_python}" "${config_path}" "${project_root}"
 
 "${teleop_python}" "${project_root}/scripts/preflight_body_retarget.py" \
   --config "${config_path}" \

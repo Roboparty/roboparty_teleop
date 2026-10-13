@@ -594,7 +594,7 @@ class TeleopConfig:
                 raise TeleopValidationError("recording requires input.components: controllers")
             _require_acquisition_fields(self.acquisition_plan, "controllers", ("secondary",), "recording")
         pico_topics = dict(self.pico_topics or {})
-        unknown_pico_topics = set(pico_topics) - {"enabled", "required", "topics"}
+        unknown_pico_topics = set(pico_topics) - {"enabled", "required", "topics", "independent"}
         if unknown_pico_topics:
             raise TeleopValidationError(
                 f"unsupported pico_topics options: {sorted(unknown_pico_topics)}"
@@ -607,6 +607,11 @@ class TeleopConfig:
         except ValueError as exc:
             raise TeleopValidationError(str(exc)) from exc
         pico_topics_enabled = bool(pico_topics.get("enabled", False))
+        independent = pico_topics.get("independent", False)
+        if not isinstance(independent, bool):
+            raise TeleopValidationError("pico_topics.independent must be true or false")
+        if independent and not pico_topics_enabled:
+            raise TeleopValidationError("pico_topics.independent requires enabled: true")
         if pico_topics_enabled:
             topic_requirements = {
                 "body": ("pose",),
@@ -627,6 +632,7 @@ class TeleopConfig:
             {
                 "enabled": pico_topics_enabled,
                 "required": bool(pico_topics.get("required", False)),
+                "independent": independent,
                 "topics": topics,
             },
         )

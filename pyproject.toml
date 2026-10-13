@@ -18,6 +18,11 @@ ros2 = []
 gmr = ["general-motion-retargeting"]
 viewer = ["mujoco>=3.0", "viser>=1.0", "mjviser"]
 test = ["pytest>=8"]
+dexhand = [
+  "numpy==1.26.4; python_version == '3.10'",
+  "pin==2.7.0; python_version == '3.10'",
+  "nlopt==2.7.1; python_version == '3.10'",
+]
 
 # Offline conversion uses a separate interpreter, but shares this lockfile.
 [dependency-groups]
@@ -63,7 +68,11 @@ requires-dist = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["unified_teleop*"]
+include = ["unified_teleop*", "dexhand*"]
+exclude = ["dexhand.tests*", "dexhand.tools*"]
+
+[tool.setuptools.package-data]
+dexhand = ["assets/rp_hand/*.yml", "assets/rp_hand/*/*.urdf", "configs/*.yaml", "README.md", "LICENSE", "third_party/*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "unified_teleop/tests"]
+testpaths = ["tests", "unified_teleop/tests", "dexhand/tests"]

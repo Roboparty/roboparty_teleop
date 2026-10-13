@@ -8,6 +8,11 @@
 
 项目是通过 `uv` 安装的 Python 包，当前没有 ament `package.xml`，不需要 `colcon build`。ROS 2 由系统安装提供。
 
+手部完整实现位于独立的 [`dexhand/`](dexhand/README.md)。全身、手部和 capture 的
+统一入口是 `./scripts/rp1_deploy/run_local_full.sh`，默认开启双手 controller 模式
+与 capture 客户端；支持 `--no-hands`、`--no-capture`、`--hand-mode skeleton`。
+配置和数据流见[集成说明](docs/dexhand_integration_plan_zh.md)。
+
 ## 环境与构建：RP1 GMR + ROS 2
 
 以下步骤适用于 **Ubuntu 22.04 x86_64 + ROS 2 Humble + 系统 Python 3.10**。

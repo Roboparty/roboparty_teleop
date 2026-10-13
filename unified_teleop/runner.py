@@ -307,7 +307,13 @@ class UnifiedTeleopRunner:
         if self._recording is not None:
             for observer in self._observers:
                 observer.recording_controller = self._recording
-        if config.pico_topics.get("enabled", False):
+        self._acquisition_publisher = None
+        if config.pico_topics.get("independent", False):
+            from .runtime.pico_publisher import AcquisitionPicoPublisher
+
+            self._acquisition_publisher = AcquisitionPicoPublisher(config)
+            self._observers.append(self._acquisition_publisher)
+        elif config.pico_topics.get("enabled", False):
             from .tools.pico_topics import PicoTopicObserver
 
             self._observers.append(
@@ -494,6 +500,12 @@ class UnifiedTeleopRunner:
         value = getattr(controller, name, None)
         return None if value is None else bool(value)
 
+    def _observe_input_sample(self, frame: Any) -> None:
+        publisher = getattr(self, "_acquisition_publisher", None)
+        if publisher is not None:
+            publisher.submit_source(frame)
+        self._observe_supervisor_buttons(frame)
+
     def _observe_supervisor_buttons(self, frame: Any) -> None:
         if self._recording is not None:
             self._recording.observe_buttons(
@@ -509,7 +521,7 @@ class UnifiedTeleopRunner:
         )
 
     def _buffer_recording_frame(self, frame: Any) -> None:
-        self._observe_supervisor_buttons(frame)
+        self._observe_input_sample(frame)
         self._buffer.put(frame)
 
     def _buffer_supervised_callback_frame(self, frame: Any) -> None:
@@ -517,7 +529,7 @@ class UnifiedTeleopRunner:
 
         if int(getattr(frame, "received_monotonic_ns", 0) or 0) <= 0:
             frame = replace(frame, received_monotonic_ns=time.monotonic_ns())
-        self._observe_supervisor_buttons(frame)
+        self._observe_input_sample(frame)
         self._buffer.put(frame)
 
     def _produce_supervised_references(
@@ -599,6 +611,9 @@ class UnifiedTeleopRunner:
             # solve cannot prevent PICO A/B edges from reaching Supervisor.
             self._run_supervised_callback(native=False)
             return
+        if self._acquisition_publisher is not None:
+            self._run_callback(native=False)
+            return
         source = XRobotPollingSource(
             self.sdk,
             require_body="body" in self.config.components,
@@ -621,7 +636,7 @@ class UnifiedTeleopRunner:
             started = time.monotonic()
             frame = source.poll()
             if frame is not None:
-                self._observe_supervisor_buttons(frame)
+                self._observe_input_sample(frame)
             now = time.monotonic()
             if (
                 ever_received
@@ -831,7 +846,7 @@ class UnifiedTeleopRunner:
                 polling,
                 self._buffer.put,
                 period_s=1.0 / self.config.rate_hz,
-                sample_callback=self._observe_supervisor_buttons,
+                sample_callback=self._observe_input_sample,
             )
         self._source.start()
         generation = 0

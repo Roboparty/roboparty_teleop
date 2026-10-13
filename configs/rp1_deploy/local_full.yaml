@@ -1,0 +1,11 @@
+# Unified launcher settings. Paths are relative to this file.
+body_config: teleop_ros2_28dof_recording.yaml
+hands:
+  enabled: true
+  mode: controller
+  config: ../../dexhand/configs/teleop.yaml
+capture:
+  enabled: true
+  # null: use loaded interfaces or ../roboparty_capture/install/teleop_interfaces/setup.bash
+  # An explicit path is relative to this YAML. CLI --capture-setup / CAPTURE_SETUP override it.
+  setup: null
