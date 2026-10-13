@@ -51,6 +51,23 @@ ros2 topic pub --once /teleop/hand_mode std_msgs/msg/String '{data: controller}'
 
 ## 消息与行为
 
+另开终端查看全身参考值和左右手命令，不发送控制指令：
+
+```bash
+./scripts/watch_all.sh
+```
+
+显示六轴编码值、接收 Hz、距上次消息的时间和累计消息数。`WAITING` 表示尚未收到，
+`STALE` 表示超过 1 秒没有更新；这是命令值，不是硬件反馈。
+自定义话题用 `--left-topic` / `--right-topic`，显示频率用 `--rate`。
+该终端的 `ROS_DOMAIN_ID` 应与遥操作进程一致，Ctrl+C 退出显示。
+
+`watch_all.sh` 负责加载 ROS 环境并调用 `scripts/watch_topics.py` 执行订阅和显示。
+全身订阅 `/tracking/current_reference`（可用 `--body-topic` 修改），
+按根位置（米）、根姿态（wxyz）、左右腿、腰和左右臂（弧度）显示全身目标值，
+支持 24/28 自由度，并显示全身话题的 Hz、更新时间和消息数。没有消息的话题显示
+`WAITING`，不影响其余话题刷新；这些均为命令或参考值，不是实际关节反馈。
+
 | 方向 | 话题 | 内容 |
 | --- | --- | --- |
 | 输入 | `/pico/controller/<side>/joy` | Joy：axes[0] trigger，axes[1] grip |
