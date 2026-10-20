@@ -1,0 +1,6 @@
+include uv.lock .python-version .gitignore
+recursive-include configs *.yaml
+recursive-include assets *.urdf *.STL *.csv *.md
+recursive-include scripts *.py
+recursive-include tests *.py
+recursive-include docs *.md

@@ -1,0 +1,7 @@
+# All paths are relative to the YAML file that contains them.
+robot: ../robots/rp1.yaml
+hands: ../hands/rphand.yaml
+visualization:
+  host: 127.0.0.1
+  port: 8080
+  render_hz: 30

@@ -1,0 +1,11 @@
+urdf:
+  left: ../../assets/hands/rphand/left/urdf/rphand_left.urdf
+  right: ../../assets/hands/rphand/right/urdf/rphand_right.urdf
+joint_names: [finger11, finger12, finger21, finger31, finger41, finger51]
+# Same nominal linear counts mapping as the frozen RPHandRetargeter.
+# This is a display model, not a calibrated hardware conversion.
+counts_range: [0, 10000]
+presets:
+  open: [0, 0, 0, 0, 0, 0]
+  grasp: [3500, 7500, 8500, 8500, 8500, 8500]
+  pinch: [5000, 5500, 5500, 0, 0, 0]

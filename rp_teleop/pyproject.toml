@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rp-teleop"
+version = "0.1.0"
+description = "RoboParty full-body and dexterous-hand teleoperation runtime"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "PyYAML>=6.0",
+  "viser>=1.1.0",
+  "yourdfpy>=0.0.60",
+]
+
+[project.scripts]
+rp-teleop = "rp_teleop.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["rp_teleop*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
