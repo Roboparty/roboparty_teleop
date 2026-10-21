@@ -91,6 +91,10 @@ class RuntimePolicy:
             self.stopping, self.enabled = True, False
         elif event.action == "E":
             self.enabled = not self.enabled
+        elif event.action == "OUTPUT_ON":
+            self.enabled = True
+        elif event.action == "OUTPUT_OFF":
+            self.enabled = False
         elif event.action == "X":
             if self.mode != "stand":
                 current = self.selectors["body"].output

@@ -1,6 +1,6 @@
 """Validated stage-two settings. Preview configuration stays device-independent."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import math
 
@@ -72,6 +72,11 @@ class LiveConfig:
     control_debug: bool
     stand_preserve_xy_yaw: bool
     follow_align_xy_yaw: bool
+    dj06: dict = field(default_factory=lambda: {
+        "enabled": False,
+        "address": "",
+        "mapping": {"UP": "A", "DOWN": "X", "RIGHT": "OUTPUT_ON", "LEFT": "OUTPUT_OFF"},
+    })
 
     @classmethod
     def load(cls, path):
@@ -118,6 +123,24 @@ class LiveConfig:
         if any(k not in ("left_primary", "right_primary", "left_secondary", "right_secondary", "left_axis_click", "right_axis_click")
                or v not in ("A", "X", "E", "STOP") for k, v in buttons.items()):
             raise ValueError("Invalid PICO button mapping")
+        dj06_doc = doc.get("dj06", {})
+        if not isinstance(dj06_doc, dict):
+            raise ValueError("dj06 must be a mapping")
+        dj06 = {
+            "enabled": dj06_doc.get("enabled", False),
+            "address": dj06_doc.get("address", ""),
+            "mapping": dj06_doc.get("mapping", {
+                "UP": "A", "DOWN": "X", "RIGHT": "OUTPUT_ON", "LEFT": "OUTPUT_OFF",
+            }),
+        }
+        if not isinstance(dj06["enabled"], bool) or not isinstance(dj06["address"], str):
+            raise ValueError("dj06.enabled and dj06.address are invalid")
+        allowed_directions = {"UP", "DOWN", "LEFT", "RIGHT"}
+        allowed_actions = {"A", "X", "E", "OUTPUT_ON", "OUTPUT_OFF", "STOP"}
+        if (not isinstance(dj06["mapping"], dict)
+                or set(dj06["mapping"]) - allowed_directions
+                or any(action not in allowed_actions for action in dj06["mapping"].values())):
+            raise ValueError("Invalid dj06 mapping")
         ros = doc.get("ros", {})
         if not isinstance(ros.get("enabled", False), bool):
             raise ValueError("ros.enabled must be boolean")
@@ -160,4 +183,4 @@ class LiveConfig:
                    gmr, controller, hand_mode, dexpilot_path, buttons, ros.get("enabled", False), topics,
                    output_hz, control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
                    shutdown_timeout, terminate_timeout, debug,
-                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"])
+                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], dj06)

@@ -83,5 +83,5 @@ class ControlEvent:
     created_ns: int
 
     def __post_init__(self):
-        if self.action not in ("A", "X", "E", "STOP") or min(self.sequence, self.created_ns) < 0:
+        if self.action not in ("A", "X", "E", "OUTPUT_ON", "OUTPUT_OFF", "STOP") or min(self.sequence, self.created_ns) < 0:
             raise ValueError("Invalid control event")

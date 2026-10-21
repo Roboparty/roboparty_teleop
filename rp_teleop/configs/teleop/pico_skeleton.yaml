@@ -14,6 +14,10 @@ source:
   buttons:
     right_primary: A
     left_primary: X
+dj06:
+  enabled: true
+  address: "68:89:75:D6:69:CA"
+  mapping: {UP: A, DOWN: X, RIGHT: OUTPUT_ON, LEFT: OUTPUT_OFF}
 runtime:
   stand_preserve_xy_yaw: true
   follow_align_xy_yaw: true

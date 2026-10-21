@@ -8,6 +8,7 @@ import time
 
 from ..contracts.frames import CHANNELS
 from ..control.keyboard import keyboard_worker
+from ..control.dj06 import dj06_worker
 from ..outputs.ros2 import RosOutput
 from ..processors.controller import controller_target
 from ..processors.human import HumanPreprocessor
@@ -42,6 +43,9 @@ class LiveRuntime:
         if keyboard:
             self.threads.append(threading.Thread(target=keyboard_worker, name="rp-keyboard", daemon=True,
                                                  args=(self.keys, self.stop)))
+        if config.dj06["enabled"]:
+            self.threads.append(threading.Thread(target=dj06_worker, name="rp-dj06", daemon=True,
+                                                 args=(config.dj06, self.keys, self.stop)))
         self.output = Latest()
         self.ros = RosOutput(config, self.output, self.stop) if config.ros_enabled else None
         self.policy = RuntimePolicy(config.preview.stand,
