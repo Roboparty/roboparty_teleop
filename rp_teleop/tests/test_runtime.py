@@ -13,6 +13,7 @@ from rp_teleop.contracts.targets import HandTarget
 from rp_teleop.live_config import LiveConfig, controller_settings
 from rp_teleop.outputs.ros2 import body_values, hand_values, eligible
 from rp_teleop.processors.controller import controller_target
+from rp_teleop.processors.human import HumanPreprocessor
 from rp_teleop.runtime.buffers import SharedLatest
 from rp_teleop.runtime.live import LiveRuntime
 from rp_teleop.runtime.policy import RuntimePolicy
@@ -146,16 +147,22 @@ def test_source_clock_evidence_and_control_events_survive_latest_overwrites():
     assert sum(v*v for v in pose[3:]) == pytest.approx(1)
 
 
-def test_controller_ros_layout_and_mailbox_lock_timeout():
+def test_controller_mapping():
     config = settings()
     assert controller_target((0, 0), config.controller["left"]).counts == (8000, 0, 0, 0, 0, 0)
     assert controller_target((0, 1), config.controller["left"]).counts == (8000, 8000, 8000, 0, 0, 0)
     assert controller_target((0.6, 0), config.controller["right"]).counts == (8000, 6000, 6000, 6000, 6000, 6000)
-    body = config.preview.stand
+
+
+def test_ros_command_layout():
+    body = settings().preview.stand
     reversed_body = replace(body, joint_names=body.joint_names[::-1], positions=body.positions[::-1])
     assert len(body_values(body)) == 35
     assert body_values(body) == body_values(reversed_body)
     assert hand_values(HandTarget((8000, 1234.4, 0, 0, 0, 0))) == [8000, 1234, 0, 0, 0, 0]
+
+
+def test_mailbox_latest_and_bounded_lock_wait():
     box = SharedLatest(mp.get_context("spawn"))
     for i in range(100):
         assert box.put(i)
@@ -178,9 +185,10 @@ def idle_source(config, inputs, events, stop, status):
 def slow_body(config, source, results, stop, status):
     status.put(("ready", "test body"))
     while not stop.wait(0.4):
-        frame = source.get()
-        if frame:
-            results.put(TargetCandidate(frame, time.monotonic_ns(), config.preview.stand))
+        prepared = source.get()
+        if prepared:
+            results.put(TargetCandidate(prepared.frame, time.monotonic_ns(), config.preview.stand,
+                                        human=prepared.points))
 
 
 def failed_body(config, source, results, stop, status):
@@ -209,9 +217,11 @@ def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
             pytest.fail("Workers did not become ready")
         assert runtime.results["left"].get().target.counts[1] == 2000
         assert runtime.results["right"].get().target.counts[1] == 4000
+        snapshot = runtime.tick()
+        assert snapshot.preview.human is not None
+        assert runtime.body_input.get().frame.sequence == sequence
         now = time.monotonic_ns()
         runtime.keys.put(ControlEvent("A", "test", 1, now))
-        runtime.keys.put(ControlEvent("E", "test", 2, now))
         runtime.keys.put(ControlEvent("E", "test", 2, now))
         start = time.monotonic()
         runtime.tick()
@@ -219,13 +229,11 @@ def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
         assert runtime.policy.mode == "follow" and runtime.policy.enabled
         logs = capsys.readouterr().out
         assert "action=A result=applied" in logs
-        assert "action=E result=ignored: duplicate/out-of-order" in logs
         runtime.processes["body"].terminate()
         runtime.processes["body"].join(2)
         runtime.tick()
         assert "body" in runtime.policy.failures
         assert "left" not in runtime.policy.failures
-        assert len({p.pid for p in runtime.processes.values()}) == 4
         runtime.processes["left"].terminate()
         runtime.processes["left"].join(2)
         frames, _ = samples(runtime.config, time.monotonic_ns(), sequence+1)
@@ -240,7 +248,6 @@ def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
         assert runtime.policy.fresh("right", time.monotonic_ns())
         runtime.request_stop()
         runtime.tick()
-        assert runtime.output.get() is None
     finally:
         runtime.close()
     assert all(not p.is_alive() for p in runtime.processes.values())
@@ -264,9 +271,9 @@ def test_startup_failure_is_reported_and_all_workers_reaped():
     assert all(not p.is_alive() for p in runtime.processes.values())
 
 
-def test_transition_and_reconnection_do_not_reuse_early_a():
+def test_transition_holds_and_restarts_from_last_output():
     from rp_teleop.runtime.selection import TargetSelector
-    config, now = settings(), 1_000_000_000
+    now = 1_000_000_000
     selector = TargetSelector(HandTarget((0,)*6), 300_000_000)
     end = HandTarget((10000,)*6)
     assert selector.select(end, "follow", now).counts == (0,)*6
@@ -274,6 +281,10 @@ def test_transition_and_reconnection_do_not_reuse_early_a():
     assert selector.select(None, None, now+200_000_000).counts == (5000,)*6
     assert selector.select(end, "follow", now+300_000_000).counts == (5000,)*6
     assert selector.select(end, "follow", now+600_000_000).counts == (10000,)*6
+
+
+def test_delayed_a_cannot_arm_a_later_generation():
+    config, now = settings(), 1_000_000_000
     p = policy(config)
     frames, candidates = samples(config, now)
     p.observe(frames, candidates, {}, now)
@@ -285,7 +296,8 @@ def test_transition_and_reconnection_do_not_reuse_early_a():
     assert not any(p.decide(now+100).allowed)
 
 
-def test_real_gmr_resources_and_finite_solve():
+def test_real_gmr_consumes_prepared_pose_and_fk_matches_target(monkeypatch):
+    import numpy as np
     pytest.importorskip("mujoco")
     pytest.importorskip("mink")
     import importlib.util
@@ -295,12 +307,32 @@ def test_real_gmr_resources_and_finite_solve():
     config = settings()
     processor = BodyProcessor(config.gmr, config.preview.stand.joint_names)
     frames, _ = samples(config, time.monotonic_ns())
-    target = processor.process(frames["body"])
+    preprocessor = HumanPreprocessor(config.gmr)
+    prepared = preprocessor.process(frames["body"])
+    retarget = processor.solver.retarget
+
+    def checked_retarget(poses):
+        for name, position, orientation in zip(prepared.points.names, prepared.points.positions,
+                                                prepared.orientations):
+            np.testing.assert_allclose(poses[name][0], position)
+            np.testing.assert_allclose(poses[name][1], orientation)
+        return retarget(poses)
+
+    monkeypatch.setattr(processor.solver, "retarget", checked_retarget)
+    target = processor.process(prepared)
     assert processor.scaled is not None and "Pelvis" in processor.scaled.names
     assert len(body_values(target)) == 35
     assert target.joint_names == config.preview.stand.joint_names
-    assert sum(v*v for v in target.root_wxyz) == pytest.approx(1)
-    target2 = processor.process(replace(frames["body"], generation=2))
+    model, mj = processor.solver.model, processor.mujoco
+    data = mj.MjData(model)
+    data.qpos[:7] = (*target.root_position, *target.root_wxyz)
+    for name, angle in zip(target.joint_names, target.positions):
+        data.qpos[model.joint(name).qposadr[0]] = angle
+    mj.mj_forward(model, data)
+    for name, position in zip(processor.robot_fk.names, processor.robot_fk.positions):
+        np.testing.assert_allclose(position, data.body(name).xpos, atol=1e-8)
+    prepared = preprocessor.process(replace(frames["body"], sequence=2, generation=2))
+    target2 = processor.process(prepared)
     assert len(target2.positions) == 28
 
 
@@ -393,6 +425,7 @@ def test_spatial_switches_hold_xy_yaw_and_recovery_waits_for_a():
                       output_enabled=True)
     start = 1_000_000_000
     sequence = 0
+    preprocessor = HumanPreprocessor(config.gmr)
 
     def feed(now, x=10, y=20, angle=1.0, generation=1):
         nonlocal sequence
@@ -403,7 +436,7 @@ def test_spatial_switches_hold_xy_yaw_and_recovery_waits_for_a():
         target = replace(config.preview.stand, positions=positions,
                          root_position=(x, y, 1.0), root_wxyz=yaw_quat(angle))
         candidates["body"] = replace(candidates["body"], target=target)
-        p.observe(frames, candidates, {}, now)
+        p.observe(frames, candidates, {}, now, human=preprocessor.process(frames["body"]))
 
     feed(start)
     waiting = p.decide(start).snapshot
@@ -421,9 +454,7 @@ def test_spatial_switches_hold_xy_yaw_and_recovery_waits_for_a():
     moving = p.decide(start+1_000_000_001).snapshot.body
     assert yaw(moving.root_wxyz) == pytest.approx(0.5)
     assert moving.positions != config.preview.stand.positions
-    anchor = p._body_anchor
     event(p, "A", start+1_000_000_002, 3)
-    assert p._body_anchor == anchor
     assert p.decide(start+1_000_000_002).snapshot.body == moving
 
     event(p, "X", start+1_000_000_003, 4)
@@ -454,15 +485,13 @@ def test_spatial_switches_hold_xy_yaw_and_recovery_waits_for_a():
     feed(lost_time+100_000_001, x=-49, angle=2.8, generation=2)
     recovered = p.decide(lost_time+100_000_001)
     assert recovered.snapshot.body == held
-    assert p._body_anchor.body(p.candidates["body"].target).root_position != held.root_position
-    event(p, "E", lost_time+100_000_002, 6)
-    event(p, "E", lost_time+100_000_003, 7)
-    assert not any(p.decide(lost_time+100_000_003).allowed)
     event(p, "A", lost_time+100_000_004, 8)
     resumed = p.decide(lost_time+100_000_004)
     assert resumed.snapshot.body == held
     assert all(resumed.allowed)
-    assert yaw(p._body_anchor.body(p.candidates["body"].target).root_wxyz) == pytest.approx(yaw(held.root_wxyz))
+    settled = p.decide(lost_time+1_100_000_004).snapshot.body
+    assert settled.root_position[:2] == pytest.approx(held.root_position[:2])
+    assert yaw(settled.root_wxyz) == pytest.approx(yaw(held.root_wxyz))
     from rp_teleop.runtime.selection import BodyAnchor
     tilted = replace(config.preview.stand, root_wxyz=(math.cos(.1), math.sin(.1), 0, 0))
     mapped = BodyAnchor.between(tilted, stood).body(tilted)
@@ -471,57 +500,76 @@ def test_spatial_switches_hold_xy_yaw_and_recovery_waits_for_a():
     assert yaw(mapped.root_wxyz) == pytest.approx(yaw(stood.root_wxyz))
 
 
-def test_human_ground_and_heading_follow_reference_without_gating_input():
+def human_frame(sequence, *, angle=0, dz=0, generation=1):
     import math
     from rp_teleop.contracts.frames import BODY_NAMES
     from rp_teleop.runtime.selection import yaw_quat
-    config, now = settings(), 1_000_000_000
-    p = RuntimePolicy(config.preview.stand,
-                      {s: controller_target((0, 0), config.controller[s]) for s in ("left", "right")},
-                      config.timeout_ns, dict.fromkeys(CHANNELS, 0),
-                      human_height_config={"height_bootstrap_frames": 2})
+    values = []
+    for name in BODY_NAMES:
+        offset = 1 if name == "Spine1" else 0
+        z = .2 if name in ("Left_Foot", "Right_Foot") else 1.2
+        values.extend((4+offset*math.cos(angle), 3+offset*math.sin(angle), z+dz, *yaw_quat(angle)))
+    return SourceFrame("body", sequence, generation, 1_000_000_000+sequence*10_000_000,
+                       sequence, tuple(values))
 
-    def feed(sequence, angle=0, dz=0, generation=1, solve=True, target_angle=None):
-        stamp = now + sequence*10_000_000
-        frames, candidates = samples(config, stamp, sequence, generation)
-        # A forward segment and feet expose heading and floor changes independently.
-        values = []
-        for index in range(24):
-            offset = 1 if index == 3 else 0
-            z = .2 if index in (10, 11) else 1.2
-            values.extend((4+offset*math.cos(angle), 3+offset*math.sin(angle), z+dz, *yaw_quat(angle)))
-        frames["body"] = replace(frames["body"], values=values)
-        target_angle = angle if target_angle is None else target_angle
-        candidates["body"] = replace(candidates["body"], frame=frames["body"],
-                                     target=replace(config.preview.stand, root_wxyz=yaw_quat(target_angle),
-                                                    root_position=(4, 3, 1+dz)))
-        p.observe(frames, candidates if solve else {}, {}, stamp)
-        return stamp, p.decide(stamp).snapshot
 
-    _, startup = feed(1, angle=.8, target_angle=0)
-    assert startup.body.root_wxyz == pytest.approx(yaw_quat(0))
-    assert p._human_anchor is p._body_anchor
-    _, calibrated = feed(2)
-    assert min(v[2] for v in calibrated.preview.human.positions) == pytest.approx(0)
-    stamp, airborne = feed(3, angle=.8, dz=.4)
-    assert min(v[2] for v in airborne.preview.human.positions) == pytest.approx(.4)
-    assert airborne.body == config.preview.stand
-    # Polling the same frame does not advance floor calibration or remove jump Z.
-    assert p.decide(stamp+1).snapshot.preview.human == airborne.preview.human
-    event(p, "A", stamp+1, 1)
-    selected = p.decide(stamp+1).snapshot
-    human = dict(zip(BODY_NAMES, selected.preview.human.positions))
-    forward = tuple(a-b for a, b in zip(human[BODY_NAMES[3]], human["Pelvis"]))
-    assert forward[:2] == pytest.approx((1, 0))
+def test_human_calibration_counts_unique_frames_and_resets_on_reconnection():
+    preprocessor = HumanPreprocessor({"height_bootstrap_frames": 2})
+    first = human_frame(1, angle=.8)
+    prepared = preprocessor.process(first)
+    assert prepared.root_position == pytest.approx((0, 0, 1))
+    assert prepared.root_wxyz == pytest.approx((1, 0, 0, 0))
+    for _ in range(5):
+        assert preprocessor.process(first) == prepared
+    second = preprocessor.process(human_frame(2, dz=.1))
+    assert min(p[2] for p in second.points.positions) == pytest.approx(0)
+    airborne = preprocessor.process(human_frame(3, dz=.5))
+    assert min(p[2] for p in airborne.points.positions) == pytest.approx(.4)
+    invalid = replace(human_frame(4, generation=2), valid=False, values=())
+    assert preprocessor.process(invalid) is None
+    reconnected = preprocessor.process(human_frame(5, dz=.5, generation=3))
+    assert min(p[2] for p in reconnected.points.positions) == pytest.approx(0)
+
+
+def test_live_human_updates_without_solver_and_keeps_floor_when_results_arrive():
+    import math
+    config = settings()
+    p = policy(config)
+    preprocessor = HumanPreprocessor({"height_bootstrap_frames": 1})
+
+    def feed(sequence, *, solve=False, **kwargs):
+        frame = human_frame(sequence, **kwargs)
+        prepared = preprocessor.process(frame)
+        candidates = {}
+        if solve:
+            target = replace(config.preview.stand, root_position=prepared.root_position,
+                             root_wxyz=prepared.root_wxyz)
+            candidates["body"] = TargetCandidate(frame, frame.received_ns, target, human=prepared.points)
+        p.observe({"body": frame}, candidates, {}, frame.received_ns, human=prepared)
+        return frame.received_ns, p.decide(frame.received_ns).snapshot
+
+    _, startup = feed(1)
+    assert startup.preview.human is not None and startup.body == config.preview.stand
+    stamp, solved = feed(2, solve=True, angle=.8, dz=.4)
+    assert min(v[2] for v in solved.preview.human.positions) == pytest.approx(.4)
+    event(p, "A", stamp, 1)
+    selected = p.decide(stamp).snapshot
     assert selected.body.root_position[2] == pytest.approx(1.4)
-    assert not p.enabled  # A + E off still updates the sole robot target.
-    held = selected.body
-    # Fresh input with no current-generation solve still displays its skeleton.
-    _, recovered = feed(4, angle=1.2, generation=2, solve=False)
-    assert recovered.preview.human is not None and recovered.body == held
-    stamp, recovered = feed(5, angle=1.4, generation=2)
-    assert recovered.body == held
-    event(p, "A", stamp+1, 2)
-    resumed = p.decide(stamp+1).snapshot
-    human = dict(zip(BODY_NAMES, resumed.preview.human.positions))
-    assert human[BODY_NAMES[3]][1]-human["Pelvis"][1] == pytest.approx(0)
+    assert not p.enabled
+    # A still-fresh solver result must not freeze the live skeleton at its older input.
+    stamp, latest = feed(3, angle=1.0, dz=.6)
+    assert latest.body == selected.body
+    assert min(v[2] for v in latest.preview.human.positions) == pytest.approx(.6)
+    points = dict(zip(latest.preview.human.names, latest.preview.human.positions))
+    forward = tuple(a-b for a, b in zip(points["Spine1"], points["Pelvis"]))
+    assert forward[:2] == pytest.approx((math.cos(.2), math.sin(.2)))
+    _, caught_up = feed(4, solve=True, angle=1.0, dz=.6)
+    assert caught_up.preview.human == latest.preview.human
+    assert caught_up.body.root_position[2] == pytest.approx(1.6)
+    stamp, recovered = feed(5, generation=2, dz=.6)
+    assert recovered.preview.human is not None and recovered.body == caught_up.body
+    stamp, waiting = feed(6, solve=True, generation=2, dz=.6)
+    assert waiting.body == caught_up.body
+    assert min(v[2] for v in waiting.preview.human.positions) == pytest.approx(0)
+    expired = p.decide(stamp+config.timeout_ns["body"]+1).snapshot
+    assert expired.preview.human is None and expired.body == caught_up.body

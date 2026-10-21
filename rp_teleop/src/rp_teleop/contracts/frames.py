@@ -32,6 +32,24 @@ class SourceFrame:
 
 
 @dataclass(frozen=True)
+class PreparedBody:
+    """One conditioned human frame shared by live diagnostics and retargeting."""
+
+    frame: SourceFrame
+    points: BodyPoints
+    orientations: tuple[tuple[float, ...], ...]
+    root_name: str = "Pelvis"
+
+    @property
+    def root_position(self):
+        return self.points.positions[self.points.names.index(self.root_name)]
+
+    @property
+    def root_wxyz(self):
+        return self.orientations[self.points.names.index(self.root_name)]
+
+
+@dataclass(frozen=True)
 class TargetCandidate:
     frame: SourceFrame
     completed_ns: int

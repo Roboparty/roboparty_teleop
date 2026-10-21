@@ -10,6 +10,7 @@ from ..contracts.frames import CHANNELS
 from ..control.keyboard import keyboard_worker
 from ..outputs.ros2 import RosOutput
 from ..processors.controller import controller_target
+from ..processors.human import HumanPreprocessor
 from ..sources.pico import source_worker
 from .buffers import Latest, SharedLatest, StopSignal
 from .policy import RuntimePolicy
@@ -23,12 +24,15 @@ class LiveRuntime:
         self.stop = StopSignal(context)
         self.inputs = {c: SharedLatest(context) for c in CHANNELS}
         self.results = {c: SharedLatest(context) for c in CHANNELS}
+        self.body_input = SharedLatest(context)
+        self.human_preprocessor = HumanPreprocessor(config.gmr)
+        self._human = None
         self.events = context.Queue(maxsize=config.event_capacity)
         self.keys = queue.Queue(maxsize=config.event_capacity)
         self.status = {name: SharedLatest(context) for name in ("source", *CHANNELS)}
         self.processes = {
             "source": context.Process(target=source_entry, name="rp-pico", args=(config, self.inputs, self.events, self.stop, self.status["source"])),
-            "body": context.Process(target=body_entry, name="rp-gmr", args=(config, self.inputs["body"], self.results["body"], self.stop, self.status["body"])),
+            "body": context.Process(target=body_entry, name="rp-gmr", args=(config, self.body_input, self.results["body"], self.stop, self.status["body"])),
         }
         for side in ("left", "right"):
             self.processes[side] = context.Process(
@@ -45,8 +49,7 @@ class LiveRuntime:
                                     config.timeout_ns, config.transition_ns, output_enabled=config.ros_enabled,
                                     lease_ns=config.lease_ns,
                                     stand_preserve_xy_yaw=config.stand_preserve_xy_yaw,
-                                    follow_align_xy_yaw=config.follow_align_xy_yaw,
-                                    human_height_config=config.gmr)
+                                    follow_align_xy_yaw=config.follow_align_xy_yaw)
         self.ready = set()
         self.errors = {}
         self.started_ns = 0
@@ -108,10 +111,21 @@ class LiveRuntime:
         failures.update({c: self.errors[c] for c in CHANNELS if c in self.errors})
         inputs = {c: self.inputs[c].get() for c in CHANNELS}
         candidates = {c: self.results[c].get() for c in CHANNELS}
+        frame = inputs["body"]
+        if frame is not None:
+            try:
+                self._human = (self.human_preprocessor.process(frame)
+                               if time.monotonic_ns()-frame.received_ns <= self.config.timeout_ns["body"]
+                               else None)
+            except (ValueError, TypeError) as exc:
+                self._human = None
+                inputs["body"] = replace(frame, valid=False, values=(), reason=f"Human preprocessing: {exc}")
+        if self._human is not None:
+            self.body_input.put(self._human)
         # Sample time after copying mailboxes: a concurrently arriving frame
         # must not appear to come from the future and latch a false outage.
         now = time.monotonic_ns()
-        self.policy.observe(inputs, candidates, failures, now)
+        self.policy.observe(inputs, candidates, failures, now, human=self._human)
         pending = []
         for events in (self.events, self.keys):
             for _ in range(self.config.event_capacity):

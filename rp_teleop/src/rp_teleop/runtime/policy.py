@@ -2,9 +2,8 @@
 
 from dataclasses import dataclass
 
-from ..contracts.frames import BODY_NAMES, CHANNELS
-from ..contracts.targets import BodyPoints, BodyTarget, PreviewLayers, TargetSnapshot
-from ..processors.body_alignment import LiveBodyAligner
+from ..contracts.frames import CHANNELS
+from ..contracts.targets import PreviewLayers, TargetSnapshot
 from .selection import BodyAnchor, TargetSelector, stand_at
 
 
@@ -18,8 +17,7 @@ class Decision:
 
 class RuntimePolicy:
     def __init__(self, stand, hand_open, timeouts_ns, transitions_ns, *, output_enabled=False,
-                 lease_ns=100_000_000, stand_preserve_xy_yaw=True, follow_align_xy_yaw=True,
-                 human_height_config=None):
+                 lease_ns=100_000_000, stand_preserve_xy_yaw=True, follow_align_xy_yaw=True):
         self.mode = "stand"
         self.enabled = False
         self.stopping = False
@@ -43,13 +41,11 @@ class RuntimePolicy:
         self._body_anchor_generation = None
         self._human_anchor = None
         self._human_generation = None
-        self._human_height_config = human_height_config or {}
-        self._human_height = None
-        self._human_frame_key = None
-        self._human_points = None
+        self.human = None
         self._follow_epoch = dict.fromkeys(CHANNELS, 0)
 
-    def observe(self, inputs, candidates, failures, now_ns):
+    def observe(self, inputs, candidates, failures, now_ns, *, human=None):
+        self.human = human
         self.failures = dict(failures)
         for channel in CHANNELS:
             frame = inputs.get(channel)
@@ -112,8 +108,8 @@ class RuntimePolicy:
                         if channel == "body":
                             self._anchor_body(self.candidates[channel])
                             if self.follow_align_xy_yaw:
-                                # Use the same source instant as the accepted GMR target.
-                                self._anchor_human(self.candidates[channel].frame, self._body_anchor)
+                                self._human_anchor = self._body_anchor
+                                self._human_generation = self.candidates[channel].frame.generation
                     self.rearm[channel] = False
         return "applied"
 
@@ -121,51 +117,27 @@ class RuntimePolicy:
         self._body_anchor = BodyAnchor.between(candidate.target, self.selectors["body"].output)
         self._body_anchor_generation = candidate.frame.generation
 
-    def _anchor_human(self, frame, anchor=None):
-        pelvis = BodyTarget(("pelvis",), (0,), frame.values[:3], frame.values[3:7])
-        # Prefer the exact GMR-to-selected-target anchor when a body candidate
-        # exists. The raw pelvis quaternion and GMR root can have different
-        # neutral-frame conventions during startup.
-        self._human_anchor = anchor or BodyAnchor.between(pelvis, self.selectors["body"].output)
-        self._human_generation = frame.generation
-
     def _preview_and_candidates(self, now_ns):
         human = scaled = robot_fk = body = None
         frame = self.inputs.get("body")
         body_candidate = self.candidates.get("body") if self.fresh("body", now_ns) else None
-        frame_fresh = bool(frame and frame.valid and
-                           0 <= now_ns-frame.received_ns <= self.timeouts["body"])
+        prepared = self.human
+        frame_fresh = bool(frame and frame.valid and prepared
+                           and prepared.frame.generation == frame.generation
+                           and 0 <= now_ns-frame.received_ns <= self.timeouts["body"]
+                           and 0 <= now_ns-prepared.frame.received_ns <= self.timeouts["body"])
         if body_candidate is not None and self._body_anchor_generation != body_candidate.frame.generation:
             self._anchor_body(body_candidate)
         candidate = body_candidate
-        if candidate is not None and frame_fresh and self._human_generation != frame.generation:
-            self._anchor_human(frame, self._body_anchor)
-        if candidate is not None and candidate.human is not None:
-            # This is the exact aligned input used by GMR for this candidate.
-            human = self._body_anchor.points(candidate.human)
-        elif frame_fresh:
-            # Fallback keeps the diagnostic skeleton available while GMR is
-            # starting, stale, or reporting a frame-level failure.
-            if self._human_generation != frame.generation:
-                self._anchor_human(frame, None)
-            key = (frame.generation, frame.sequence)
-            if self._human_frame_key != key:
-                if self._human_frame_key is None or self._human_frame_key[0] != frame.generation:
-                    cfg = self._human_height_config
-                    self._human_height = LiveBodyAligner(
-                        align_pelvis_xy_yaw=False,
-                        height_strategy=cfg.get("height_strategy", "bootstrap"),
-                        bootstrap_frames=cfg.get("height_bootstrap_frames", 30),
-                        min_link_height_m=cfg.get("min_link_height_m", 0))
-                poses = {n: (frame.values[i:i+3], frame.values[i+3:i+7])
-                         for n, i in zip(BODY_NAMES, range(0, 168, 7))}
-                aligned = self._human_height.process(poses)
-                self._human_points = BodyPoints(BODY_NAMES, tuple(aligned.poses[n][0] for n in BODY_NAMES))
-                self._human_frame_key = key
-            human = self._human_anchor.points(self._human_points)
-        if candidate is not None:
-            if self._human_generation == candidate.frame.generation:
+        if frame_fresh:
+            if candidate is not None:
                 self._human_anchor = self._body_anchor
+            elif self._human_generation != frame.generation:
+                self._human_anchor = BodyAnchor.between(prepared, self.selectors["body"].output)
+            self._human_generation = frame.generation
+            # Live human input does not wait for a solver result or permission to follow.
+            human = self._human_anchor.points(prepared.points)
+        if candidate is not None:
             body, scaled = candidate.target, candidate.scaled
             if self.follow_align_xy_yaw:
                 body, scaled = self._body_anchor.body(body), self._body_anchor.points(scaled)

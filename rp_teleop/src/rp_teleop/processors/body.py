@@ -7,9 +7,7 @@ from types import ModuleType
 
 import numpy as np
 
-from ..contracts.frames import BODY_NAMES
 from ..contracts.targets import BodyPoints, BodyTarget
-from .body_alignment import LiveBodyAligner
 
 
 def load_solver():
@@ -57,12 +55,9 @@ class BodyProcessor:
             raise ValueError("GMR and display joint layouts differ")
         self.names = joint_names
         self.indices = tuple(int(model.jnt_qposadr[names.index(n)+1]) for n in joint_names)
-        self.config = config
         self.generation = None
-        self.aligner = None
         self.scaled = None
         self.robot_fk = None
-        self.human = None
         self._fk_data = mujoco.MjData(model)
         fk_bodies = tuple(
             (body_id, mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id))
@@ -85,27 +80,18 @@ class BodyProcessor:
             tuple(tuple(float(value) for value in row) for row in positions),
         )
 
-    def process(self, frame):
+    def process(self, prepared):
+        frame = prepared.frame
         self.scaled = None
         self.robot_fk = None
-        self.human = None
         if frame.generation != self.generation:
-            self.aligner = LiveBodyAligner(
-                align_pelvis_xy_yaw=self.config.get("align_pelvis_xy_yaw", True),
-                min_link_height_m=self.config.get("min_link_height_m", 0),
-                height_strategy=self.config.get("height_strategy", "bootstrap"),
-                bootstrap_frames=int(self.config.get("height_bootstrap_frames", 30)),
-            )
             self.solver.configuration.update(self.solver.model.qpos0.copy())
             self.generation = frame.generation
-        poses = np.asarray(frame.values).reshape(24, 7)
-        human = {n: [p[:3].copy(), p[3:].copy()] for n, p in zip(BODY_NAMES, poses)}
-        aligned = self.aligner.process(human)
-        self.human = BodyPoints(
-            BODY_NAMES,
-            tuple(tuple(float(value) for value in aligned.poses[name][0]) for name in BODY_NAMES),
-        )
-        qpos = np.asarray(self.solver.retarget(aligned.poses)).reshape(-1)
+        # Give the solver private arrays: it may mutate its input poses.
+        poses = {name: [np.array(position), np.array(orientation)]
+                 for name, position, orientation in zip(
+                     prepared.points.names, prepared.points.positions, prepared.orientations)}
+        qpos = np.asarray(self.solver.retarget(poses)).reshape(-1)
         if qpos.shape != (35,) or not np.isfinite(qpos).all():
             raise ValueError("Invalid GMR qpos")
         scaled = self.solver.scaled_human_data

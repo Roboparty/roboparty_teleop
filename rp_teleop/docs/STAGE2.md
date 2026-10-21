@@ -125,7 +125,7 @@ PICO 按键或 SIGTERM 退出。默认只显示一个最终机器人、人体骨
 Live layers 可切换人体/缩放点/FK 点、Coordinates 和 Spacing (m)；Body/Left hand/Right hand
 仍控制唯一机器人显示。诊断输入过期即隐藏，机器人保持，不用旧骨架冒充实时输入。
 
-当前关键验证：17 项 pytest（含显示坐标隔离、人体朝向/固定地面与恢复测试），覆盖独立 getter 的 A/X、E 防重、
+当前关键验证：21 项 pytest（含统一人体预处理、显示坐标隔离、固定地面与恢复测试），覆盖独立 getter 的 A/X、E 防重、
 异常身体数据下的按键、左右独立配置、五进程隔离和日志检查；真实 GMR 模型加载和数值求解、
 隔离 ROS 身体/双手消息接收和租约过期停发；真实 SDK/GMR 无输入启动与 SIGTERM 退出。
 本轮五进程真实 SDK/GMR 启动、终端 A/X/E 接收和处理日志、Esc 退出回收已通过，
@@ -212,11 +212,11 @@ robot_fk 不进入 35 项命令；它由身体进程使用同一次 GMR qpos 和
 
 第二阶段采用五个应用进程，不含 Python resource tracker 和 SDK、Viser、DDS 内部线程：
 
-1. 主进程：主线程运行 RuntimePolicy、目标选择和生命周期调度；另设键盘线程、
+1. 主进程：主线程统一预处理新人体帧，运行 RuntimePolicy、目标选择和生命周期调度；另设键盘线程、
    Viser observer 线程。启用 ROS 时有独立输出线程，不让 DDS 发布阻塞主调度。
 2. PICO 采集进程：唯一 SDK owner，采集身体和左右手柄，提取按键边沿。
    SDK 在该进程内创建和关闭；SDK close 卡住时可在停止发布后超时回收进程。
-3. 身体计算进程：唯一 GMR/MuJoCo owner，读取身体最新输入，产出候选目标。
+3. 身体计算进程：唯一 GMR/MuJoCo owner，读取主进程提供的最新 PreparedBody，产出候选目标。
 4. 左手计算进程：读取左手输入，以左侧配置执行 controller 映射，写左手候选邮箱。
 5. 右手计算进程：读取右手输入，以右侧配置执行 controller 映射，写右手候选邮箱。
 
@@ -231,7 +231,7 @@ robot_fk 不进入 35 项命令；它由身体进程使用同一次 GMR qpos 和
 
 | 路径 | 机制 | 语义 |
 | --- | --- | --- |
-| 采集到三路处理器、身体/左右手到主进程 | 每路独立的跨进程 latest mailbox | 有界、完整快照、允许覆盖未消费的中间数据 |
+| 采集到主进程/双手处理器、主进程预处理人体到 GMR、三路候选到主进程 | 每路独立的跨进程 latest mailbox | 有界、完整快照、允许覆盖未消费的中间数据 |
 | 主线程到 Viser | 进程内单槽缓冲 + Lock/Condition | 不可变快照、慢消费者不积压 |
 | PICO 按键到主进程 | 独立 multiprocessing.Queue | 离散事件、有序交付，不使用 latest 覆盖 |
 | 键盘到主线程 | queue.Queue | 归一化后由主线程串行处理 |
@@ -286,11 +286,11 @@ yaw 差和 XY 映射。候选的后续水平位移经该 yaw 旋转后加到目�
 候选，完整四元数左乘该 yaw 旋转，保留 roll/pitch 和后续转身。身体默认 2000 ms、
 双手 300 ms 从最后选定目标过渡。正常跟随中 A 不重建基准；左右手独立恢复不改变身体基准。
 
-跟踪代次改变时，GMR 可重建其输入基准，但该变化只进入新候选。最终目标继续保持，
+跟踪代次改变时，人体预处理重建输入基准，GMR 重置求解状态。最终目标继续保持，
 恢复 A 才把新坐标系对齐到保持目标，避免把输入原点重置传到最终机器人。
 人体诊断图层按代次建立展示用 XY/yaw 基准；有新鲜身体候选时直接复用候选到最终目标的
 BodyAnchor，避免原始 Pelvis 四元数和 GMR 根的中性朝向约定分叉。身体有效 A 重新接入时，
-以被接受候选的 SourceFrame 同步重建人体基准，目标是当时保持的机器人 XY/yaw。此后实时转身保留，
+使用被接受候选的 BodyAnchor 同步对齐人体，目标是当时保持的机器人 XY/yaw。此后实时转身保留，
 不逐帧把人体朝向锁到机器人。人体不受 X/E 或恢复锁存冻结，正常重复 A 不重新对齐。
 缩放点与 GMR 候选使用同一对齐变换。人体和缩放点属于不同处理阶段，尺寸与关节目标
 也可能不同，不应假定它们逐点重合。关闭 follow_align_xy_yaw 时不执行 A 的同步对齐。
@@ -308,8 +308,10 @@ BodyAnchor，避免原始 Pelvis 四元数和 GMR 根的中性朝向约定分叉
 TargetSnapshot.body/left_hand/right_hand 是唯一机器人使用的最终目标；preview: PreviewLayers
 只携带可选 human/scaled/robot_fk 点集，已移除 body/left/right 字段。内部候选仍保留在三路
 TargetCandidate 最新邮箱及 RuntimePolicy 中；取消候选显示不取消候选计算或五进程结构。
-人体显示在 GMR 尚未成功时仍可使用输入 fallback；正常候选中的 aligned human、scaled 和
-robot_fk 来自同次 GMR 处理。robot_fk 使用该 qpos 在身体进程内的 MuJoCo FK 结果，
+主进程的 HumanPreprocessor 将每个新有效人体输入转换成 PreparedBody，供显示与 GMR 共用。
+人体显示始终读取最新预处理帧，GMR 未就绪、迟到或失败时仍可更新；候选保留源帧及该次
+求解使用的 human 点集，实时人体可能领先于候选。GMR 只对私有数组副本求解，不再校准输入。
+scaled 和 robot_fk 来自同次求解。robot_fk 使用该 qpos 在身体进程内的 MuJoCo FK 结果，
 通过原有有界候选邮箱传递，不增加算法进程、内部 ROS topic 或共享求解器。
 ROS 只读取最终目标字段；显示坐标模式、间距和图层开关不能进入发布数据。
 
@@ -327,10 +329,10 @@ GUI 只重新渲染最后快照，不改变 policy、输入、最终目标或发
 旧配置的 visualization.layers.candidate 会明确报错，迁移时删除它。
 
 旧 run_local.sh 默认 height_strategy=bootstrap、height_bootstrap_frames=30、min_link_height_m=0，
-不是全程每帧最低点贴地。当前 GMR 保留这一规则；人体显示使用相同配置的独立高度校准器，
-按主进程实际观察到的新身体帧计数，不重复计算同一帧，不依赖求解器。前 30 帧逐次更新
-最低点偏移，随后保留最后一次偏移，并非均值/中位数。两条流处理频率不同，校准结束
-时刻与偏移可能不同。A/X/E 不重新校准地面；跟踪 generation 改变时分别重建校准器。
+不是全程每帧最低点贴地。当前由 HumanPreprocessor 唯一维护校准状态，按主进程实际
+观察到的新有效身体帧计数，不重复计算同一帧，不依赖求解器。前 30 帧逐次更新最低点偏移，
+随后保留最后一次偏移，并非均值/中位数。显示与 GMR 共用处理后的位姿，求解频率不再影响
+地面校准。A/X/E 不重新校准地面；跟踪 generation 改变时重建校准器。
 
 固定地面后，双脚同时离地的 Z 上升仍会保留；GMR 缩放与 IK 会影响机器人高度，不保证
 人体和机器人升高量一比一，也不代表下游机器人可安全跳跃。启动/重连校准期间应保持

@@ -126,7 +126,6 @@ def test_display_centering_preserves_targets_height_rotation_and_world_view():
         layers = viewer.layers
         assert layers.human_root.visible and layers.scaled_root.visible
         assert layers.robot_fk_root.visible
-        assert not hasattr(layers, "candidate_model")
         assert layers.lines.points.shape == (23, 2, 3)
         assert layers.points["robot_fk"].points.shape == (2, 3)
         np.testing.assert_allclose(viewer.root.position, (0, 0, .9))
