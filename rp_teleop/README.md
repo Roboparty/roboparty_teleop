@@ -1,7 +1,8 @@
 # rp_teleop
 
-RoboParty 全身与灵巧手遥操项目。当前完成第一阶段：28 自由度 RP1 身体与
-rphand 双手的目标可视化、姿态检查和最小运行时。
+RoboParty 全身与灵巧手遥操项目。支持 28 自由度 RP1 身体与
+rphand 双手的目标可视化。第二阶段已实现 PICO 采集、GMR、手柄双手映射、
+A/X/E/Esc 运行策略与可选 ROS 输出；尚待真实 PICO 动作与机器人联调。
 
 本目录是完整项目边界，可以整体搬出旧仓库独立开发，不需要旧项目的 Python 包、
 虚拟环境或资源目录。Python 包名为 `rp_teleop`，安装分发名为 `rp-teleop`。
@@ -34,6 +35,31 @@ uv run --locked python -I -m pytest -q
 
 ## 目录
 
+第二阶段启动：
+
+```bash
+uv sync --locked --extra gmr
+# XRobot 原生绑定需单独安装到当前环境，见 docs/STAGE2.md。
+uv run --locked --extra gmr python -I -m rp_teleop --config configs/teleop/pico.yaml
+```
+
+默认预览地址为 http://127.0.0.1:8082，ROS 输出默认关闭。
+终端 A 跟随、X 复原、E 发布许可、Esc 退出；PICO 右 A/左 X 映射同名操作。
+跟踪恢复后人体骨架先恢复，内部候选继续计算，唯一机器人对应目标保持，重新按 A 后才平滑继续；
+外部发布还需要 E 开启。X 默认原地恢复站姿并保持 XY/yaw；进入 A 时对齐当前目标，
+之后跟随相对移动和转身。正常跟随中再次 A 不打断动作。
+画面仅一个机器人、人体骨架和同 qpos 的 robot FK 点，A + E 关闭即可观察最终重定向目标。
+`Live layers` 默认人体和 FK 点开启、缩放点关闭；`Coordinates` 可切换 centered/world。
+centered 各自消除 XY 位移并排展示，保留高度与转身；`Spacing (m)` 只影响显示间距，
+不改变目标或 ROS。默认启动校准后固定地面，保留跳起高度；重连会重新校准。
+当前采用主进程、PICO、GMR、左手、右手共五个应用进程，终端默认打印按键接收、
+处理结果及通道状态变化。启动时已按住的键需松开再按；`logging.control_debug: true`
+可打印详细按键变化。A/X 软件修正已完成，仍需真实 PICO 按键确认效果。
+
+运行参数在 `configs/teleop/pico.yaml`，身体/GMR/双手参数由该文件引用；
+`configs/hands/controller.yaml` 支持公共参数与 `left` / `right` 独立覆盖。
+配置修改后需重启。安装与按键排查详见 [第二阶段文档](docs/STAGE2.md)。
+
 ```text
 rp_teleop/
 ├── pyproject.toml / uv.lock     独立依赖与安装入口
@@ -55,9 +81,11 @@ rp_teleop/
 ## 文档与边界
 
 - [阶段交接与下一阶段入口](docs/HANDOFF.md)
+- [第二阶段实现、启动与限制](docs/STAGE2.md)
 - [开发与姿态检查](docs/DEVELOPMENT.md)
 - [架构及五阶段路线](docs/ARCHITECTURE.md)
 - [整体需求](docs/REQUIREMENTS.md)
 
-当前预览不连接设备、不发布机器人指令。腕部安装变换是可调初值，尚未完成实机标定；
+`preview.yaml` 不连接设备、不发布机器人指令；`pico.yaml` 连接设备，ROS 默认关闭。
+腕部安装变换已按照片对齐，尚未完成实机尺寸标定；
 手部 counts 映射和模型限位也不代表经过标定的硬件控制范围。

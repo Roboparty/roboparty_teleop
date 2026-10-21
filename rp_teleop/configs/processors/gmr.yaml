@@ -1,0 +1,8 @@
+# Baseline: scripts/rp1_deploy/run_local.sh in the frozen project.
+robot_xml: ../../assets/robots/rp1_description/mjcf/robot_28dof.teleop.xml
+ik_config: ../../assets/gmr/xrobot_to_rp1_28dof.json
+actual_human_height: 1.75
+align_pelvis_xy_yaw: true
+min_link_height_m: 0
+height_strategy: bootstrap
+height_bootstrap_frames: 30

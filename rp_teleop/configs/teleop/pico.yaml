@@ -1,0 +1,40 @@
+mode: pico
+robot: ../robots/rp1.yaml
+hands: ../hands/rphand.yaml
+gmr: ../processors/gmr.yaml
+controller: ../hands/controller.yaml
+source:
+  mode: callback
+  rate_hz: 50
+  control_hz: 100
+  buttons:
+    right_primary: A
+    left_primary: X
+runtime:
+  stand_preserve_xy_yaw: true
+  follow_align_xy_yaw: true
+  tick_hz: 50
+  output_lease_ms: 100
+  event_queue_capacity: 256
+  worker_poll_ms: 2
+  shutdown_timeout_s: 2
+  terminate_timeout_s: 1
+  startup_timeout_s: 60
+  timeout_ms: {body: 200, left: 250, right: 250}
+  transition_ms: {body: 2000, left: 300, right: 300}
+logging:
+  control_debug: false
+visualization:
+  host: 127.0.0.1
+  port: 8082
+  render_hz: 30
+  layers: {human: true, scaled: false, robot_fk: true}
+  display_mode: centered
+  comparison_spacing_m: 1.3
+ros:
+  enabled: false
+  rate_hz: 50
+  topics:
+    body: /tracking/current_reference
+    left: /dexhand_left/cmd
+    right: /dexhand_right/cmd

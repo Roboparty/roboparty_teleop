@@ -1,10 +1,9 @@
-"""Run the read-only stage-one preview."""
+"""Run model preview or PICO teleoperation from an explicit configuration."""
 
 import argparse
 from dataclasses import replace
 import signal
 
-from .config import PreviewConfig
 from .runtime.session import TeleopSession
 
 
@@ -14,14 +13,18 @@ def main():
     parser.add_argument("--port", type=int)
     parser.add_argument("--host")
     args = parser.parse_args()
-    config = PreviewConfig.load(args.config)
+    session = TeleopSession.from_config(args.config)
+    config = session.config
     if args.host is not None:
         config = replace(config, host=args.host)
     if args.port is not None:
         if not 1 <= args.port <= 65535:
             parser.error("--port must be in [1, 65535]")
         config = replace(config, port=args.port)
-    session = TeleopSession(config)
+    session.config = config
+    session.observer.config = config
+    if session.live is not None:
+        session.live.config = replace(session.live.config, preview=config)
     previous = {sig: signal.signal(sig, lambda *_: session.request_stop())
                 for sig in (signal.SIGINT, signal.SIGTERM)}
     try:

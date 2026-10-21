@@ -1,0 +1,1 @@
+"""Discrete operator input."""

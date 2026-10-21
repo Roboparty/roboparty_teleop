@@ -18,11 +18,23 @@ dependencies = [
 [project.scripts]
 rp-teleop = "rp_teleop.__main__:main"
 
+[project.optional-dependencies]
+gmr = ["general-motion-retargeting"]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 
 [tool.uv]
 package = true
+
+[tool.uv.sources]
+general-motion-retargeting = { git = "https://github.com/YanjieZe/GMR.git", rev = "bb1bbe40774794fceb2a7c579a3464a28e68c844" }
+
+# Only the solver is loaded; upstream offline/video/training extras are unused.
+[[tool.uv.dependency-metadata]]
+name = "general-motion-retargeting"
+version = "0.2.0"
+requires-dist = ["mink", "mujoco>=3.0", "numpy", "scipy", "rich", "qpsolvers[proxqp]", "daqp"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

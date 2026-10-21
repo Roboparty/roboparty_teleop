@@ -68,7 +68,10 @@ uv run --locked python scripts/preview.py
 
 模型 FK 使用 yourdfpy，渲染使用 Viser 自带的 Three.js 前端，不自行实现运动学引擎。
 完整不可变目标快照通过单槽 latest buffer 送到独立观察线程；慢渲染覆盖中间快照。
-此 buffer 只用于显示，后续采集和处理器的三通道输入缓冲尚未实现。
+此 buffer 只用于显示。第二阶段已另行实现三路跨进程输入/候选邮箱，不与观察线程争用。
+实时模式的显示、控制和地面定义见 [STAGE2.md](STAGE2.md)：唯一机器人显示最终目标，
+人体为独立实时参照，E 仅门控外部发布。pico 默认原地并排，preview.yaml 默认世界坐标，
+两者均可用 Coordinates 切换；该设置只改变画面，不改变目标与 ROS。
 
 ## 验证
 
@@ -76,8 +79,9 @@ uv run --locked python scripts/preview.py
 uv run --locked python -I -m pytest -q
 ```
 
-自动检查限定为目标校验、资源路径与 mesh、六路映射、腕部跟随与单手独立更新、
-拇指朝前/握指向内及安装面居中、最新快照和启动/退出。
+预览自动检查包括目标校验、资源路径与 mesh、六路映射、腕部跟随与单手独立更新、
+拇指朝前/握指向内及安装面居中、最新快照、显示坐标隔离和启动/退出。
+第二阶段另检查运行状态、五进程与恢复语义，完整 GMR 检查需安装 gmr extra，详见 STAGE2.md。
 外观、安装方向及真实手势仍需在浏览器中检查。
 测试使用 Python `-I` 隔离模式，避免终端通过 `PYTHONPATH` 或用户 site-packages
 注入系统 ROS 插件。不需要在业务代码中修改环境或禁用 pytest 插件加载。

@@ -1,0 +1,200 @@
+"""Five-process composition, supervised by the session thread."""
+
+from dataclasses import replace
+import multiprocessing as mp
+import queue
+import threading
+import time
+
+from ..contracts.frames import CHANNELS
+from ..control.keyboard import keyboard_worker
+from ..outputs.ros2 import RosOutput
+from ..processors.controller import controller_target
+from ..sources.pico import source_worker
+from .buffers import Latest, SharedLatest, StopSignal
+from .policy import RuntimePolicy
+from .workers import body_worker, hand_worker
+
+
+class LiveRuntime:
+    def __init__(self, config, *, source_entry=source_worker, body_entry=body_worker, keyboard=True):
+        self.config = config
+        context = mp.get_context("spawn")
+        self.stop = StopSignal(context)
+        self.inputs = {c: SharedLatest(context) for c in CHANNELS}
+        self.results = {c: SharedLatest(context) for c in CHANNELS}
+        self.events = context.Queue(maxsize=config.event_capacity)
+        self.keys = queue.Queue(maxsize=config.event_capacity)
+        self.status = {name: SharedLatest(context) for name in ("source", *CHANNELS)}
+        self.processes = {
+            "source": context.Process(target=source_entry, name="rp-pico", args=(config, self.inputs, self.events, self.stop, self.status["source"])),
+            "body": context.Process(target=body_entry, name="rp-gmr", args=(config, self.inputs["body"], self.results["body"], self.stop, self.status["body"])),
+        }
+        for side in ("left", "right"):
+            self.processes[side] = context.Process(
+                target=hand_worker, name=f"rp-{side}-hand",
+                args=(config, side, self.inputs[side], self.results[side], self.stop, self.status[side]))
+        self.threads = []
+        if keyboard:
+            self.threads.append(threading.Thread(target=keyboard_worker, name="rp-keyboard", daemon=True,
+                                                 args=(self.keys, self.stop)))
+        self.output = Latest()
+        self.ros = RosOutput(config, self.output, self.stop) if config.ros_enabled else None
+        self.policy = RuntimePolicy(config.preview.stand,
+                                    {s: controller_target((0, 0), config.controller[s]) for s in ("left", "right")},
+                                    config.timeout_ns, config.transition_ns, output_enabled=config.ros_enabled,
+                                    lease_ns=config.lease_ns,
+                                    stand_preserve_xy_yaw=config.stand_preserve_xy_yaw,
+                                    follow_align_xy_yaw=config.follow_align_xy_yaw,
+                                    human_height_config=config.gmr)
+        self.ready = set()
+        self.errors = {}
+        self.started_ns = 0
+        self.closed = False
+        self.cleanup_notes = []
+        self._last_health = {}
+        self._stop_reported = False
+
+    def start(self):
+        self.started_ns = time.monotonic_ns()
+        try:
+            for process in self.processes.values():
+                process.start()
+                print(f"[worker] name={process.name} pid={process.pid} started", flush=True)
+            for thread in self.threads:
+                thread.start()
+            if self.ros:
+                self.ros.start()
+        except BaseException:
+            self.close()
+            raise
+
+    def _health(self, now):
+        for name, status in self.status.items():
+            update = status.get()
+            if update is not None:
+                kind, message = update
+                if kind == "ready":
+                    if name not in self.ready:
+                        print(f"[worker] name={name} ready: {message}", flush=True)
+                    self.ready.add(name)
+                else:
+                    self.errors[name] = message
+            process = self.processes[name]
+            if process.exitcode is not None:
+                self.errors.setdefault(name, f"worker exited ({process.exitcode})")
+        for name in self.processes:
+            if name not in self.ready:
+                if name in self.errors:
+                    raise RuntimeError(f"{name} startup failed: {self.errors[name]}")
+                if now-self.started_ns > self.config.startup_timeout_s * 1e9:
+                    raise TimeoutError(f"{name} startup timed out")
+        if self.ros:
+            if self.ros.error:
+                raise RuntimeError("ROS output failed") from self.ros.error
+            if not self.ros.ready.is_set() and now-self.started_ns > self.config.startup_timeout_s * 1e9:
+                raise TimeoutError("ROS output startup timed out")
+
+    def tick(self):
+        now = time.monotonic_ns()
+        if self.stop.is_set():
+            self.policy.stopping, self.policy.enabled = True, False
+            self.output.put(None)
+            return self.policy.decide(now).snapshot
+        self._health(now)
+        failures = {}
+        if "source" in self.errors:
+            failures.update({c: self.errors["source"] for c in CHANNELS})
+        failures.update({c: self.errors[c] for c in CHANNELS if c in self.errors})
+        inputs = {c: self.inputs[c].get() for c in CHANNELS}
+        candidates = {c: self.results[c].get() for c in CHANNELS}
+        # Sample time after copying mailboxes: a concurrently arriving frame
+        # must not appear to come from the future and latch a false outage.
+        now = time.monotonic_ns()
+        self.policy.observe(inputs, candidates, failures, now)
+        pending = []
+        for events in (self.events, self.keys):
+            for _ in range(self.config.event_capacity):
+                try:
+                    event = events.get_nowait()
+                except queue.Empty:
+                    break
+                pending.append(event)
+        for event in sorted(pending, key=lambda e: (e.created_ns, e.source, e.sequence)):
+            before = f"mode={self.policy.mode} E={self.policy.enabled}"
+            result = self.policy.event(event, now)
+            lanes = []
+            for c in CHANNELS:
+                reason = (self.policy.failures.get(c) or
+                          ("no-fresh-target" if not self.policy.fresh(c, now) else
+                           "requires-A" if self.policy.rearm[c] else "armed"))
+                lanes.append(f"{c}={reason}")
+            print(f"[control] source={event.source} seq={event.sequence} action={event.action} "
+                  f"result={result} {before} -> mode={self.policy.mode} E={self.policy.enabled}; "
+                  + " ".join(lanes), flush=True)
+        if self.stop.is_set() or self.policy.stopping:
+            self.policy.stopping, self.policy.enabled = True, False
+            self.stop.set()
+        decision = self.policy.decide(now)
+        for c, description in zip(CHANNELS, decision.snapshot.status[1:]):
+            if self._last_health.get(c) != description:
+                print(f"[state] {description}", flush=True)
+                self._last_health[c] = description
+        diagnostics = []
+        for c in CHANNELS:
+            frame, candidate = self.policy.inputs.get(c), self.policy.candidates.get(c)
+            if frame and frame.reason:
+                diagnostics.append(f"{c}: {frame.reason}")
+            if candidate and candidate.error:
+                diagnostics.append(f"{c}: {candidate.error}")
+        if self.ros:
+            diagnostics.append("ROS sent: " + ", ".join(f"{c}={self.ros.sent[c]}" for c in CHANNELS))
+        else:
+            diagnostics.append("ROS output disabled")
+        snapshot = replace(decision.snapshot, status=(*decision.snapshot.status, *dict.fromkeys(diagnostics)))
+        self.output.put(replace(decision, snapshot=snapshot))
+        return snapshot
+
+    def request_stop(self):
+        if not self._stop_reported:
+            print("[control] action=STOP result=publication-revoked; shutting down", flush=True)
+            self._stop_reported = True
+        self.output.put(None)
+        self.stop.set()
+
+    def close(self):
+        if self.closed:
+            return
+        self.request_stop()
+        self.closed = True
+        errors = []
+        if self.ros:
+            try:
+                self.ros.close()
+            except Exception as exc:
+                errors.append(str(exc))
+        for thread in self.threads:
+            if thread.ident is not None:
+                thread.join(self.config.shutdown_timeout_s)
+                if thread.is_alive():
+                    errors.append(f"{thread.name} did not stop")
+        for process in self.processes.values():
+            if process.pid is None:
+                continue
+            process.join(self.config.shutdown_timeout_s)
+            if process.is_alive():
+                self.cleanup_notes.append(f"{process.name}: forced shutdown after timeout")
+                process.terminate()
+                process.join(self.config.terminate_timeout_s)
+            if process.is_alive():
+                process.kill()
+                process.join(self.config.terminate_timeout_s)
+            if process.is_alive():
+                errors.append(f"{process.name} could not be reaped")
+        for channel in (self.events,):
+            channel.cancel_join_thread()
+            channel.close()
+        for message in self.cleanup_notes:
+            print(message, flush=True)
+        if errors:
+            raise RuntimeError("; ".join(errors))

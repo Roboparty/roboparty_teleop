@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 import socket
+import time
 
 import numpy as np
 import pytest
@@ -10,7 +11,8 @@ import trimesh
 
 from rp_teleop import TeleopSession
 from rp_teleop.config import PreviewConfig
-from rp_teleop.contracts.targets import BodyTarget, HandTarget
+from rp_teleop.contracts.frames import BODY_NAMES
+from rp_teleop.contracts.targets import BodyPoints, BodyTarget, HandTarget, PreviewLayers, TargetSnapshot
 from rp_teleop.visualization.model import RobotModel
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs/teleop/preview.yaml"
@@ -92,3 +94,66 @@ def test_session_start_stop_and_latest():
     assert not session.observer._thread.is_alive()
     with pytest.raises(RuntimeError):
         session.submit(replace(session.initial_snapshot, sequence=10))
+
+
+def diagnostic_snapshot(config, sequence=1):
+    positions = ((0, 0, 0.95), (0, .12, .9), (0, -.12, .9), (0, 0, 1.08),
+                 (0, .12, .5), (0, -.12, .5), (0, 0, 1.2), (0, .12, .1), (0, -.12, .1),
+                 (0, 0, 1.35), (.12, .12, .04), (.12, -.12, .04), (0, 0, 1.5),
+                 (0, .1, 1.38), (0, -.1, 1.38), (0, 0, 1.68), (0, .22, 1.4), (0, -.22, 1.4),
+                 (0, .4, 1.15), (0, -.4, 1.15), (0, .5, .95), (0, -.5, .95),
+                 (0, .52, .85), (0, -.52, .85))
+    human = BodyPoints(BODY_NAMES, positions)
+    robot_fk = BodyPoints(("base_link", "waist_roll_link"), ((0, 0, 0.95), (0, 0, 1.2)))
+    layers = PreviewLayers(human, human, robot_fk)
+    return TargetSnapshot(config.stand, config.hand_presets["open"], config.hand_presets["open"],
+                          sequence, time.monotonic_ns(), ("follow; E off", "body: live; waiting for A"), layers)
+
+
+def test_display_centering_preserves_targets_height_rotation_and_world_view():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = replace(PreviewConfig.load(CONFIG), port=port, show_human=True, show_scaled=True,
+                     display_mode="centered")
+    session = TeleopSession(config)
+    snapshot = diagnostic_snapshot(config)
+    snapshot = replace(snapshot, body=replace(snapshot.body, root_position=(4, -3, .9),
+                                              root_wxyz=(.9, .1, .2, .3)))
+    session.submit(snapshot)
+    with session:
+        viewer = session.observer.backend
+        layers = viewer.layers
+        assert layers.human_root.visible and layers.scaled_root.visible
+        assert layers.robot_fk_root.visible
+        assert not hasattr(layers, "candidate_model")
+        assert layers.lines.points.shape == (23, 2, 3)
+        assert layers.points["robot_fk"].points.shape == (2, 3)
+        np.testing.assert_allclose(viewer.root.position, (0, 0, .9))
+        np.testing.assert_allclose(viewer.root.wxyz, snapshot.body.root_wxyz)
+        human = snapshot.preview.human
+        translated = BodyPoints(human.names, tuple((x+10007, y-10005, z+.4) for x, y, z in human.positions))
+        changed = replace(snapshot, sequence=2, preview=replace(snapshot.preview, human=translated))
+        viewer.render(changed)
+        np.testing.assert_allclose(viewer.root.position, (0, 0, .9))
+        np.testing.assert_allclose(np.asarray(layers.human_root.position) + layers.points["human"].points[0],
+                                   (0, config.comparison_spacing_m, 1.35), atol=1e-3)
+        assert layers.points["human"].points[10, 0] == pytest.approx(.12, abs=1e-4)
+        # GUI changes redraw the last snapshot without requiring a new input frame.
+        layers.mode.value = "world"
+        viewer._refresh(None)
+        np.testing.assert_allclose(viewer.root.position, (4, -3, .9))
+        np.testing.assert_allclose(layers.human_root.position, (0, 0, 0))
+        np.testing.assert_allclose(layers.points["robot_fk"].points[0], (0, 0, .95), atol=1e-3)
+        assert changed.body == snapshot.body
+        assert changed.preview.human == translated
+        layers.mode.value = "centered"
+        layers.spacing.value = 2
+        viewer._refresh(None)
+        np.testing.assert_allclose(viewer.root.position, (0, 0, .9))
+        assert layers.human_root.position[1] == pytest.approx(2)
+        # The final robot stays visible when all diagnostic inputs expire.
+        viewer.render(replace(changed, sequence=3, preview=PreviewLayers()))
+        assert not layers.human_root.visible and not layers.scaled_root.visible
+        assert not layers.robot_fk_root.visible
+        assert viewer.root.visible

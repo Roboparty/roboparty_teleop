@@ -1,6 +1,6 @@
 """Display targets. All angles are radians; root position is in metres."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 
 
@@ -41,17 +41,43 @@ class HandTarget:
 
 
 @dataclass(frozen=True)
+class BodyPoints:
+    names: tuple[str, ...]
+    positions: tuple[tuple[float, ...], ...]
+
+    def __post_init__(self):
+        names = tuple(self.names)
+        positions = tuple(finite_tuple(p, 3, "body point") for p in self.positions)
+        if len(names) != len(positions) or len(set(names)) != len(names):
+            raise ValueError("Body point names must be unique and match positions")
+        object.__setattr__(self, "names", names)
+        object.__setattr__(self, "positions", positions)
+
+
+@dataclass(frozen=True)
+class PreviewLayers:
+    """Read-only points; selected robot targets live only on TargetSnapshot."""
+
+    human: BodyPoints | None = None
+    scaled: BodyPoints | None = None
+    robot_fk: BodyPoints | None = None
+
+
+@dataclass(frozen=True)
 class TargetSnapshot:
     body: BodyTarget
     left_hand: HandTarget
     right_hand: HandTarget
     sequence: int
     created_monotonic_ns: int
+    status: tuple[str, ...] = ()
+    preview: PreviewLayers = field(default_factory=PreviewLayers)
 
     def __post_init__(self):
         if not isinstance(self.body, BodyTarget) or not all(
             isinstance(hand, HandTarget) for hand in (self.left_hand, self.right_hand)
         ):
             raise TypeError("snapshot requires body and both hand targets")
+        object.__setattr__(self, "status", tuple(str(v) for v in self.status))
         if self.sequence < 0 or self.created_monotonic_ns < 0:
             raise ValueError("sequence and monotonic time must be nonnegative")

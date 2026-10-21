@@ -1,0 +1,138 @@
+"""Validated stage-two settings. Preview configuration stays device-independent."""
+
+from dataclasses import dataclass
+from pathlib import Path
+import math
+
+from .config import PreviewConfig, _document, _resource
+from .contracts.frames import CHANNELS
+from .contracts.targets import finite_tuple
+
+
+def positive(value, name, maximum=1e6):
+    result = float(value)
+    if not math.isfinite(result) or not 0 < result <= maximum:
+        raise ValueError(f"{name} must be positive and <= {maximum}")
+    return result
+
+
+def integer(value, name, maximum=65536):
+    number = positive(value, name, maximum)
+    if number != int(number) or isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer")
+    return int(number)
+
+
+def controller_settings(document):
+    allowed = {"open", "grasp", "pinch", "scale", "deadzone"}
+    if set(document) - (allowed | {"left", "right"}):
+        raise ValueError("Unknown controller setting")
+    common = {k: v for k, v in document.items() if k in allowed}
+    result = {}
+    for side in ("left", "right"):
+        overrides = document.get(side, {})
+        if not isinstance(overrides, dict) or set(overrides) - allowed:
+            raise ValueError(f"Invalid {side} controller overrides")
+        values = {**common, **overrides}
+        for key in ("open", "grasp", "pinch"):
+            values[key] = finite_tuple(values[key], 6, f"{side}.{key}")
+            if any(not 0 <= v <= 1 for v in values[key]):
+                raise ValueError("Controller presets must be in [0, 1]")
+        values["scale"] = positive(values.get("scale", 1), f"{side}.scale", 1)
+        values["deadzone"] = float(values.get("deadzone", 0.05))
+        if not 0 <= values["deadzone"] < 0.5:
+            raise ValueError("Controller deadzone must be in [0, 0.5)")
+        result[side] = values
+    return result
+
+
+@dataclass(frozen=True)
+class LiveConfig:
+    preview: PreviewConfig
+    source_mode: str
+    source_hz: float
+    timeout_ns: dict[str, int]
+    transition_ns: dict[str, int]
+    startup_timeout_s: float
+    gmr: dict
+    controller: dict
+    buttons: dict[str, str]
+    ros_enabled: bool
+    ros_topics: dict[str, str]
+    output_hz: float
+    control_hz: float
+    tick_hz: float
+    lease_ns: int
+    event_capacity: int
+    worker_poll_s: float
+    shutdown_timeout_s: float
+    terminate_timeout_s: float
+    control_debug: bool
+    stand_preserve_xy_yaw: bool
+    follow_align_xy_yaw: bool
+
+    @classmethod
+    def load(cls, path):
+        path = Path(path).expanduser().resolve()
+        doc = _document(path)
+        preview = PreviewConfig.load(path)
+        from .outputs.ros2 import RP1_JOINT_NAMES
+        if set(preview.stand.joint_names) != set(RP1_JOINT_NAMES):
+            raise ValueError("PICO requires the RP1 28-DoF robot configuration")
+        source = doc.get("source", {})
+        mode = source.get("mode", "callback")
+        if mode not in ("polling", "callback"):
+            raise ValueError("source.mode must be polling or callback")
+        runtime = doc.get("runtime", {})
+        timeouts = {c: int(positive(runtime.get("timeout_ms", {}).get(c, 200 if c == "body" else 250),
+                                    f"{c} timeout") * 1e6) for c in CHANNELS}
+        transitions = {}
+        for c in CHANNELS:
+            value = float(runtime.get("transition_ms", {}).get(c, 2000 if c == "body" else 300))
+            if not math.isfinite(value) or value < 0:
+                raise ValueError("transition_ms must be finite and nonnegative")
+            transitions[c] = int(value * 1e6)
+        gmr_path = _resource(path, doc["gmr"])
+        gmr = _document(gmr_path)
+        gmr["robot_xml"] = _resource(gmr_path, gmr["robot_xml"])
+        gmr["ik_config"] = _resource(gmr_path, gmr["ik_config"])
+        gmr["actual_human_height"] = positive(gmr.get("actual_human_height", 1.75), "human height", 3)
+        if gmr.get("height_strategy", "bootstrap") not in ("none", "bootstrap", "per_frame"):
+            raise ValueError("Invalid height_strategy")
+        if not math.isfinite(float(gmr.get("min_link_height_m", 0))):
+            raise ValueError("Invalid min_link_height_m")
+        gmr["height_bootstrap_frames"] = integer(gmr.get("height_bootstrap_frames", 30), "height_bootstrap_frames")
+        if not isinstance(gmr.get("align_pelvis_xy_yaw", True), bool):
+            raise ValueError("align_pelvis_xy_yaw must be boolean")
+        controller = controller_settings(_document(_resource(path, doc["controller"])))
+        buttons = dict(source.get("buttons", {"right_primary": "A", "left_primary": "X"}))
+        if any(k not in ("left_primary", "right_primary", "left_secondary", "right_secondary", "left_axis_click", "right_axis_click")
+               or v not in ("A", "X", "E", "STOP") for k, v in buttons.items()):
+            raise ValueError("Invalid PICO button mapping")
+        ros = doc.get("ros", {})
+        if not isinstance(ros.get("enabled", False), bool):
+            raise ValueError("ros.enabled must be boolean")
+        topics = {"body": "/tracking/current_reference", "left": "/dexhand_left/cmd", "right": "/dexhand_right/cmd"}
+        topics.update(ros.get("topics", {}))
+        if set(topics) != set(CHANNELS) or any(not isinstance(v, str) or not v.startswith("/") for v in topics.values()):
+            raise ValueError("Invalid ROS topics")
+        debug = doc.get("logging", {}).get("control_debug", False)
+        if not isinstance(debug, bool):
+            raise ValueError("logging.control_debug must be boolean")
+        tick_hz = positive(runtime.get("tick_hz", 50), "tick_hz", 500)
+        lease_ns = int(positive(runtime.get("output_lease_ms", 100), "output_lease_ms", 1000) * 1e6)
+        if lease_ns <= 1e9 / tick_hz:
+            raise ValueError("output_lease_ms must exceed one runtime tick")
+        spatial = {key: runtime.get(key, True) for key in ("stand_preserve_xy_yaw", "follow_align_xy_yaw")}
+        if any(not isinstance(value, bool) for value in spatial.values()):
+            raise ValueError("XY/yaw policy settings must be boolean")
+        return cls(preview, mode, positive(source.get("rate_hz", 50), "source rate", 500),
+                   timeouts, transitions, positive(runtime.get("startup_timeout_s", 60), "startup timeout"),
+                   gmr, controller, buttons, ros.get("enabled", False), topics,
+                   positive(ros.get("rate_hz", 50), "output rate", 200),
+                   positive(source.get("control_hz", 100), "control_hz", 1000), tick_hz, lease_ns,
+                   integer(runtime.get("event_queue_capacity", 256), "event_queue_capacity"),
+                   positive(runtime.get("worker_poll_ms", 2), "worker_poll_ms", 1000)/1000,
+                   positive(runtime.get("shutdown_timeout_s", 2), "shutdown_timeout_s", 60),
+                   positive(runtime.get("terminate_timeout_s", 1), "terminate_timeout_s", 60), debug,
+                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"])

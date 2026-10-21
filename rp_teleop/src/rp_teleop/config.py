@@ -43,6 +43,11 @@ class PreviewConfig:
     host: str
     port: int
     render_hz: float
+    show_human: bool = False
+    show_scaled: bool = False
+    show_robot_fk: bool = True
+    display_mode: str = "world"
+    comparison_spacing_m: float = 1.3
 
     @classmethod
     def load(cls, path: str | Path) -> "PreviewConfig":
@@ -67,6 +72,17 @@ class PreviewConfig:
         rate, port = float(viewer.get("render_hz", 30)), int(viewer.get("port", 8080))
         if not math.isfinite(rate) or not 0 < rate <= 120 or not 1 <= port <= 65535:
             raise ValueError("render_hz must be in (0, 120] and port in [1, 65535]")
+        layers = viewer.get("layers", {})
+        if not isinstance(layers, dict) or set(layers) - {"human", "scaled", "robot_fk"}:
+            raise ValueError("Visualization layers must be human/scaled/robot_fk")
+        if any(not isinstance(value, bool) for value in layers.values()):
+            raise ValueError("Visualization layer values must be boolean")
+        spacing = float(viewer.get("comparison_spacing_m", 1.3))
+        if not math.isfinite(spacing) or not 0 <= spacing <= 5:
+            raise ValueError("comparison_spacing_m must be in [0, 5]")
+        display_mode = viewer.get("display_mode", "world")
+        if display_mode not in ("centered", "world"):
+            raise ValueError("display_mode must be centered or world")
         mounts = {}
         for side in ("left", "right"):
             mount = robot["hand_mounts"][side]
@@ -81,4 +97,6 @@ class PreviewConfig:
             BodyTarget(tuple(robot["stand"]), tuple(robot["stand"].values()),
                        robot["root_position"], robot["root_wxyz"]),
             names, counts_range, presets, str(viewer.get("host", "127.0.0.1")), port, rate,
+            layers.get("human", False), layers.get("scaled", False), layers.get("robot_fk", True),
+            display_mode, spacing,
         )
