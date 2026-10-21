@@ -1,8 +1,9 @@
 # rp_teleop
 
 RoboParty 全身与灵巧手遥操项目。支持 28 自由度 RP1 身体与
-rphand 双手的目标可视化。第二阶段已实现 PICO 采集、GMR、手柄双手映射、
-A/X/E/Esc 运行策略与可选 ROS 输出；尚待真实 PICO 动作与机器人联调。
+rphand 双手的目标可视化。当前已实现 PICO 采集、GMR、controller 手势映射、
+PICO 骨骼手的 DexPilot 重定向、A/X/E/Esc 运行策略与可选 ROS 输出；尚待真实
+PICO 动作与机器人联调。
 
 本目录是完整项目边界，可以整体搬出旧仓库独立开发，不需要旧项目的 Python 包、
 虚拟环境或资源目录。Python 包名为 `rp_teleop`，安装分发名为 `rp-teleop`。
@@ -43,6 +44,20 @@ uv sync --locked --extra gmr
 uv run --locked --extra gmr python -I -m rp_teleop --config configs/teleop/pico.yaml
 ```
 
+`pico.yaml` 使用 trigger/grip controller 模式。使用 PICO 26 点手部骨骼时，安装
+DexPilot 依赖并选择 `pico_skeleton.yaml`：
+
+```bash
+uv sync --locked --extra gmr --extra dexpilot
+uv run --locked --extra gmr --extra dexpilot python -I -m rp_teleop \
+  --config configs/teleop/pico_skeleton.yaml
+```
+
+两种模式共用左右手独立计算进程和六路 counts 输出契约；skeleton 输入无效或过期时，
+该侧停止跟随并等待新的 `A`，不会回退到 controller 预设。
+采集层统一输出手腕与五指尖六点，DexPilot 与硬件映射不依赖 PICO；后续 Noitom
+可复用同一接口。坐标约定、可调参数和 PICO 验收步骤见 [手部接口](docs/HANDS.md)。
+
 默认预览地址为 http://127.0.0.1:8082，ROS 输出默认关闭。
 终端 A 跟随、X 复原、E 发布许可、Esc 退出；PICO 右 A/左 X 映射同名操作。
 跟踪恢复后人体骨架先恢复，内部候选继续计算，唯一机器人对应目标保持，重新按 A 后才平滑继续；
@@ -73,7 +88,8 @@ rp_teleop/
 
 外围资源通过配置引用，不打进 Python wheel；独立部署请携带整个项目目录，或另行
 提供 configs/assets。源码发行包包含这些外围文件。
-未来第三方求解器接入时再增加 `third_party/`，当前不依赖 DexPilot 或旧 `dexhand`。
+DexPilot 核心已带来源和许可证文件放在 `src/rp_teleop/processors/hands/`，运行时不导入旧
+`dexhand` 项目；`dexpilot` extra 只安装 pin/nlopt/scipy 等求解器依赖。
 
 开发期间由外层仓库统一管理 Git；本目录有自己的 `.gitignore`，不创建嵌套 `.git/`。
 整体搬走后可直接初始化独立仓库。

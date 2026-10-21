@@ -1,10 +1,14 @@
 """Immutable per-channel input and result envelopes; clocks are never mixed."""
 
 from dataclasses import dataclass
+import math
 
 from .targets import BodyPoints, BodyTarget, HandTarget, finite_tuple
 
 CHANNELS = ("body", "left", "right")
+HAND_POINT_NAMES = ("wrist", "thumb", "index", "middle", "ring", "pinky")
+# Metres in the side-specific RPHand wrist frame, wrist at the origin.
+HAND_POINTS_SIZE = len(HAND_POINT_NAMES) * 3
 BODY_NAMES = (
     "Pelvis", "Left_Hip", "Right_Hip", "Spine1", "Left_Knee", "Right_Knee",
     "Spine2", "Left_Ankle", "Right_Ankle", "Spine3", "Left_Foot", "Right_Foot",
@@ -27,8 +31,17 @@ class SourceFrame:
     def __post_init__(self):
         if self.channel not in CHANNELS or min(self.sequence, self.generation, self.received_ns, self.source_ns) < 0:
             raise ValueError("Invalid channel or frame metadata")
-        size = 168 if self.channel == "body" else 2
-        object.__setattr__(self, "values", finite_tuple(self.values, size if self.valid else 0, "input"))
+        if not self.valid:
+            object.__setattr__(self, "values", ())
+        elif self.channel == "body":
+            object.__setattr__(self, "values", finite_tuple(self.values, 168, "input"))
+        elif self.channel in ("left", "right"):
+            values = tuple(float(value) for value in self.values)
+            if len(values) not in (2, HAND_POINTS_SIZE) or not all(math.isfinite(v) for v in values):
+                raise ValueError(f"input must contain 2 or {HAND_POINTS_SIZE} values")
+            object.__setattr__(self, "values", values)
+        else:
+            raise ValueError("Invalid input channel")
 
 
 @dataclass(frozen=True)

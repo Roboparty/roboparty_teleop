@@ -13,5 +13,8 @@
 选取的模型目录未附带独立 LICENSE 文件。
 
 当前预览采用 URDF 的线性 mimic；不使用 MJCF 的二次联动公式。
-模型限位仅用于可视化，不能视为已确认的硬件控制范围。
+2026-10-21 从 `nyt/hand_demo/assets/{left,right}/hand.urdf` 补入五个固定指尖坐标系，
+用于 DexPilot 的 `finger1_tip` 至 `finger5_tip` 目标。添加前已核对现有关节的 origin、
+axis、limit、mimic 和父子链接一致；未修改这些已有参数或 mesh。
+模型限位用于可视化和求解输出映射，不能视为已确认的硬件控制范围。
 RP1 腕部安装初值位于 `configs/robots/rp1.yaml`，尚未实机标定。

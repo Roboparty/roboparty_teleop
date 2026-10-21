@@ -43,7 +43,7 @@
 人体解析、空间对齐和地面校准已集中到主进程 HumanPreprocessor；显示和 GMR 共用
 PreparedBody，实时人体不等待求解，RuntimePolicy 不再维护备用人体校准器。
 
-实现、安装、检查结果与限制详见 [STAGE2.md](STAGE2.md)。当前 21 项测试通过，
+实现、安装、检查结果与限制详见 [STAGE2.md](STAGE2.md)。当前 25 项测试通过，
 包含真实 GMR 数值求解、跨进程慢通道与异常退出；ROS 隔离消息检查通过，真实 SDK
 无输入启动与退出通过，桌面/手机浏览器检查通过。尚无真实 PICO 动作与真机联调验收。
 当前 SDK 缺少每侧 controller 更新元数据，完全静止输入可能被保守判过期；不得把
@@ -162,7 +162,7 @@ PICO trigger/grip -> controller 映射 -> 左/右手候选目标
 键盘/PICO 按键 -> ControlEvent -> RuntimePolicy
 ```
 
-PICO 手部骨骼与 DexPilot 属于第三阶段；PN 身体、PN 手部属于第四、第五阶段。
+PN 身体、PN 手部属于第四、第五阶段；第三阶段的 PICO 骨骼手实现状态见本文上方更新。
 ROS 消息兼容性在第二阶段核对，实机指令联调可后置。RP1 录制和 DJ-06 后续接入。
 
 建议实施顺序：
@@ -185,6 +185,15 @@ ROS 消息兼容性在第二阶段核对，实机指令联调可后置。RP1 录
 - `unified_teleop/pico_topics_names.py`
 - `unified_teleop/sinks/ros2.py`
 - 旧 `dexhand/` 中的 controller 模式与六路映射。
+
+第三阶段已完成 PICO 骨骼手软件路径：PICO 原始 26 点先调整掌心/手腕顺序并转换坐标，
+在采集层生成腕部局部坐标下的六点（米），进入项目内唯一的 DexPilot 核心。
+左右手各自初始化 solver，求解关节角后通过独立硬件映射输出六路 counts。
+指尖坐标系与 `nyt/hand_demo` 对齐，代次变化、失效、过期和异常会重置求解历史。
+后续 Noitom FK 直接输出同一六点契约，复用求解器与映射；详见 [手部接口](HANDS.md)。使用
+`configs/teleop/pico_skeleton.yaml` 和 `dexpilot` extra；controller 模式仍由
+`configs/teleop/pico.yaml` 提供。固定手势与真实设备方向、安装变换和硬件限位仍待现场
+验收，不能把合成姿态测试当作实机标定。
 
 第三方算法接入需在新项目内声明独立依赖，或显式整理带来源/许可证的依赖源码；
 不能直接运行时导入旧项目。GMR 的模型与标定文件也必须位于新项目资源中。

@@ -45,7 +45,12 @@ STOP 会立即置共享停止标志，可以跳过普通事件消费；接收日
 controller 与后续 DexPilot 仅替换手部 processor，保持 worker 生命周期和输入/候选邮箱一致。
 这会增加少量进程启动和通信开销，但省去第三阶段再迁移线程通信和故障回收的工作。
 四个子进程启动/就绪及 PID 会打印在终端；单手进程失败不会阻塞另一只手。
-DexPilot 求解器与手骨骼输入尚未接入，后续沿用当前进程边界并扩展 processor 和输入契约。
+第三阶段已沿用这组进程边界接入 DexPilot：`hand_mode: controller` 保留原有
+trigger/grip 映射，`hand_mode: skeleton` 在采集层将 PICO 每侧 26 个 `xyz+xyzw` 姿态
+转换为统一的手腕与五指尖六点，再交给对应手进程，输出同一组六路 counts。
+可直接使用 `configs/teleop/pico_skeleton.yaml`；需要
+`uv sync --locked --extra gmr --extra dexpilot`。两侧 solver 在各自进程内初始化，一侧
+求解失败只会锁存该侧，身体和另一侧继续运行。
 
 ## 配置管理
 
@@ -125,7 +130,7 @@ PICO 按键或 SIGTERM 退出。默认只显示一个最终机器人、人体骨
 Live layers 可切换人体/缩放点/FK 点、Coordinates 和 Spacing (m)；Body/Left hand/Right hand
 仍控制唯一机器人显示。诊断输入过期即隐藏，机器人保持，不用旧骨架冒充实时输入。
 
-当前关键验证：21 项 pytest（含统一人体预处理、显示坐标隔离、固定地面与恢复测试），覆盖独立 getter 的 A/X、E 防重、
+当前关键验证：25 项 pytest（含统一人体预处理、显示坐标隔离、固定地面与恢复测试），覆盖独立 getter 的 A/X、E 防重、
 异常身体数据下的按键、左右独立配置、五进程隔离和日志检查；真实 GMR 模型加载和数值求解、
 隔离 ROS 身体/双手消息接收和租约过期停发；真实 SDK/GMR 无输入启动与 SIGTERM 退出。
 本轮五进程真实 SDK/GMR 启动、终端 A/X/E 接收和处理日志、Esc 退出回收已通过，

@@ -984,4 +984,35 @@
     <axis
       xyz="0 0 0" />
   </joint>
+  <!-- Fixed fingertip frames from nyt/hand_demo/assets/left/hand.urdf. -->
+  <link name="finger1_tip" />
+  <joint name="finger1_tip_joint" type="fixed">
+    <origin xyz="-1.14682514e-05 0.00237177763 0.0242441361" rpy="0 0 0" />
+    <parent link="finger14_link" />
+    <child link="finger1_tip" />
+  </joint>
+  <link name="finger2_tip" />
+  <joint name="finger2_tip_joint" type="fixed">
+    <origin xyz="0.000106940614 0.00352188327 0.032876403" rpy="0 0 0" />
+    <parent link="finger23_link" />
+    <child link="finger2_tip" />
+  </joint>
+  <link name="finger3_tip" />
+  <joint name="finger3_tip_joint" type="fixed">
+    <origin xyz="4.9176404e-05 0.0108280995 0.0359784476" rpy="0 0 0" />
+    <parent link="finger33_link" />
+    <child link="finger3_tip" />
+  </joint>
+  <link name="finger4_tip" />
+  <joint name="finger4_tip_joint" type="fixed">
+    <origin xyz="0.000125074374 0.00582113973 0.0333737407" rpy="0 0 0" />
+    <parent link="finger43_link" />
+    <child link="finger4_tip" />
+  </joint>
+  <link name="finger5_tip" />
+  <joint name="finger5_tip_joint" type="fixed">
+    <origin xyz="0.000218300586 0.00653969642 0.0274054287" rpy="0 0 0" />
+    <parent link="finger53_link" />
+    <child link="finger5_tip" />
+  </joint>
 </robot>

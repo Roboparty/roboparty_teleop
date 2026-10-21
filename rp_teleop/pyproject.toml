@@ -20,6 +20,7 @@ rp-teleop = "rp_teleop.__main__:main"
 
 [project.optional-dependencies]
 gmr = ["general-motion-retargeting"]
+dexpilot = ["pin", "nlopt", "scipy"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

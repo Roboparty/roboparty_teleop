@@ -9,6 +9,7 @@ import threading
 import time
 
 from ..contracts.frames import CHANNELS, ControlEvent, SourceFrame
+from .pico_hand import canonical_hand_to_points
 
 
 def canonical_pose(raw):
@@ -147,23 +148,51 @@ class PicoAdapter:
                            "body payload evidence" if not stamp else "")
             except (ValueError, TypeError, KeyError, OverflowError) as exc:
                 self._invalid("body", now, str(exc))
+            if self.config.hand_mode == "controller":
+                for side in ("left", "right"):
+                    state = controllers.get(side, {})
+                    state = state if isinstance(state, Mapping) else {}
+                    try:
+                        values = (float(state["trigger"]), float(state["grip"]));
+                        if not all(math.isfinite(v) and 0 <= v <= 1 for v in values):
+                            raise ValueError("Invalid trigger/grip")
+                        if state.get("connected") is False:
+                            raise ValueError("Controller disconnected")
+                        stamp = int(state.get("timestamp_ns", 0))
+                        if stamp < 0:
+                            raise ValueError("Negative controller clock")
+                        pose = canonical_pose(state["pose"])
+                        identity = (stamp,) if stamp else (values, pose, state.get("primary_button"),
+                                                          state.get("secondary_button"), state.get("axis_click"))
+                        self._emit(side, values, stamp, identity, now,
+                                   "legacy SDK: payload evidence only" if not stamp else "")
+                    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+                        self._invalid(side, now, str(exc))
+            if self.config.hand_mode != "skeleton":
+                return
+            hands = snapshot.get("hands", {})
+            hands = hands if isinstance(hands, Mapping) else {}
             for side in ("left", "right"):
-                state = controllers.get(side, {})
-                state = state if isinstance(state, Mapping) else {}
+                state = hands.get(side, {})
                 try:
-                    values = (float(state["trigger"]), float(state["grip"]))
-                    if not all(math.isfinite(v) and 0 <= v <= 1 for v in values):
-                        raise ValueError("Invalid trigger/grip")
-                    if state.get("connected") is False:
-                        raise ValueError("Controller disconnected")
+                    if not isinstance(state, Mapping) or not state.get("is_active", False):
+                        raise ValueError("hand tracking inactive")
+                    rows = state["tracking_state"]
+                    if len(rows) != 26 or any(len(row) != 7 for row in rows):
+                        raise ValueError("hand tracking requires 26 xyz+xyzw poses")
+                    values = tuple(float(value) for row in rows for value in row)
+                    if not all(math.isfinite(value) for value in values):
+                        raise ValueError("hand tracking contains non-finite values")
                     stamp = int(state.get("timestamp_ns", 0))
                     if stamp < 0:
-                        raise ValueError("Negative controller clock")
-                    pose = canonical_pose(state["pose"])
-                    identity = (stamp,) if stamp else (values, pose, state.get("primary_button"),
-                                                      state.get("secondary_button"), state.get("axis_click"))
-                    self._emit(side, values, stamp, identity, now,
-                               "legacy SDK: payload evidence only" if not stamp else "")
+                        raise ValueError("Negative hand clock")
+                    identity = (stamp,) if stamp else values
+                    # SDK/OpenXR is palm-first; the canonical hand is wrist-first.
+                    canonical = tuple(canonical_pose(rows[i]) for i in (1, 0, *range(2, 26)))
+                    # Body canonical_pose returns wxyz; hand geometry consumes xyzw.
+                    poses = tuple(p[:3] + p[4:] + p[3:4] for p in canonical)
+                    points = canonical_hand_to_points(poses, side)
+                    self._emit(side, tuple(float(v) for v in points.flat), stamp, identity, now)
                 except (ValueError, TypeError, KeyError, OverflowError) as exc:
                     self._invalid(side, now, str(exc))
 
@@ -174,7 +203,7 @@ class PicoAdapter:
             self.error = exc
 
 
-def poll_snapshot(sdk):
+def poll_snapshot(sdk, *, include_hands=True):
     body = {"available": False}
     try:
         if sdk.is_body_data_available():
@@ -187,7 +216,7 @@ def poll_snapshot(sdk):
                 if before == after:
                     body = dict(available=True, poses=poses, timestamp_ns=after, imu_timestamps=imu)
                     break
-    except (ValueError, RuntimeError):
+    except (AttributeError, TypeError, ValueError, RuntimeError):
         pass
     controllers = {}
     for side, primary, secondary in (("left", "X", "Y"), ("right", "A", "B")):
@@ -201,9 +230,24 @@ def poll_snapshot(sdk):
                 "axis_click": getattr(sdk, f"get_{side}_axis_click")(),
                 "timestamp_ns": getattr(sdk, f"get_{side}_controller_timestamp_ns", lambda: 0)(),
             }
-        except (ValueError, RuntimeError):
+        except (AttributeError, TypeError, ValueError, RuntimeError):
             controllers[side] = {}
-    return {"body": body, "controllers": controllers}
+    if not include_hands:
+        return {"body": body, "controllers": controllers}
+    hands = {}
+    for side in ("left", "right"):
+        try:
+            active = getattr(sdk, f"get_{side}_hand_is_active")()
+            state = {"is_active": bool(active), "timestamp_ns": 0}
+            if active:
+                state["tracking_state"] = getattr(sdk, f"get_{side}_hand_tracking_state")()
+                getter = getattr(sdk, f"get_{side}_hand_timestamp_ns", None)
+                if getter is not None:
+                    state["timestamp_ns"] = int(getter())
+            hands[side] = state
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            hands[side] = {"is_active": False}
+    return {"body": body, "controllers": controllers, "hands": hands}
 
 
 def source_worker(config, inputs, events, stop, status):
@@ -224,7 +268,7 @@ def source_worker(config, inputs, events, stop, status):
         while not stop.is_set():
             adapter.poll_buttons(sdk)
             if config.source_mode == "polling" and time.monotonic() >= next_data:
-                adapter.handle(poll_snapshot(sdk))
+                adapter.handle(poll_snapshot(sdk, include_hands=config.hand_mode == "skeleton"))
                 next_data = time.monotonic() + 1.0 / config.source_hz
             if adapter.error is not None:
                 raise RuntimeError("PICO callback failed") from adapter.error

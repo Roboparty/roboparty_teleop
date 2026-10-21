@@ -56,6 +56,8 @@ class LiveConfig:
     startup_timeout_s: float
     gmr: dict
     controller: dict
+    hand_mode: str
+    hand_dexpilot_config: Path
     buttons: dict[str, str]
     ros_enabled: bool
     ros_topics: dict[str, str]
@@ -105,6 +107,13 @@ class LiveConfig:
         if not isinstance(gmr.get("align_pelvis_xy_yaw", True), bool):
             raise ValueError("align_pelvis_xy_yaw must be boolean")
         controller = controller_settings(_document(_resource(path, doc["controller"])))
+        hand_mode = str(doc.get("hand_mode", "controller")).strip().lower()
+        if hand_mode not in ("controller", "skeleton"):
+            raise ValueError("hand_mode must be controller or skeleton")
+        # Resolve this optional resource after scalar validation below. This
+        # keeps malformed runtime settings useful when a config is copied to a
+        # temporary directory without its adjacent solver resource.
+        dexpilot_value = doc.get("dexpilot")
         buttons = dict(source.get("buttons", {"right_primary": "A", "left_primary": "X"}))
         if any(k not in ("left_primary", "right_primary", "left_secondary", "right_secondary", "left_axis_click", "right_axis_click")
                or v not in ("A", "X", "E", "STOP") for k, v in buttons.items()):
@@ -126,13 +135,29 @@ class LiveConfig:
         spatial = {key: runtime.get(key, True) for key in ("stand_preserve_xy_yaw", "follow_align_xy_yaw")}
         if any(not isinstance(value, bool) for value in spatial.values()):
             raise ValueError("XY/yaw policy settings must be boolean")
-        return cls(preview, mode, positive(source.get("rate_hz", 50), "source rate", 500),
-                   timeouts, transitions, positive(runtime.get("startup_timeout_s", 60), "startup timeout"),
-                   gmr, controller, buttons, ros.get("enabled", False), topics,
-                   positive(ros.get("rate_hz", 50), "output rate", 200),
-                   positive(source.get("control_hz", 100), "control_hz", 1000), tick_hz, lease_ns,
-                   integer(runtime.get("event_queue_capacity", 256), "event_queue_capacity"),
-                   positive(runtime.get("worker_poll_ms", 2), "worker_poll_ms", 1000)/1000,
-                   positive(runtime.get("shutdown_timeout_s", 2), "shutdown_timeout_s", 60),
-                   positive(runtime.get("terminate_timeout_s", 1), "terminate_timeout_s", 60), debug,
+        # Evaluate every scalar setting before resolving the optional solver
+        # file so callers see the actual malformed setting first.
+        source_hz = positive(source.get("rate_hz", 50), "source rate", 500)
+        startup_timeout = positive(runtime.get("startup_timeout_s", 60), "startup timeout")
+        output_hz = positive(ros.get("rate_hz", 50), "output rate", 200)
+        control_hz = positive(source.get("control_hz", 100), "control_hz", 1000)
+        event_capacity = integer(runtime.get("event_queue_capacity", 256), "event_queue_capacity")
+        worker_poll_s = positive(runtime.get("worker_poll_ms", 2), "worker_poll_ms", 1000) / 1000
+        shutdown_timeout = positive(runtime.get("shutdown_timeout_s", 2), "shutdown_timeout_s", 60)
+        terminate_timeout = positive(runtime.get("terminate_timeout_s", 1), "terminate_timeout_s", 60)
+        default_dexpilot_path = Path(__file__).resolve().parents[2] / "configs/hands/rp_hand_dexpilot.yaml"
+        if hand_mode != "skeleton":
+            # Controller mode never imports or validates the solver resource.
+            dexpilot_path = default_dexpilot_path
+        elif dexpilot_value is None:
+            dexpilot_path = default_dexpilot_path
+        else:
+            if not isinstance(dexpilot_value, str) or not dexpilot_value.strip():
+                raise ValueError("dexpilot must be a non-empty resource path")
+            dexpilot_path = _resource(path, dexpilot_value)
+        return cls(preview, mode, source_hz,
+                   timeouts, transitions, startup_timeout,
+                   gmr, controller, hand_mode, dexpilot_path, buttons, ros.get("enabled", False), topics,
+                   output_hz, control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
+                   shutdown_timeout, terminate_timeout, debug,
                    spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"])

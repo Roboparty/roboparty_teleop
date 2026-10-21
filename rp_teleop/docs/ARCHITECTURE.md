@@ -201,10 +201,14 @@ world 模式不做原地化或并排偏移，保留各自 runtime 坐标。两�
 
 ### DexPilot 复用
 
-旧仓库的 `dexhand/dex_retargeting` 是后续收敛求解器的参考版本；当前第一阶段
-不使用 DexPilot。接入时采用明确的外部依赖，或在本项目 `third_party/` 中引入
-带来源与许可证的 vendored 依赖，不从父目录导入旧 `dexhand`。
-新项目内部只维护一份求解器核心，旧项目冻结版本仅作为原有入口保留。
+当前骨骼手已接入 `processors/hands/dex_retargeting`，附带来源许可证；
+运行时不导入旧 `dexhand` 或 `nyt/hand_demo`。新项目只维护一份求解器核心。
+采集适配层输出手腕局部坐标下的六点，顺序为 wrist/thumb/index/middle/ring/pinky，
+单位为米，左右手按各自 RPHand 坐标约定。PICO 适配在 `sources/pico_hand.py`；
+后续 PN 适配负责 FK、厘米转米、指尖补全和坐标变换，输出同一契约。
+`RPHandRetargeter.solve()` 只接收六点并返回六关节弧度；`HandCountMapping` 独立转换
+硬件 counts。每只手各持有求解历史，runtime 在代次变化、失效、超时和异常时重置。
+具体契约、配置及设备测试见 [手部接口](HANDS.md)。
 
 ## 五、数据流、控制流与进程边界
 

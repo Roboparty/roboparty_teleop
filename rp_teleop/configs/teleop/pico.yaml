@@ -3,6 +3,8 @@ robot: ../robots/rp1.yaml
 hands: ../hands/rphand.yaml
 gmr: ../processors/gmr.yaml
 controller: ../hands/controller.yaml
+hand_mode: controller
+dexpilot: ../hands/rp_hand_dexpilot.yaml
 source:
   mode: callback
   rate_hz: 50
