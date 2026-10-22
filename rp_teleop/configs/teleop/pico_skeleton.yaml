@@ -17,7 +17,7 @@ source:
 dj06:
   enabled: true
   address: "68:89:75:D6:69:CA"
-  mapping: {UP: A, DOWN: X, RIGHT: OUTPUT_ON, LEFT: OUTPUT_OFF}
+  mapping: {UP: A, DOWN: X, RIGHT: STOP, LEFT: E}
 runtime:
   stand_preserve_xy_yaw: true
   follow_align_xy_yaw: true
@@ -40,7 +40,7 @@ visualization:
   display_mode: centered
   comparison_spacing_m: 1.3
 ros:
-  enabled: false
+  enabled: true
   rate_hz: 50
   topics:
     body: /tracking/current_reference

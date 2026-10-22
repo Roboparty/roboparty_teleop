@@ -74,12 +74,20 @@ class TeleopSession:
         try:
             self.start()
             print(f"RP1 preview: http://{self.config.host}:{self.server.get_port()}", flush=True)
-            while not self._stop.wait(1.0 / self.live.config.tick_hz if self.live is not None else 0.1):
+            period_ns = round(1e9 / self.live.config.tick_hz) if self.live is not None else 100_000_000
+            deadline_ns = time.monotonic_ns() + period_ns
+            while not self._stop.wait(max(0, deadline_ns-time.monotonic_ns()) / 1e9):
                 self.observer.raise_if_failed()
                 if self.live is not None:
                     self.observer.submit(self.live.tick())
                     if self.live.stop.is_set():
                         break
+                deadline_ns += period_ns
+                now_ns = time.monotonic_ns()
+                # Keep the original cadence, skipping missed slots instead of
+                # replaying overdue ticks in a burst after a slow iteration.
+                if deadline_ns < now_ns:
+                    deadline_ns += ((now_ns-deadline_ns+period_ns-1) // period_ns) * period_ns
         finally:
             self.close()
 

@@ -57,7 +57,7 @@ def test_outage_recovery_requires_new_a_and_is_independent():
     assert not any(p.decide(now+1).allowed)  # A before input never arms future frames.
     event(p, "A", now+2, 3)
     assert all(p.decide(now+2).allowed)
-    later = now+300_000_000
+    later = now+max(config.timeout_ns.values())+100_000_000
     newer, results = samples(config, later, 2)
     newer["left"], results["left"] = frames["left"], candidates["left"]
     p.observe(newer, results, {}, later)
@@ -90,7 +90,7 @@ def test_old_results_generation_switches_and_event_deduplication():
     event(p, "E", now, 2)
     event(p, "E", now, 2)
     assert all(p.decide(now).allowed)
-    later = now+300_000_000
+    later = now+max(config.timeout_ns.values())+100_000_000
     newer, _ = samples(config, later, 2)
     candidates["body"] = replace(candidates["body"], completed_ns=later)
     p.observe(newer, candidates, {}, later)

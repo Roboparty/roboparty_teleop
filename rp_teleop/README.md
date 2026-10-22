@@ -55,10 +55,28 @@ uv run --locked --extra gmr --extra dexpilot python -I -m rp_teleop \
 
 两种模式共用左右手独立计算进程和六路 counts 输出契约；skeleton 输入无效或过期时，
 该侧停止跟随并等待新的 `A`，不会回退到 controller 预设。
+
+也可以直接使用启动脚本（在本目录执行，两种模式任选其一）：
+
+```bash
+./scripts/run_pico_controller.sh
+./scripts/run_pico_skeleton.sh
+```
+
+脚本自动定位本项目的 uv 环境、安装所需 extra，并保留单独安装的 XRobot SDK；
+SDK 与 PC Service 仍需按第二阶段文档预先准备。支持追加 `--host`、`--port` 参数。
+手柄模式不启用 DJ06，直接使用 PICO 手柄按键控制。
+骨骼模式启用 DJ06，默认地址为 `68:89:75:D6:69:CA`；启动前需连接蓝牙，
+并确保当前用户可读取对应 `/dev/input/event*` 设备。更换 DJ06 时修改所用 YAML
+中的 `dj06.address`。方向映射为上滑 A 跟随、下滑 X 复原、右滑 STOP、左滑 E
+切换发布许可；两种模式的 `ros.enabled` 均已开启。
+启动脚本自动加载 `/opt/ros/humble/setup.bash`，使用项目的 Python 3.10 环境，
+保留 ROS 的 `PYTHONPATH`；ROS 启动不可使用会忽略该路径的 `python -I`。
+
 采集层统一输出手腕与五指尖六点，DexPilot 与硬件映射不依赖 PICO；后续 Noitom
 可复用同一接口。坐标约定、可调参数和 PICO 验收步骤见 [手部接口](docs/HANDS.md)。
 
-默认预览地址为 http://127.0.0.1:8082，ROS 输出默认关闭。
+默认预览地址为 http://127.0.0.1:8082，ROS 输出已配置开启，发送仍需 E 发布许可。
 终端 A 跟随、X 复原、E 发布许可、Esc 退出；PICO 右 A/左 X 映射同名操作。
 跟踪恢复后人体骨架先恢复，内部候选继续计算，唯一机器人对应目标保持，重新按 A 后才平滑继续；
 外部发布还需要 E 开启。X 默认原地恢复站姿并保持 XY/yaw；进入 A 时对齐当前目标，
@@ -96,12 +114,29 @@ DexPilot 核心已带来源和许可证文件放在 `src/rp_teleop/processors/ha
 
 ## 文档与边界
 
+### 性能排查日志
+
+`pico.yaml` 默认启用 `logging.performance: true`，每个进程每秒将汇总写入
+`logs/performance/{source,body,left,right,runtime}.log`，不增加终端输出。
+`logging.performance_dir` 相对于启动 YAML 解析；设 `performance: false` 可关闭。
+每个文件最多 5 MiB，保留两份轮转备份，日志目录不进入 Git。
+
+- source 的 `sdk_snapshot` 是 SDK 回调/轮询快照频率；body/left/right 是接纳的有效更新频率。
+  手柄缺少独立时间戳时按内容变化判新，保持静止可能显示低频，不能直接判为网络丢包。
+- body/left/right 的 `solve.mean_ms/max_ms` 是处理耗时（包含适配、映射或 FK），
+  `result.mean_ms/max_ms` 是本机收到输入到结果完成的时间，包含等待。
+- `hz` 为本统计窗口频率，`max_gap_ms` 为窗口内新更新与上次更新的最大间隔，
+  `age_ms` 为最后更新距当前的时间；无新帧时主要观察 age。
+- runtime 的 `tick` 是主循环频率，不是浏览器实际帧率。日志不能直接测量设备到电脑的网络延迟。
+
+重启遥操后生效，排查时可运行 `tail -f logs/performance/*.log`。
+
 - [阶段交接与下一阶段入口](docs/HANDOFF.md)
 - [第二阶段实现、启动与限制](docs/STAGE2.md)
 - [开发与姿态检查](docs/DEVELOPMENT.md)
 - [架构及五阶段路线](docs/ARCHITECTURE.md)
 - [整体需求](docs/REQUIREMENTS.md)
 
-`preview.yaml` 不连接设备、不发布机器人指令；`pico.yaml` 连接设备，ROS 默认关闭。
+`preview.yaml` 不连接设备、不发布机器人指令；`pico.yaml` 连接设备，ROS 已配置开启。
 腕部安装变换已按照片对齐，尚未完成实机尺寸标定；
 手部 counts 映射和模型限位也不代表经过标定的硬件控制范围。

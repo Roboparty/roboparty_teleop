@@ -10,6 +10,7 @@ import time
 
 from ..contracts.frames import CHANNELS, ControlEvent, SourceFrame
 from .pico_hand import canonical_hand_to_points
+from ..runtime.performance import PerformanceLog
 
 
 def canonical_pose(raw):
@@ -39,6 +40,7 @@ class PicoAdapter:
         self.error = None
         self.getter_keys = set()
         self.getter_errors = set()
+        self.performance = PerformanceLog.from_config("source", config)
 
     def _emit(self, channel, values, stamp, identity, now, reason=""):
         if identity == self.identity.get(channel):
@@ -49,6 +51,7 @@ class PicoAdapter:
         self.valid[channel] = True
         self.identity[channel], self.last_seen[channel], self.last_clock[channel] = identity, now, stamp
         self.sequence[channel] += 1
+        self.performance.sample(channel, now=now)
         self.boxes[channel].put(SourceFrame(channel, self.sequence[channel], self.generation[channel],
                                             now, stamp, values, reason=reason))
         return True
@@ -120,6 +123,7 @@ class PicoAdapter:
 
     def handle(self, snapshot, now=None):
         now = time.monotonic_ns() if now is None else now
+        self.performance.sample("sdk_snapshot", now=now)
         with self.lock:
             if not isinstance(snapshot, Mapping):
                 raise ValueError("SDK snapshot must be a mapping")
@@ -266,6 +270,7 @@ def source_worker(config, inputs, events, stop, status):
               f"getter_keys={sorted(adapter.getter_keys)} callback_fallback={sorted(set(config.buttons)-adapter.getter_keys)}", flush=True)
         next_data = 0.0
         while not stop.is_set():
+            adapter.performance.report()
             adapter.poll_buttons(sdk)
             if config.source_mode == "polling" and time.monotonic() >= next_data:
                 adapter.handle(poll_snapshot(sdk, include_hands=config.hand_mode == "skeleton"))

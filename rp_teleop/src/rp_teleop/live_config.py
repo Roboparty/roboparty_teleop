@@ -72,6 +72,8 @@ class LiveConfig:
     control_debug: bool
     stand_preserve_xy_yaw: bool
     follow_align_xy_yaw: bool
+    performance_log: bool = False
+    performance_log_dir: Path = Path("logs/performance")
     dj06: dict = field(default_factory=lambda: {
         "enabled": False,
         "address": "",
@@ -149,6 +151,11 @@ class LiveConfig:
         if set(topics) != set(CHANNELS) or any(not isinstance(v, str) or not v.startswith("/") for v in topics.values()):
             raise ValueError("Invalid ROS topics")
         debug = doc.get("logging", {}).get("control_debug", False)
+        performance_log = doc.get("logging", {}).get("performance", False)
+        if not isinstance(performance_log, bool):
+            raise ValueError("logging.performance must be boolean")
+        performance_dir = (path.parent / doc.get("logging", {}).get(
+            "performance_dir", "../../logs/performance")).resolve()
         if not isinstance(debug, bool):
             raise ValueError("logging.control_debug must be boolean")
         tick_hz = positive(runtime.get("tick_hz", 50), "tick_hz", 500)
@@ -183,4 +190,4 @@ class LiveConfig:
                    gmr, controller, hand_mode, dexpilot_path, buttons, ros.get("enabled", False), topics,
                    output_hz, control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
                    shutdown_timeout, terminate_timeout, debug,
-                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], dj06)
+                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], performance_log, performance_dir, dj06)

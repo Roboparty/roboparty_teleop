@@ -16,11 +16,13 @@ from ..sources.pico import source_worker
 from .buffers import Latest, SharedLatest, StopSignal
 from .policy import RuntimePolicy
 from .workers import body_worker, hand_worker
+from .performance import PerformanceLog
 
 
 class LiveRuntime:
     def __init__(self, config, *, source_entry=source_worker, body_entry=body_worker, keyboard=True):
         self.config = config
+        self.performance = PerformanceLog.from_config("runtime", config)
         context = mp.get_context("spawn")
         self.stop = StopSignal(context)
         self.inputs = {c: SharedLatest(context) for c in CHANNELS}
@@ -103,6 +105,8 @@ class LiveRuntime:
                 raise TimeoutError("ROS output startup timed out")
 
     def tick(self):
+        self.performance.sample("tick")
+        self.performance.report()
         now = time.monotonic_ns()
         if self.stop.is_set():
             self.policy.stopping, self.policy.enabled = True, False

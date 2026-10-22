@@ -12,10 +12,12 @@ source:
   buttons:
     right_primary: A
     left_primary: X
+    right_secondary: E
+    left_secondary: STOP
 dj06:
-  enabled: true
+  enabled: false
   address: "68:89:75:D6:69:CA"
-  mapping: {UP: A, DOWN: X, RIGHT: OUTPUT_ON, LEFT: OUTPUT_OFF}
+  mapping: {UP: A, DOWN: X, RIGHT: STOP, LEFT: E}
 runtime:
   stand_preserve_xy_yaw: true
   follow_align_xy_yaw: true
@@ -26,9 +28,11 @@ runtime:
   shutdown_timeout_s: 2
   terminate_timeout_s: 1
   startup_timeout_s: 60
-  timeout_ms: {body: 200, left: 250, right: 250}
+  timeout_ms: {body: 1000, left: 1000, right: 1000}
   transition_ms: {body: 2000, left: 300, right: 300}
 logging:
+  performance: true
+  performance_dir: ../../logs/performance
   control_debug: false
 visualization:
   host: 127.0.0.1
@@ -38,7 +42,7 @@ visualization:
   display_mode: centered
   comparison_spacing_m: 1.3
 ros:
-  enabled: false
+  enabled: true
   rate_hz: 50
   topics:
     body: /tracking/current_reference
