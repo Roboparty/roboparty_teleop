@@ -19,7 +19,8 @@ def body_worker(config, source, results, stop, status):
             perf.report()
             prepared = source.get()
             if prepared is None or prepared.frame.sequence <= sequence:
-                stop.wait(config.worker_poll_s)
+                # A bounded wait also observes stop if the source has exited.
+                source.wait(0.05)
                 continue
             frame = prepared.frame
             sequence = frame.sequence

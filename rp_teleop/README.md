@@ -116,6 +116,13 @@ DexPilot 核心已带来源和许可证文件放在 `src/rp_teleop/processors/ha
 
 ### 性能排查日志
 
+身体预处理随采集到的新帧执行，直接更新 GMR 最新输入邮箱并通知求解进程，
+不再等待主循环投喂。通知合并为一个待处理信号，慢求解器只读取最新帧，不积压历史。
+GMR 没有固定 20 ms 求解后等待；`worker_poll_ms` 仅用于双手 worker 的空闲轮询。
+主循环仍以 `runtime.tick_hz` 执行 A/X/E、目标过渡和发布许可检查；结果采用仍受此节拍影响。
+ROS 按 `ros.rate_hz` 的固定截止时间调度，扣除发布耗时，超时跳过错过的时隙而不突发补发。
+高度 bootstrap 的帧数现在按采集侧新有效帧累计，不再受主循环采样频率限制。
+
 `pico.yaml` 默认启用 `logging.performance: true`，每个进程每秒将汇总写入
 `logs/performance/{source,body,left,right,runtime}.log`，不增加终端输出。
 `logging.performance_dir` 相对于启动 YAML 解析；设 `performance: false` 可关闭。

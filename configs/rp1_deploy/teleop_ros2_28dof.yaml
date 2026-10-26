@@ -40,7 +40,7 @@ processing:
       actual_human_height: 1.75
       build_fk_reference: true
       align_pelvis_xy_yaw: true
-      min_link_height_m: 0 #-0.15
+      min_link_height_m: -0.1
       height_strategy: bootstrap
       height_bootstrap_frames: 30
       robot_xml: "${RP1_28DOF_ROBOT_XML}"

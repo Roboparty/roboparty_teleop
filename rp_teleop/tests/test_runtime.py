@@ -198,7 +198,7 @@ def failed_body(config, source, results, stop, status):
 def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
     config = settings()
     controller = {s: {**config.controller[s], "scale": scale} for s, scale in (("left", 0.4), ("right", 0.8))}
-    runtime = LiveRuntime(replace(config, controller=controller), source_entry=idle_source, body_entry=slow_body, keyboard=False)
+    runtime = LiveRuntime(replace(config, controller=controller, ros_enabled=False), source_entry=idle_source, body_entry=slow_body, keyboard=False)
     runtime.start()
     try:
         deadline = time.monotonic()+8
@@ -257,7 +257,7 @@ def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
 
 
 def test_startup_failure_is_reported_and_all_workers_reaped():
-    runtime = LiveRuntime(settings(), source_entry=idle_source, body_entry=failed_body, keyboard=False)
+    runtime = LiveRuntime(replace(settings(), ros_enabled=False), source_entry=idle_source, body_entry=failed_body, keyboard=False)
     runtime.start()
     try:
         deadline = time.monotonic()+8

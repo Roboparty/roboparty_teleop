@@ -1,8 +1,34 @@
 """Single-owner human conditioning before the display/solver fan-out."""
 
+from dataclasses import replace
+import time
+
 from ..contracts.frames import BODY_NAMES, PreparedBody
 from ..contracts.targets import BodyPoints
 from .body_alignment import LiveBodyAligner
+
+
+class BodyInput:
+    """Source-owned preprocessing with separate raw and prepared latest slots."""
+
+    def __init__(self, raw, prepared, config, timeout_ns):
+        self.raw, self.prepared = raw, prepared
+        self.preprocessor = HumanPreprocessor(config)
+        self.timeout_ns = timeout_ns
+
+    def put(self, frame):
+        prepared = None
+        try:
+            if 0 <= time.monotonic_ns()-frame.received_ns <= self.timeout_ns:
+                prepared = self.preprocessor.process(frame)
+        except (ValueError, TypeError) as exc:
+            frame = replace(frame, valid=False, values=(), reason=f"Human preprocessing: {exc}")
+        if not self.raw.put(frame):
+            return False
+        return self.prepared.put(prepared)
+
+    def get(self):
+        return self.raw.get()
 
 
 class HumanPreprocessor:

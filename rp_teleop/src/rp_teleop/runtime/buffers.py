@@ -52,10 +52,13 @@ class SharedLatest:
     section. Consumers retain their last sample, which expires independently.
     """
 
-    def __init__(self, context, capacity=32768):
+    def __init__(self, context, capacity=32768, *, notify=False):
         self._data = context.RawArray("B", capacity)
         self._size = context.RawValue("i", 0)
         self._lock = context.Lock()
+        self._notification = context.BoundedSemaphore(1) if notify else None
+        if self._notification is not None:
+            self._notification.acquire()
 
     def put(self, value):
         data = pickle.dumps(value, protocol=5)
@@ -68,7 +71,18 @@ class SharedLatest:
             self._size.value = len(data)
         finally:
             self._lock.release()
+        if self._notification is not None:
+            # Coalesce notifications just as the data slot coalesces frames.
+            try:
+                self._notification.release()
+            except ValueError:
+                pass
         return True
+
+    def wait(self, timeout):
+        if self._notification is None:
+            raise RuntimeError("Mailbox notifications are not enabled")
+        return self._notification.acquire(timeout=timeout)
 
     def get(self):
         if not self._lock.acquire(timeout=0.002):

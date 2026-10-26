@@ -236,7 +236,7 @@ robot_fk 不进入 35 项命令；它由身体进程使用同一次 GMR qpos 和
 
 | 路径 | 机制 | 语义 |
 | --- | --- | --- |
-| 采集到主进程/双手处理器、主进程预处理人体到 GMR、三路候选到主进程 | 每路独立的跨进程 latest mailbox | 有界、完整快照、允许覆盖未消费的中间数据 |
+| 采集到主进程/双手处理器、采集侧预处理人体到 GMR、三路候选到主进程 | 每路独立的跨进程 latest mailbox | 有界、完整快照、允许覆盖未消费的中间数据 |
 | 主线程到 Viser | 进程内单槽缓冲 + Lock/Condition | 不可变快照、慢消费者不积压 |
 | PICO 按键到主进程 | 独立 multiprocessing.Queue | 离散事件、有序交付，不使用 latest 覆盖 |
 | 键盘到主线程 | queue.Queue | 归一化后由主线程串行处理 |
@@ -313,7 +313,7 @@ BodyAnchor，避免原始 Pelvis 四元数和 GMR 根的中性朝向约定分叉
 TargetSnapshot.body/left_hand/right_hand 是唯一机器人使用的最终目标；preview: PreviewLayers
 只携带可选 human/scaled/robot_fk 点集，已移除 body/left/right 字段。内部候选仍保留在三路
 TargetCandidate 最新邮箱及 RuntimePolicy 中；取消候选显示不取消候选计算或五进程结构。
-主进程的 HumanPreprocessor 将每个新有效人体输入转换成 PreparedBody，供显示与 GMR 共用。
+采集进程的 HumanPreprocessor 将每个新有效人体输入转换成 PreparedBody，供显示与 GMR 共用。
 人体显示始终读取最新预处理帧，GMR 未就绪、迟到或失败时仍可更新；候选保留源帧及该次
 求解使用的 human 点集，实时人体可能领先于候选。GMR 只对私有数组副本求解，不再校准输入。
 scaled 和 robot_fk 来自同次求解。robot_fk 使用该 qpos 在身体进程内的 MuJoCo FK 结果，
@@ -334,7 +334,7 @@ GUI 只重新渲染最后快照，不改变 policy、输入、最终目标或发
 旧配置的 visualization.layers.candidate 会明确报错，迁移时删除它。
 
 旧 run_local.sh 默认 height_strategy=bootstrap、height_bootstrap_frames=30、min_link_height_m=0，
-不是全程每帧最低点贴地。当前由 HumanPreprocessor 唯一维护校准状态，按主进程实际
+不是全程每帧最低点贴地。当前由 HumanPreprocessor 唯一维护校准状态，按采集进程实际
 观察到的新有效身体帧计数，不重复计算同一帧，不依赖求解器。前 30 帧逐次更新最低点偏移，
 随后保留最后一次偏移，并非均值/中位数。显示与 GMR 共用处理后的位姿，求解频率不再影响
 地面校准。A/X/E 不重新校准地面；跟踪 generation 改变时重建校准器。

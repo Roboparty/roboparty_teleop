@@ -165,7 +165,7 @@ X 默认保留最后选定目标 XY/yaw；进入跟随或受影响通道重新 A
 正常跟随中重复 A 不重建锚点、不重新过渡。E 只影响外部发布资格。
 这些规则属于公共 runtime，第三阶段 DexPilot、第四/五阶段 PN 不得在 processor 内覆盖。
 
-主进程的 `HumanPreprocessor` 对新人体帧统一解析、空间对齐和高度校准，输出不可变
+采集进程的 `HumanPreprocessor` 对新人体帧统一解析、空间对齐和高度校准，输出不可变
 `PreparedBody`，分别供实时人体显示和 GMR 最新邮箱使用。RuntimePolicy 不解析骨架或维护校准器。
 `TargetCandidate` 保留对应 SourceFrame，并可附带该次求解使用的 human、求解产生的 scaled
 human 和 robot FK 点集；robot FK 来自该候选的完整 qpos 和 GMR MuJoCo model，不由 Viser
@@ -186,7 +186,7 @@ world 模式不做原地化或并排偏移，保留各自 runtime 坐标。两�
 第一阶段独立 preview 未配置 display_mode 时保持 world，根位置调试仍然有效。
 
 人体显示与 GMR 使用同一份预处理结果，不共享求解器，也不等待 GMR。
-默认在主进程观察到的前 30 个新有效人体帧更新最低点偏移并保留最后一次，此后固定；
+默认在采集进程观察到的前 30 个新有效人体帧更新最低点偏移并保留最后一次，此后固定；
 重复读取同一帧不计数。新代次重建唯一校准器，A/X/E 不重置地面。此规则保留固定地面后的
 跳跃高度，不实现接触估计、传感器去漂移或真机跳跃控制。详细限制见 STAGE2.md。
 

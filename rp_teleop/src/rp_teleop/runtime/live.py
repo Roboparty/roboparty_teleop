@@ -11,7 +11,7 @@ from ..control.keyboard import keyboard_worker
 from ..control.dj06 import dj06_worker
 from ..outputs.ros2 import RosOutput
 from ..processors.controller import controller_target
-from ..processors.human import HumanPreprocessor
+from ..processors.human import BodyInput
 from ..sources.pico import source_worker
 from .buffers import Latest, SharedLatest, StopSignal
 from .policy import RuntimePolicy
@@ -27,8 +27,9 @@ class LiveRuntime:
         self.stop = StopSignal(context)
         self.inputs = {c: SharedLatest(context) for c in CHANNELS}
         self.results = {c: SharedLatest(context) for c in CHANNELS}
-        self.body_input = SharedLatest(context)
-        self.human_preprocessor = HumanPreprocessor(config.gmr)
+        self.body_input = SharedLatest(context, notify=True)
+        self.inputs["body"] = BodyInput(self.inputs["body"], self.body_input,
+                                        config.gmr, config.timeout_ns["body"])
         self._human = None
         self.events = context.Queue(maxsize=config.event_capacity)
         self.keys = queue.Queue(maxsize=config.event_capacity)
@@ -119,17 +120,7 @@ class LiveRuntime:
         failures.update({c: self.errors[c] for c in CHANNELS if c in self.errors})
         inputs = {c: self.inputs[c].get() for c in CHANNELS}
         candidates = {c: self.results[c].get() for c in CHANNELS}
-        frame = inputs["body"]
-        if frame is not None:
-            try:
-                self._human = (self.human_preprocessor.process(frame)
-                               if time.monotonic_ns()-frame.received_ns <= self.config.timeout_ns["body"]
-                               else None)
-            except (ValueError, TypeError) as exc:
-                self._human = None
-                inputs["body"] = replace(frame, valid=False, values=(), reason=f"Human preprocessing: {exc}")
-        if self._human is not None:
-            self.body_input.put(self._human)
+        self._human = self.body_input.get()
         # Sample time after copying mailboxes: a concurrently arriving frame
         # must not appear to come from the future and latch a false outage.
         now = time.monotonic_ns()

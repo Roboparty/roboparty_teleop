@@ -63,6 +63,8 @@ class RosOutput:
             publishers = [node.create_publisher(t, self.config.ros_topics[c], qos(21 if c == "body" else 1))
                           for c, t in zip(CHANNELS, types)]
             self.ready.set()
+            period_ns = round(1e9 / self.config.output_hz)
+            deadline_ns = time.monotonic_ns()
             while not self.stop.is_set():
                 for index, channel in enumerate(CHANNELS):
                     decision = self.mailbox.get()
@@ -77,7 +79,12 @@ class RosOutput:
                         continue
                     publishers[index].publish(message)
                     self.sent[channel] += 1
-                self.stop.wait(1.0 / self.config.output_hz)
+                deadline_ns += period_ns
+                now_ns = time.monotonic_ns()
+                # Skip missed slots instead of bursting old commands to catch up.
+                if deadline_ns < now_ns:
+                    deadline_ns += ((now_ns-deadline_ns+period_ns-1) // period_ns) * period_ns
+                self.stop.wait(max(0, deadline_ns-time.monotonic_ns()) / 1e9)
         except BaseException as exc:
             self.error = exc
         finally:
