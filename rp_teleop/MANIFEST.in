@@ -1,6 +1,9 @@
 include uv.lock .python-version .gitignore
 recursive-include configs *.yaml
+recursive-include configs *.json *.jsonl
 recursive-include assets *.urdf *.STL *.csv *.md *.xml *.json
-recursive-include scripts *.py
+recursive-include src/rp_teleop/processors/pn *.json
+recursive-include src/rp_teleop/vendor/pnlink *.py *.so *.md
+recursive-include scripts *.py *.sh
 recursive-include tests *.py
 recursive-include docs *.md

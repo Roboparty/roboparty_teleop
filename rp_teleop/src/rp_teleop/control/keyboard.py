@@ -11,7 +11,7 @@ import tty
 from ..contracts.frames import ControlEvent
 
 
-def keyboard_worker(events, stop):
+def keyboard_worker(events, stop, source_commands=None):
     try:
         fd = sys.stdin.fileno()
     except (ValueError, OSError):
@@ -30,6 +30,15 @@ def keyboard_worker(events, stop):
                 break
             for value in data:
                 action = "STOP" if value in (27, 3) else chr(value).upper()
+                if source_commands is not None and action in ("N", "F", "C", "R"):
+                    try:
+                        source_commands.put_nowait(action.lower())
+                        print(f"[pn-command] source=keyboard command={action.lower()}", flush=True)
+                    except queue.Full:
+                        print("[pn-command] queue overflow; stopping", flush=True)
+                        stop.set()
+                        return
+                    continue
                 if action not in ("A", "X", "E", "STOP"):
                     continue
                 sequence += 1

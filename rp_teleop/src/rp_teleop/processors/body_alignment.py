@@ -51,7 +51,7 @@ def _rotate(quat: np.ndarray, vector: np.ndarray) -> np.ndarray:
     )
 
 
-def _copy_pose_dict(body: Mapping[str, Sequence[Sequence[float]]]) -> PoseDict:
+def _copy_pose_dict(body: Mapping[str, Sequence[Sequence[float]]], root_name: str) -> PoseDict:
     copied: PoseDict = {}
     for name, pose in body.items():
         if len(pose) != 2:
@@ -60,8 +60,8 @@ def _copy_pose_dict(body: Mapping[str, Sequence[Sequence[float]]]) -> PoseDict:
         if position.shape != (3,) or not np.all(np.isfinite(position)):
             raise ValueError(f"body position {name!r} must contain three finite values")
         copied[str(name)] = [position.copy(), _quat_normalize(pose[1])]
-    if "Pelvis" not in copied:
-        raise ValueError("body data must contain Pelvis for live alignment")
+    if root_name not in copied:
+        raise ValueError(f"body data must contain {root_name} for live alignment")
     return copied
 
 
@@ -89,6 +89,7 @@ class LiveBodyAligner:
         min_link_height_m: float = 0.01,
         height_strategy: str = "bootstrap",
         bootstrap_frames: int = 30,
+        root_name: str = "Pelvis",
     ) -> None:
         if height_strategy not in self._STRATEGIES:
             raise ValueError(f"unsupported height strategy: {height_strategy!r}")
@@ -100,6 +101,7 @@ class LiveBodyAligner:
         self.min_link_height_m = float(min_link_height_m)
         self.height_strategy = str(height_strategy)
         self.bootstrap_frames = int(bootstrap_frames)
+        self.root_name = str(root_name)
         self._tracked_xy = np.zeros(3, dtype=np.float64)
         self._tracked_yaw = np.asarray((1.0, 0.0, 0.0, 0.0), dtype=np.float64)
         self._source_xy: np.ndarray | None = None
@@ -117,9 +119,8 @@ class LiveBodyAligner:
         self._destination_xy = None
         self._destination_yaw = None
 
-    @staticmethod
-    def _pelvis_xy_yaw(body: PoseDict) -> tuple[np.ndarray, np.ndarray]:
-        position, quaternion = body["Pelvis"]
+    def _pelvis_xy_yaw(self, body: PoseDict) -> tuple[np.ndarray, np.ndarray]:
+        position, quaternion = body[self.root_name]
         xy = np.asarray((position[0], position[1], 0.0), dtype=np.float64)
         return xy, _yaw_quat(quaternion)
 
@@ -163,7 +164,7 @@ class LiveBodyAligner:
         return self._height_offset
 
     def process(self, body: Mapping[str, Sequence[Sequence[float]]]) -> BodyAlignmentResult:
-        copied = _copy_pose_dict(body)
+        copied = _copy_pose_dict(body, self.root_name)
         raw_min_z = min(float(pose[0][2]) for pose in copied.values())
         aligned, relative_yaw, translation = self._align(copied)
         height_offset = self._height(raw_min_z)

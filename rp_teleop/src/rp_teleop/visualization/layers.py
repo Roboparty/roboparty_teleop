@@ -2,13 +2,7 @@
 
 import numpy as np
 
-from ..contracts.frames import BODY_NAMES
-
-# PICO's 24-joint body topology, indexed in the source contract's order.
-BODY_EDGES = ((0, 1), (0, 2), (0, 3), (1, 4), (2, 5), (3, 6),
-              (4, 7), (5, 8), (6, 9), (7, 10), (8, 11), (9, 12),
-              (9, 13), (9, 14), (12, 15), (13, 16), (14, 17),
-              (16, 18), (17, 19), (18, 20), (19, 21), (20, 22), (21, 23))
+from ..contracts.frames import BODY_NAMES, PN_BODY_PARENTS
 
 
 class DiagnosticLayers:
@@ -64,9 +58,20 @@ class DiagnosticLayers:
             self.points[name].visible = True
         if name == "human":
             by_name = dict(zip(points.names, positions))
-            segments = np.asarray([(by_name[BODY_NAMES[a]], by_name[BODY_NAMES[b]])
-                                   for a, b in BODY_EDGES if BODY_NAMES[a] in by_name and BODY_NAMES[b] in by_name],
-                                  dtype=np.float32).reshape(-1, 2, 3)
+            if points.parents:
+                edges = ((parent, child) for child, parent in zip(points.names, points.parents)
+                         if parent is not None)
+            elif set(points.names) == set(BODY_NAMES):
+                edges = ((BODY_NAMES[a], BODY_NAMES[b]) for a, b in (
+                    (0, 1), (0, 2), (0, 3), (1, 4), (2, 5), (3, 6),
+                    (4, 7), (5, 8), (6, 9), (7, 10), (8, 11), (9, 12),
+                    (9, 13), (9, 14), (12, 15), (13, 16), (14, 17),
+                    (16, 18), (17, 19), (18, 20), (19, 21), (20, 22), (21, 23)))
+            else:
+                edges = ((parent, child) for child, parent in PN_BODY_PARENTS.items()
+                         if parent is not None)
+            segments = np.asarray([(by_name[parent], by_name[child]) for parent, child in edges
+                                   if parent in by_name and child in by_name], dtype=np.float32).reshape(-1, 2, 3)
             if self.lines is None:
                 self.lines = self.server.scene.add_line_segments(
                     "/human/bones", points=segments, colors=color, thickness=4, thickness_units="screen")
@@ -82,11 +87,12 @@ class DiagnosticLayers:
         self.human_root.visible = self.human.value and preview.human is not None
         self.scaled_root.visible = self.scaled.value and preview.scaled is not None
         self.robot_fk_root.visible = self.robot_fk.value and preview.robot_fk is not None
-        self._points("human", preview.human if self.human.value else None, (225, 85, 135), "Pelvis")
+        human_anchor = self._anchor_name(preview.human, "Pelvis")
+        self._points("human", preview.human if self.human.value else None, (225, 85, 135), human_anchor)
         self._points("scaled", preview.scaled if self.scaled.value else None, (230, 175, 30),
                      self._anchor_name(preview.scaled, "Pelvis"))
         self._points("robot_fk", preview.robot_fk if self.robot_fk.value else None,
                      (70, 210, 120), "base_link")
         if preview.human:
-            pelvis = self._display_points(preview.human, "Pelvis")[preview.human.names.index("Pelvis")]
+            pelvis = self._display_points(preview.human, human_anchor)[preview.human.names.index(human_anchor)]
             self.human_label.position = (*pelvis[:2], max(p[2] for p in preview.human.positions)+0.15)

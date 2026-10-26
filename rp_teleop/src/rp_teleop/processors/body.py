@@ -44,9 +44,25 @@ class BodyProcessor:
         params, factory = load_solver()
         robot = "rp1_3_28dof"
         params.ROBOT_XML_DICT[robot] = config["robot_xml"]
-        params.IK_CONFIG_DICT.setdefault("xrobot", {})[robot] = config["ik_config"]
-        self.solver = factory(src_human="xrobot", tgt_robot=robot,
+        self.source_kind = str(config.get("source_kind", "pico")).lower()
+        solver_source = "xrobot"
+        if self.source_kind in ("pn", "pnlink"):
+            calibration = config.get("pn_calibration")
+            if not calibration:
+                raise ValueError("PN GMR requires pn_calibration")
+            # PN has a different 21-joint topology and its own generated
+            # target-frame/offset table.  Register it as a separate GMR source
+            # instead of feeding PN poses through the PICO xrobot IK JSON.
+            solver_source = "pnlink"
+            params.IK_CONFIG_DICT.setdefault(solver_source, {})[robot] = calibration
+        else:
+            params.IK_CONFIG_DICT.setdefault(solver_source, {})[robot] = config["ik_config"]
+        self.solver = factory(src_human=solver_source, tgt_robot=robot,
                               actual_human_height=config["actual_human_height"], verbose=False)
+        self.pn_adapter = None
+        if self.source_kind in ("pn", "pnlink"):
+            from .pn_body import PNBodyAdapter
+            self.pn_adapter = PNBodyAdapter(calibration)
         model = self.solver.model
         if model.nq != 35 or model.njnt != 29 or model.jnt_qposadr[0] != 0:
             raise ValueError("RP1 GMR requires a floating base and 28 joints")
@@ -88,9 +104,12 @@ class BodyProcessor:
             self.solver.configuration.update(self.solver.model.qpos0.copy())
             self.generation = frame.generation
         # Give the solver private arrays: it may mutate its input poses.
-        poses = {name: [np.array(position), np.array(orientation)]
-                 for name, position, orientation in zip(
-                     prepared.points.names, prepared.points.positions, prepared.orientations)}
+        if self.pn_adapter is not None:
+            poses = self.pn_adapter.poses(prepared)
+        else:
+            poses = {name: [np.array(position), np.array(orientation)]
+                     for name, position, orientation in zip(
+                         prepared.points.names, prepared.points.positions, prepared.orientations)}
         qpos = np.asarray(self.solver.retarget(poses)).reshape(-1)
         if qpos.shape != (35,) or not np.isfinite(qpos).all():
             raise ValueError("Invalid GMR qpos")

@@ -42,7 +42,8 @@ class BodyAnchor:
     def points(self, points):
         if points is None:
             return None
-        return BodyPoints(points.names, tuple(self.point(p) for p in points.positions))
+        return BodyPoints(points.names, tuple(self.point(p) for p in points.positions),
+                          points.parents, points.root_name)
 
 
 def stand_at(stand, current):

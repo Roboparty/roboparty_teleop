@@ -44,14 +44,26 @@ class HandTarget:
 class BodyPoints:
     names: tuple[str, ...]
     positions: tuple[tuple[float, ...], ...]
+    parents: tuple[str | None, ...] = ()
+    root_name: str = ""
 
     def __post_init__(self):
         names = tuple(self.names)
         positions = tuple(finite_tuple(p, 3, "body point") for p in self.positions)
         if len(names) != len(positions) or len(set(names)) != len(names):
             raise ValueError("Body point names must be unique and match positions")
+        parents = tuple(self.parents)
+        if parents and len(parents) != len(names):
+            raise ValueError("Body point parents must match names")
+        if parents and any(parent is not None and parent not in names for parent in parents):
+            raise ValueError("Body point parent is not present in names")
+        root_name = self.root_name or (names[0] if names else "")
+        if root_name not in names:
+            raise ValueError("Body point root must be present in names")
         object.__setattr__(self, "names", names)
         object.__setattr__(self, "positions", positions)
+        object.__setattr__(self, "parents", parents)
+        object.__setattr__(self, "root_name", root_name)
 
 
 @dataclass(frozen=True)

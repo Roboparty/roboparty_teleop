@@ -1,0 +1,59 @@
+mode: pico
+robot: ../robots/rp1.yaml
+hands: ../hands/rphand.yaml
+gmr: ../processors/gmr.yaml
+controller: ../hands/controller.yaml
+hand_mode: skeleton
+dexpilot: ../hands/rp_hand_dexpilot.yaml
+source:
+  kind: pn
+  mode: polling
+  rate_hz: 50
+  control_hz: 100
+  buttons: {}
+pn:
+  provider:
+    kind: jsonl
+    path: pn_demo.jsonl
+  body:
+    local: false
+    native_axes: false
+    position_scale: 0.01
+  hands:
+    native_axes: false
+    position_scale: 0.01
+    scale: 1.0
+    basis:
+      left: [[0, 0, 1], [0, -1, 0], [1, 0, 0]]
+      right: [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]
+    tip_lengths: [0.025, 0.022, 0.025, 0.023, 0.020]
+  calibration: ../processors/pn/pn_axis_to_rp1_28dof_current.json
+runtime:
+  stand_preserve_xy_yaw: true
+  follow_align_xy_yaw: true
+  tick_hz: 50
+  output_lease_ms: 100
+  event_queue_capacity: 256
+  worker_poll_ms: 2
+  shutdown_timeout_s: 2
+  terminate_timeout_s: 1
+  startup_timeout_s: 60
+  timeout_ms: {body: 1000, left: 300, right: 300}
+  transition_ms: {body: 2000, left: 300, right: 300}
+logging:
+  performance: false
+  control_debug: false
+visualization:
+  host: 127.0.0.1
+  port: 8083
+  render_hz: 30
+  layers: {human: true, scaled: false, robot_fk: true}
+  display_mode: centered
+  comparison_spacing_m: 1.3
+ros:
+  enabled: false
+  rate_hz: 50
+  topics:
+    body: /tracking/current_reference
+    left: /dexhand_left/cmd
+    right: /dexhand_right/cmd

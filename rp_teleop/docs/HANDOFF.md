@@ -1,7 +1,26 @@
 # 阶段交接与当前实现
 
-更新日期：2026-10-21。第一阶段已完成，第二阶段软件实现及本轮配置/按键修正已落地。
+更新日期：2026-10-26。第一至第五阶段的软件路径已落地；真实穿戴动作、方向、传感器
+状态和机器人联调仍待用户验收。
 本文路径除明确说明外，均相对于新项目 `rp_teleop/`。
+
+## PN-Link 阶段更新（2026-10-26）
+
+第四、第五阶段已在新项目内完成，旧 `roboparty_pnlink` 仅作为协议和算法参考，未被运行时导入：
+
+- `sources/pnlink.py` 是唯一 PN SDK/source owner，统一轮询身体与左右手；N/F/C/R 命令在该 owner
+  内串行执行。命令开始、重连和外部 generation 变化会使三路历史失效，恢复后仍需新的 A。
+- PN 身体保持 21 节点和自己的父子拓扑，在采集侧完成原生轴/厘米转换、人体预处理和显示；
+  `processors/pn_body.py` 使用项目内 PN 标准 T pose、根位移比例、绑定旋转、目标帧和约束配置，
+  再由 PN 专属 GMR source 计算 RP1 目标。
+- PN 双手保留实际局部关节，不伪装成 PICO 26 点；FK/指尖提取输出 wrist、thumb、index、
+  middle、ring、pinky 六点，复用现有 DexPilot 和 counts 映射，左右通道独立。
+- `configs/teleop/pnlink.yaml` 和 `scripts/run_pnlink.sh` 是新项目自己的启动入口；ROS 默认关闭。
+  `configs/teleop/pn_demo.yaml` 用于无设备端到端验证。
+
+已完成的本机验证：`52 passed, 2 skipped`；PN SDK 原生库加载、UDP 8002 预检、N/F 采集、
+PN 21 身体帧、左右各 20 局部手关节、六点 FK、三路 live、GMR 候选和安全退出均已验证。
+没有执行 C 标定。用户穿戴后仍需检查服装尺寸、标准姿态标定、手势方向、传感器灯和机器人端行为。
 
 ## 第二阶段更新（2026-10-21）
 

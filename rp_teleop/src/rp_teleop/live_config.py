@@ -49,6 +49,7 @@ def controller_settings(document):
 @dataclass(frozen=True)
 class LiveConfig:
     preview: PreviewConfig
+    source_kind: str
     source_mode: str
     source_hz: float
     timeout_ns: dict[str, int]
@@ -74,6 +75,7 @@ class LiveConfig:
     follow_align_xy_yaw: bool
     performance_log: bool = False
     performance_log_dir: Path = Path("logs/performance")
+    pn: dict = field(default_factory=dict)
     dj06: dict = field(default_factory=lambda: {
         "enabled": False,
         "address": "",
@@ -87,11 +89,16 @@ class LiveConfig:
         preview = PreviewConfig.load(path)
         from .outputs.ros2 import RP1_JOINT_NAMES
         if set(preview.stand.joint_names) != set(RP1_JOINT_NAMES):
-            raise ValueError("PICO requires the RP1 28-DoF robot configuration")
+            raise ValueError("Live sources require the RP1 28-DoF robot configuration")
         source = doc.get("source", {})
+        source_kind = str(source.get("kind", "pico")).strip().lower()
+        if source_kind not in ("pico", "pn", "pnlink"):
+            raise ValueError("source.kind must be pico, pn or pnlink")
         mode = source.get("mode", "callback")
         if mode not in ("polling", "callback"):
             raise ValueError("source.mode must be polling or callback")
+        if source_kind in ("pn", "pnlink") and mode != "polling":
+            raise ValueError("PN-Link source requires source.mode: polling")
         runtime = doc.get("runtime", {})
         timeouts = {c: int(positive(runtime.get("timeout_ms", {}).get(c, 200 if c == "body" else 250),
                                     f"{c} timeout") * 1e6) for c in CHANNELS}
@@ -113,6 +120,26 @@ class LiveConfig:
         gmr["height_bootstrap_frames"] = integer(gmr.get("height_bootstrap_frames", 30), "height_bootstrap_frames")
         if not isinstance(gmr.get("align_pelvis_xy_yaw", True), bool):
             raise ValueError("align_pelvis_xy_yaw must be boolean")
+        pn = doc.get("pn", {})
+        if source_kind in ("pn", "pnlink"):
+            if not isinstance(pn, dict):
+                raise ValueError("pn must be a mapping")
+            provider = pn.get("provider", {})
+            if not isinstance(provider, dict) or provider.get("kind", "sdk") not in ("sdk", "jsonl", "factory"):
+                raise ValueError("pn.provider.kind must be sdk, jsonl or factory")
+            if provider.get("kind") == "jsonl":
+                if not provider.get("path"):
+                    raise ValueError("pn.provider.path is required for jsonl")
+                provider = {**provider, "path": str(_resource(path, provider["path"]))}
+            if provider.get("kind") == "factory" and ":" not in str(provider.get("factory", "")):
+                raise ValueError("pn.provider.factory must be module:callable")
+            calibration = pn.get("calibration", "../processors/pn/pn_axis_to_rp1_28dof_current.json")
+            calibration_path = _resource(path, calibration)
+            pn = {**pn, "provider": provider, "calibration": str(calibration_path)}
+            gmr["source_kind"] = "pn"
+            gmr["pn_calibration"] = calibration_path
+        else:
+            gmr["source_kind"] = "pico"
         controller = controller_settings(_document(_resource(path, doc["controller"])))
         hand_mode = str(doc.get("hand_mode", "controller")).strip().lower()
         if hand_mode not in ("controller", "skeleton"):
@@ -185,9 +212,9 @@ class LiveConfig:
             if not isinstance(dexpilot_value, str) or not dexpilot_value.strip():
                 raise ValueError("dexpilot must be a non-empty resource path")
             dexpilot_path = _resource(path, dexpilot_value)
-        return cls(preview, mode, source_hz,
+        return cls(preview, source_kind, mode, source_hz,
                    timeouts, transitions, startup_timeout,
                    gmr, controller, hand_mode, dexpilot_path, buttons, ros.get("enabled", False), topics,
                    output_hz, control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
                    shutdown_timeout, terminate_timeout, debug,
-                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], performance_log, performance_dir, dj06)
+                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], performance_log, performance_dir, pn, dj06)

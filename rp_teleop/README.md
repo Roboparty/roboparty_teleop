@@ -1,9 +1,9 @@
 # rp_teleop
 
 RoboParty 全身与灵巧手遥操项目。支持 28 自由度 RP1 身体与
-rphand 双手的目标可视化。当前已实现 PICO 采集、GMR、controller 手势映射、
-PICO 骨骼手的 DexPilot 重定向、A/X/E/Esc 运行策略与可选 ROS 输出；尚待真实
-PICO 动作与机器人联调。
+rphand 双手的目标可视化。当前已实现 PICO 与 PN-Link 采集、PN 身体标定适配、GMR、
+controller 手势映射、PICO/PN 骨骼手的 DexPilot 重定向、A/X/E/Esc 运行策略与可选
+ROS 输出；真实穿戴动作、手势方向和机器人联调仍需现场验收。
 
 本目录是完整项目边界，可以整体搬出旧仓库独立开发，不需要旧项目的 Python 包、
 虚拟环境或资源目录。Python 包名为 `rp_teleop`，安装分发名为 `rp-teleop`。
@@ -93,6 +93,35 @@ centered 各自消除 XY 位移并排展示，保留高度与转身；`Spacing (
 `configs/hands/controller.yaml` 支持公共参数与 `left` / `right` 独立覆盖。
 配置修改后需重启。安装与按键排查详见 [第二阶段文档](docs/STAGE2.md)。
 
+## PN-Link 身体与骨骼手
+
+PN-Link 的身体、左右局部手骨骼由同一个新项目采集 owner 分流。启动前确认只有一个
+PN 客户端占用 UDP `10.42.0.101:8002`，并确认设备为 `10.42.0.202:8080`：
+
+```bash
+uv sync --locked --extra gmr --extra dexpilot
+./scripts/run_pnlink.sh
+```
+
+`configs/teleop/pnlink.yaml` 默认 `ros.enabled: false`，只显示人体、最终身体目标和
+双手目标，不会自动向机器人发布。启动后在终端按 `N` 开始采集，按 `F` 停止采集，
+`R` 恢复 PN 原始手姿态；`C` 是 PN 身体标定命令，只能在穿戴并准备好标准姿态后由用户
+明确执行。`A/X/E/Esc` 仍由公共运行策略处理。身体使用
+`configs/processors/pn/pn_axis_to_rp1_28dof_current.json` 的 PN 21 节点标定、比例、
+绑定旋转和 RP1 目标映射；双手通过局部 FK/指尖提取生成腕部局部六点，再复用 DexPilot
+和六路 counts 映射。
+
+无设备时可用同一条链路做离线检查：
+
+```bash
+uv run --locked --extra gmr --extra dexpilot python -I -m rp_teleop \
+  --config configs/teleop/pn_demo.yaml
+```
+
+PN SDK Python wrapper、x86/arm64 原生库和 PN 标定副本均在本项目目录内；整体搬出时不依赖
+旧 `roboparty_pnlink`、`unified_teleop` 或 `nyt/hand_demo`。真实设备的服装尺寸、手指方向、
+传感器灯状态和穿戴后的 `C` 标定效果仍需用户验收。
+
 ```text
 rp_teleop/
 ├── pyproject.toml / uv.lock     独立依赖与安装入口
@@ -104,8 +133,9 @@ rp_teleop/
 └── docs/                       需求、架构与开发说明
 ```
 
-外围资源通过配置引用，不打进 Python wheel；独立部署请携带整个项目目录，或另行
-提供 configs/assets。源码发行包包含这些外围文件。
+外围配置和模型通过配置引用；独立部署请携带整个项目目录，或另行提供 configs/assets。
+PN SDK wrapper 与原生库位于 Python 包内，源码包和 wheel 都包含其架构对应的 `.so` 与
+标定 JSON，搬出项目后不需要父仓库资源。
 DexPilot 核心已带来源和许可证文件放在 `src/rp_teleop/processors/hands/`，运行时不导入旧
 `dexhand` 项目；`dexpilot` extra 只安装 pin/nlopt/scipy 等求解器依赖。
 

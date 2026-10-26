@@ -13,6 +13,7 @@ from ..outputs.ros2 import RosOutput
 from ..processors.controller import controller_target
 from ..processors.human import BodyInput
 from ..sources.pico import source_worker
+from ..sources.pnlink import source_worker as pn_source_worker
 from .buffers import Latest, SharedLatest, StopSignal
 from .policy import RuntimePolicy
 from .workers import body_worker, hand_worker
@@ -22,6 +23,8 @@ from .performance import PerformanceLog
 class LiveRuntime:
     def __init__(self, config, *, source_entry=source_worker, body_entry=body_worker, keyboard=True):
         self.config = config
+        if source_entry is source_worker and getattr(config, "source_kind", "pico") in ("pn", "pnlink"):
+            source_entry = pn_source_worker
         self.performance = PerformanceLog.from_config("runtime", config)
         context = mp.get_context("spawn")
         self.stop = StopSignal(context)
@@ -29,13 +32,22 @@ class LiveRuntime:
         self.results = {c: SharedLatest(context) for c in CHANNELS}
         self.body_input = SharedLatest(context, notify=True)
         self.inputs["body"] = BodyInput(self.inputs["body"], self.body_input,
-                                        config.gmr, config.timeout_ns["body"])
+                                        config.gmr, config.timeout_ns["body"],
+                                        source_kind=getattr(config, "source_kind", "pico"),
+                                        pn_config=getattr(config, "pn", None))
         self._human = None
         self.events = context.Queue(maxsize=config.event_capacity)
+        self.source_commands = context.Queue(maxsize=config.event_capacity)
         self.keys = queue.Queue(maxsize=config.event_capacity)
         self.status = {name: SharedLatest(context) for name in ("source", *CHANNELS)}
+        source_args = (config, self.inputs, self.events, self.stop, self.status["source"], self.source_commands)
+        if source_entry not in (source_worker, pn_source_worker):
+            # Test/deployment fakes historically use the five-argument source
+            # contract; keep injection backwards compatible.
+            source_args = source_args[:-1]
         self.processes = {
-            "source": context.Process(target=source_entry, name="rp-pico", args=(config, self.inputs, self.events, self.stop, self.status["source"])),
+            "source": context.Process(target=source_entry, name=f"rp-{getattr(config, 'source_kind', 'pico')}-source",
+                                       args=source_args),
             "body": context.Process(target=body_entry, name="rp-gmr", args=(config, self.body_input, self.results["body"], self.stop, self.status["body"])),
         }
         for side in ("left", "right"):
@@ -45,7 +57,8 @@ class LiveRuntime:
         self.threads = []
         if keyboard:
             self.threads.append(threading.Thread(target=keyboard_worker, name="rp-keyboard", daemon=True,
-                                                 args=(self.keys, self.stop)))
+                                                 args=(self.keys, self.stop, self.source_commands
+                                                       if getattr(config, "source_kind", "pico") in ("pn", "pnlink") else None)))
         if config.dj06["enabled"]:
             self.threads.append(threading.Thread(target=dj06_worker, name="rp-dj06", daemon=True,
                                                  args=(config.dj06, self.keys, self.stop)))

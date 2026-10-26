@@ -16,6 +16,27 @@ BODY_NAMES = (
     "Left_Elbow", "Right_Elbow", "Left_Wrist", "Right_Wrist", "Left_Hand", "Right_Hand",
 )
 
+# PN-Link exposes a different 21-joint body.  Keep its topology explicit at
+# the source boundary; the GMR adapter performs the separate PN -> xrobot
+# mapping when a body candidate is solved.
+PN_BODY_NAMES = (
+    "Hips", "RightUpLeg", "RightLeg", "RightFoot", "LeftUpLeg", "LeftLeg",
+    "LeftFoot", "Spine", "Spine1", "Spine2", "Neck", "Neck1", "Head",
+    "RightShoulder", "RightArm", "RightForeArm", "RightHand",
+    "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
+)
+PN_BODY_PARENTS = {
+    "Hips": None, "RightUpLeg": "Hips", "RightLeg": "RightUpLeg",
+    "RightFoot": "RightLeg", "LeftUpLeg": "Hips", "LeftLeg": "LeftUpLeg",
+    "LeftFoot": "LeftLeg", "Spine": "Hips", "Spine1": "Spine",
+    "Spine2": "Spine1", "Neck": "Spine2", "Neck1": "Neck", "Head": "Neck1",
+    "RightShoulder": "Spine2", "RightArm": "RightShoulder",
+    "RightForeArm": "RightArm", "RightHand": "RightForeArm",
+    "LeftShoulder": "Spine2", "LeftArm": "LeftShoulder",
+    "LeftForeArm": "LeftArm", "LeftHand": "LeftForeArm",
+}
+BODY_SIZES = {len(BODY_NAMES) * 7, len(PN_BODY_NAMES) * 7}
+
 
 @dataclass(frozen=True)
 class SourceFrame:
@@ -34,7 +55,10 @@ class SourceFrame:
         if not self.valid:
             object.__setattr__(self, "values", ())
         elif self.channel == "body":
-            object.__setattr__(self, "values", finite_tuple(self.values, 168, "input"))
+            values = tuple(float(value) for value in self.values)
+            if len(values) not in BODY_SIZES or not all(math.isfinite(v) for v in values):
+                raise ValueError(f"input must contain {sorted(BODY_SIZES)} values")
+            object.__setattr__(self, "values", values)
         elif self.channel in ("left", "right"):
             values = tuple(float(value) for value in self.values)
             if len(values) not in (2, HAND_POINTS_SIZE) or not all(math.isfinite(v) for v in values):
@@ -52,6 +76,8 @@ class PreparedBody:
     points: BodyPoints
     orientations: tuple[tuple[float, ...], ...]
     root_name: str = "Pelvis"
+    source_kind: str = "pico"
+    parents: tuple[str | None, ...] = ()
 
     @property
     def root_position(self):

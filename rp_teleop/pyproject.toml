@@ -41,5 +41,9 @@ requires-dist = ["mink", "mujoco>=3.0", "numpy", "scipy", "rich", "qpsolvers[pro
 where = ["src"]
 include = ["rp_teleop*"]
 
+[tool.setuptools.package-data]
+"rp_teleop.processors.pn" = ["*.json"]
+"rp_teleop.vendor.pnlink" = ["lib/*.so", "ORIGIN.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

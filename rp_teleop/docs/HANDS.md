@@ -4,7 +4,7 @@
 
 ```text
 PICO 26 poses -> sources/pico.py + pico_hand.py -> six points
-Noitom local joints -> future FK/source adapter -> six points
+PN local joints -> sources/pnlink.py FK/source adapter -> six points
 six points -> RPHandRetargeter.solve -> six radians -> HandCountMapping -> HandTarget
 ```
 
@@ -18,9 +18,10 @@ controller 模式仍为 trigger/grip 两个数。原始设备骨骼不进入公�
 五指尖原始索引为 5、10、15、20、25。左右局部基变换分别为
 `diag(1,-1,-1)`、`diag(-1,1,-1)`，不包含 RP1 手腕安装变换。
 
-后续 Noitom 适配参考 `nyt/hand_demo/nyt_hand/geometry.py`：局部关节树 FK，
+PN-Link 适配参考 `nyt/hand_demo/nyt_hand/geometry.py`：局部关节树 FK，
 厘米转米，优先使用 SDK 真实末端点，缺失时用标定指长补齐，再转换到上述坐标。
-不要把 Noitom 填成 PICO 26 点。校准或回放跳转需增加对应输入 generation。
+不要把 PN 填成 PICO 26 点。PN 的 20 个局部手关节由同一 SDK owner 分流，
+`sources/pnlink.py` 先做 FK 和指尖补全，再输出六点；校准、重连或数据代次变化会清除历史。
 全身动捕的身体重定向另走 body 链路。
 
 `processors/hands/dexpilot.py` 只依赖六点和机器人配置，输出顺序为
@@ -64,3 +65,10 @@ X 复原、Esc 退出，E 保持关闭。裸手追踪时可用终端按键，不
 
 这些步骤用于设备验收。自动测试覆盖坐标转换、契约、求解和运行时恢复，不能证明
 真实 PICO SDK 数据或硬件方向已标定；没有设备输入时不要以预览启动成功代替验收。
+
+## PN-Link 验收
+
+先运行 `scripts/run_pnlink.sh`，确认 Viser、PN source、GMR 和左右 hand worker 全部
+ready，再按 `N`。终端应出现三路 `live`，且 `ros.enabled` 保持关闭。做张开、握拳、
+拇指捏合和腕部移动时，检查左右方向与六路 counts；遮挡一侧应只使该侧失效，恢复后需
+重新按 `A`。未穿戴时不要按 `C`；穿戴并完成标定后，确认三路历史被清除且必须新的 `A`。
