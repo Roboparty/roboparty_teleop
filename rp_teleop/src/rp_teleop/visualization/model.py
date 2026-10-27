@@ -72,8 +72,10 @@ class RobotModel:
             raise ValueError("Body target does not match the configured joint layout")
         for name, value in body.items():
             low, high = self.body_limits[name]
-            if not low <= value <= high:
-                raise ValueError(f"Body joint {name} outside [{low}, {high}]")
+            # IK can land a few floating-point ulps beyond an active limit.
+            # Preserve the target pose, allowing only a microradian of slack.
+            if not low - 1e-6 <= value <= high + 1e-6:
+                raise ValueError(f"Body joint {name}={value} outside [{low}, {high}]")
         hands = {side: self.hand_angles(side, getattr(snapshot, f"{side}_hand").counts)
                  for side in self.hands}
         return body, hands

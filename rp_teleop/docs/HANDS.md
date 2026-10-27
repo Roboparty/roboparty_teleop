@@ -20,6 +20,8 @@ controller 模式仍为 trigger/grip 两个数。原始设备骨骼不进入公�
 
 PN-Link 适配参考 `nyt/hand_demo/nyt_hand/geometry.py`：局部关节树 FK，
 厘米转米，优先使用 SDK 真实末端点，缺失时用标定指长补齐，再转换到上述坐标。
+FK 和指尖补全必须在 PN 原生手腕局部系中完成，随后应用 pn.hands.basis；
+不能先转到身体规范轴，再应用针对原生轴配置的 basis。25 点显示骨架才单独转到身体规范轴。
 不要把 PN 填成 PICO 26 点。PN 的 20 个局部手关节由同一 SDK owner 分流，
 `sources/pnlink.py` 先做 FK 和指尖补全，再输出六点；校准、重连或数据代次变化会清除历史。
 全身动捕的身体重定向另走 body 链路。
@@ -36,10 +38,11 @@ RuntimePolicy 控制，需要重新按 A。
 
 ## 配置
 
-`configs/hands/rp_hand_dexpilot.yaml` 中左右手独立配置：
+PICO 使用 `configs/hands/rp_hand_dexpilot.yaml`，PN 使用 `configs/hands/pn_hand_dexpilot.yaml`。
+两份配置中左右手分别配置：
 
 - `scaling_factor: 1.0`：求解参考向量的缩放，不能代替坐标轴与单位修正。
-- `low_pass_alpha: 0.10`：沿用当前 PICO 设置；较大值响应更快，1 表示不平滑。
+- `low_pass_alpha`：PICO 为 0.10，PN 为 hand_demo 的 0.35；较大值响应更快，1 表示不平滑。
 - `max_solve_time_s: 0.015`：NLopt 时间预算，不是实时系统的硬截止保证。
 - `hardware.reverse`：六个布尔值，反向在限位归一化后执行。
 - `hardware.counts_min/max`：逐电机裁剪范围，不重新缩放整个行程。
@@ -54,7 +57,7 @@ uv run --locked --extra gmr --extra dexpilot python -I -m rp_teleop \
   --config configs/teleop/pico_skeleton.yaml
 ```
 
-浏览器访问 `http://127.0.0.1:8082`。此配置 ROS 默认关闭；终端按 A 开始跟随，
+浏览器访问 `http://127.0.0.1:8082`。ROS 配置开启时创建目标 publisher；不带 --publish 时 E 默认关闭。终端按 A 开始跟随，
 X 复原、Esc 退出，E 保持关闭。裸手追踪时可用终端按键，不要求同时持有手柄。
 目前仍启动完整身体与双手链路，需要 GMR 依赖。
 
@@ -69,6 +72,7 @@ X 复原、Esc 退出，E 保持关闭。裸手追踪时可用终端按键，不
 ## PN-Link 验收
 
 先运行 `scripts/run_pnlink.sh`，确认 Viser、PN source、GMR 和左右 hand worker 全部
-ready，再按 `N`。终端应出现三路 `live`，且 `ros.enabled` 保持关闭。做张开、握拳、
+ready。PN 默认自动开始采集，无需先按 N；不要加 --publish 即可只观察预览。
+终端应出现三路 live，按 A 跟随。做张开、握拳、
 拇指捏合和腕部移动时，检查左右方向与六路 counts；遮挡一侧应只使该侧失效，恢复后需
 重新按 `A`。未穿戴时不要按 `C`；穿戴并完成标定后，确认三路历史被清除且必须新的 `A`。

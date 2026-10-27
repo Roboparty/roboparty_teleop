@@ -1,6 +1,7 @@
 """Shared preview/live entry point and resource lifecycle."""
 
 from pathlib import Path
+from dataclasses import replace
 import threading
 import time
 
@@ -28,14 +29,22 @@ class TeleopSession:
         self.observer.submit(self.initial_snapshot)
 
     @classmethod
-    def from_config(cls, path: str | Path) -> "TeleopSession":
+    def from_config(cls, path: str | Path, *, dj06_enabled: bool = False,
+                    initial_e: bool = False, recording_enabled: bool = False) -> "TeleopSession":
         mode = _document(Path(path).expanduser().resolve()).get("mode", "preview")
-        if mode == "pico":
+        if mode == "live":
             from ..live_config import LiveConfig
             config = LiveConfig.load(path)
+            if recording_enabled and not config.ros_enabled:
+                raise ValueError("--recording requires ros.enabled: true")
+            config = replace(config, dj06={**config.dj06, "enabled": dj06_enabled},
+                             initial_e=initial_e,
+                             recording={**config.recording, "enabled": recording_enabled})
             return cls(config.preview, live_config=config)
         if mode != "preview":
             raise ValueError(f"Unsupported session mode: {mode}")
+        if dj06_enabled or initial_e or recording_enabled:
+            raise ValueError("DJ06, publishing and recording require a live teleoperation configuration")
         return cls(PreviewConfig.load(path))
 
     def start(self) -> None:

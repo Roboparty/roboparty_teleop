@@ -19,6 +19,7 @@ dependencies = [
 rp-teleop = "rp_teleop.__main__:main"
 
 [project.optional-dependencies]
+pn = ["mink", "mujoco>=3.0", "scipy", "daqp"]
 gmr = ["general-motion-retargeting"]
 dexpilot = ["pin", "nlopt", "scipy"]
 
@@ -42,7 +43,7 @@ where = ["src"]
 include = ["rp_teleop*"]
 
 [tool.setuptools.package-data]
-"rp_teleop.processors.pn" = ["*.json"]
+"rp_teleop.processors.hands" = ["LICENSE.*"]
 "rp_teleop.vendor.pnlink" = ["lib/*.so", "ORIGIN.md"]
 
 [tool.pytest.ini_options]

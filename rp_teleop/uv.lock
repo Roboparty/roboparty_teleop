@@ -2130,6 +2130,14 @@ dexpilot = [
 gmr = [
     { name = "general-motion-retargeting" },
 ]
+pn = [
+    { name = "daqp" },
+    { name = "mink" },
+    { name = "mujoco" },
+    { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -2138,16 +2146,20 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "daqp", marker = "extra == 'pn'" },
     { name = "general-motion-retargeting", marker = "extra == 'gmr'", git = "https://github.com/YanjieZe/GMR.git?rev=bb1bbe40774794fceb2a7c579a3464a28e68c844" },
+    { name = "mink", marker = "extra == 'pn'" },
+    { name = "mujoco", marker = "extra == 'pn'", specifier = ">=3.0" },
     { name = "nlopt", marker = "extra == 'dexpilot'" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pin", marker = "extra == 'dexpilot'" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "scipy", marker = "extra == 'dexpilot'" },
+    { name = "scipy", marker = "extra == 'pn'" },
     { name = "viser", specifier = ">=1.1.0" },
     { name = "yourdfpy", specifier = ">=0.0.60" },
 ]
-provides-extras = ["gmr", "dexpilot"]
+provides-extras = ["pn", "gmr", "dexpilot"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]

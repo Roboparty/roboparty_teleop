@@ -73,6 +73,8 @@ class PreviewLayers:
     human: BodyPoints | None = None
     scaled: BodyPoints | None = None
     robot_fk: BodyPoints | None = None
+    left_hand: BodyPoints | None = None
+    right_hand: BodyPoints | None = None
 
 
 @dataclass(frozen=True)

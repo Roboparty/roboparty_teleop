@@ -18,8 +18,9 @@ import time
 
 import numpy as np
 
-from ..contracts.frames import (CHANNELS, HAND_POINTS_SIZE, PN_BODY_NAMES,
+from ..contracts.frames import (CHANNELS, CapturedHand, HAND_POINTS_SIZE, PN_BODY_NAMES,
                                 PN_BODY_PARENTS, SourceFrame)
+from ..contracts.targets import BodyPoints
 
 
 PN_HAND_FINGERS = ("Thumb", "Index", "Middle", "Ring", "Pinky")
@@ -144,6 +145,11 @@ def body_source_values(poses: Mapping[str, object], *, local=False, position_sca
 
 def hand_points(joints: Mapping[str, object], side: str, options=None):
     """FK PN local finger bones and return wrist-local six points in metres."""
+    return hand_geometry(joints, side, options)[0]
+
+
+def hand_geometry(joints: Mapping[str, object], side: str, options=None):
+    """Return solver six points and a physical, canonical wrist-local preview."""
     if side not in ("left", "right"):
         raise ValueError("hand side must be left or right")
     options = dict(options or {})
@@ -151,8 +157,10 @@ def hand_points(joints: Mapping[str, object], side: str, options=None):
     if root not in joints:
         raise ValueError(f"{root} missing")
     native_axes = bool(options.get("native_axes", False))
+    # hand_demo's basis consumes PN-native wrist-local coordinates. Convert
+    # only the display skeleton to canonical body axes after the shared FK.
     world = world_from_local(joints, position_scale=float(options.get("position_scale", 0.01)),
-                             parents=None, native_axes=native_axes)
+                             parents=None, native_axes=False)
     basis_value = options.get("basis", np.eye(3))
     # The live config may provide a distinct PN-native to RPHand basis for
     # each side.  Keep the functional adapter usable with one shared matrix
@@ -160,11 +168,13 @@ def hand_points(joints: Mapping[str, object], side: str, options=None):
     if isinstance(basis_value, Mapping):
         basis_value = basis_value.get(side, np.eye(3))
     basis = np.asarray(basis_value, dtype=np.float64)
-    if basis.shape != (3, 3) or not np.allclose(basis @ basis.T, np.eye(3), atol=1e-6):
-        raise ValueError("PN hand basis must be an orthonormal 3x3 matrix")
+    if (basis.shape != (3, 3) or not np.allclose(basis @ basis.T, np.eye(3), atol=1e-6)
+            or not np.isclose(np.linalg.det(basis), 1)):
+        raise ValueError("PN hand basis must be a proper rotation")
     scale = float(options.get("scale", 1.0))
     lengths = np.asarray(options.get("tip_lengths", (0.025, 0.022, 0.025, 0.023, 0.020)), dtype=float)
-    if not math.isfinite(scale) or scale <= 0 or lengths.shape != (5,) or not np.all(np.isfinite(lengths)):
+    if (not math.isfinite(scale) or not 0 < scale < 10 or lengths.shape != (5,)
+            or not np.all(np.isfinite(lengths)) or np.any(lengths <= 0)):
         raise ValueError("invalid PN hand scale or tip lengths")
     parents = {}
     for name, value in joints.items():
@@ -175,20 +185,31 @@ def hand_points(joints: Mapping[str, object], side: str, options=None):
     # synthetic hand rooted at (0, 0, 0) and violates the six-point contract
     # for live PN frames.
     points = [world[root][0]]
+    names, positions, skeleton_parents = [root], [world[root][0]], [None]
     for index, finger in enumerate(PN_HAND_FINGERS):
         chain = [] if finger == "Thumb" else [side.capitalize() + "InHand" + finger]
         chain += [root + finger + str(n) for n in (1, 2, 3)]
         if not all(name in world for name in chain):
             raise ValueError(f"PN hand is missing {finger} chain")
+        previous = root
+        for name in chain:
+            names.append(name)
+            positions.append(world[name][0])
+            skeleton_parents.append(previous)
+            previous = name
         distal = world[chain[-1]][0]
         children = [name for name, parent in parents.items() if parent == chain[-1]]
-        if len(children) == 1 and children[0] in world:
+        if (len(children) == 1 and children[0] in world
+                and children[0] not in parents.values()):
             tip = world[children[0]][0]
         else:
             _, rotation = world[chain[-1]]
             direction = 1.0 if side == "left" else -1.0
             tip = distal + _rotate(rotation, (direction * lengths[index], 0., 0.))
         points.append(tip)
+        names.append(root + finger + "Tip")
+        positions.append(tip)
+        skeleton_parents.append(previous)
     wrist, wrist_rotation = world[root]
     inverse = (wrist_rotation[0], -wrist_rotation[1], -wrist_rotation[2], -wrist_rotation[3])
     local = np.asarray([_rotate(inverse, point - wrist) for point in points])
@@ -196,7 +217,11 @@ def hand_points(joints: Mapping[str, object], side: str, options=None):
     flat = tuple(float(value) for value in values.reshape(-1))
     if len(flat) != HAND_POINTS_SIZE:
         raise ValueError("PN hand did not produce six points")
-    return flat
+    display = np.asarray([_rotate(inverse, point - wrist) for point in positions])
+    if native_axes:
+        display = display @ NATIVE_TO_CANONICAL.T
+    skeleton = BodyPoints(tuple(names), tuple(map(tuple, display)), tuple(skeleton_parents), root)
+    return flat, skeleton
 
 
 class PNAdapter:
@@ -210,6 +235,7 @@ class PNAdapter:
         self.identity = {}
         self.source_clock = dict.fromkeys(CHANNELS, 0)
         self.external_generation = None
+        self.frames = {}
 
     def invalidate_all(self, reason):
         for channel in CHANNELS:
@@ -229,7 +255,7 @@ class PNAdapter:
         return True
 
     def _emit(self, channel, values, source_ns, received_ns, valid=True, reason="", *,
-              external_generation=None, generation_changed=False):
+              external_generation=None, generation_changed=False, hands=()):
         source_ns = max(0, int(source_ns or 0))
         identity = (source_ns, tuple(values) if valid else ("invalid", reason))
         if identity == self.identity.get(channel):
@@ -243,8 +269,10 @@ class PNAdapter:
         self.identity[channel] = identity
         self.source_clock[channel] = source_ns
         self.sequence[channel] += 1
-        self.boxes[channel].put(SourceFrame(channel, self.sequence[channel], self.generation[channel],
-                                             int(received_ns), source_ns, values, valid, reason))
+        frame = SourceFrame(channel, self.sequence[channel], self.generation[channel],
+                            int(received_ns), source_ns, values, valid, reason, hands)
+        self.frames[channel] = frame
+        self.boxes[channel].put(frame)
         return True
 
     def handle(self, snapshot: Mapping[str, object], *, now_ns=None):
@@ -256,6 +284,26 @@ class PNAdapter:
             external_generation = int(external_generation)
         generation_changed = self._sync_external_generation(external_generation)
         source_ns = int(snapshot.get("timestamp_ns", snapshot.get("source_timestamp_ns", 0)) or 0)
+        hands = snapshot.get("hands", {})
+        previews = []
+        hand_options = dict(getattr(self.config, "pn", {}).get("hands", {}))
+        for side in ("left", "right"):
+            raw = hands.get(side) if isinstance(hands, Mapping) else None
+            try:
+                if not isinstance(raw, Mapping) or not raw:
+                    raise ValueError("PN hand unavailable")
+                stamp = int(raw.get("timestamp_ns", source_ns) or source_ns)
+                joints = {name: value for name, value in raw.items() if name != "timestamp_ns"}
+                values, skeleton = hand_geometry(joints, side, hand_options)
+                self._emit(side, values, stamp, now_ns, external_generation=external_generation,
+                           generation_changed=generation_changed)
+                frame = self.frames[side]
+                previews.append(CapturedHand(side, skeleton, frame.generation, frame.received_ns))
+            except (ValueError, TypeError, KeyError) as exc:
+                self._emit(side, (), source_ns, now_ns, False, str(exc),
+                           external_generation=external_generation, generation_changed=generation_changed)
+        # Bundle the body and both physical hands from this SDK snapshot. The
+        # preprocessor can attach them before any independent solver runs.
         options = dict(getattr(self.config, "pn", {}).get("body", {}))
         body = snapshot.get("body", snapshot.get("poses"))
         try:
@@ -265,24 +313,10 @@ class PNAdapter:
                                         position_scale=float(options.get("position_scale", 0.01)),
                                         native_axes=bool(options.get("native_axes", False)))
             self._emit("body", values, source_ns, now_ns, external_generation=external_generation,
-                       generation_changed=generation_changed)
+                       generation_changed=generation_changed, hands=tuple(previews))
         except (ValueError, TypeError, KeyError) as exc:
             self._emit("body", (), source_ns, now_ns, False, str(exc),
                        external_generation=external_generation, generation_changed=generation_changed)
-        hands = snapshot.get("hands", {})
-        hand_options = dict(getattr(self.config, "pn", {}).get("hands", {}))
-        for side in ("left", "right"):
-            raw = hands.get(side) if isinstance(hands, Mapping) else None
-            try:
-                if not isinstance(raw, Mapping) or not raw:
-                    raise ValueError("PN hand unavailable")
-                stamp = int(raw.get("timestamp_ns", source_ns) or source_ns)
-                values = hand_points(raw, side, hand_options)
-                self._emit(side, values, stamp, now_ns, external_generation=external_generation,
-                           generation_changed=generation_changed)
-            except (ValueError, TypeError, KeyError) as exc:
-                self._emit(side, (), source_ns, now_ns, False, str(exc),
-                           external_generation=external_generation, generation_changed=generation_changed)
 
 
 class JsonlProvider:
@@ -315,6 +349,12 @@ class PNLinkProvider:
                 "c": "CommandCalibrateMotion", "r": "CommandResumeOriginalHandsPosture"}
 
     def __init__(self, options):
+        self.auto_start_capture = options.get("auto_start_capture", True)
+        if not isinstance(self.auto_start_capture, bool):
+            raise ValueError("PN auto_start_capture must be boolean")
+        self.calibration_delay_s = float(options.get("calibration_delay_s", 10))
+        if not math.isfinite(self.calibration_delay_s) or not 0 <= self.calibration_delay_s <= 120:
+            raise ValueError("PN calibration_delay_s must be between 0 and 120")
         network = dict(options.get("network", options.get("pn_network", {})))
         self.local_ip = str(network.get("local_ip", "10.42.0.101"))
         self.local_port = int(network.get("local_port", 8002))
@@ -346,12 +386,21 @@ class PNLinkProvider:
         self._seen = set()
         self._last_progress = ""
         self._command_started = 0.0
+        self._calibration_at = None
+        self._calibration_countdown = None
         self.reconnect_gap_s = float(options.get("reconnect_gap_s", 0.5))
         if not math.isfinite(self.reconnect_gap_s) or self.reconnect_gap_s <= 0:
             raise ValueError("PN reconnect_gap_s must be finite and positive")
         self._last_avatar_event_ns = None
         print(f"[pn] UDP {self.local_ip}:{self.local_port} <- {self.server_ip}:{self.server_port}; "
               f"avatar={self.avatar_index if self.avatar_index is not None else 'auto'}", flush=True)
+        if self.auto_start_capture:
+            print("[pn] auto-start capture", flush=True)
+            try:
+                self.command("n")
+            except Exception:
+                self.close()
+                raise
 
     def command(self, key):
         key = str(key).lower()
@@ -363,21 +412,60 @@ class PNLinkProvider:
         if key in ("c", "r") and not self.capturing:
             print("[pn] press N and wait for capture before calibration/hand reset", flush=True)
             return False
-        self.app.queue_command(getattr(self.sdk.EMCPCommand, self.COMMANDS[key]))
         self.pending = key
         self._command_started = time.monotonic()
         self.generation += 1
+        if key == "c":
+            self._last_progress = ""
+            if self.calibration_delay_s > 0:
+                self._calibration_at = self._command_started + self.calibration_delay_s
+                self._calibration_countdown = None
+                self._advance_calibration()
+                return True
+        self.app.queue_command(getattr(self.sdk.EMCPCommand, self.COMMANDS[key]))
         print(f"[pn] command={key} queued generation={self.generation}", flush=True)
         return True
+
+    def _advance_calibration(self):
+        if self._calibration_at is None:
+            return
+        now = time.monotonic()
+        remaining = math.ceil(max(0, self._calibration_at - now))
+        if remaining > 0:
+            if remaining != self._calibration_countdown:
+                print(f"[pn] calibration starts in {remaining}s", flush=True)
+                self._calibration_countdown = remaining
+            return
+        self.app.queue_command(self.sdk.EMCPCommand.CommandCalibrateMotion)
+        self._calibration_at = None
+        # The SDK command timeout begins on dispatch, after preparation time.
+        self._command_started = now
+        print(f"[pn] command=c queued generation={self.generation}", flush=True)
 
     def _reply(self, response):
         command = self.sdk.MCPCommand()
         handle = response._commandHandle
         if response._replay == self.sdk.MCPReplay.MCPReplay_Running:
             if self.pending == "c":
-                progress = self.sdk.MCPCalibrateMotionProgress(command.get_progress(handle))
-                step, name = progress.get_step_current_pose()
-                text = f"{name}: calibration step {step}"
+                try:
+                    progress = self.sdk.MCPCalibrateMotionProgress(command.get_progress(handle))
+                    step, name = progress.get_step_current_pose()
+                    steps = self.sdk.MCPCalibrateMotionProgressStep
+                    if step == steps.CalibrateMotionProgressStep_Prepare:
+                        text = f"{name}: preparing"
+                    elif step == steps.CalibrateMotionProgressStep_Countdown:
+                        value, name = progress.get_countdown_current_pose()
+                        text = f"{name}: countdown {value}"
+                    elif step == steps.CalibrateMotionProgressStep_Progress:
+                        value, name = progress.get_progress_current_pose()
+                        text = f"{name}: {value}%"
+                        if value == 100:
+                            text += "; waiting for calibration completion"
+                    else:
+                        text = f"{name}: unknown calibration step {step}"
+                except RuntimeError as exc:
+                    # Progress metadata may be unavailable while the device changes stages.
+                    text = f"calibration progress unavailable: {exc}"
                 if text != self._last_progress:
                     print(f"[pn] {text}", flush=True)
                     self._last_progress = text
@@ -387,7 +475,13 @@ class PNLinkProvider:
         code = command.get_result_code(handle)
         key = self.pending
         detail = "done" if code == 0 else command.get_result_message(handle)
-        print(f"[pn] command={key} result={detail} code={code}", flush=True)
+        if key == "c":
+            if code == 0:
+                print("[pn] calibration complete; press A to follow", flush=True)
+            else:
+                print(f"[pn] calibration failed: {detail} (code={code})", flush=True)
+        else:
+            print(f"[pn] command={key} result={detail} code={code}", flush=True)
         detail_lower = str(detail).lower()
         if key == "n" and (code == 0 or "capture is running" in detail_lower):
             self.capturing = True
@@ -439,6 +533,7 @@ class PNLinkProvider:
         return result
 
     def poll(self):
+        self._advance_calibration()
         latest = None
         for event in self.app.poll_next_event():
             if event.event_type == self.sdk.MCPEventType.CommandReply:
@@ -482,11 +577,13 @@ class PNLinkProvider:
                                if name.startswith(prefix + "Hand") or name.startswith(prefix + "InHand")}
             latest = {"timestamp_ns": time.monotonic_ns(), "generation": self.generation,
                       "body": body, "hands": hands}
-        if self.pending is not None and time.monotonic() - self._command_started > 120:
+        if (self.pending not in (None, "c") and self._calibration_at is None
+                and time.monotonic() - self._command_started > 120):
             raise TimeoutError(f"PN command {self.pending} timed out")
         return latest
 
     def close(self):
+        self._calibration_at = None
         try:
             self.app.close()
         except Exception:
@@ -514,6 +611,8 @@ def source_worker(config, inputs, events, stop, status, commands=None):
         adapter = PNAdapter(inputs, config)
         status.put(("ready", "PN-Link source owner ready"))
         command_queue = commands
+        period_ns = round(1e9 / config.source_hz)
+        deadline_ns = time.monotonic_ns()
         while not stop.is_set():
             if command_queue is not None:
                 for _ in range(16):
@@ -526,7 +625,12 @@ def source_worker(config, inputs, events, stop, status, commands=None):
             snapshot = provider.poll()
             if snapshot is not None:
                 adapter.handle(snapshot)
-            stop.wait(1.0 / max(float(getattr(config, "source_hz", 50)), 1.0))
+            deadline_ns += period_ns
+            now_ns = time.monotonic_ns()
+            # Include acquisition/preprocessing work in the period; skip missed slots.
+            if deadline_ns < now_ns:
+                deadline_ns += ((now_ns-deadline_ns+period_ns-1) // period_ns) * period_ns
+            stop.wait(max(0, deadline_ns-time.monotonic_ns()) / 1e9)
     except BaseException as exc:
         print(f"[pn] source error: {type(exc).__name__}: {exc}", flush=True)
         status.put(("error", f"{type(exc).__name__}: {exc}"))

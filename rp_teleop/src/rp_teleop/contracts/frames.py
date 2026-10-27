@@ -17,8 +17,8 @@ BODY_NAMES = (
 )
 
 # PN-Link exposes a different 21-joint body.  Keep its topology explicit at
-# the source boundary; the GMR adapter performs the separate PN -> xrobot
-# mapping when a body candidate is solved.
+# the source boundary; the PN adapter constructs calibrated robot frames
+# without passing through PICO/xrobot preprocessing.
 PN_BODY_NAMES = (
     "Hips", "RightUpLeg", "RightLeg", "RightFoot", "LeftUpLeg", "LeftLeg",
     "LeftFoot", "Spine", "Spine1", "Spine2", "Neck", "Neck1", "Head",
@@ -39,6 +39,20 @@ BODY_SIZES = {len(BODY_NAMES) * 7, len(PN_BODY_NAMES) * 7}
 
 
 @dataclass(frozen=True)
+class CapturedHand:
+    """Preview only: wrist-local on SourceFrame, conditioned world on PreparedBody."""
+
+    side: str
+    points: BodyPoints
+    generation: int
+    received_ns: int
+
+    def __post_init__(self):
+        if self.side not in ("left", "right") or min(self.generation, self.received_ns) < 0:
+            raise ValueError("Invalid hand preview metadata")
+
+
+@dataclass(frozen=True)
 class SourceFrame:
     channel: str
     sequence: int
@@ -48,12 +62,14 @@ class SourceFrame:
     values: tuple[float, ...]
     valid: bool = True
     reason: str = ""
+    hands: tuple[CapturedHand, ...] = ()
 
     def __post_init__(self):
         if self.channel not in CHANNELS or min(self.sequence, self.generation, self.received_ns, self.source_ns) < 0:
             raise ValueError("Invalid channel or frame metadata")
         if not self.valid:
             object.__setattr__(self, "values", ())
+            object.__setattr__(self, "hands", ())
         elif self.channel == "body":
             values = tuple(float(value) for value in self.values)
             if len(values) not in BODY_SIZES or not all(math.isfinite(v) for v in values):
@@ -66,6 +82,10 @@ class SourceFrame:
             object.__setattr__(self, "values", values)
         else:
             raise ValueError("Invalid input channel")
+        hands = tuple(self.hands)
+        if hands and (self.channel != "body" or len({hand.side for hand in hands}) != len(hands)):
+            raise ValueError("Hand previews require a body frame and unique sides")
+        object.__setattr__(self, "hands", hands)
 
 
 @dataclass(frozen=True)
@@ -78,6 +98,7 @@ class PreparedBody:
     root_name: str = "Pelvis"
     source_kind: str = "pico"
     parents: tuple[str | None, ...] = ()
+    hands: tuple[CapturedHand, ...] = ()
 
     @property
     def root_position(self):
@@ -101,6 +122,9 @@ class TargetCandidate:
     human: BodyPoints | None = None
 
 
+PN_COMMANDS = frozenset(("N", "F", "C", "R"))
+
+
 @dataclass(frozen=True)
 class ControlEvent:
     action: str
@@ -109,5 +133,7 @@ class ControlEvent:
     created_ns: int
 
     def __post_init__(self):
-        if self.action not in ("A", "X", "E", "OUTPUT_ON", "OUTPUT_OFF", "STOP") or min(self.sequence, self.created_ns) < 0:
+        if (self.action not in {"A", "X", "E", "STOP", "HELP",
+                               "RECORD_START", "RECORD_STOP", *PN_COMMANDS}
+                or min(self.sequence, self.created_ns) < 0):
             raise ValueError("Invalid control event")

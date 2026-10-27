@@ -9,6 +9,8 @@ import time
 from ..contracts.frames import CHANNELS
 from ..control.keyboard import keyboard_worker
 from ..control.dj06 import dj06_worker
+from ..control.console import colored, print_controls
+from ..recording.client import RecordingClient
 from ..outputs.ros2 import RosOutput
 from ..processors.controller import controller_target
 from ..processors.human import BodyInput
@@ -23,7 +25,7 @@ from .performance import PerformanceLog
 class LiveRuntime:
     def __init__(self, config, *, source_entry=source_worker, body_entry=body_worker, keyboard=True):
         self.config = config
-        if source_entry is source_worker and getattr(config, "source_kind", "pico") in ("pn", "pnlink"):
+        if source_entry is source_worker and config.source_kind in ("pn", "pnlink"):
             source_entry = pn_source_worker
         self.performance = PerformanceLog.from_config("runtime", config)
         context = mp.get_context("spawn")
@@ -32,23 +34,18 @@ class LiveRuntime:
         self.results = {c: SharedLatest(context) for c in CHANNELS}
         self.body_input = SharedLatest(context, notify=True)
         self.inputs["body"] = BodyInput(self.inputs["body"], self.body_input,
-                                        config.gmr, config.timeout_ns["body"],
-                                        source_kind=getattr(config, "source_kind", "pico"),
-                                        pn_config=getattr(config, "pn", None))
+                                        config.body, config.timeout_ns["body"],
+                                        source_kind=config.source_kind)
         self._human = None
         self.events = context.Queue(maxsize=config.event_capacity)
         self.source_commands = context.Queue(maxsize=config.event_capacity)
         self.keys = queue.Queue(maxsize=config.event_capacity)
         self.status = {name: SharedLatest(context) for name in ("source", *CHANNELS)}
         source_args = (config, self.inputs, self.events, self.stop, self.status["source"], self.source_commands)
-        if source_entry not in (source_worker, pn_source_worker):
-            # Test/deployment fakes historically use the five-argument source
-            # contract; keep injection backwards compatible.
-            source_args = source_args[:-1]
         self.processes = {
-            "source": context.Process(target=source_entry, name=f"rp-{getattr(config, 'source_kind', 'pico')}-source",
+            "source": context.Process(target=source_entry, name=f"rp-{config.source_kind}-source",
                                        args=source_args),
-            "body": context.Process(target=body_entry, name="rp-gmr", args=(config, self.body_input, self.results["body"], self.stop, self.status["body"])),
+            "body": context.Process(target=body_entry, name="rp-body", args=(config, self.body_input, self.results["body"], self.stop, self.status["body"])),
         }
         for side in ("left", "right"):
             self.processes[side] = context.Process(
@@ -57,16 +54,16 @@ class LiveRuntime:
         self.threads = []
         if keyboard:
             self.threads.append(threading.Thread(target=keyboard_worker, name="rp-keyboard", daemon=True,
-                                                 args=(self.keys, self.stop, self.source_commands
-                                                       if getattr(config, "source_kind", "pico") in ("pn", "pnlink") else None)))
+                                                 args=(self.keys, self.stop)))
         if config.dj06["enabled"]:
             self.threads.append(threading.Thread(target=dj06_worker, name="rp-dj06", daemon=True,
                                                  args=(config.dj06, self.keys, self.stop)))
         self.output = Latest()
         self.ros = RosOutput(config, self.output, self.stop) if config.ros_enabled else None
+        self.recording = RecordingClient(config.recording) if config.ros_enabled and config.recording["enabled"] else None
         self.policy = RuntimePolicy(config.preview.stand,
                                     {s: controller_target((0, 0), config.controller[s]) for s in ("left", "right")},
-                                    config.timeout_ns, config.transition_ns, output_enabled=config.ros_enabled,
+                                    config.timeout_ns, config.transition_ns, initial_enabled=config.initial_e,
                                     lease_ns=config.lease_ns,
                                     stand_preserve_xy_yaw=config.stand_preserve_xy_yaw,
                                     follow_align_xy_yaw=config.follow_align_xy_yaw)
@@ -80,6 +77,7 @@ class LiveRuntime:
 
     def start(self):
         self.started_ns = time.monotonic_ns()
+        print_controls(self.config)
         try:
             for process in self.processes.values():
                 process.start()
@@ -88,6 +86,8 @@ class LiveRuntime:
                 thread.start()
             if self.ros:
                 self.ros.start()
+            if self.recording:
+                self.recording.start()
         except BaseException:
             self.close()
             raise
@@ -146,18 +146,46 @@ class LiveRuntime:
                 except queue.Empty:
                     break
                 pending.append(event)
+        recording_stop = any(event.action == "RECORD_STOP" for event in pending)
         for event in sorted(pending, key=lambda e: (e.created_ns, e.source, e.sequence)):
             before = f"mode={self.policy.mode} E={self.policy.enabled}"
             result = self.policy.event(event, now)
+            if result == "show-controls":
+                print_controls(self.config)
+                result = "shown"
+            elif result == "recording-command":
+                if event.action == "RECORD_START" and recording_stop:
+                    result = "ignored: recording stop takes priority in this control batch"
+                elif self.recording is None:
+                    result = "ignored: recording disabled (--recording required)"
+                else:
+                    method = (self.recording.start_recording if event.action == "RECORD_START"
+                              else self.recording.stop_recording)
+                    accepted = method()
+                    state = self.recording.snapshot()
+                    result = ("recording request queued" if accepted else
+                              f"recording request ignored: state={state['state']} pending={state['pending'] or '-'}")
+                    if state["error"]:
+                        result += f"; {state['error']}"
+            if result == "source-command":
+                if self.config.source_kind not in ("pn", "pnlink"):
+                    result = "ignored: PN command requires a PN source"
+                else:
+                    try:
+                        self.source_commands.put_nowait(event.action.lower())
+                        result = "queued to PN source"
+                    except queue.Full:
+                        result = "PN command queue overflow; stopping"
+                        self.request_stop()
             lanes = []
             for c in CHANNELS:
                 reason = (self.policy.failures.get(c) or
                           ("no-fresh-target" if not self.policy.fresh(c, now) else
                            "requires-A" if self.policy.rearm[c] else "armed"))
                 lanes.append(f"{c}={reason}")
-            print(f"[control] source={event.source} seq={event.sequence} action={event.action} "
+            print(colored(f"[control] source={event.source} seq={event.sequence} action={event.action} "
                   f"result={result} {before} -> mode={self.policy.mode} E={self.policy.enabled}; "
-                  + " ".join(lanes), flush=True)
+                  + " ".join(lanes), "1;33" if "ignored" in result or "rejected" in result else "1;36"), flush=True)
         if self.stop.is_set() or self.policy.stopping:
             self.policy.stopping, self.policy.enabled = True, False
             self.stop.set()
@@ -176,7 +204,9 @@ class LiveRuntime:
         if self.ros:
             diagnostics.append("ROS sent: " + ", ".join(f"{c}={self.ros.sent[c]}" for c in CHANNELS))
         else:
-            diagnostics.append("ROS output disabled")
+            diagnostics.append("ROS target publishing disabled (ros.enabled: false)")
+        diagnostics.extend(self.recording.diagnostics() if self.recording else
+                           ("recording: disabled (--recording required)",))
         snapshot = replace(decision.snapshot, status=(*decision.snapshot.status, *dict.fromkeys(diagnostics)))
         self.output.put(replace(decision, snapshot=snapshot))
         return snapshot
@@ -199,6 +229,11 @@ class LiveRuntime:
                 self.ros.close()
             except Exception as exc:
                 errors.append(str(exc))
+        if self.recording:
+            try:
+                self.recording.close()
+            except Exception as exc:
+                errors.append(str(exc))
         for thread in self.threads:
             if thread.ident is not None:
                 thread.join(self.config.shutdown_timeout_s)
@@ -217,7 +252,7 @@ class LiveRuntime:
                 process.join(self.config.terminate_timeout_s)
             if process.is_alive():
                 errors.append(f"{process.name} could not be reaped")
-        for channel in (self.events,):
+        for channel in (self.events, self.source_commands):
             channel.cancel_join_thread()
             channel.close()
         for message in self.cleanup_notes:

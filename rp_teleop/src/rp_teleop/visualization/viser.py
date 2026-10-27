@@ -1,32 +1,47 @@
-"""Three URDF scenes under one moving robot root."""
+"""Read-only final-target scene and comparison controls."""
 
-import viser
+import math
 import threading
+
+import numpy as np
+import viser
 from viser.extras import ViserUrdf
 from viser.transforms import SO3
 
 from ..config import PreviewConfig
 from ..contracts.targets import TargetSnapshot
-from .model import RobotModel
 from .layers import DiagnosticLayers
+from .model import RobotModel
 
 
 class ViserBackend:
     def __init__(self, config: PreviewConfig):
         self._lock = threading.RLock()
         self._latest = None
+        self._layout = None
+        self._seen_human = False
         self.model = RobotModel(config)
         self.server = viser.ViserServer(host=config.host, port=config.port, label="RP1 Teleop")
         try:
             self.server.gui.configure_theme(show_logo=False, show_share_button=False,
-                                            brand_color=(32, 140, 116))
+                                            brand_color=(32, 140, 116), control_width="medium")
+            self.server.gui.main_panel.dock_right()
             self.server.scene.set_up_direction("+z")
-            self.server.scene.add_grid("/ground", plane="xy", width=6, height=6,
+            self.server.scene.world_axes.visible = False
+            self.server.scene.add_grid("/ground", plane="xy", width=12, height=12,
                                        cell_size=0.25, section_size=1.0)
-            self.root = self.server.scene.add_frame("/robot", show_axes=False)
-            self.server.scene.add_label("/robot/label", "Final target", position=(0, 0, 1.05))
+            self.origin = self.server.scene.add_frame("/origin", axes_length=0.35, axes_radius=0.004)
+            self.origin_label = self.server.scene.add_label("/origin/label", "World origin",
+                                                            position=(0, 0, -0.06))
+            self.root = self.server.scene.add_frame("/robot", show_axes=True,
+                                                    axes_length=0.22, axes_radius=0.003)
+            self.target_label = self.server.scene.add_label("/robot/label", "Final target",
+                                                             position=(0, 0, 1.05))
+            self.root_projection = self.server.scene.add_line_segments(
+                "/root_projection", points=np.zeros((1, 2, 3)), colors=(32, 170, 130),
+                thickness=2, thickness_units="screen")
             self.body_view = ViserUrdf(self.server, self.model.body, root_node_name="/robot/body",
-                                      mesh_color_override=(0.48, 0.53, 0.57))
+                                      mesh_color_override=(0.58, 0.62, 0.65, config.robot_opacity))
             self.hand_roots = {
                 side: self.server.scene.add_frame(f"/robot/{side}_hand", show_axes=False,
                                                   axes_length=0.09, axes_radius=0.002)
@@ -34,77 +49,102 @@ class ViserBackend:
             }
             self.hand_views = {
                 side: ViserUrdf(self.server, model, root_node_name=f"/robot/{side}_hand",
-                                mesh_color_override=(0.28, 0.53, 0.63) if side == "left" else (0.66, 0.43, 0.35))
+                    mesh_color_override=(*((0.25, 0.68, 0.65) if side == "left" else (0.85, 0.57, 0.32)),
+                                         config.robot_opacity))
                 for side, model in self.model.hands.items()
             }
-            self.server.gui.add_markdown("### RP1 + rphand")
-            self.status = self.server.gui.add_text("State", initial_value="Ready", disabled=True)
             self.runtime_status = self.server.gui.add_markdown("")
-            self.sequence = self.server.gui.add_number("Target", initial_value=0, disabled=True)
             self.layers = DiagnosticLayers(self.server, config, self._refresh)
-            with self.server.gui.add_folder("View", expand_by_default=False):
-                body = self.server.gui.add_checkbox("Body", initial_value=True)
-                left = self.server.gui.add_checkbox("Left hand", initial_value=True)
-                right = self.server.gui.add_checkbox("Right hand", initial_value=True)
-                axes = self.server.gui.add_checkbox("Wrist axes", initial_value=False)
-                focus = self.server.gui.add_dropdown("Camera", options=("Full body", "Hands", "Left hand", "Right hand"))
+            with self.server.gui.add_folder("Model & camera", expand_by_default=True):
+                self.opacity = self.server.gui.add_slider("Opacity", min=0.1, max=1, step=0.05,
+                                                          initial_value=config.robot_opacity)
+                self.focus = self.server.gui.add_dropdown("Camera", options=(
+                    "Full body", "Front", "Side", "Top", "Hands", "Left hand", "Right hand"))
+                fit = self.server.gui.add_button("Fit view", icon=viser.Icon.MAXIMIZE,
+                                                hint="Frame the current visible targets")
+            with self.server.gui.add_folder("Model visibility", expand_by_default=False):
+                self.body_visible = self.server.gui.add_checkbox("Body", initial_value=True)
+                self.left_visible = self.server.gui.add_checkbox("Left hand", initial_value=True)
+                self.right_visible = self.server.gui.add_checkbox("Right hand", initial_value=True)
+            with self.server.gui.add_folder("Coordinates", expand_by_default=False):
+                self.world_pose = self.server.gui.add_markdown("")
+                self.origin_visible = self.server.gui.add_checkbox("Origin axes", initial_value=True)
+                self.root_axes = self.server.gui.add_checkbox("Robot root axes", initial_value=True)
+                self.wrist_axes = self.server.gui.add_checkbox("Wrist axes", initial_value=False)
+                self.projection = self.server.gui.add_checkbox("Robot ground projection", initial_value=True)
+            with self.server.gui.add_folder("Diagnostics", expand_by_default=False):
+                self.sequence = self.server.gui.add_number("Target", initial_value=0, disabled=True)
+                self.diagnostics = self.server.gui.add_markdown("")
 
-            @body.on_update
-            def _body_visibility(_):
-                self.body_view.show_visual = body.value
+            for handle in (self.opacity, self.body_visible, self.left_visible, self.right_visible,
+                           self.origin_visible, self.root_axes, self.wrist_axes, self.projection):
+                handle.on_update(self._refresh)
 
-            @left.on_update
-            def _left_visibility(_):
-                self.hand_views["left"].show_visual = left.value
-
-            @right.on_update
-            def _right_visibility(_):
-                self.hand_views["right"].show_visual = right.value
-
-            @axes.on_update
-            def _axes(_):
-                for frame in self.hand_roots.values():
-                    frame.show_axes = axes.value
-
-            @focus.on_update
+            @self.focus.on_update
+            @fit.on_click
             def _focus(event):
                 if event.client is not None:
-                    self.set_camera(event.client, focus.value)
+                    self.set_camera(event.client, self.focus.value)
 
             @self.server.on_client_connect
             def _connected(client):
-                self.set_camera(client, "Full body")
+                self.set_camera(client, self.focus.value)
         except BaseException:
             self.server.stop()
             raise
 
-    def set_camera(self, client, focus: str) -> None:
-        import numpy as np
-        if focus == "Full body":
-            target, offset = np.array((0.0, 0.0, 0.72)), np.array((1.5, -1.7, 0.7))
-            comparison = self.layers.human.value
-            if comparison:
-                target[1] = self.layers.spacing.value / 2
-                offset = np.array((3.2, -3.8, 1.8))
-            if client.camera.aspect < 0.8:
-                # Leave the lower half available for Viser's mobile controls.
-                target, offset = np.array((0.0, 0.0, 0.0)), np.array((3.0, -3.4, 1.4))
-                if comparison:
-                    target, offset = np.array((0.0, 0.0, -0.65)), np.array((6.5, -7.4, 3.0))
-            if comparison:
-                offset *= max(1.0, self.layers.spacing.value/1.3)
-            if self.layers.mode.value == "world":
-                target[:2] = self.root.position[:2]
+    @staticmethod
+    def _bounds_corners(bounds):
+        low, high = bounds
+        return np.array([(x, y, z) for x in (low[0], high[0])
+                         for y in (low[1], high[1]) for z in (low[2], high[2])])
+
+    def _camera_points(self, focus):
+        rotation = SO3(self.root.wxyz).as_matrix()
+        root = np.asarray(self.root.position)
+        points = []
+        if focus not in ("Hands", "Left hand", "Right hand"):
+            if self.body_visible.value:
+                points.append(self._bounds_corners(self.model.body.scene.bounds) @ rotation.T + root)
+            points.extend(self.layers.visible_points())
         else:
-            sides = ("left", "right") if focus == "Hands" else (focus.split()[0].lower(),)
-            local = np.mean([self.hand_roots[s].position for s in sides], axis=0)
-            target = np.array(self.root.position) + SO3(self.root.wxyz).as_matrix() @ local
-            offset = np.array((0.65, -0.65, 0.35)) if len(sides) == 2 else np.array((0.28, -0.28, 0.20))
-        with client.atomic():
-            client.camera.fov = 0.7853981633974483
-            client.camera.up_direction = (0, 0, 1)
-            client.camera.position = target + offset
-            client.camera.look_at = target
+            side = {"Left hand": "left", "Right hand": "right"}.get(focus)
+            points.extend(self.layers.visible_hand_points(side))
+        for side, visible in (("left", self.left_visible.value), ("right", self.right_visible.value)):
+            if visible and focus != ("Right hand" if side == "left" else "Left hand"):
+                local = self._bounds_corners(self.model.hands[side].scene.bounds)
+                mount = self.model.hand_transform(side)
+                points.append((local @ mount[:3, :3].T + mount[:3, 3]) @ rotation.T + root)
+        return np.concatenate(points) if points else np.array([root + (0, 0, z) for z in (-0.4, 0.4)])
+
+    def set_camera(self, client, focus: str) -> None:
+        with self._lock:
+            points = self._camera_points(focus)
+            target = (points.min(axis=0) + points.max(axis=0)) / 2
+            direction = np.array({"Front": (1, 0, 0), "Side": (0, -1, 0),
+                                  "Top": (0, 0, 1)}.get(focus, (1.4, -2, 0.9)), dtype=float)
+            direction /= np.linalg.norm(direction)
+            up = np.array((1, 0, 0) if focus == "Top" else (0, 0, 1))
+            right = np.cross(up, direction)
+            right /= np.linalg.norm(right)
+            screen_up = np.cross(direction, right)
+            relative = points - target
+            tangent = math.tan(math.pi / 8)
+            aspect = max(0.2, client.camera.aspect)
+            # Viser's mobile bottom sheet can occupy the lower 60% of the canvas.
+            available_height = 0.38 if aspect < 0.8 else 1.0
+            depth = relative @ direction
+            vertical = relative @ screen_up / tangent
+            bottom = 1 - 2 * available_height
+            distance = max(0.25, np.max(np.abs(relative @ right) / (tangent * aspect) + depth),
+                           np.max((vertical + depth) / available_height),
+                           np.max((-vertical - bottom * depth) / available_height)) * 1.3
+            target = target - screen_up * distance * tangent * (1 - available_height)
+            with client.atomic():
+                client.camera.fov = math.pi / 4
+                client.camera.up_direction = up
+                client.camera.position = target + direction * distance
+                client.camera.look_at = target
 
     def render(self, snapshot: TargetSnapshot) -> None:
         with self._lock:
@@ -116,6 +156,34 @@ class ViserBackend:
             if self._latest is not None:
                 self._render(self._latest)
 
+    @staticmethod
+    def _markdown(handle, content):
+        if handle.content != content:
+            handle.content = content
+
+    def _status(self, snapshot):
+        first = snapshot.status[0] if snapshot.status else "Preview"
+        mode, _, permission = first.partition("; ")
+        channels = {}
+        for line in snapshot.status[1:]:
+            channel, _, detail = line.partition(": ")
+            if channel in ("body", "left", "right") and channel not in channels:
+                channels[channel] = detail.split(";", 1)[0]
+        rows = [("Mode", mode), ("Publish permission", permission or "Unavailable")]
+        rows.extend((name.title(), channels.get(name, "Unavailable")) for name in ("body", "left", "right"))
+        for line in snapshot.status:
+            if line.startswith("recording: "):
+                rows.append(("Recording", line.removeprefix("recording: ")))
+                break
+        self._markdown(self.runtime_status, "| Runtime | State |\n| :-- | :-- |\n" +
+                       "\n".join(f"| {name} | {value} |" for name, value in rows))
+        self._markdown(self.diagnostics, "\n\n".join(snapshot.status) or "Preview")
+        x, y, z = snapshot.body.root_position
+        rotation = SO3(np.asarray(snapshot.body.root_wxyz)).as_matrix()
+        yaw = math.degrees(math.atan2(rotation[1, 0], rotation[0, 0]))
+        self._markdown(self.world_pose, "| Target world pose | Value |\n| :-- | --: |\n"
+                       f"| X | {x:.3f} m |\n| Y | {y:.3f} m |\n| Z | {z:.3f} m |\n| Yaw | {yaw:.1f} deg |")
+
     def _render(self, snapshot: TargetSnapshot) -> None:
         body, hands = self.model.configurations(snapshot)
         with self.server.atomic():
@@ -126,13 +194,32 @@ class ViserBackend:
                 matrix = self.model.hand_transform(side)
                 self.hand_roots[side].position = matrix[:3, 3]
                 self.hand_roots[side].wxyz = SO3.from_matrix(matrix[:3, :3]).wxyz
+                self.hand_roots[side].show_axes = self.wrist_axes.value
                 self.hand_views[side].update_cfg(values)
+            for view, visible in ((self.body_view, self.body_visible.value),
+                                  (self.hand_views["left"], self.left_visible.value),
+                                  (self.hand_views["right"], self.right_visible.value)):
+                view.show_visual = visible
+                # ViserUrdf exposes visibility, but mesh opacity is on its mesh handles.
+                for mesh in view._meshes:
+                    mesh.opacity = self.opacity.value
+            self.root.show_axes = self.root_axes.value
+            self.origin.visible = self.origin_visible.value
+            self.origin_label.text = "Comparison origin" if self.layers.display_mode == "centered" else "World origin"
+            position = self.root.position
+            self.root_projection.points = np.array([[position, (*position[:2], 0)]], dtype=np.float32)
+            self.root_projection.visible = self.projection.value
+            self.target_label.visible = self.body_visible.value
             self.sequence.value = snapshot.sequence
-            self.status.value = snapshot.status[0] if snapshot.status else "Preview"
-            content = "\n\n".join(snapshot.status[1:])
-            if self.runtime_status.content != content:
-                self.runtime_status.content = content
+            self._status(snapshot)
             self.layers.render(snapshot)
+        layout = (self.layers.display_mode, self.layers.spacing.value, self.layers.alignment.value)
+        first_human = snapshot.preview.human is not None and not self._seen_human
+        if layout != self._layout or first_human:
+            for client in self.server.get_clients().values():
+                self.set_camera(client, self.focus.value)
+        self._layout = layout
+        self._seen_human |= snapshot.preview.human is not None
 
     def close(self) -> None:
         self.server.stop()

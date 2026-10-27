@@ -1,0 +1,7 @@
+enabled: false
+task: teleop
+start_service: /recording/start
+stop_service: /recording/stop
+status_topic: /recording/status
+status_timeout_s: 3.0
+request_timeout_s: 45.0

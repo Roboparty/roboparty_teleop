@@ -11,12 +11,19 @@ from .performance import PerformanceLog
 def body_worker(config, source, results, stop, status):
     perf = PerformanceLog.from_config("body", config)
     try:
-        from ..processors.body import BodyProcessor
-        processor = BodyProcessor(config.gmr, config.preview.stand.joint_names)
-        status.put(("ready", "GMR ready"))
+        from ..processors.body import create_body_processor
+        processor = create_body_processor(config)
+        status.put(("ready", f"{config.source_kind} body ready"))
         sequence = -1
+        next_dispatch_ns = 0
+        minimum_period_ns = processor.minimum_period_ns
         while not stop.is_set():
             perf.report()
+            remaining = next_dispatch_ns - time.monotonic_ns()
+            if remaining > 0 and stop.wait(remaining / 1e9):
+                break
+            # Take the latest frame after the rate wait; intermediate PN
+            # frames coalesce instead of queuing stale IK work.
             prepared = source.get()
             if prepared is None or prepared.frame.sequence <= sequence:
                 # A bounded wait also observes stop if the source has exited.
@@ -24,20 +31,13 @@ def body_worker(config, source, results, stop, status):
                 continue
             frame = prepared.frame
             sequence = frame.sequence
-            if not frame.valid or time.monotonic_ns()-frame.received_ns > config.timeout_ns["body"]:
+            if not frame.valid or not 0 <= time.monotonic_ns()-frame.received_ns <= config.timeout_ns["body"]:
                 continue
             try:
                 started = time.monotonic_ns()
-                target = processor.process(prepared)
+                next_dispatch_ns = started + minimum_period_ns
+                result = processor.process(prepared)
                 perf.sample("solve", duration_ns=time.monotonic_ns()-started)
-                result = TargetCandidate(
-                    frame,
-                    time.monotonic_ns(),
-                    target,
-                    scaled=processor.scaled,
-                    robot_fk=processor.robot_fk,
-                    human=prepared.points,
-                )
             except Exception as exc:
                 result = TargetCandidate(frame, time.monotonic_ns(), None, f"{type(exc).__name__}: {exc}")
             results.put(result)

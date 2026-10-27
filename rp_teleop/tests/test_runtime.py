@@ -13,7 +13,7 @@ from rp_teleop.contracts.targets import HandTarget
 from rp_teleop.live_config import LiveConfig, controller_settings
 from rp_teleop.outputs.ros2 import body_values, hand_values, eligible
 from rp_teleop.processors.controller import controller_target
-from rp_teleop.processors.human import HumanPreprocessor
+from rp_teleop.processors.human import PicoHumanPreprocessor
 from rp_teleop.runtime.buffers import SharedLatest
 from rp_teleop.runtime.live import LiveRuntime
 from rp_teleop.runtime.policy import RuntimePolicy
@@ -79,6 +79,30 @@ def test_outage_recovery_requires_new_a_and_is_independent():
     event(p, "STOP", later+5, 7)
     event(p, "E", later+6, 8)
     assert not any(p.decide(later+6).allowed)
+
+
+@pytest.mark.parametrize("publish", (False, True))
+def test_launch_publish_permission_requires_first_fresh_a(publish):
+    config, now = settings(), 1_000_000_000
+    p = policy(config)
+    p.output_enabled = publish
+    p.auto_enable_on_follow = True
+    assert not any(p.decide(now).allowed)
+    event(p, "A", now, 1)
+    assert not p.enabled
+    frames, candidates = samples(config, now + 1)
+    p.observe(frames, candidates, {}, now + 1)
+    assert not any(p.decide(now + 1).allowed)
+    event(p, "A", now + 2, 2)
+    assert p.enabled is publish
+    assert all(p.decide(now + 2).allowed) is publish
+    event(p, "X", now + 3, 3)
+    assert all(p.decide(now + 3).allowed) is publish
+    event(p, "OUTPUT_OFF", now + 4, 4)
+    event(p, "A", now + 5, 5)
+    assert not p.enabled  # Later A does not undo an explicit keyboard disable.
+    event(p, "OUTPUT_ON", now + 6, 6)
+    assert all(p.decide(now + 6).allowed) is publish
 
 
 def test_old_results_generation_switches_and_event_deduplication():
@@ -177,7 +201,7 @@ def test_mailbox_latest_and_bounded_lock_wait():
         box._lock.release()
 
 
-def idle_source(config, inputs, events, stop, status):
+def idle_source(config, inputs, events, stop, status, commands):
     status.put(("ready", "test source"))
     stop.wait()
 
@@ -193,6 +217,42 @@ def slow_body(config, source, results, stop, status):
 
 def failed_body(config, source, results, stop, status):
     status.put(("error", "test initialization failure"))
+
+
+def test_pn_controls_route_in_order_and_calibration_requires_stand(monkeypatch, capsys):
+    config = LiveConfig.load(CONFIG.with_name("pnlink.yaml"))
+    runtime = LiveRuntime(replace(config, performance_log=False), keyboard=False)
+    monkeypatch.setattr(runtime, "_health", lambda now: None)
+    # Use a synchronous mailbox to inspect dispatch without a real SDK or feeder thread.
+    runtime.source_commands.close()
+    commands = queue.Queue()
+    monkeypatch.setattr(runtime, "source_commands", commands)
+    now = time.monotonic_ns()
+    try:
+        for sequence, action in enumerate(("N", "A", "C", "X", "C"), 1):
+            runtime.keys.put(ControlEvent(action, "dj06", sequence, now + sequence))
+        runtime.tick()
+        assert [commands.get_nowait(), commands.get_nowait()] == ["n", "c"]
+        assert commands.empty() and runtime.policy.mode == "stand"
+        logs = capsys.readouterr().out
+        assert "rejected: calibration requires stand mode" in logs
+        # Duplicate calibration must not be queued again; keyboard follows the same guard.
+        runtime.keys.put(ControlEvent("C", "dj06", 5, now + 5))
+        runtime.keys.put(ControlEvent("A", "keyboard", 1, now + 6))
+        runtime.keys.put(ControlEvent("C", "keyboard", 2, now + 7))
+        runtime.tick()
+        assert commands.empty()
+        for sequence, action in enumerate(("OUTPUT_ON", "OUTPUT_ON", "OUTPUT_OFF", "OUTPUT_OFF"), 6):
+            runtime.keys.put(ControlEvent(action, "dj06", sequence, now + sequence + 10))
+            runtime.tick()
+            assert runtime.policy.enabled == (action == "OUTPUT_ON")
+        runtime.keys.put(ControlEvent("STOP", "keyboard", 3, now + 30))
+        runtime.keys.put(ControlEvent("N", "dj06", 10, now + 31))
+        runtime.tick()
+        assert runtime.stop.is_set() and commands.empty()
+    finally:
+        monkeypatch.undo()
+        runtime.close()
 
 
 def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
@@ -303,11 +363,11 @@ def test_real_gmr_consumes_prepared_pose_and_fk_matches_target(monkeypatch):
     import importlib.util
     if importlib.util.find_spec("general_motion_retargeting") is None:
         pytest.skip("Optional GMR extra is not installed")
-    from rp_teleop.processors.body import BodyProcessor
+    from rp_teleop.processors.body import create_body_processor
     config = settings()
-    processor = BodyProcessor(config.gmr, config.preview.stand.joint_names)
+    processor = create_body_processor(config)
     frames, _ = samples(config, time.monotonic_ns())
-    preprocessor = HumanPreprocessor(config.gmr)
+    preprocessor = PicoHumanPreprocessor(config.body)
     prepared = preprocessor.process(frames["body"])
     retarget = processor.solver.retarget
 
@@ -319,31 +379,34 @@ def test_real_gmr_consumes_prepared_pose_and_fk_matches_target(monkeypatch):
         return retarget(poses)
 
     monkeypatch.setattr(processor.solver, "retarget", checked_retarget)
-    target = processor.process(prepared)
-    assert processor.scaled is not None and "Pelvis" in processor.scaled.names
+    candidate = processor.process(prepared)
+    target = candidate.target
+    assert candidate.scaled is not None and "Pelvis" in candidate.scaled.names
     assert len(body_values(target)) == 35
     assert target.joint_names == config.preview.stand.joint_names
-    model, mj = processor.solver.model, processor.mujoco
+    model, mj = processor.solver.model, processor.output.mujoco
     data = mj.MjData(model)
     data.qpos[:7] = (*target.root_position, *target.root_wxyz)
     for name, angle in zip(target.joint_names, target.positions):
         data.qpos[model.joint(name).qposadr[0]] = angle
     mj.mj_forward(model, data)
-    for name, position in zip(processor.robot_fk.names, processor.robot_fk.positions):
+    for name, position in zip(candidate.robot_fk.names, candidate.robot_fk.positions):
         np.testing.assert_allclose(position, data.body(name).xpos, atol=1e-8)
     prepared = preprocessor.process(replace(frames["body"], sequence=2, generation=2))
-    target2 = processor.process(prepared)
+    target2 = processor.process(prepared).target
     assert len(target2.positions) == 28
 
 
-def test_getter_buttons_work_without_callbacks_and_do_not_double_toggle(capsys):
+@pytest.mark.parametrize("profile", ("pico.yaml", "pico_skeleton.yaml"))
+def test_getter_buttons_work_without_callbacks_and_do_not_duplicate_commands(capsys, profile):
     from types import SimpleNamespace
     from rp_teleop.runtime.buffers import Latest, StopSignal
-    config = replace(settings(), buttons={"right_primary": "A", "left_primary": "X", "right_secondary": "E"})
-    sdk = SimpleNamespace(a=0.0, x=False, b=False)
+    config = LiveConfig.load(CONFIG.with_name(profile))
+    sdk = SimpleNamespace(a=0.0, x=False, b=False, y=False)
     sdk.get_A_button = lambda: sdk.a
     sdk.get_X_button = lambda: sdk.x
     sdk.get_B_button = lambda: sdk.b
+    sdk.get_Y_button = lambda: sdk.y
     events = queue.Queue()
     adapter = PicoAdapter({c: Latest() for c in CHANNELS}, events, StopSignal(mp.get_context("spawn")), config)
     adapter.poll_buttons(sdk)
@@ -363,12 +426,38 @@ def test_getter_buttons_work_without_callbacks_and_do_not_double_toggle(capsys):
     assert p.mode == "stand"
     sdk.b = True
     adapter.poll_buttons(sdk)
-    assert events.get_nowait().action == "E"
+    assert events.get_nowait().action == "RECORD_START"
+    sdk.y = True
+    adapter.poll_buttons(sdk)
+    assert events.get_nowait().action == "RECORD_STOP"
     # A stale callback must not synthesize release followed by a second press.
     adapter.handle(sdk_snapshot())
     adapter.poll_buttons(sdk)
     assert events.empty()
     assert "action=A" in capsys.readouterr().out
+
+
+def test_callback_recording_buttons_require_release_after_initial_hold():
+    from rp_teleop.runtime.buffers import Latest, StopSignal
+    events = queue.Queue()
+    adapter = PicoAdapter({c: Latest() for c in CHANNELS}, events,
+                          StopSignal(mp.get_context("spawn")), settings())
+    snapshot = sdk_snapshot()
+    for state in snapshot["controllers"].values():
+        state["secondary_button"] = True
+    adapter.handle(snapshot)
+    assert events.empty()
+    for state in snapshot["controllers"].values():
+        state["secondary_button"] = False
+    adapter.handle(snapshot)
+    snapshot["controllers"]["right"]["secondary_button"] = True
+    adapter.handle(snapshot)
+    adapter.handle(snapshot)
+    snapshot["controllers"]["left"]["secondary_button"] = True
+    adapter.handle(snapshot)
+    adapter.handle(snapshot)
+    assert [events.get_nowait().action, events.get_nowait().action] == ["RECORD_START", "RECORD_STOP"]
+    assert events.empty()
 
 
 def test_callback_controls_survive_malformed_body_and_initial_hold():
@@ -404,7 +493,7 @@ def test_side_overrides_and_runtime_settings(tmp_path):
     with pytest.raises(ValueError):
         controller_settings({**common, "left": {"scle": 0.4}})
     doc = yaml.safe_load(CONFIG.read_text())
-    for key in ("robot", "hands", "gmr", "controller"):
+    for key in ("robot", "hands", "body", "controller", "dj06", "recording"):
         doc[key] = str((CONFIG.parent / doc[key]).resolve())
     for key, value in (("event_queue_capacity", 2.5), ("tick_hz", 0), ("output_lease_ms", 1),
                        ("shutdown_timeout_s", -1), ("worker_poll_ms", float("nan"))):
@@ -425,7 +514,7 @@ def test_spatial_switches_hold_xy_yaw_and_recovery_waits_for_a():
                       output_enabled=True)
     start = 1_000_000_000
     sequence = 0
-    preprocessor = HumanPreprocessor(config.gmr)
+    preprocessor = PicoHumanPreprocessor(config.body)
 
     def feed(now, x=10, y=20, angle=1.0, generation=1):
         nonlocal sequence
@@ -514,7 +603,7 @@ def human_frame(sequence, *, angle=0, dz=0, generation=1):
 
 
 def test_human_calibration_counts_unique_frames_and_resets_on_reconnection():
-    preprocessor = HumanPreprocessor({"height_bootstrap_frames": 2})
+    preprocessor = PicoHumanPreprocessor({"height_bootstrap_frames": 2})
     first = human_frame(1, angle=.8)
     prepared = preprocessor.process(first)
     assert prepared.root_position == pytest.approx((0, 0, 1))
@@ -535,7 +624,7 @@ def test_live_human_updates_without_solver_and_keeps_floor_when_results_arrive()
     import math
     config = settings()
     p = policy(config)
-    preprocessor = HumanPreprocessor({"height_bootstrap_frames": 1})
+    preprocessor = PicoHumanPreprocessor({"height_bootstrap_frames": 1})
 
     def feed(sequence, *, solve=False, **kwargs):
         frame = human_frame(sequence, **kwargs)

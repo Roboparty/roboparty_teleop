@@ -10,10 +10,13 @@ from types import SimpleNamespace
 import pytest
 
 from rp_teleop.outputs import ros2
+from rp_teleop.contracts.frames import TargetCandidate
 from rp_teleop.processors import body
 from rp_teleop.runtime.buffers import SharedLatest
 from rp_teleop.runtime.live import LiveRuntime
 from rp_teleop.runtime.workers import body_worker
+from rp_teleop.runtime import workers
+from rp_teleop.sources import pnlink
 from test_runtime import settings, samples, idle_source, slow_body
 
 
@@ -30,7 +33,7 @@ def test_notifications_coalesce_and_rearm():
     assert box.get() == 1000
 
 
-def emitting_source(config, inputs, events, stop, status):
+def emitting_source(config, inputs, events, stop, status, commands):
     status.put(("ready", "test source"))
     sequence = 0
     while not stop.is_set():
@@ -64,7 +67,7 @@ def test_body_worker_wakes_on_input_and_skips_duplicate_or_expired_frames(monkey
     calls = []
 
     class Solver:
-        scaled = robot_fk = None
+        minimum_period_ns = 0
 
         def __init__(self, *args):
             pass
@@ -72,9 +75,9 @@ def test_body_worker_wakes_on_input_and_skips_duplicate_or_expired_frames(monkey
         def process(self, prepared):
             calls.append(prepared.frame.sequence)
             solved.set()
-            return config.preview.stand
+            return TargetCandidate(prepared.frame, time.monotonic_ns(), config.preview.stand)
 
-    monkeypatch.setattr(body, "BodyProcessor", Solver)
+    monkeypatch.setattr(body, "create_body_processor", Solver)
     worker = threading.Thread(target=body_worker, args=(config, runtime.body_input,
                               runtime.results["body"], runtime.stop, runtime.status["body"]))
     worker.start()
@@ -98,6 +101,67 @@ def test_body_worker_wakes_on_input_and_skips_duplicate_or_expired_frames(monkey
         worker.join(2)
         runtime.close()
     assert not worker.is_alive()
+
+
+@pytest.mark.parametrize('solve_ms, expected', [(3, [0, 4, 8]), (25, [0, 5, 10])])
+def test_pn_worker_rate_limit_takes_latest_after_wait(monkeypatch, solve_ms, expected):
+    config = replace(settings(), performance_log=False)
+    frames, _ = samples(config, 0)
+    from rp_teleop.processors.human import PicoHumanPreprocessor
+    template = PicoHumanPreprocessor(config.body).process(frames['body'])
+    now, calls, results = [0], [], []
+
+    class Stop:
+        def is_set(self):
+            return len(results) == 3
+
+        def wait(self, seconds):
+            now[0] += round(seconds * 1e9)
+            return False
+
+    class Solver:
+        minimum_period_ns = 20_000_000
+
+        def __init__(self, *args):
+            pass
+
+        def process(self, prepared):
+            calls.append(prepared.frame.sequence)
+            now[0] += solve_ms * 1_000_000
+            return TargetCandidate(prepared.frame, now[0], config.preview.stand)
+
+    def latest():
+        return replace(template, frame=replace(template.frame, sequence=now[0] // 5_000_000,
+                                                received_ns=now[0]))
+
+    monkeypatch.setattr(body, 'create_body_processor', Solver)
+    monkeypatch.setattr(workers, 'time', SimpleNamespace(monotonic_ns=lambda: now[0]))
+    body_worker(config, SimpleNamespace(get=latest), SimpleNamespace(put=results.append),
+                Stop(), SimpleNamespace(put=lambda value: None))
+    assert calls == expected
+    assert len(results) == 3
+
+
+@pytest.mark.parametrize("work_ms, expected_ms", [(6, [0, 20, 40]), (25, [0, 40, 80])])
+def test_pn_acquisition_period_includes_work_and_skips_overruns(monkeypatch, work_ms, expected_ms):
+    now, starts, closed = [0], [], []
+
+    def poll():
+        starts.append(now[0] / 1e6)
+        now[0] += work_ms * 1_000_000
+
+    class Stop:
+        def is_set(self):
+            return len(starts) == 3
+
+        def wait(self, seconds):
+            now[0] += round(seconds * 1e9)
+
+    monkeypatch.setattr(pnlink, "time", SimpleNamespace(monotonic_ns=lambda: now[0]))
+    monkeypatch.setattr(pnlink, "_provider", lambda _: SimpleNamespace(poll=poll, close=lambda: closed.append(True)))
+    pnlink.source_worker(settings(), {}, None, Stop(), SimpleNamespace(put=lambda _: None))
+    assert starts == expected_ms
+    assert closed == [True]
 
 
 @pytest.mark.parametrize("publish_ms, expected_ms", [(3, [0, 20, 40]), (10, [0, 40, 80])])

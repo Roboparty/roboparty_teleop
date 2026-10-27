@@ -1,4 +1,4 @@
-# 第一阶段：RP1 全身与 rphand 双手预览
+# 开发与模型预览
 
 新项目的开发脚本位于 `scripts/`，精简测试位于 `tests/`，Python 包位于
 `src/rp_teleop/`。所有相对路径和以下命令均以新项目 `rp_teleop/` 为根目录。
@@ -43,7 +43,7 @@ uv run --locked python scripts/preview.py
 - `View`：切换身体/双手可见性、腕部坐标轴，以及全身/手部观察视角。
 
 开发面板是独立快照生产者，位于脚本中；observer 仅显示快照和调整视角。
-本阶段没有设备采集、算法求解、机器人发布或录制功能，也没有产品 mock source。
+这个独立预览入口不启动设备采集、算法求解、机器人发布或录制。
 不可将这些检查姿态直接用于硬件控制。
 
 ## 配置与已知限制
@@ -68,28 +68,24 @@ uv run --locked python scripts/preview.py
 
 模型 FK 使用 yourdfpy，渲染使用 Viser 自带的 Three.js 前端，不自行实现运动学引擎。
 完整不可变目标快照通过单槽 latest buffer 送到独立观察线程；慢渲染覆盖中间快照。
-此 buffer 只用于显示。第二阶段已另行实现三路跨进程输入/候选邮箱，不与观察线程争用。
-实时模式的显示、控制和地面定义见 [STAGE2.md](STAGE2.md)：唯一机器人显示最终目标，
-人体为独立实时参照，E 仅门控外部发布。pico 默认原地并排，preview.yaml 默认世界坐标，
-两者均可用 Coordinates 切换；该设置只改变画面，不改变目标与 ROS。
+此 buffer 只用于显示，实时输入/候选另有三路跨进程邮箱。
+实时模式的显示与控制见 [README](../README.md) 和 [架构](ARCHITECTURE.md)：唯一机器人显示最终目标，
+人体为独立实时参照，E 仅门控外部发布。Comparison 可选择重叠、前后或世界坐标，
+该设置只改变画面，不改变目标与 ROS。
 
 ## 验证
 
 ```bash
-uv run --locked python -I -m pytest -q
+uv sync --locked --extra pn --extra gmr --extra dexpilot
+uv run --locked --no-sync python -I -m pytest -q
 ```
 
 预览自动检查包括目标校验、资源路径与 mesh、六路映射、腕部跟随与单手独立更新、
 拇指朝前/握指向内及安装面居中、最新快照、显示坐标隔离和启动/退出。
-第二阶段另检查运行状态、五进程与恢复语义，完整 GMR 检查需安装 gmr extra，详见 STAGE2.md。
+实时测试另检查状态恢复、五进程、发布许可和录制；PN 数值回归见 PN_MIGRATION.md。
 外观、安装方向及真实手势仍需在浏览器中检查。
 测试使用 Python `-I` 隔离模式，避免终端通过 `PYTHONPATH` 或用户 site-packages
 注入系统 ROS 插件。不需要在业务代码中修改环境或禁用 pytest 插件加载。
-
-2026-10-20 开发验证：3 项测试通过；Playwright 检查了 1440x1000 桌面和
-390x844 手机视口，确认模型非空、预设切换和动画产生画布像素变化、手指调节及
-手部近景可用。手机视角给下方控制区预留空间，面板可手动收起；未出现横向溢出
-或页面 JavaScript 错误。已通过真实浏览器检查全身与双手显示，尚未做实机标定。
 
 ## 独立迁出检查
 
@@ -97,11 +93,6 @@ uv run --locked python -I -m pytest -q
 `uv sync --locked`、`uv run --locked python -I -m pytest -q` 和预览入口。
 也可用新环境中的解释器在其他工作目录执行脚本绝对路径，确认默认资源定位正常。
 代码不能修改 `sys.path` 引用父仓库，也不能通过符号链接读取父仓库资源。
-
-2026-10-20 已实际复制到仓库外的临时目录验收：Python 3.10.16 下
-`uv sync --locked` 成功，3 项测试通过；从其他工作目录启动开发脚本和
-`rp-teleop` 命令行入口，均确认 HTTP 可访问且 SIGTERM 正常退出。
-项目通过自己的 `[tool.uv]` 配置隔离外层仓库的依赖设置，迁出前后使用同一锁文件。
 
 手部项目名称统一为 `rphand`，对应 `configs/hands/rphand.yaml` 和
 `assets/hands/rphand/`；左右 URDF 名称为 `rphand_left` / `rphand_right`。

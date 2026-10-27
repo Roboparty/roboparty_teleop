@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ..contracts.frames import CHANNELS
+from ..contracts.frames import CHANNELS, PN_COMMANDS
 from ..contracts.targets import PreviewLayers, TargetSnapshot
 from .selection import BodyAnchor, TargetSelector, stand_at
 
@@ -16,12 +16,11 @@ class Decision:
 
 
 class RuntimePolicy:
-    def __init__(self, stand, hand_open, timeouts_ns, transitions_ns, *, output_enabled=False,
+    def __init__(self, stand, hand_open, timeouts_ns, transitions_ns, *, initial_enabled=False,
                  lease_ns=100_000_000, stand_preserve_xy_yaw=True, follow_align_xy_yaw=True):
         self.mode = "stand"
-        self.enabled = False
+        self.enabled = initial_enabled
         self.stopping = False
-        self.output_enabled = output_enabled
         self.timeouts = timeouts_ns
         self.lease_ns = lease_ns
         self.defaults = {"body": stand, **hand_open}
@@ -87,14 +86,18 @@ class RuntimePolicy:
         self._events[event.source] = event.sequence
         if self.stopping:
             return "ignored: stopping"
+        if event.action in ("RECORD_START", "RECORD_STOP"):
+            return "recording-command"
+        if event.action == "HELP":
+            return "show-controls"
+        if event.action in PN_COMMANDS:
+            if event.action == "C" and self.mode != "stand":
+                return "rejected: calibration requires stand mode; press X (DJ06 Button B) first"
+            return "source-command"
         if event.action == "STOP":
             self.stopping, self.enabled = True, False
         elif event.action == "E":
             self.enabled = not self.enabled
-        elif event.action == "OUTPUT_ON":
-            self.enabled = True
-        elif event.action == "OUTPUT_OFF":
-            self.enabled = False
         elif event.action == "X":
             if self.mode != "stand":
                 current = self.selectors["body"].output
@@ -123,6 +126,7 @@ class RuntimePolicy:
 
     def _preview_and_candidates(self, now_ns):
         human = scaled = robot_fk = body = None
+        human_hands = {}
         frame = self.inputs.get("body")
         body_candidate = self.candidates.get("body") if self.fresh("body", now_ns) else None
         prepared = self.human
@@ -141,6 +145,12 @@ class RuntimePolicy:
             self._human_generation = frame.generation
             # Live human input does not wait for a solver result or permission to follow.
             human = self._human_anchor.points(prepared.points)
+            for hand in prepared.hands:
+                current = self.inputs.get(hand.side)
+                if (current and current.valid and current.generation == hand.generation
+                        and 0 <= now_ns-current.received_ns <= self.timeouts[hand.side]
+                        and 0 <= now_ns-hand.received_ns <= self.timeouts[hand.side]):
+                    human_hands[hand.side] = self._human_anchor.points(hand.points)
         if candidate is not None:
             body, scaled = candidate.target, candidate.scaled
             if self.follow_align_xy_yaw:
@@ -153,7 +163,8 @@ class RuntimePolicy:
             if self.mode == "follow" and not self.rearm["body"]:
                 robot_fk = candidate_fk
         hands = {c: self.candidates[c].target if self.fresh(c, now_ns) else None for c in ("left", "right")}
-        return PreviewLayers(human, scaled, robot_fk), {"body": body, **hands}
+        return PreviewLayers(human, scaled, robot_fk, human_hands.get("left"), human_hands.get("right")), {
+            "body": body, **hands}
 
     def decide(self, now_ns):
         targets, allowed, deadlines, status = [], [], [], []
@@ -176,7 +187,7 @@ class RuntimePolicy:
             if self.stopping or channel in self.failures:
                 target = None
             targets.append(self.selectors[channel].select(target, key, now_ns))
-            permitted = bool(valid and self.enabled and self.output_enabled and not self.stopping)
+            permitted = bool(valid and self.enabled and not self.stopping)
             allowed.append(permitted)
             deadlines.append(deadline)
             health = "live" if fresh else "waiting/stale"
@@ -190,8 +201,6 @@ class RuntimePolicy:
                     reason = "waiting for A"
                 elif not self.enabled:
                     reason = "E off"
-                elif not self.output_enabled:
-                    reason = "output disabled"
                 else:
                     reason = "publication permitted"
             status.append(f"{channel}: {health}; {reason}")

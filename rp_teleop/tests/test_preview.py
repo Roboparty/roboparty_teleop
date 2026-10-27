@@ -1,7 +1,9 @@
 """Focused stage-one checks: immutable targets, resource/FK mapping, lifecycle."""
 
 from dataclasses import replace
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 import socket
 import time
 
@@ -11,8 +13,9 @@ import trimesh
 
 from rp_teleop import TeleopSession
 from rp_teleop.config import PreviewConfig
-from rp_teleop.contracts.frames import BODY_NAMES
+from rp_teleop.contracts.frames import BODY_NAMES, PN_BODY_NAMES, PN_BODY_PARENTS
 from rp_teleop.contracts.targets import BodyPoints, BodyTarget, HandTarget, PreviewLayers, TargetSnapshot
+from rp_teleop.sources.pnlink import hand_geometry
 from rp_teleop.visualization.model import RobotModel
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs/teleop/preview.yaml"
@@ -96,6 +99,26 @@ def test_session_start_stop_and_latest():
         session.submit(replace(session.initial_snapshot, sequence=10))
 
 
+def test_body_display_limits_allow_roundoff_without_changing_target():
+    session = TeleopSession.from_config(CONFIG)
+    model = RobotModel(session.config, load_meshes=False)
+    initial = session.initial_snapshot
+    name = "left_ankle_pitch_joint"
+    index = initial.body.joint_names.index(name)
+    for bound, direction in zip(model.body_limits[name], (-1, 1)):
+        for value in (np.nextafter(bound, direction*np.inf), bound + direction*5e-7):
+            angles = list(initial.body.positions)
+            angles[index] = value
+            snapshot = replace(initial, body=replace(initial.body, positions=angles))
+            body, _ = model.configurations(snapshot)
+            assert body[name] == value
+            model.update(snapshot)
+            assert snapshot.body.positions[index] == value
+        angles[index] = bound + direction*1e-4
+        with pytest.raises(ValueError, match=name):
+            model.configurations(replace(initial, body=replace(initial.body, positions=angles)))
+
+
 def diagnostic_snapshot(config, sequence=1):
     positions = ((0, 0, 0.95), (0, .12, .9), (0, -.12, .9), (0, 0, 1.08),
                  (0, .12, .5), (0, -.12, .5), (0, 0, 1.2), (0, .12, .1), (0, -.12, .1),
@@ -110,11 +133,85 @@ def diagnostic_snapshot(config, sequence=1):
                           sequence, time.monotonic_ns(), ("follow; E off", "body: live; waiting for A"), layers)
 
 
+def pn_hand_snapshot(config, sequence=1, curl=0.):
+    snapshot = diagnostic_snapshot(config, sequence)
+    source = snapshot.preview.human.positions
+    mapping = (0, 2, 5, 8, 1, 4, 7, 3, 6, 9, 12, 12, 15, 14, 17, 19, 21, 13, 16, 18, 20)
+    human = BodyPoints(PN_BODY_NAMES, tuple(source[i] for i in mapping),
+                       tuple(PN_BODY_PARENTS[name] for name in PN_BODY_NAMES), "Hips")
+    hands = {}
+    for side, sign in (("left", 1), ("right", -1)):
+        root = side.capitalize() + "Hand"
+        joints = {root: {"parent": None, "position": (0, 0, 0), "rotation": (1, 0, 0, 0)}}
+        for i, finger in enumerate(("Thumb", "Index", "Middle", "Ring", "Pinky")):
+            parent = root
+            if i:
+                parent = side.capitalize() + "InHand" + finger
+                joints[parent] = {"parent": root, "position": (sign * 3., (2.5-i)*1.8, 0.),
+                                  "rotation": (1, 0, 0, 0)}
+            for n in (1, 2, 3):
+                name = root + finger + str(n)
+                joints[name] = {"parent": parent, "position": (sign * (3. if n == 1 else 2.),
+                                                                           4. if i == 0 and n == 1 else 0., 0.),
+                                "rotation": (np.cos(curl/2), 0, -sign*np.sin(curl/2), 0)}
+                parent = name
+        _, local = hand_geometry(joints, side)
+        wrist = np.asarray(human.positions[human.names.index(root)])
+        rotation = np.array(((0, 0, sign), (0, 1, 0), (-sign, 0, 0)))
+        hands[side + "_hand"] = replace(local, positions=tuple(map(tuple,
+            np.asarray(local.positions) @ rotation.T + wrist)))
+    return replace(snapshot, preview=replace(snapshot.preview, human=human, **hands))
+
+
+def test_human_hands_stay_attached_in_all_layouts_and_hide_independently():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = replace(PreviewConfig.load(CONFIG), port=port)
+    assert config.show_human_hands
+    session = TeleopSession(config)
+    snapshot = pn_hand_snapshot(config)
+    shifted = {name: replace(getattr(snapshot.preview, name), positions=tuple(
+        (x+10007, y-10005, z+.4) for x, y, z in getattr(snapshot.preview, name).positions))
+        for name in ("human", "left_hand", "right_hand")}
+    snapshot = replace(snapshot, preview=replace(snapshot.preview, **shifted))
+    session.submit(snapshot)
+    with session:
+        viewer = session.observer.backend
+        layers = viewer.layers
+        for layout, alignment in (("Overlay", "XY"), ("Overlay", "XYZ"), ("Front / back", "XY"), ("World", "XY")):
+            layers.mode.value, layers.alignment.value = layout, alignment
+            viewer._refresh(None)
+            for side in ("left", "right"):
+                wrist_index = snapshot.preview.human.names.index(side.capitalize() + "Hand")
+                np.testing.assert_allclose(layers.hand_positions[side][0], layers.points["human"].points[wrist_index])
+                assert layers.hand_lines[side].points.shape == (24, 2, 3)
+                assert layers.hand_tips[side].points.shape == (5, 3)
+                points = viewer._camera_points(side.capitalize() + " hand")
+                shown = next(layers.visible_hand_points(side))
+                assert np.all(shown.min(axis=0) >= points.min(axis=0))
+                assert np.all(shown.max(axis=0) <= points.max(axis=0))
+            assert viewer._latest == snapshot
+        layers.human_hands.value = False
+        viewer._refresh(None)
+        assert layers.lines.visible and not layers.hand_lines["left"].visible
+        assert not list(layers.visible_hand_points())
+        layers.human_hands.value = True
+        viewer.render(replace(snapshot, sequence=2, preview=replace(snapshot.preview, left_hand=None)))
+        assert not layers.hand_lines["left"].visible and layers.hand_lines["right"].visible
+        viewer.render(replace(snapshot, sequence=3))
+        assert layers.hand_lines["left"].visible
+        layers.human.value = False
+        viewer._refresh(None)
+        assert not layers.human_root.visible and not list(layers.visible_hand_points())
+        assert viewer.root.visible and viewer._latest.body == snapshot.body
+
+
 def test_display_centering_preserves_targets_height_rotation_and_world_view():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    config = replace(PreviewConfig.load(CONFIG), port=port, show_human=True, show_scaled=True,
+    config = replace(PreviewConfig.load(CONFIG), port=port, show_human=True, show_scaled=True, show_robot_fk=True,
                      display_mode="centered")
     session = TeleopSession(config)
     snapshot = diagnostic_snapshot(config)
@@ -136,23 +233,106 @@ def test_display_centering_preserves_targets_height_rotation_and_world_view():
         viewer.render(changed)
         np.testing.assert_allclose(viewer.root.position, (0, 0, .9))
         np.testing.assert_allclose(np.asarray(layers.human_root.position) + layers.points["human"].points[0],
-                                   (0, config.comparison_spacing_m, 1.35), atol=1e-3)
+                                   (config.comparison_spacing_m, 0, 1.35), atol=1e-3)
         assert layers.points["human"].points[10, 0] == pytest.approx(.12, abs=1e-4)
         # GUI changes redraw the last snapshot without requiring a new input frame.
-        layers.mode.value = "world"
+        layers.mode.value = "World"
         viewer._refresh(None)
         np.testing.assert_allclose(viewer.root.position, (4, -3, .9))
         np.testing.assert_allclose(layers.human_root.position, (0, 0, 0))
         np.testing.assert_allclose(layers.points["robot_fk"].points[0], (0, 0, .95), atol=1e-3)
         assert changed.body == snapshot.body
         assert changed.preview.human == translated
-        layers.mode.value = "centered"
+        layers.mode.value = "Front / back"
         layers.spacing.value = 2
         viewer._refresh(None)
         np.testing.assert_allclose(viewer.root.position, (0, 0, .9))
-        assert layers.human_root.position[1] == pytest.approx(2)
+        np.testing.assert_allclose(layers.human_root.position, (2, 0, 0))
         # The final robot stays visible when all diagnostic inputs expire.
         viewer.render(replace(changed, sequence=3, preview=PreviewLayers()))
         assert not layers.human_root.visible and not layers.scaled_root.visible
         assert not layers.robot_fk_root.visible
         assert viewer.root.visible
+
+
+def test_overlay_translation_opacity_and_world_pose_are_display_only():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = replace(PreviewConfig.load(CONFIG), port=port)
+    session = TeleopSession(config)
+    snapshot = diagnostic_snapshot(config)
+    snapshot = replace(snapshot, body=replace(snapshot.body, root_position=(4, -3, .8),
+                                              root_wxyz=(.9, .1, .2, .3)),
+                       status=(*snapshot.status, "recording: saved; pending=-; elapsed=12.0s",
+                               "recording path: /robot/raw/session1"))
+    session.submit(snapshot)
+    with session:
+        viewer = session.observer.backend
+        layers = viewer.layers
+        np.testing.assert_allclose(viewer.root.position, (4, -3, .8))
+        np.testing.assert_allclose(layers.points["human"].points[0], (4, -3, .95))
+        before = np.array(snapshot.preview.human.positions)
+        np.testing.assert_allclose(np.diff(layers.points["human"].points, axis=0),
+                                   np.diff(before, axis=0), atol=1e-6)
+        assert viewer.origin_label.text == "World origin"
+        assert "4.000 m" in viewer.world_pose.content
+        assert "E off" in viewer.runtime_status.content
+        assert "waiting for A" in viewer.diagnostics.content
+        assert "| Recording | saved; pending=-; elapsed=12.0s |" in viewer.runtime_status.content
+        assert "recording path: /robot/raw/session1" in viewer.diagnostics.content
+        layers.alignment.value = "XYZ"
+        viewer.opacity.value = .25
+        viewer.left_visible.value = False
+        viewer._refresh(None)
+        np.testing.assert_allclose(layers.points["human"].points[0], (4, -3, .8))
+        np.testing.assert_allclose(np.diff(layers.points["human"].points, axis=0),
+                                   np.diff(before, axis=0), atol=1e-6)
+        assert all(mesh.opacity == .25 for mesh in viewer.body_view._meshes)
+        assert not viewer.hand_views["left"].show_visual
+        assert viewer.hand_views["right"].show_visual
+        layers.mode.value = "Front / back"
+        viewer._refresh(None)
+        assert viewer.origin_label.text == "Comparison origin"
+        assert "4.000 m" in viewer.world_pose.content
+        assert viewer._latest == snapshot
+        np.testing.assert_allclose(viewer.root.wxyz, snapshot.body.root_wxyz)
+        np.testing.assert_array_equal(snapshot.preview.human.positions, before)
+
+
+def test_camera_fits_portrait_landscape_and_preserves_manual_view(monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = replace(PreviewConfig.load(CONFIG), port=port)
+    session = TeleopSession(config)
+    snapshot = diagnostic_snapshot(config)
+    session.submit(snapshot)
+    with session:
+        viewer = session.observer.backend
+        camera = SimpleNamespace(aspect=1.5)
+        client = SimpleNamespace(camera=camera, atomic=nullcontext)
+        for aspect in (0.46, 1.5):
+            camera.aspect = aspect
+            for focus in viewer.focus.options:
+                viewer.set_camera(client, focus)
+                points = viewer._camera_points(focus)
+                direction = camera.position - camera.look_at
+                direction /= np.linalg.norm(direction)
+                right = np.cross(camera.up_direction, direction)
+                right /= np.linalg.norm(right)
+                up = np.cross(direction, right)
+                relative = points - camera.position
+                depth = -relative @ direction
+                assert np.all(depth > 0)
+                assert np.all(np.abs(relative @ right) < depth * np.tan(camera.fov/2) * aspect)
+                assert np.all(np.abs(relative @ up) < depth * np.tan(camera.fov/2))
+                if aspect < .8:
+                    assert np.all((relative @ up) / (depth * np.tan(camera.fov/2)) > .24)
+        monkeypatch.setattr(viewer.server, "get_clients", lambda: {1: client})
+        camera.position = np.array((8., -9., 10.))
+        viewer.render(replace(snapshot, sequence=2))
+        np.testing.assert_array_equal(camera.position, (8, -9, 10))
+        viewer.layers.mode.value = "Front / back"
+        viewer._refresh(None)
+        assert not np.array_equal(camera.position, (8, -9, 10))
