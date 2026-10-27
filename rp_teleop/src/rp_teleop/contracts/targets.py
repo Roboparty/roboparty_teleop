@@ -78,6 +78,16 @@ class PreviewLayers:
 
 
 @dataclass(frozen=True)
+class LinkMetrics:
+    channel: str
+    input_hz: float | None
+    received_ns: int | None
+    output_hz: float | None
+    latency_ms: float | None
+    state: str
+
+
+@dataclass(frozen=True)
 class TargetSnapshot:
     body: BodyTarget
     left_hand: HandTarget
@@ -86,6 +96,7 @@ class TargetSnapshot:
     created_monotonic_ns: int
     status: tuple[str, ...] = ()
     preview: PreviewLayers = field(default_factory=PreviewLayers)
+    links: tuple[LinkMetrics, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.body, BodyTarget) or not all(

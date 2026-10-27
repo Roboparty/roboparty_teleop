@@ -37,7 +37,7 @@ visualization:
   port: 8082
   render_hz: 30
   layers: {human: true, scaled: false, robot_fk: false}
-  display_mode: overlay
+  display_mode: centered
   overlay_alignment: xy
   robot_opacity: 0.45
   comparison_spacing_m: 1.3

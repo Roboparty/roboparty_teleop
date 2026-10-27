@@ -13,6 +13,7 @@ class Decision:
     allowed: tuple[bool, ...]
     deadlines_ns: tuple[int, ...]
     lease_ns: int
+    input_stamps: tuple[tuple[int, int] | None, ...] = (None, None, None)
 
 
 class RuntimePolicy:
@@ -167,7 +168,7 @@ class RuntimePolicy:
             "body": body, **hands}
 
     def decide(self, now_ns):
-        targets, allowed, deadlines, status = [], [], [], []
+        targets, allowed, deadlines, status, input_stamps = [], [], [], [], []
         preview, aligned_candidates = self._preview_and_candidates(now_ns)
         for channel in CHANNELS:
             fresh = self.fresh(channel, now_ns)
@@ -187,6 +188,10 @@ class RuntimePolicy:
             if self.stopping or channel in self.failures:
                 target = None
             targets.append(self.selectors[channel].select(target, key, now_ns))
+            selector = self.selectors[channel]
+            settled = now_ns - selector._started_ns >= selector.duration_ns
+            input_stamps.append((candidate.frame.generation, candidate.frame.received_ns)
+                                if self.mode == "follow" and valid and settled and target is not None else None)
             permitted = bool(valid and self.enabled and not self.stopping)
             allowed.append(permitted)
             deadlines.append(deadline)
@@ -208,4 +213,4 @@ class RuntimePolicy:
         snapshot = TargetSnapshot(*targets, self.sequence, now_ns,
                                   status=(f"{self.mode}; E {'on' if self.enabled else 'off'}", *status),
                                   preview=preview)
-        return Decision(snapshot, tuple(allowed), tuple(deadlines), now_ns + self.lease_ns)
+        return Decision(snapshot, tuple(allowed), tuple(deadlines), now_ns + self.lease_ns, tuple(input_stamps))

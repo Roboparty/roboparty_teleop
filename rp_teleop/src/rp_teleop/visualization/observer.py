@@ -48,6 +48,8 @@ class ViserObserver:
                 if snapshot is not None and snapshot is not previous:
                     self.backend.render(snapshot)
                     previous = snapshot
+                elif snapshot is not None:
+                    self.backend.refresh_status(snapshot)
         except BaseException as exc:
             self._error = exc
         finally:

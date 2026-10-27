@@ -2,6 +2,7 @@
 
 import math
 import threading
+import time
 
 import numpy as np
 import viser
@@ -15,11 +16,15 @@ from .model import RobotModel
 
 
 class ViserBackend:
+    CAMERAS = {"全身": "Full body", "正面": "Front", "侧面": "Side", "俯视": "Top",
+               "双手": "Hands", "左手": "Left hand", "右手": "Right hand"}
+
     def __init__(self, config: PreviewConfig):
         self._lock = threading.RLock()
         self._latest = None
         self._layout = None
         self._seen_human = False
+        self._status_at = 0.0
         self.model = RobotModel(config)
         self.server = viser.ViserServer(host=config.host, port=config.port, label="RP1 Teleop")
         try:
@@ -31,11 +36,11 @@ class ViserBackend:
             self.server.scene.add_grid("/ground", plane="xy", width=12, height=12,
                                        cell_size=0.25, section_size=1.0)
             self.origin = self.server.scene.add_frame("/origin", axes_length=0.35, axes_radius=0.004)
-            self.origin_label = self.server.scene.add_label("/origin/label", "World origin",
+            self.origin_label = self.server.scene.add_label("/origin/label", "展示原点",
                                                             position=(0, 0, -0.06))
-            self.root = self.server.scene.add_frame("/robot", show_axes=True,
+            self.root = self.server.scene.add_frame("/robot", show_axes=False,
                                                     axes_length=0.22, axes_radius=0.003)
-            self.target_label = self.server.scene.add_label("/robot/label", "Final target",
+            self.target_label = self.server.scene.add_label("/robot/label", "机器人目标",
                                                              position=(0, 0, 1.05))
             self.root_projection = self.server.scene.add_line_segments(
                 "/root_projection", points=np.zeros((1, 2, 3)), colors=(32, 170, 130),
@@ -53,28 +58,28 @@ class ViserBackend:
                                          config.robot_opacity))
                 for side, model in self.model.hands.items()
             }
-            self.runtime_status = self.server.gui.add_markdown("")
+            self.runtime_status = self.server.gui.add_markdown("", order=0)
+            with self.server.gui.add_folder("实时链路", order=3, expand_by_default=True):
+                self.link_status = self.server.gui.add_markdown("")
             self.layers = DiagnosticLayers(self.server, config, self._refresh)
-            with self.server.gui.add_folder("Model & camera", expand_by_default=True):
-                self.opacity = self.server.gui.add_slider("Opacity", min=0.1, max=1, step=0.05,
+            with self.server.gui.add_folder("模型与视角", order=2, expand_by_default=True):
+                self.opacity = self.server.gui.add_slider("不透明度", min=0.1, max=1, step=0.05,
                                                           initial_value=config.robot_opacity)
-                self.focus = self.server.gui.add_dropdown("Camera", options=(
-                    "Full body", "Front", "Side", "Top", "Hands", "Left hand", "Right hand"))
-                fit = self.server.gui.add_button("Fit view", icon=viser.Icon.MAXIMIZE,
-                                                hint="Frame the current visible targets")
-            with self.server.gui.add_folder("Model visibility", expand_by_default=False):
-                self.body_visible = self.server.gui.add_checkbox("Body", initial_value=True)
-                self.left_visible = self.server.gui.add_checkbox("Left hand", initial_value=True)
-                self.right_visible = self.server.gui.add_checkbox("Right hand", initial_value=True)
-            with self.server.gui.add_folder("Coordinates", expand_by_default=False):
+                self.focus = self.server.gui.add_dropdown("视角", options=tuple(self.CAMERAS))
+                fit = self.server.gui.add_button("重新取景", icon=viser.Icon.MAXIMIZE,
+                                                hint="完整显示当前可见模型")
+            with self.layers.folder:
+                self.body_visible = self.server.gui.add_checkbox("机器人身体", initial_value=True)
+                self.left_visible = self.server.gui.add_checkbox("机器人左手", initial_value=True)
+                self.right_visible = self.server.gui.add_checkbox("机器人右手", initial_value=True)
+            with self.server.gui.add_folder("高度诊断", order=5, expand_by_default=False):
+                self.heights = self.server.gui.add_markdown("")
+            with self.server.gui.add_folder("坐标", order=6, expand_by_default=False):
                 self.world_pose = self.server.gui.add_markdown("")
-                self.origin_visible = self.server.gui.add_checkbox("Origin axes", initial_value=True)
-                self.root_axes = self.server.gui.add_checkbox("Robot root axes", initial_value=True)
-                self.wrist_axes = self.server.gui.add_checkbox("Wrist axes", initial_value=False)
-                self.projection = self.server.gui.add_checkbox("Robot ground projection", initial_value=True)
-            with self.server.gui.add_folder("Diagnostics", expand_by_default=False):
-                self.sequence = self.server.gui.add_number("Target", initial_value=0, disabled=True)
-                self.diagnostics = self.server.gui.add_markdown("")
+                self.origin_visible = self.server.gui.add_checkbox("原点坐标轴", initial_value=True)
+                self.root_axes = self.server.gui.add_checkbox("机器人根部坐标轴", initial_value=False)
+                self.wrist_axes = self.server.gui.add_checkbox("手腕坐标轴", initial_value=False)
+                self.projection = self.server.gui.add_checkbox("机器人地面投影", initial_value=False)
 
             for handle in (self.opacity, self.body_visible, self.left_visible, self.right_visible,
                            self.origin_visible, self.root_axes, self.wrist_axes, self.projection):
@@ -100,6 +105,7 @@ class ViserBackend:
                          for y in (low[1], high[1]) for z in (low[2], high[2])])
 
     def _camera_points(self, focus):
+        focus = self.CAMERAS.get(focus, focus)
         rotation = SO3(self.root.wxyz).as_matrix()
         root = np.asarray(self.root.position)
         points = []
@@ -118,6 +124,7 @@ class ViserBackend:
         return np.concatenate(points) if points else np.array([root + (0, 0, z) for z in (-0.4, 0.4)])
 
     def set_camera(self, client, focus: str) -> None:
+        focus = self.CAMERAS.get(focus, focus)
         with self._lock:
             points = self._camera_points(focus)
             target = (points.min(axis=0) + points.max(axis=0)) / 2
@@ -169,20 +176,54 @@ class ViserBackend:
             channel, _, detail = line.partition(": ")
             if channel in ("body", "left", "right") and channel not in channels:
                 channels[channel] = detail.split(";", 1)[0]
-        rows = [("Mode", mode), ("Publish permission", permission or "Unavailable")]
-        rows.extend((name.title(), channels.get(name, "Unavailable")) for name in ("body", "left", "right"))
+        rows = [("控制模式", {"stand": "待命 / 回站", "follow": "跟随", "Preview": "模型预览"}.get(mode, mode)),
+                ("发布许可", {"E on": "开启", "E off": "关闭"}.get(permission, permission or "不可用"))]
+        rows.extend((label, {"live": "有数据", "waiting/stale": "等待 / 数据过期"}.get(
+            channels.get(name), "不可用")) for name, label in (("body", "身体"), ("left", "左手"), ("right", "右手")))
         for line in snapshot.status:
             if line.startswith("recording: "):
-                rows.append(("Recording", line.removeprefix("recording: ")))
+                rows.append(("机器人录制", line.removeprefix("recording: ")))
                 break
-        self._markdown(self.runtime_status, "| Runtime | State |\n| :-- | :-- |\n" +
+        self._markdown(self.runtime_status, "| 运行状态 | 当前值 |\n| :-- | :-- |\n" +
                        "\n".join(f"| {name} | {value} |" for name, value in rows))
-        self._markdown(self.diagnostics, "\n\n".join(snapshot.status) or "Preview")
+        link_rows = []
+        now_ns = time.monotonic_ns()
+        stale = now_ns - snapshot.created_monotonic_ns > 1_000_000_000
+        def value(number):
+            return "--" if number is None else f"{number:.1f}"
+        for link in snapshot.links:
+            label = {"body": "身体", "left": "左手", "right": "右手"}[link.channel]
+            age = None if link.received_ns is None else max(0, now_ns-link.received_ns) / 1e6
+            link_rows.append(f"| {label} | {value(None if stale else link.input_hz)} | {value(age)} | {value(None if stale else link.output_hz)} |")
+        content = "| 通道 | 输入 Hz | 距今 ms | 发布 Hz |\n| :-- | --: | --: | --: |\n" + "\n".join(link_rows)
+        if snapshot.links:
+            content += "\n\n| 通道 | 本机延迟 | 输出状态 |\n| :-- | --: | :-- |\n"
+            for link in snapshot.links:
+                label = {"body": "身体", "left": "左手", "right": "右手"}[link.channel]
+                latency = "--" if stale or link.latency_ms is None else f"{link.latency_ms:.1f} ms"
+                content += f"| {label} | {latency} | {'快照过期' if stale else link.state} |\n"
+        self._markdown(self.link_status, content if snapshot.links else "模型预览 · 无实时链路")
         x, y, z = snapshot.body.root_position
         rotation = SO3(np.asarray(snapshot.body.root_wxyz)).as_matrix()
         yaw = math.degrees(math.atan2(rotation[1, 0], rotation[0, 0]))
-        self._markdown(self.world_pose, "| Target world pose | Value |\n| :-- | --: |\n"
+        self._markdown(self.world_pose, "| 目标世界坐标 | 数值 |\n| :-- | --: |\n"
                        f"| X | {x:.3f} m |\n| Y | {y:.3f} m |\n| Z | {z:.3f} m |\n| Yaw | {yaw:.1f} deg |")
+        human = snapshot.preview.human
+        pelvis = lowest = "无数据"
+        if human is not None and human.positions:
+            anchor = self.layers._anchor_name(human, "Pelvis")
+            pelvis = f"{human.positions[human.names.index(anchor)][2]:.3f} m"
+            lowest = f"{min(point[2] for point in human.positions):.3f} m"
+        self._markdown(self.heights, "| 运行时高度 | Z |\n| :-- | --: |\n"
+                       f"| 人体骨盆 | {pelvis} |\n| 人体最低骨骼点 | {lowest} |\n"
+                       f"| 机器人目标根部 | {z:.3f} m |")
+
+    def refresh_status(self, snapshot):
+        with self._lock:
+            now = time.monotonic()
+            if now - self._status_at >= 0.2:
+                self._status(snapshot)
+                self._status_at = now
 
     def _render(self, snapshot: TargetSnapshot) -> None:
         body, hands = self.model.configurations(snapshot)
@@ -205,13 +246,12 @@ class ViserBackend:
                     mesh.opacity = self.opacity.value
             self.root.show_axes = self.root_axes.value
             self.origin.visible = self.origin_visible.value
-            self.origin_label.text = "Comparison origin" if self.layers.display_mode == "centered" else "World origin"
+            self.origin_label.text = "展示原点" if self.layers.display_mode == "centered" else "世界原点"
             position = self.root.position
             self.root_projection.points = np.array([[position, (*position[:2], 0)]], dtype=np.float32)
             self.root_projection.visible = self.projection.value
             self.target_label.visible = self.body_visible.value
-            self.sequence.value = snapshot.sequence
-            self._status(snapshot)
+            self.refresh_status(snapshot)
             self.layers.render(snapshot)
         layout = (self.layers.display_mode, self.layers.spacing.value, self.layers.alignment.value)
         first_human = snapshot.preview.human is not None and not self._seen_human

@@ -6,7 +6,7 @@ from ..contracts.frames import BODY_NAMES, PN_BODY_PARENTS
 
 
 class DiagnosticLayers:
-    MODES = {"Overlay": "overlay", "Front / back": "centered", "World": "world"}
+    MODES = {"前后对照": "centered", "叠加对照": "overlay", "世界位置": "world"}
 
     def __init__(self, server, config, refresh):
         self.server = server
@@ -19,26 +19,27 @@ class DiagnosticLayers:
         self.human_root = server.scene.add_frame("/human", show_axes=False, visible=False)
         self.scaled_root = server.scene.add_frame("/scaled", show_axes=False, visible=False)
         self.robot_fk_root = server.scene.add_frame("/robot_fk", show_axes=False, visible=False)
-        self.human_label = server.scene.add_label("/human/label", "Human input (conditioned)", position=(0, 0, 1.9))
+        self.human_label = server.scene.add_label("/human/label", "人体输入", position=(0, 0, 1.9))
         self.human_marker = server.scene.add_frame("/human/root", show_axes=False)
         server.scene.add_icosphere("/human/root/marker", radius=0.035, color=(40, 145, 235))
         self.human_projection = server.scene.add_line_segments(
             "/human/projection", points=np.zeros((1, 2, 3)), colors=(40, 145, 235),
             thickness=1.5, thickness_units="screen")
-        with server.gui.add_folder("Comparison", expand_by_default=True):
-            self.mode = server.gui.add_dropdown("Layout", options=tuple(self.MODES),
+        with server.gui.add_folder("对照布局", order=1, expand_by_default=True):
+            self.mode = server.gui.add_dropdown("布局", options=tuple(self.MODES),
                 initial_value=next(label for label, mode in self.MODES.items() if mode == config.display_mode))
-            self.alignment = server.gui.add_dropdown("Pelvis alignment", options=("XY", "XYZ"),
+            self.alignment = server.gui.add_dropdown("骨盆对齐", options=("XY", "XYZ"),
                 initial_value=config.overlay_alignment.upper())
-            self.spacing = server.gui.add_slider("Spacing (m)", min=0, max=5, step=0.1,
+            self.spacing = server.gui.add_slider("间距 (m)", min=0, max=5, step=0.1,
                                                  initial_value=config.comparison_spacing_m)
-        with server.gui.add_folder("Layers", expand_by_default=False):
-            self.human = server.gui.add_checkbox("Human (blue)", initial_value=config.show_human)
-            self.human_hands = server.gui.add_checkbox("Human hand skeleton", initial_value=config.show_human_hands)
-            self.scaled = server.gui.add_checkbox("Scaled targets", initial_value=config.show_scaled)
-            self.robot_fk = server.gui.add_checkbox("Robot FK", initial_value=config.show_robot_fk)
-            self.root_marker = server.gui.add_checkbox("Human root", initial_value=True)
-            self.projection = server.gui.add_checkbox("Human ground projection", initial_value=True)
+        self.folder = server.gui.add_folder("图层", order=4, expand_by_default=False)
+        with self.folder:
+            self.human = server.gui.add_checkbox("人体骨骼", initial_value=config.show_human)
+            self.human_hands = server.gui.add_checkbox("人体手指", initial_value=config.show_human_hands)
+            self.scaled = server.gui.add_checkbox("缩放目标点", initial_value=config.show_scaled)
+            self.robot_fk = server.gui.add_checkbox("机器人 FK", initial_value=config.show_robot_fk)
+            self.root_marker = server.gui.add_checkbox("人体根部标记", initial_value=False)
+            self.projection = server.gui.add_checkbox("人体地面投影", initial_value=False)
         for handle in (self.human, self.scaled, self.robot_fk, self.mode, self.spacing,
                        self.alignment, self.root_marker, self.projection, self.human_hands):
             handle.on_update(refresh)

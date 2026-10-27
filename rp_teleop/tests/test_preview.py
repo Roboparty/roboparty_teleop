@@ -91,7 +91,7 @@ def test_session_start_stop_and_latest():
     with pytest.raises(ValueError):
         session.submit(session.initial_snapshot)
     with session:
-        assert session.observer.backend.sequence.value == 9
+        assert session.observer.backend._latest.sequence == 9
         assert session.server.get_port() == port
     session.close()
     assert not session.observer._thread.is_alive()
@@ -179,7 +179,7 @@ def test_human_hands_stay_attached_in_all_layouts_and_hide_independently():
     with session:
         viewer = session.observer.backend
         layers = viewer.layers
-        for layout, alignment in (("Overlay", "XY"), ("Overlay", "XYZ"), ("Front / back", "XY"), ("World", "XY")):
+        for layout, alignment in (("叠加对照", "XY"), ("叠加对照", "XYZ"), ("前后对照", "XY"), ("世界位置", "XY")):
             layers.mode.value, layers.alignment.value = layout, alignment
             viewer._refresh(None)
             for side in ("left", "right"):
@@ -236,14 +236,14 @@ def test_display_centering_preserves_targets_height_rotation_and_world_view():
                                    (config.comparison_spacing_m, 0, 1.35), atol=1e-3)
         assert layers.points["human"].points[10, 0] == pytest.approx(.12, abs=1e-4)
         # GUI changes redraw the last snapshot without requiring a new input frame.
-        layers.mode.value = "World"
+        layers.mode.value = "世界位置"
         viewer._refresh(None)
         np.testing.assert_allclose(viewer.root.position, (4, -3, .9))
         np.testing.assert_allclose(layers.human_root.position, (0, 0, 0))
         np.testing.assert_allclose(layers.points["robot_fk"].points[0], (0, 0, .95), atol=1e-3)
         assert changed.body == snapshot.body
         assert changed.preview.human == translated
-        layers.mode.value = "Front / back"
+        layers.mode.value = "前后对照"
         layers.spacing.value = 2
         viewer._refresh(None)
         np.testing.assert_allclose(viewer.root.position, (0, 0, .9))
@@ -259,7 +259,7 @@ def test_overlay_translation_opacity_and_world_pose_are_display_only():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    config = replace(PreviewConfig.load(CONFIG), port=port)
+    config = replace(PreviewConfig.load(CONFIG), port=port, display_mode="overlay")
     session = TeleopSession(config)
     snapshot = diagnostic_snapshot(config)
     snapshot = replace(snapshot, body=replace(snapshot.body, root_position=(4, -3, .8),
@@ -275,12 +275,10 @@ def test_overlay_translation_opacity_and_world_pose_are_display_only():
         before = np.array(snapshot.preview.human.positions)
         np.testing.assert_allclose(np.diff(layers.points["human"].points, axis=0),
                                    np.diff(before, axis=0), atol=1e-6)
-        assert viewer.origin_label.text == "World origin"
+        assert viewer.origin_label.text == "世界原点"
         assert "4.000 m" in viewer.world_pose.content
-        assert "E off" in viewer.runtime_status.content
-        assert "waiting for A" in viewer.diagnostics.content
-        assert "| Recording | saved; pending=-; elapsed=12.0s |" in viewer.runtime_status.content
-        assert "recording path: /robot/raw/session1" in viewer.diagnostics.content
+        assert "| 发布许可 | 关闭 |" in viewer.runtime_status.content
+        assert "| 机器人录制 | saved; pending=-; elapsed=12.0s |" in viewer.runtime_status.content
         layers.alignment.value = "XYZ"
         viewer.opacity.value = .25
         viewer.left_visible.value = False
@@ -291,9 +289,9 @@ def test_overlay_translation_opacity_and_world_pose_are_display_only():
         assert all(mesh.opacity == .25 for mesh in viewer.body_view._meshes)
         assert not viewer.hand_views["left"].show_visual
         assert viewer.hand_views["right"].show_visual
-        layers.mode.value = "Front / back"
+        layers.mode.value = "前后对照"
         viewer._refresh(None)
-        assert viewer.origin_label.text == "Comparison origin"
+        assert viewer.origin_label.text == "展示原点"
         assert "4.000 m" in viewer.world_pose.content
         assert viewer._latest == snapshot
         np.testing.assert_allclose(viewer.root.wxyz, snapshot.body.root_wxyz)
@@ -333,6 +331,6 @@ def test_camera_fits_portrait_landscape_and_preserves_manual_view(monkeypatch):
         camera.position = np.array((8., -9., 10.))
         viewer.render(replace(snapshot, sequence=2))
         np.testing.assert_array_equal(camera.position, (8, -9, 10))
-        viewer.layers.mode.value = "Front / back"
+        viewer.layers.mode.value = "世界位置"
         viewer._refresh(None)
         assert not np.array_equal(camera.position, (8, -9, 10))

@@ -46,7 +46,7 @@ class PreviewConfig:
     show_human: bool = True
     show_scaled: bool = False
     show_robot_fk: bool = False
-    display_mode: str = "overlay"
+    display_mode: str = "centered"
     comparison_spacing_m: float = 1.3
     robot_opacity: float = 0.45
     overlay_alignment: str = "xy"
@@ -83,7 +83,7 @@ class PreviewConfig:
         spacing = float(viewer.get("comparison_spacing_m", 1.3))
         if not math.isfinite(spacing) or not 0 <= spacing <= 5:
             raise ValueError("comparison_spacing_m must be in [0, 5]")
-        display_mode = viewer.get("display_mode", "overlay")
+        display_mode = viewer.get("display_mode", "centered")
         if display_mode not in ("overlay", "centered", "world"):
             raise ValueError("display_mode must be overlay, centered or world")
         opacity = float(viewer.get("robot_opacity", 0.45))

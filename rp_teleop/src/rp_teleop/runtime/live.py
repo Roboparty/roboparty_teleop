@@ -20,6 +20,7 @@ from .buffers import Latest, SharedLatest, StopSignal
 from .policy import RuntimePolicy
 from .workers import body_worker, hand_worker
 from .performance import PerformanceLog
+from .link_metrics import LinkMonitor
 
 
 class LiveRuntime:
@@ -28,6 +29,7 @@ class LiveRuntime:
         if source_entry is source_worker and config.source_kind in ("pn", "pnlink"):
             source_entry = pn_source_worker
         self.performance = PerformanceLog.from_config("runtime", config)
+        self.link_monitor = LinkMonitor()
         context = mp.get_context("spawn")
         self.stop = StopSignal(context)
         self.inputs = {c: SharedLatest(context) for c in CHANNELS}
@@ -207,7 +209,8 @@ class LiveRuntime:
             diagnostics.append("ROS target publishing disabled (ros.enabled: false)")
         diagnostics.extend(self.recording.diagnostics() if self.recording else
                            ("recording: disabled (--recording required)",))
-        snapshot = replace(decision.snapshot, status=(*decision.snapshot.status, *dict.fromkeys(diagnostics)))
+        snapshot = replace(decision.snapshot, status=(*decision.snapshot.status, *dict.fromkeys(diagnostics)),
+                           links=self.link_monitor.snapshot(self.policy, decision, self.ros, now))
         self.output.put(replace(decision, snapshot=snapshot))
         return snapshot
 

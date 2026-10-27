@@ -172,7 +172,7 @@ def test_ros_deadlines_compensate_work_and_skip_overruns(monkeypatch, publish_ms
                                left_hand=candidates["left"].target,
                                right_hand=candidates["right"].target)
     decision = SimpleNamespace(allowed=(True, True, True), deadlines_ns=(10**12,)*3,
-                               lease_ns=10**12, snapshot=snapshot)
+                               lease_ns=10**12, snapshot=snapshot, input_stamps=((1, 0),)*3)
     now = [0]
     starts, waits = [], []
 
@@ -212,3 +212,4 @@ def test_ros_deadlines_compensate_work_and_skip_overruns(monkeypatch, publish_ms
     assert output.error is None
     assert starts == expected_ms
     assert output.sent == dict.fromkeys(("body", "left", "right"), 3)
+    assert output.measurements["body"] == (3, expected_ms[-1]*1_000_000, (1, 0))

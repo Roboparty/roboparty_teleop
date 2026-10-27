@@ -41,6 +41,7 @@ class RosOutput:
         self.ready = threading.Event()
         self.error = None
         self.sent = dict.fromkeys(CHANNELS, 0)
+        self.measurements = dict.fromkeys(CHANNELS, (0, 0, None))
         self.thread = threading.Thread(target=self._run, name="rp-ros-output", daemon=True)
 
     def start(self):
@@ -77,8 +78,10 @@ class RosOutput:
                     if (self.stop.is_set() or self.mailbox.get() is not decision
                             or not eligible(decision, index, time.monotonic_ns())):
                         continue
+                    published_ns = time.monotonic_ns()
                     publishers[index].publish(message)
                     self.sent[channel] += 1
+                    self.measurements[channel] = (self.sent[channel], published_ns, decision.input_stamps[index])
                 deadline_ns += period_ns
                 now_ns = time.monotonic_ns()
                 # Skip missed slots instead of bursting old commands to catch up.
