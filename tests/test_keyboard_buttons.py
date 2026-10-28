@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from unified_teleop.config import TeleopConfig
+from unified_teleop.deploy import DeployReferencePolicy
+from unified_teleop.runner import UnifiedTeleopRunner
+from unified_teleop.runtime import KeyboardButtons
+from unified_teleop.sources import SourceFrame
+from unified_teleop.visualization.keyboard_gui import attach_keyboard_gui
+
+IDLE_JOINTS = (
+    -0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
+    0.1, 0.0, 0.0, 0.3, -0.2, 0.0,
+    0.0, 0.0,
+    0.2, 0.2, 0.0, -1.2, 0.0, 0.0, 0.0,
+    -0.2, -0.2, 0.0, 1.2, 0.0, 0.0, 0.0,
+)
+
+
+def _live() -> dict:
+    return {
+        "processor": "rp1_gmr",
+        "root_position": [0.1, 0.2, 0.9],
+        "root_orientation": [1.0, 0.0, 0.0, 0.0],
+        "joint_position": [0.5] * 28,
+    }
+
+
+def _supervised_config() -> TeleopConfig:
+    return TeleopConfig(
+        components=("body", "controllers"),
+        processors=("rp1_gmr",),
+        processor_options={
+            "rp1_gmr": {
+                "robot_xml": "/tmp/rp1.xml",
+                "ik_config": "/tmp/xrobot_to_rp1.json",
+            }
+        },
+        outputs=(
+            {
+                "type": "zmq",
+                "processor": "rp1_gmr",
+                "endpoint": "tcp://127.0.0.1:28799",
+            },
+        ),
+        command_gate="always",
+        supervision={
+            "enabled": True,
+            "output_rate_hz": 50,
+            "delayed_after_ms": 100,
+            "stale_after_ms": 200,
+            "stale_action": "stop",
+        },
+    )
+
+
+def test_a_and_x_emit_the_same_primary_edges_as_the_pads():
+    levels: list[tuple[bool, bool]] = []
+    keyboard = KeyboardButtons(
+        on_change=lambda: levels.append(
+            (keyboard.left_primary, keyboard.right_primary)
+        )
+    )
+
+    keyboard.handle_key("a")
+    keyboard.handle_key("X")
+
+    assert levels == [
+        (False, True),
+        (False, False),
+        (True, False),
+        (False, False),
+    ]
+
+
+def test_keyboard_a_and_x_drive_deploy_start_and_stop():
+    policy = DeployReferencePolicy(
+        processor="rp1_gmr",
+        idle_root_position=(0.0, 0.0, 0.78),
+        idle_root_orientation=(1.0, 0.0, 0.0, 0.0),
+        idle_joint_position=IDLE_JOINTS,
+        transition_steps=0,
+        source_timeout_ms=1000.0,
+    )
+    keyboard = KeyboardButtons(
+        on_change=lambda: policy.observe_buttons(
+            right_primary=keyboard.right_primary,
+            left_primary=keyboard.left_primary,
+        )
+    )
+    policy.tick(_live(), 0.0)
+
+    keyboard.handle_key("A")
+    assert policy.tick(_live(), 0.0)["joint_position"] == [0.5] * 28
+    assert policy.following
+
+    keyboard.handle_key("x")
+    assert policy.tick(_live(), 0.0)["root_position"][2] == 0.78
+    assert policy.mode == "idle"
+
+
+def test_runner_ors_keyboard_a_onto_right_primary():
+    runner = UnifiedTeleopRunner(_supervised_config())
+
+    class ButtonRecorder:
+        def __init__(self) -> None:
+            self.values: list[tuple[object, object]] = []
+
+        def observe_buttons(
+            self, *, right_primary, right_secondary, left_primary
+        ):
+            self.values.append((left_primary, right_primary))
+
+    recorder = ButtonRecorder()
+    runner._supervisor_worker = recorder
+    released = SourceFrame(
+        timestamp_ns=1,
+        controllers={"right": {"primary_button": False}},
+    )
+    runner._observe_supervisor_buttons(released)
+    runner._keyboard.handle_key("a")
+
+    assert (None, False) in recorder.values or (False, False) in [
+        (left, right) for left, right in recorder.values
+    ]
+    assert any(right is True for _, right in recorder.values)
+    assert recorder.values[-1][1] is False
+
+    runner._keyboard.handle_key("x")
+    assert any(left is True for left, _ in recorder.values)
+
+
+def test_keyboard_or_does_not_clear_a_held_controller_button():
+    runner = UnifiedTeleopRunner(_supervised_config())
+    held = SourceFrame(
+        timestamp_ns=1,
+        controllers={"right": {"primary_button": True}},
+    )
+    runner._last_button_frame = held
+    merged = runner._overlay_keyboard_buttons(held)
+    assert runner._raw_button(merged, "right", "primary") is True
+
+    runner._keyboard.set_right_primary(True)
+    released = SourceFrame(
+        timestamp_ns=2,
+        controllers={"right": {"primary_button": False}},
+    )
+    merged = runner._overlay_keyboard_buttons(released)
+    assert runner._raw_button(merged, "right", "primary") is True
+
+
+def test_attach_keyboard_gui_wires_a_and_x_buttons():
+    clicks: list[object] = []
+
+    class Button:
+        def __init__(self, label: str) -> None:
+            self.label = label
+            self.handler = None
+
+        def on_click(self, func):
+            self.handler = func
+            return func
+
+    class Gui:
+        def __init__(self) -> None:
+            self.markdown: list[str] = []
+            self.buttons: list[Button] = []
+
+        def add_markdown(self, content: str):
+            self.markdown.append(content)
+            return self
+
+        def add_button(self, label: str):
+            button = Button(label)
+            self.buttons.append(button)
+            return button
+
+    keyboard = KeyboardButtons(on_change=lambda: clicks.append(keyboard.right_primary))
+    gui = Gui()
+    attach_keyboard_gui(gui, keyboard)
+    assert gui.buttons[0].label == "Start (A)"
+    assert gui.buttons[1].label == "Stop (X)"
+    gui.buttons[0].handler(None)
+    assert True in clicks
+    gui.buttons[1].handler(None)
+    assert keyboard.left_primary is False

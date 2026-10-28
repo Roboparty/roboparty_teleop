@@ -122,6 +122,7 @@ class XRobotNativeCallbackSource:
                 )
 
     def _handle_snapshot(self, snapshot: Mapping[str, Any]) -> None:
+        received_wall_time_ns = time.time_ns()
         # The current native extension builds a full snapshot. This adapter
         # still filters before touching an unselected component section.
         body = (
@@ -216,6 +217,7 @@ class XRobotNativeCallbackSource:
                 motion_trackers=trackers,
                 component_timestamps=component_timestamps,
                 received_monotonic_ns=time.monotonic_ns(),
+                received_wall_time_ns=received_wall_time_ns,
             )
         )
 

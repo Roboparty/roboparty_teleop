@@ -76,6 +76,7 @@ echo "Do not also run start_rp1_motion_tracking_teleop_local.sh on this PC."
 echo "Start: ros2 service call /start_teleop std_srvs/srv/Trigger '{}'"
 echo "Stop:  ros2 service call /stop_teleop std_srvs/srv/Trigger '{}'"
 echo "PICO: right primary rising = start; left primary rising = stop."
+echo "Keyboard: A = start, X = stop (same edges as the PICO pads)."
 echo "Viewer: http://localhost:8080"
 exec "${teleop_python}" -m unified_teleop \
   --config "${config_path}" --check-sdk --run

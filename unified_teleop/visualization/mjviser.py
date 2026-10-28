@@ -24,6 +24,7 @@ from .pico_hand_style import (
     solid_point_colors,
     solid_segment_colors,
 )
+from .keyboard_gui import attach_keyboard_gui
 from .snapshot import VisualizationSnapshot
 
 
@@ -38,7 +39,12 @@ class ViewerBackend(Protocol):
 class MjviserBackend:
     """Render the configured robot, two optional human body layers, and Pico hands."""
 
-    def __init__(self, config: RobotVisualizationConfig) -> None:
+    def __init__(
+        self,
+        config: RobotVisualizationConfig,
+        *,
+        keyboard: Any | None = None,
+    ) -> None:
         try:
             import mujoco
             import viser
@@ -109,6 +115,7 @@ class MjviserBackend:
         self._reference_details = self.server.gui.add_markdown(
             "**Latest retarget reference:** waiting"
         )
+        attach_keyboard_gui(self.server.gui, keyboard)
         self._update_robot_scene(np.asarray(self.model.qpos0, dtype=np.float64))
 
     def _validate_model(self) -> None:
@@ -350,7 +357,14 @@ class MjviserBackend:
             line.visible = False
 
     def set_health(self, health: GMRHealthSnapshot) -> None:
-        age_text = "waiting" if health.age_ms is None else f"{health.age_ms:.1f} ms"
+        def timing_text(value: float | None) -> str:
+            return "N/A (no valid sample)" if value is None else f"{value:.1f} ms"
+
+        age_text = (
+            "waiting for first 1 s window"
+            if health.age_max_1s_ms is None
+            else f"{health.age_max_1s_ms:.1f} ms"
+        )
         error = ""
         if health.error_message:
             error = f"  \nerror: `{escape(health.error_message)}`"
@@ -358,8 +372,10 @@ class MjviserBackend:
             "**Retarget stream**  \n"
             f"state: <Cite style={{{{color: '{health.status_color}', display: 'inline', "
             f"fontWeight: 700}}}}>{health.state.value}</Cite>  \n"
-            f"reference age: <Cite style={{{{color: '{health.latency_color}', "
+            f"reference age max (1 s): <Cite style={{{{color: '{health.age_max_1s_color}', "
             f"display: 'inline', fontWeight: 700}}}}>{age_text}</Cite>  \n"
+            f"PICO input age max (1 s): `{timing_text(health.pico_age_max_1s_ms)}`  \n"
+            f"GMR solve time max (1 s): `{timing_text(health.gmr_duration_max_1s_ms)}`  \n"
             f"Retarget result rate: `{health.rate_hz:.1f} Hz`  \n"
             f"sequence: `{health.sequence_id if health.sequence_id is not None else '-'}`"
             f"{error}"
@@ -389,11 +405,15 @@ class AsyncMjviserObserver:
         backend_factory: Callable[[RobotVisualizationConfig], ViewerBackend] | None = None,
         render_hz: float = 30.0,
         required: bool = False,
+        keyboard: Any | None = None,
     ) -> None:
         if render_hz <= 0:
             raise ValueError("render_hz must be positive")
         self.config = config
-        self.backend_factory = backend_factory or MjviserBackend
+        self.keyboard = keyboard
+        self.backend_factory = backend_factory or (
+            lambda viewer_config: MjviserBackend(viewer_config, keyboard=keyboard)
+        )
         self.render_hz = float(render_hz)
         self.required = bool(required)
         self._condition = threading.Condition()
@@ -445,6 +465,12 @@ class AsyncMjviserObserver:
                 return
             self._health_monitor.set_error(message)
             self._condition.notify()
+
+    def on_source_sample(self, frame: Any) -> None:
+        self._health_monitor.observe_pico_frame(frame)
+
+    def on_gmr_timing(self, duration_ms: float) -> None:
+        self._health_monitor.observe_gmr_duration(duration_ms)
 
     @property
     def health(self) -> GMRHealthSnapshot:

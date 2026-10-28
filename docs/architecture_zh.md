@@ -333,7 +333,7 @@ SOMA：configs/rp1_deploy/teleop_ros2_soma_28dof.yaml
 QoS：KEEP_LAST(21) + RELIABLE + VOLATILE
 频率：50 Hz，启动后一直发布（先发 idle stand）
 服务：/start_teleop  /stop_teleop  (std_srvs/Trigger)
-按键：右 primary 上升沿开始，左 primary 上升沿回到默认站姿
+按键：右 primary 或键盘 A 上升沿开始，左 primary 或键盘 X 上升沿回到默认站姿
 过渡：100 帧，yaw/XY 对齐，保留源 Z
 超时：GMR/XR 超过 1000 ms 后过渡回默认站姿
 ```
@@ -397,15 +397,49 @@ observer 使用单槽 latest-only 缓存：控制线程只替换最新 snapshot�
 
 Viewer 还显示三个彼此独立的状态区：
 
-- `Retarget stream`：raw retarget reference 是否持续产生、reference age、结果频率和 sequence。
+- `Retarget stream`：raw retarget reference 是否持续产生、上一秒的 reference age 最大值、结果频率和 sequence。
 - `Pipeline`：PICO Body 输入 / retarget producer 当前是否等待数据。
 - `Supervisor`：最终机器人输出是 active、blocked 还是 held；该栏也按状态着色。
 
-`Retarget stream` 和 reference age 使用相同颜色：`STARTING` 灰色，age 小于
+`Retarget stream` 的实时状态使用以下颜色：`STARTING` 灰色，age 小于
 `delayed_after_ms` 时 `LIVE` 绿色，进入 delayed 阈值后为黄色，达到
 `stale_after_ms` 后为红色。即使完全没有新 snapshot，viewer 线程也会按
 `render_hz` 重新计算 age，因此状态会自行从绿变黄再变红。阈值直接继承顶层
 `supervision` 配置，避免 UI 与最终输出采用两套判断。
+
+`reference age max (1 s)` 每秒更新一次，显示上一完整、不重叠的一秒窗口中的最大
+reference age；第一秒尚未结束或还没有结果时显示 waiting。age 使用本机 monotonic
+时钟，表示距离最近一次新 snapshot 提交给 viewer 的时间，并非网络延迟、GMR 单帧耗时
+或端到端延迟。新结果到来前也累计旧 age，因此不会漏掉两次 viewer 刷新之间的峰值；
+长时间断流会按每秒边界继续累积。数值颜色根据该窗口最大值判断，实时 state/error
+仍按 render_hz 更新，所以恢复后可能出现 state 已为绿色、上一秒 max 仍为红色。
+这只影响显示统计，不改变安全阈值、处理/发布频率或恢复门。统计只驻留内存，不落盘，
+下一窗口覆盖前一窗口；程序重启后重新统计。
+
+同一面板还显示两项独立的、每秒更新一次的统计：
+
+- `PICO input age max (1 s)`：当前本机 monotonic 时间减去最近一次观测到新
+  Body 的本机 monotonic 时间，表示 PICO Body 输入多久没有更新。Body timestamp、
+  IMU timestamp 或 Body pose 内容任一变化才刷新这个时刻；重复读取同一份缓存、
+  仅 Hand/Controller 更新或全局 timestamp 变化都不会刷新它。设备 timestamp
+  仅用于识别变化，不与本机时间作差，也不依赖设备与电脑时钟同步；没有设备
+  timestamp 时仍可根据 Body 内容变化识别新观测，但无法区分完全静止与冻结缓存。
+  在新 Body 到来前累计旧 age，并在一秒边界取峰值；Body 缺失或停止更新时 age
+  继续增长，尚未观测到首个 Body 或首个完整窗口未结束时显示 N/A。
+  接入点在 latest-frame 缓冲之前，因此消费线程跳帧不会丢掉已观测到的峰值。
+  这里测量的是 Python source 的输入更新空档，不是传输延迟或 C++ 真正收包时间。
+- `GMR solve time max (1 s)`：底层 GMR `retarget()` 调用开始到返回/抛异常的
+  本机耗时，使用 `perf_counter_ns`。不包含初始化、前置 Body alignment、FK、
+  scaled snapshot、viewer 或 ROS/ZMQ 发布。失败的求解尝试也计时；未调用 GMR
+  的帧不采样。窗口归属以 processor 完成后上报时刻为准。
+
+两项都显示上一完整、不重叠的一秒窗口的最大值。PICO input age 在首帧之后即使
+没有新输入也会继续增长，与 reference age 的统计方式相同。GMR 仍按该秒上报的
+有效求解耗时取最大值；后续 FK 或可视化跨过秒边界时，该次耗时会记入上报时
+所在的后一秒，测得的数值不变。GMR 在该秒没有有效样本时显示
+`N/A (no valid sample)`，不沿用更早的数值；求解挂住时应结合实时 STALE/ERROR
+与 reference age 判断，不能把 N/A 当成 0 ms。两项不改变安全门控，也不自动写入
+磁盘。非 GMR 后端不会被标为 GMR 耗时。
 
 Viewer 的地面固定为世界坐标系 `z=0` 的 XY 平面，并在 `(0, 0, 0)` 显示
 独立的世界坐标轴。mjviser 的 `camera_tracking_enabled` 默认关闭，因为该功能

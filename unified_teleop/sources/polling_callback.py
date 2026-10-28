@@ -106,4 +106,5 @@ class PollingCallbackAdapter:
         # Host receipt time necessarily changes on every poll and is deadline
         # metadata, not part of the SDK frame identity.
         values.pop("received_monotonic_ns", None)
+        values.pop("received_wall_time_ns", None)
         return freeze(values)

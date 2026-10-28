@@ -7,6 +7,7 @@ Pinocchio, or the GMR environment.
 
 from __future__ import annotations
 
+import time
 from typing import Any, Callable, Mapping
 
 from .body_alignment import LiveBodyAligner
@@ -42,6 +43,13 @@ class GMRBodyRetargeter:
         self._retargeter = retargeter
         self._factory = factory
         self._kwargs = kwargs
+        self._last_gmr_duration_ms: float | None = None
+
+    @property
+    def last_gmr_duration_ms(self) -> float | None:
+        """Wall duration of the latest solver call, excluding setup/FK/viewer."""
+
+        return self._last_gmr_duration_ms
 
     def _get_retargeter(self) -> Any:
         if self._retargeter is None:
@@ -54,7 +62,15 @@ class GMRBodyRetargeter:
         return self._retargeter
 
     def retarget(self, aligned_poses: Mapping[str, Any]) -> Any:
-        return self._get_retargeter().retarget(aligned_poses)
+        self._last_gmr_duration_ms = None
+        retargeter = self._get_retargeter()
+        started_ns = time.perf_counter_ns()
+        try:
+            return retargeter.retarget(aligned_poses)
+        finally:
+            self._last_gmr_duration_ms = (
+                time.perf_counter_ns() - started_ns
+            ) / 1_000_000.0
 
     def start(self) -> None:
         """Construct GMR before frame handling so setup errors stay fatal."""

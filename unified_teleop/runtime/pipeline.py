@@ -428,6 +428,15 @@ class TeleopPipeline:
                 )
                 self._mark_processor_failure(processor, frame, now)
                 continue
+            finally:
+                # Report the solve even if FK/visualization fails afterwards,
+                # or if the solver raised after spending time on this frame.
+                duration_ms = getattr(processor, "last_gmr_duration_ms", None)
+                if duration_ms is not None:
+                    for observer in self.observers:
+                        callback = getattr(observer, "on_gmr_timing", None)
+                        if callback is not None:
+                            callback(duration_ms)
             self._mark_processor_success(processor, now)
             self._report_processor_runtime_errors(processor, frame)
             processor_references.append((processor, reference))

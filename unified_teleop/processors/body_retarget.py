@@ -273,6 +273,7 @@ class RP1BodyProcessor:
         self._capture_visualization = bool(capture_visualization)
         self._visualization_required = bool(visualization_required)
         self._runtime_errors: deque[ProcessorFrameError] = deque(maxlen=32)
+        self._retarget_attempted = False
         self._body_aligner = body_aligner or LiveBodyAligner(
             align_pelvis_xy_yaw=align_pelvis_xy_yaw,
             min_link_height_m=min_link_height_m,
@@ -283,6 +284,12 @@ class RP1BodyProcessor:
     @staticmethod
     def component_timestamps(frame: Any) -> dict[str, int]:
         return {"body": frame.body.timestamp_ns}
+
+    @property
+    def last_gmr_duration_ms(self) -> float | None:
+        if not self._retarget_attempted:
+            return None
+        return getattr(self._backend, "last_gmr_duration_ms", None)
 
     def on_tracking_lost(self) -> None:
         self._body_aligner.reset_continuity()
@@ -308,6 +315,7 @@ class RP1BodyProcessor:
         return errors
 
     def process(self, frame: Any) -> RobotReference:
+        self._retarget_attempted = False
         self._runtime_errors.clear()
         require_components(frame, self.required_components, self.name)
         body = frame.body
@@ -317,6 +325,7 @@ class RP1BodyProcessor:
         except Exception as exc:
             raise ProcessorFrameError(self.name, "alignment", exc) from exc
         try:
+            self._retarget_attempted = True
             qpos = np.asarray(
                 self._backend.retarget(alignment.poses), dtype=np.float64
             ).reshape(-1)

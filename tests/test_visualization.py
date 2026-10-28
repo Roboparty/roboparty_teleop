@@ -386,6 +386,59 @@ def test_gmr_health_rate_and_error_lifecycle():
     assert monitor.snapshot().error_message is None
 
 
+def test_gmr_health_one_second_max_captures_gaps_before_arrival_and_holds_value():
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    monitor.observe(sequence_id=1, source_timestamp_ns=10)
+    # No viewer tick during this gap: the next arrival must capture its peak.
+    now[0] = 0.8
+    monitor.observe(sequence_id=2, source_timestamp_ns=20)
+    assert monitor.snapshot().age_max_1s_ms is None
+    now[0] = 1.01
+    health = monitor.snapshot()
+    assert health.age_max_1s_ms == pytest.approx(800)
+    assert health.age_max_1s_color == "#ef4444"
+    now[0] = 1.05
+    monitor.observe(sequence_id=3, source_timestamp_ns=30)
+    assert monitor.snapshot().state is GMRStreamState.LIVE
+    # Recovery does not erase the preceding second's peak.
+    assert monitor.snapshot().age_max_1s_ms == pytest.approx(800)
+    now[0] = 1.9
+    assert monitor.snapshot().age_max_1s_ms == pytest.approx(800)
+    now[0] = 2.0
+    assert monitor.snapshot().age_max_1s_ms == pytest.approx(950)
+
+
+def test_gmr_health_one_second_max_splits_long_gaps_at_boundaries():
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    monitor.observe(sequence_id=1, source_timestamp_ns=10)
+    now[0] = 3.25
+    health = monitor.snapshot()
+    assert health.age_ms == pytest.approx(3250)
+    assert health.age_max_1s_ms == pytest.approx(3000)
+    # Duplicate envelopes cannot reset either the live age or the window peak.
+    assert not monitor.observe(sequence_id=1, source_timestamp_ns=10)
+    now[0] = 4.0
+    assert monitor.snapshot().age_max_1s_ms == pytest.approx(4000)
+
+
+def test_gmr_health_one_second_max_waits_for_data_and_uses_peak_color():
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    now[0] = 2.0
+    assert monitor.snapshot().age_max_1s_ms is None
+    for index in range(20):
+        now[0] = 2.0 + index * 0.05
+        monitor.observe(sequence_id=index, source_timestamp_ns=index)
+    now[0] = 3.0
+    assert monitor.snapshot().age_max_1s_ms == pytest.approx(50)
+    assert monitor.snapshot().age_max_1s_color == "#22c55e"
+    monitor.set_error("failure")
+    assert monitor.snapshot().state is GMRStreamState.ERROR
+    assert monitor.snapshot().age_max_1s_ms == pytest.approx(50)
+
+
 def test_mjviser_health_markdown_colors_state_and_latency():
     backend = object.__new__(MjviserBackend)
     backend._health = SimpleNamespace(content="")
@@ -398,12 +451,151 @@ def test_mjviser_health_markdown_colors_state_and_latency():
             source_timestamp_ns=1234,
             status_color="#f59e0b",
             latency_color="#f59e0b",
+            age_max_1s_ms=180.5,
+            age_max_1s_color="#f59e0b",
+            pico_age_max_1s_ms=25.3,
+            gmr_duration_max_1s_ms=12.5,
         )
     )
     assert "color: '#f59e0b'" in backend._health.content
     assert "DELAYED" in backend._health.content
-    assert "135.2 ms" in backend._health.content
+    assert "reference age max (1 s)" in backend._health.content
+    assert "180.5 ms" in backend._health.content
+    assert "135.2 ms" not in backend._health.content
     assert "48.8 Hz" in backend._health.content
+    assert "PICO input age max (1 s): `25.3 ms`" in backend._health.content
+    assert "GMR solve time max (1 s): `12.5 ms`" in backend._health.content
+
+
+def test_pico_age_maximum_grows_without_samples_while_gmr_maximum_expires():
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    def pico(stamp):
+        return SimpleNamespace(body=[1], body_timestamp_ns=stamp)
+
+    now[0] = 0.1
+    monitor.observe_pico_frame(pico(1))
+    monitor.observe_gmr_duration(8)
+    now[0] = 0.4
+    # Cached polling does not reset age. The next real update captures its gap.
+    monitor.observe_pico_frame(pico(1))
+    monitor.observe_pico_frame(pico(2))
+    monitor.observe_gmr_duration(12)
+    assert monitor.snapshot().pico_age_max_1s_ms is None
+    now[0] = 1.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(600)
+    assert monitor.snapshot().gmr_duration_max_1s_ms == pytest.approx(12)
+    now[0] = 1.2
+    monitor.observe_pico_frame(pico(3))
+    monitor.observe_gmr_duration(3)
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(600)
+    now[0] = 2.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(800)
+    assert monitor.snapshot().gmr_duration_max_1s_ms == pytest.approx(3)
+    now[0] = 4.5
+    # Most recently completed window ends at t=4, 2.8s after the last update.
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(2800)
+    assert monitor.snapshot().gmr_duration_max_1s_ms is None
+
+
+@pytest.mark.parametrize("stamp, received", [
+    (0, 1_800_000_000_000_000_000),
+    (12345, 1_800_000_000_000_000_000),
+    (1_800_000_000_000_000_000, 0),
+    (1_800_000_000_000_000_000, 1_799_999_999_999_000_000),
+])
+def test_pico_age_uses_host_clock_regardless_of_device_epoch_or_wall_clock(stamp, received):
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    monitor.observe_pico_frame(SimpleNamespace(
+        body=[1], body_timestamp_ns=stamp, received_wall_time_ns=received,
+        timestamp_ns=1_800_000_000_000_000_000,
+        component_timestamps={"body": 1_800_000_000_000_000_000},
+    ))
+    monitor.observe_gmr_duration(float("nan"))
+    monitor.observe_gmr_duration(-1)
+    now[0] = 1.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(1000)
+    assert monitor.snapshot().gmr_duration_max_1s_ms is None
+
+
+def test_pico_age_absent_body_waits_initially_and_does_not_reset_after_first_sample():
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    monitor.observe_pico_frame(SimpleNamespace(body=None))
+    now[0] = 1.0
+    assert monitor.snapshot().pico_age_max_1s_ms is None
+    monitor.observe_pico_frame(SimpleNamespace(body=[1], body_timestamp_ns=1))
+    now[0] = 1.9
+    monitor.observe_pico_frame(SimpleNamespace(body=None))
+    now[0] = 2.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(1000)
+    now[0] = 3.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(2000)
+
+
+def test_pico_age_unchanged_body_ignores_auxiliary_updates_and_receipt_time():
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    sample = SimpleNamespace(body=[1], body_timestamp_ns=0, imu_timestamps=[0])
+    monitor.observe_pico_frame(sample)
+    now[0] = 0.9
+    monitor.observe_pico_frame(SimpleNamespace(
+        body=[1], body_timestamp_ns=0, imu_timestamps=[0],
+        timestamp_ns=99, hands={"left": [9]}, controllers={"right": [7]},
+        received_wall_time_ns=999, received_monotonic_ns=999,
+    ))
+    now[0] = 1.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(1000)
+
+
+@pytest.mark.parametrize("initial_stamp, updated", [
+    (0, SimpleNamespace(body=[2], body_timestamp_ns=0, imu_timestamps=[0])),
+    (0, SimpleNamespace(body=[1], body_timestamp_ns=0, imu_timestamps=[2])),
+    (2, SimpleNamespace(body=[1], body_timestamp_ns=1, imu_timestamps=[0])),
+])
+def test_pico_age_new_body_payload_imu_or_clock_resets_host_age(initial_stamp, updated):
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    monitor.observe_pico_frame(SimpleNamespace(body=[1], body_timestamp_ns=initial_stamp, imu_timestamps=[0]))
+    now[0] = 0.8
+    # Includes clocks which reset/backtrack; only the local observation is timed.
+    monitor.observe_pico_frame(updated)
+    now[0] = 1.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(800)
+
+
+def test_pico_age_accumulates_peak_at_arrival_even_without_viewer_ticks():
+    now = [0.0]
+    monitor = GMRHealthMonitor(clock=lambda: now[0])
+    monitor.observe_pico_frame(SimpleNamespace(body=[1], body_timestamp_ns=1))
+    now[0] = 0.85
+    monitor.observe_pico_frame(SimpleNamespace(body=[1], body_timestamp_ns=2))
+    now[0] = 1.0
+    assert monitor.snapshot().pico_age_max_1s_ms == pytest.approx(850)
+
+
+def test_pico_max_is_observed_before_latest_frame_buffer_discards_samples(tmp_path):
+    from unified_teleop.runner import UnifiedTeleopRunner
+    from unified_teleop.runtime.latest_frame import LatestFrameBuffer
+
+    config = RobotVisualizationConfig(
+        name="rp1", mjcf_path=tmp_path / "rp1.xml",
+        joint_names=("hip",), body_names=("base",),
+    )
+    observer = AsyncMjviserObserver(config)
+    now = [0.0]
+    observer._health_monitor = GMRHealthMonitor(clock=lambda: now[0])
+    runner = object.__new__(UnifiedTeleopRunner)
+    runner._observers = [observer]
+    runner._buffer = LatestFrameBuffer()
+    for index, arrival_s in enumerate((0.0, 0.8, 0.9)):
+        now[0] = arrival_s
+        runner._buffer_callback_frame(SimpleNamespace(
+            body=[1], body_timestamp_ns=index,
+        ))
+    now[0] = 1.0
+    assert observer.health.pico_age_max_1s_ms == pytest.approx(800)
 
 
 def test_mjviser_colors_final_supervisor_state_separately():

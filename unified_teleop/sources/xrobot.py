@@ -226,6 +226,9 @@ class XRobotPollingSource(Source):
             body_timestamp_ns = 0
         if self.require_body and not body_available and not self.emit_without_body:
             return None
+        # Capture after the coherent Body read: a cache updated during getters
+        # must not be compared against a host time from before that update.
+        received_wall_time_ns = time.time_ns()
         timestamp_ns = tracking_timestamp_ns or body_timestamp_ns
         body_component_timestamp_ns = body_timestamp_ns
         if not body_component_timestamp_ns and imu_timestamps is not None:
@@ -271,6 +274,7 @@ class XRobotPollingSource(Source):
             motion_trackers=motion_trackers,
             component_timestamps=component_timestamps,
             received_monotonic_ns=time.monotonic_ns(),
+            received_wall_time_ns=received_wall_time_ns,
         )
 
     def close(self) -> None:

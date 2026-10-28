@@ -36,6 +36,9 @@ class SourceFrame:
     # Host monotonic time captured when this process observed the source frame.
     # It is used for deadlines and is never compared with device timestamps.
     received_monotonic_ns: int = 0
+    # Host UNIX wall time after the polling Body read / at native callback entry,
+    # for epoch timestamp diagnostics. Never use it for safety deadlines.
+    received_wall_time_ns: int = 0
 
 
 class Source(ABC):

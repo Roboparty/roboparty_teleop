@@ -8,6 +8,7 @@ import numpy as np
 
 from .config import PicoVisualizationConfig, VisualizationLayers
 from .health import GMRHealthSnapshot
+from .keyboard_gui import attach_keyboard_gui
 from .pico_hand_style import (
     PICO_BODY_COLOR,
     PICO_CONTROLLER_COLORS,
@@ -26,7 +27,12 @@ from .snapshot import VisualizationSnapshot
 class PicoViserBackend:
     """Draw raw Pico body, hands, controllers, and optional scaled points."""
 
-    def __init__(self, config: PicoVisualizationConfig | Any) -> None:
+    def __init__(
+        self,
+        config: PicoVisualizationConfig | Any,
+        *,
+        keyboard: Any | None = None,
+    ) -> None:
         try:
             import viser
         except ImportError as exc:
@@ -67,6 +73,7 @@ class PicoViserBackend:
             "**Pipeline:** waiting for the first PICO frame"
         )
         self._details = self.server.gui.add_markdown("**Latest Pico frame:** waiting")
+        attach_keyboard_gui(self.server.gui, keyboard)
         self._point_handles: dict[str, Any] = {}
         self._line_handles: dict[str, Any] = {}
         self._frame_handles: dict[str, Any] = {}

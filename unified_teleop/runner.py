@@ -25,6 +25,7 @@ from .processors.rp1_fk import (
 )
 from .processors.soma import SomaBodyRetargeter
 from .runtime import (
+    KeyboardButtons,
     LatestFrameBuffer,
     ReferenceSupervisor,
     SupervisedOutputWorker,
@@ -39,7 +40,12 @@ from .runtime.component_delta import (
 from .runtime.interrupt import restore_default_signals, run_with_timeout
 from .selector import FrameSelector
 from .sinks import Ros2FloatArraySink, Ros2JointStateSink, Sim2RealMotionZmqSink, ZmqSink
-from .sources import PollingCallbackAdapter, XRobotNativeCallbackSource, XRobotPollingSource
+from .sources import (
+    PollingCallbackAdapter,
+    SourceFrame,
+    XRobotNativeCallbackSource,
+    XRobotPollingSource,
+)
 
 
 ARM_JOINT_NAMES = tuple([f"left_motor{i}" for i in range(5)] + [f"right_motor{i}" for i in range(5)])
@@ -214,6 +220,8 @@ class UnifiedTeleopRunner:
         self._observers: list[Any] = []
         self._supervision_enabled = bool(config.supervision.get("enabled", False))
         self._supervisor_worker: SupervisedOutputWorker | None = None
+        self._keyboard = KeyboardButtons(on_change=self._on_keyboard_buttons)
+        self._last_button_frame: Any | None = None
         robot_visualization_config = None
         capture_visualization = False
         frame_snapshot_factory = None
@@ -281,6 +289,7 @@ class UnifiedTeleopRunner:
                         robot_visualization_config,
                         render_hz=render_hz,
                         required=required,
+                        keyboard=self._keyboard,
                     )
                 )
             elif layers.any_pico() or layers.scaled_body:
@@ -292,9 +301,12 @@ class UnifiedTeleopRunner:
                 self._observers.append(
                     AsyncMjviserObserver(
                         pico_config,
-                        backend_factory=PicoViserBackend,
+                        backend_factory=lambda viewer_config: PicoViserBackend(
+                            viewer_config, keyboard=self._keyboard
+                        ),
                         render_hz=render_hz,
                         required=required,
+                        keyboard=self._keyboard,
                     )
                 )
             if layers.any_pico() and not capture_visualization:
@@ -386,6 +398,10 @@ class UnifiedTeleopRunner:
             if self._supervisor_worker is not None:
                 self._supervisor_worker.start()
         except BaseException:
+            try:
+                self._keyboard.close()
+            except BaseException:
+                pass
             if self._supervisor_worker is not None:
                 try:
                     self._supervisor_worker.stop()
@@ -414,6 +430,10 @@ class UnifiedTeleopRunner:
     def _close(self, *, source_close_timeout_s: float = 2.0) -> None:
         restore_default_signals()
         errors: list[BaseException] = []
+        try:
+            self._keyboard.close()
+        except BaseException as exc:
+            errors.append(exc)
         if self._supervisor_worker is not None:
             try:
                 self._supervisor_worker.stop()
@@ -455,6 +475,7 @@ class UnifiedTeleopRunner:
     def run(self) -> None:
         self._open()
         try:
+            self._keyboard.start()
             if self.config.source_mode == "polling":
                 self._run_polling()
             else:
@@ -479,14 +500,60 @@ class UnifiedTeleopRunner:
         value = getattr(controller, name, None)
         return None if value is None else bool(value)
 
+    def _overlay_keyboard_buttons(self, frame: Any | None) -> Any:
+        right = self._keyboard.right_primary
+        left = self._keyboard.left_primary
+        if frame is None:
+            controllers: dict[str, Any] = {}
+            if right:
+                controllers["right"] = {"primary_button": True}
+            if left:
+                controllers["left"] = {"primary_button": True}
+            return SourceFrame(timestamp_ns=0, controllers=controllers)
+        if not right and not left:
+            return frame
+        controllers = dict(getattr(frame, "controllers", {}) or {})
+        if right:
+            state = dict(controllers.get("right") or {})
+            state["primary_button"] = True
+            controllers["right"] = state
+        if left:
+            state = dict(controllers.get("left") or {})
+            state["primary_button"] = True
+            controllers["left"] = state
+        return replace(frame, controllers=controllers)
+
+    def _observe_button_levels(self, frame: Any | None) -> None:
+        merged = self._overlay_keyboard_buttons(frame)
+        if self._supervisor_worker is not None:
+            self._supervisor_worker.observe_buttons(
+                right_primary=self._raw_button(merged, "right", "primary"),
+                right_secondary=self._raw_button(merged, "right", "secondary"),
+                left_primary=self._raw_button(merged, "left", "primary"),
+            )
+        if self.pipeline.recovery_pending:
+            self.pipeline.handle_recovery_frame(merged, body_ready=False)
+
     def _observe_supervisor_buttons(self, frame: Any) -> None:
+        self._observe_source_sample(frame)
+        self._last_button_frame = frame
         if self._supervisor_worker is None:
             return
-        self._supervisor_worker.observe_buttons(
-            right_primary=self._raw_button(frame, "right", "primary"),
-            right_secondary=self._raw_button(frame, "right", "secondary"),
-            left_primary=self._raw_button(frame, "left", "primary"),
-        )
+        self._observe_button_levels(frame)
+
+    def _observe_source_sample(self, frame: Any) -> None:
+        if frame is not None:
+            for observer in self._observers:
+                callback = getattr(observer, "on_source_sample", None)
+                if callback is not None:
+                    callback(frame)
+
+    def _buffer_callback_frame(self, frame: Any) -> None:
+        self._observe_source_sample(frame)
+        self._buffer.put(frame)
+
+    def _on_keyboard_buttons(self) -> None:
+        self._observe_button_levels(self._last_button_frame)
 
     def _buffer_supervised_callback_frame(self, frame: Any) -> None:
         """Latch controller state before latest-frame buffering can conflate it."""
@@ -596,6 +663,7 @@ class UnifiedTeleopRunner:
         while True:
             started = time.monotonic()
             frame = source.poll()
+            self._observe_source_sample(frame)
             now = time.monotonic()
             if (
                 ever_received
@@ -639,7 +707,7 @@ class UnifiedTeleopRunner:
                         <= self.config.freshness_timeout_ms
                     )
                     if self.pipeline.handle_recovery_frame(
-                        frame, body_ready=body_ready
+                        self._overlay_keyboard_buttons(frame), body_ready=body_ready
                     ):
                         self.pipeline.handle_source_frame(
                             frame,
@@ -669,7 +737,9 @@ class UnifiedTeleopRunner:
                     self.pipeline.handle_tracking_lost()
                     recovery_pending = True
                 elif frame is not None:
-                    self.pipeline.handle_recovery_frame(frame, body_ready=False)
+                    self.pipeline.handle_recovery_frame(
+                        self._overlay_keyboard_buttons(frame), body_ready=False
+                    )
             elapsed = time.monotonic() - started
             time.sleep(max(0.0, period - elapsed))
 
@@ -679,7 +749,7 @@ class UnifiedTeleopRunner:
             return
         if native:
             self._source = XRobotNativeCallbackSource(
-                self._buffer.put,
+                self._buffer_callback_frame,
                 self.sdk,
                 require_body="body" in self.config.components,
                 emit_without_body=True,
@@ -692,7 +762,10 @@ class UnifiedTeleopRunner:
                 emit_without_body=True,
                 acquisition_plan=self._input_selector.acquisition_plan,
             )
-            self._source = PollingCallbackAdapter(polling, self._buffer.put, period_s=1.0/self.config.rate_hz)
+            self._source = PollingCallbackAdapter(
+                polling, self._buffer.put, period_s=1.0/self.config.rate_hz,
+                sample_callback=self._observe_source_sample,
+            )
         self._source.start()
         generation = 0
         ever_received = False
@@ -747,7 +820,7 @@ class UnifiedTeleopRunner:
                         <= self.config.freshness_timeout_ms
                     )
                     if self.pipeline.handle_recovery_frame(
-                        frame, body_ready=body_ready
+                        self._overlay_keyboard_buttons(frame), body_ready=body_ready
                     ):
                         self.pipeline.handle_source_frame(
                             frame,
@@ -783,7 +856,9 @@ class UnifiedTeleopRunner:
                 > self.config.freshness_timeout_ms
                 and frame is not None
             ):
-                self.pipeline.handle_recovery_frame(frame, body_ready=False)
+                self.pipeline.handle_recovery_frame(
+                    self._overlay_keyboard_buttons(frame), body_ready=False
+                )
 
     def _run_supervised_callback(self, *, native: bool) -> None:
         if native:

@@ -10,6 +10,7 @@ from .config import (
     visualization_layers_from_mapping,
 )
 from .health import GMRHealthMonitor, GMRHealthSnapshot, GMRStreamState, STATE_COLORS
+from .keyboard_gui import attach_keyboard_gui
 from .mjviser import AsyncMjviserObserver, MjviserBackend, ViewerBackend
 from .pico_hand_style import (
     HAND_PARENT_INDICES,
@@ -38,6 +39,7 @@ __all__ = [
     "PICO_HAND_SIDE_COLORS",
     "VisualizationLayers",
     "VisualizationSnapshot",
+    "attach_keyboard_gui",
     "controllers_from_frame",
     "hands_from_frame",
     "hands_to_draw",

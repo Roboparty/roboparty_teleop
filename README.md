@@ -329,7 +329,7 @@ export XR_SOURCE_MODE=polling
 
 RP1 数组顺序为 `root xyz + quaternion wxyz + joint positions`，位置单位米，关节角单位弧度。24 DoF 共 31 值，28 DoF 共 35 值；关节顺序由对应 `configs/robots/rp1_*dof.yaml` 定义，不应按名称自行重排。
 
-**Deploy 专用行为**：右 A 或 `/start_teleop` 开始向实时参考混合，左 X 或 `/stop_teleop` 返回站姿，默认过渡 100 帧。以下命令会改变运行状态，只在使用 deploy profile 时执行：
+**Deploy 专用行为**：右 A、键盘 A 或 `/start_teleop` 开始向实时参考混合，左 X、键盘 X 或 `/stop_teleop` 返回站姿，默认过渡 100 帧。以下命令会改变运行状态，只在使用 deploy profile 时执行：
 
 ```bash
 ros2 service call /start_teleop std_srvs/srv/Trigger '{}'

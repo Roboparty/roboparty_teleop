@@ -83,6 +83,45 @@ def test_gmr_adapter_with_injected_retargeter():
     assert len(result.joint_position) == 24
 
 
+def test_pipeline_reports_solver_timing_even_on_failure_and_excludes_fk(monkeypatch):
+    from types import SimpleNamespace
+
+    now_ns = [0]
+    monkeypatch.setattr("unified_teleop.processors.gmr.time.perf_counter_ns", lambda: now_ns[0])
+    fail = [False]
+
+    class Solver:
+        def retarget(self, _poses):
+            now_ns[0] += 12_500_000
+            if fail[0]:
+                raise ValueError("solver failure")
+            return [0, 0, 0, 1, 0, 0, 0] + [0] * 24
+
+    def fk(_qpos, _frame):
+        now_ns[0] += 80_000_000
+        return {}
+
+    durations = []
+    processor = RP1GMRProcessor(Solver(), reference_builder=fk)
+    pipeline = TeleopPipeline(
+        XRobotFrameNormalizer(), FrameSelector({"body"}), [processor], [],
+        observers=[SimpleNamespace(on_gmr_timing=durations.append)],
+    )
+    assert pipeline.handle_source_frame(full_frame(), changed_components={"body"})
+    assert durations == [12.5]
+    fail[0] = True
+    assert pipeline.handle_source_frame(full_frame(), changed_components={"body"}) == []
+    assert durations == [12.5, 12.5]
+
+    def bad_alignment(_poses):
+        raise ValueError("alignment failure")
+
+    monkeypatch.setattr(processor._body_aligner, "process", bad_alignment)
+    assert pipeline.handle_source_frame(full_frame(), changed_components={"body"}) == []
+    # A frame which never calls GMR must not repeat the preceding solve time.
+    assert durations == [12.5, 12.5]
+
+
 def test_gmr_splits_floating_base_qpos_for_rp1_protocol():
     class Retargeter:
         def retarget(self, poses): return [1, 2, 3, 1, 0, 0, 0] + [0.1] * 24
