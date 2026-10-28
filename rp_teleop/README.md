@@ -75,8 +75,8 @@ SDK 与 PC Service 需按 PICO 运行文档预先准备。支持追加 `--host`�
 ./scripts/run_pnlink.sh --dj06 --publish --recording
 ```
 
-`--publish` 允许动作发布，启动仍待命，第一次输入有效的 A 才开始跟随和发送；X 复原时继续发送站姿。
-不加此选项或使用 `--no-publish` 时，A/X/E 都不会向机器人发送目标；录制功能通过 `--recording` 独立开启。
+`--publish` 将 E 发布开关初始设为开启，启动时会发送站姿；输入有效后按 A 开始跟随，X 恢复站姿。
+不加此选项或使用 `--no-publish` 时，E 初始关闭，运行中仍可按 E 开启；录制功能通过 `--recording` 独立开启。
 `--dj06` 读取公共 `configs/controls/dj06.yaml`，PICO 和 PN 使用相同映射；`--no-dj06` 关闭遥控器。
 `--recording` 只启用机器人录制控制，仍需按键开始录制；未开启时录制按键无效，终端会提示所需参数。
 PN 动捕服仍默认自动开始采集，N/F 与机器人录制开关无关。
@@ -85,11 +85,11 @@ PN 动捕服仍默认自动开始采集，N/F 与机器人录制开关无关。
 启动脚本自动加载 `/opt/ros/humble/setup.bash`，使用项目的 Python 3.10 环境，
 保留 ROS 的 `PYTHONPATH`；ROS 启动不可使用会忽略该路径的 `python -I`。
 
-PICO 和 PN 采集层均输出手腕与五指尖六点，复用 DexPilot 与硬件映射。
+PICO 采集适配器、PN 手部 worker 各自生成手腕与五指尖六点，复用 DexPilot 与硬件映射。
 坐标约定、可调参数和验收步骤见 [手部接口](docs/HANDS.md)。
 
 默认预览地址为 http://127.0.0.1:8082。终端 A 跟随、X 复原、B 开始机器人录制、S 停止并保存，
-E 保留为临时发布许可开关（仅 `--publish` 时有效），Esc 退出。PICO 右 A 跟随、左 X 复原，
+E 切换发布许可，A/X 不改变 E 状态，Esc 退出。PICO 右 A 跟随、左 X 复原，
 右 B 开始录制、左 Y 停止并保存；手柄不再绑定发布切换或退出。
 跟踪恢复后人体骨架先恢复，内部候选继续计算，唯一机器人对应目标保持，重新按 A 后才平滑继续；
 显式关闭 E 后，后续 A 不会重新打开 E。X 默认原地恢复站姿并保持 XY/yaw；进入 A 时对齐当前目标，
@@ -135,7 +135,7 @@ N/F 开始/停止 PN 采集、R 恢复手姿和 Esc 退出保留在键盘。
 `swipe_invert_x: true` 对齐旧 DJ06 demo 的左右方向，穿戴方向不同可调整两个轴的反转配置。
 启动会打印映射，操作时打印实际键码/方向和命令，便于首次穿戴核对。
 
-`configs/teleop/pnlink.yaml` 默认 `ros.enabled: true`，动作发布仍需显式 `--publish`。
+`configs/teleop/pnlink.yaml` 默认 `ros.enabled: true`，按 E 开启动作发布，或用 `--publish` 在启动时开启。
 SDK 打开后默认自动发送开始采集命令，带或不带 DJ06 均生效，
 无需先按 N 或上滑；`pn.auto_start_capture: false` 可改回手动采集。
 按 `F` 停止后不会自动重启采集，可按 `N` 恢复；`R` 恢复 PN 原始手姿态。
@@ -266,23 +266,30 @@ DexPilot 核心已带来源和许可证文件放在 `src/rp_teleop/processors/ha
 
 ### 性能排查日志
 
-身体预处理随采集到的新帧执行，直接更新身体最新输入邮箱并通知求解进程，
-不再等待主循环投喂。通知合并为一个待处理信号，慢求解器只读取最新帧，不积压历史。
-PICO 身体按新帧唤醒；PN 按 `pn.yaml` 的 `solve_hz` 限制两次开始求解的间隔，
-默认 20 ms，扣除求解耗时后等待，之后才取最新帧。没有固定求解后再等 20 ms。
+source 直接分发原始帧并通知身体 worker，不等待主循环投喂；PN 身体先于双手分发。
+身体和双手 worker 各自完成预处理，先更新人体预览邮箱，再求解。
+通知合并为一个待处理信号，慢求解器只读取最新帧，不积压历史。
+PN 真机配置 `pnlink.yaml` 默认以 100 Hz 轮询 SDK；身体处理和 ROS 输出仍为 50 Hz。
+PICO 身体按新帧唤醒；PN 按 `pn.yaml` 的 `solve_hz` 限制两轮预处理与求解的启动间隔，
+默认 20 ms，扣除预处理和求解耗时后等待，之后才取最新帧。没有固定求解后再等 20 ms。
 `worker_poll_ms` 仅用于双手 worker 的空闲轮询。
-主循环仍以 `runtime.tick_hz` 执行 A/X/E、目标过渡和发布许可检查；结果采用仍受此节拍影响。
-ROS 按 `ros.rate_hz` 的固定截止时间调度，扣除发布耗时，超时跳过错过的时隙而不突发补发。
-PICO 高度 bootstrap 按采集侧新有效帧累计，不受主循环采样频率限制；PN 不做 bootstrap。
+主循环以 `runtime.tick_hz` 执行 A/X/E、目标过渡和许可检查，并在同周期立即发布 ROS。
+启用 ROS 时 `runtime.tick_hz` 必须等于 `ros.rate_hz`，默认均为 50；ROS 没有独立定时线程。
+预览和诊断在发布后整理，渲染异步执行；周期计入所有工作耗时，超时跳过时隙而不突发补发。
+PICO 高度 bootstrap 按身体 worker 消费的新有效帧累计，不受主循环采样频率限制；
+慢求解时中间帧被覆盖，bootstrap 实际时间可能变长。PN 不做 bootstrap。
+人体预览可领先于本帧求解结果，但身体 worker 阻塞时身体预览也会降频。
 
 `pico.yaml` 默认启用 `logging.performance: true`，每个进程每秒将汇总写入
 `logs/performance/{source,body,left,right,runtime}.log`，不增加终端输出。
 `logging.performance_dir` 相对于启动 YAML 解析；设 `performance: false` 可关闭。
 每个文件最多 5 MiB，保留两份轮转备份，日志目录不进入 Git。
+runtime 的 `publish` 流记录每轮三路消息校验、构造及 ROS 调用耗时，不代表机器人接收延迟。
 
 - source 的 `sdk_snapshot` 是 SDK 回调/轮询快照频率；body/left/right 是接纳的有效更新频率。
   手柄缺少独立时间戳时按内容变化判新，保持静止可能显示低频，不能直接判为网络丢包。
-- body/left/right 的 `solve.mean_ms/max_ms` 是处理耗时（包含适配、映射或 FK），
+- body/left/right 的 `prepare.mean_ms/max_ms` 是输入转换和预览准备耗时，
+  `solve.mean_ms/max_ms` 是求解及结果映射/FK 耗时，
   `result.mean_ms/max_ms` 是本机收到输入到结果完成的时间，包含等待。
 - `hz` 为本统计窗口频率，`max_gap_ms` 为窗口内新更新与上次更新的最大间隔，
   `age_ms` 为最后更新距当前的时间；无新帧时主要观察 age。
@@ -292,6 +299,7 @@ PICO 高度 bootstrap 按采集侧新有效帧累计，不受主循环采样频�
 
 - [当前状态与交接](docs/HANDOFF.md)
 - [PN 迁移与算法参数](docs/PN_MIGRATION.md)
+- [PN 预处理迁移、接收时序及旧 demo 对照](docs/PN_WORKER_TIMING_20261027.md)
 - [PICO 运行与限制](docs/STAGE2.md)
 - [开发与姿态检查](docs/DEVELOPMENT.md)
 - [当前架构](docs/ARCHITECTURE.md)

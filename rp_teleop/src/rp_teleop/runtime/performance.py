@@ -20,8 +20,7 @@ class PerformanceLog:
 
     @classmethod
     def from_config(cls, owner, config):
-        return cls(owner, getattr(config, "performance_log", False),
-                   directory=getattr(config, "performance_log_dir", "logs/performance"))
+        return cls(owner, config.performance_log, directory=config.performance_log_dir)
 
     def _write(self, payload):
         try:

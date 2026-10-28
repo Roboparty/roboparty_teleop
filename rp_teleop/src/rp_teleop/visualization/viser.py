@@ -1,6 +1,7 @@
 """Read-only final-target scene and comparison controls."""
 
 import math
+from html import escape
 import threading
 import time
 
@@ -176,16 +177,11 @@ class ViserBackend:
             channel, _, detail = line.partition(": ")
             if channel in ("body", "left", "right") and channel not in channels:
                 channels[channel] = detail.split(";", 1)[0]
-        rows = [("控制模式", {"stand": "待命 / 回站", "follow": "跟随", "Preview": "模型预览"}.get(mode, mode)),
-                ("发布许可", {"E on": "开启", "E off": "关闭"}.get(permission, permission or "不可用"))]
-        rows.extend((label, {"live": "有数据", "waiting/stale": "等待 / 数据过期"}.get(
-            channels.get(name), "不可用")) for name, label in (("body", "身体"), ("left", "左手"), ("right", "右手")))
-        for line in snapshot.status:
-            if line.startswith("recording: "):
-                rows.append(("机器人录制", line.removeprefix("recording: ")))
-                break
-        self._markdown(self.runtime_status, "| 运行状态 | 当前值 |\n| :-- | :-- |\n" +
-                       "\n".join(f"| {name} | {value} |" for name, value in rows))
+        rows = [(label, {"live": "有数据", "waiting/stale": "等待 / 数据过期"}.get(
+            channels.get(name), "不可用")) for name, label in (("body", "身体"), ("left", "左手"), ("right", "右手"))]
+        self._markdown(self.runtime_status, self._status_banners(snapshot, mode, permission) +
+                       '<div style="font-size:12px;margin-top:8px;line-height:1.8">' +
+                       " · ".join(f"{name}：{value}" for name, value in rows) + '</div>')
         link_rows = []
         now_ns = time.monotonic_ns()
         stale = now_ns - snapshot.created_monotonic_ns > 1_000_000_000
@@ -217,6 +213,88 @@ class ViserBackend:
         self._markdown(self.heights, "| 运行时高度 | Z |\n| :-- | --: |\n"
                        f"| 人体骨盆 | {pelvis} |\n| 人体最低骨骼点 | {lowest} |\n"
                        f"| 机器人目标根部 | {z:.3f} m |")
+
+    @staticmethod
+    def _status_banners(snapshot, mode, permission):
+        colors = {"gray": ("#475569", "#f1f5f9"), "green": ("#166534", "#dcfce7"),
+                  "blue": ("#1e40af", "#dbeafe"), "orange": ("#9a3412", "#ffedd5"),
+                  "red": ("#991b1b", "#fee2e2")}
+
+        def banner(label, title, detail, tone):
+            ink, background = colors[tone]
+            return (f'<div style="border-left:5px solid {ink};background:{background};'
+                    f'color:{ink};padding:10px 12px;margin-bottom:8px;overflow-wrap:anywhere">'
+                    f'<div style="font-size:12px">{escape(label)}</div>'
+                    f'<div style="font-size:22px;font-weight:700;line-height:1.4">{escape(title)}</div>'
+                    f'<div style="font-size:12px;line-height:1.6">{escape(detail)}</div></div>')
+
+        stale = time.monotonic_ns() - snapshot.created_monotonic_ns > 1_000_000_000
+        labels = {"body": "身体", "left": "左手", "right": "右手"}
+        disabled = any("ROS target publishing disabled" in line for line in snapshot.status)
+        disabled |= any(link.state == "ROS 未启用" for link in snapshot.links)
+        detail = "发布许可：" + {"E on": "开", "E off": "关"}.get(permission, "不可用")
+        if mode == "Preview":
+            title, tone = "模型预览", "gray"
+        elif stale:
+            title, tone = "发布状态未知", "orange"
+            detail = "状态更新已过期"
+        elif disabled:
+            title, tone = "ROS 未启用", "gray"
+        elif permission == "E off":
+            title, tone = "发布已关闭", "gray"
+        elif permission == "E on":
+            blocked = [f"{labels[link.channel]}：{link.state}" for link in snapshot.links
+                       if link.state not in ("站姿输出", "跟随输出", "过渡中")]
+            if not snapshot.links:
+                title, tone = "等待发布状态", "orange"
+            elif blocked:
+                title, tone = "输出受阻", "orange"
+                detail += "；" + "；".join(blocked)
+            else:
+                title, tone = "正在发布", "green"
+                detail += "；本机 ROS 输出"
+        else:
+            title, tone = "发布状态未知", "orange"
+        content = banner("ROS 发布", title, detail, tone)
+        content += banner("控制模式", {"stand": "X · 回站待命", "follow": "A · 跟随"}.get(mode, "模型预览"),
+                          "状态更新已过期" if stale and mode != "Preview" else "",
+                          "orange" if stale and mode != "Preview" else "blue" if mode == "follow" else "gray")
+        raw = next((line.removeprefix("recording: ") for line in snapshot.status
+                    if line.startswith("recording: ")), "disabled")
+        state, *fields = raw.split("; ")
+        values = dict(field.split("=", 1) for field in fields if "=" in field)
+        if state.startswith("disabled"):
+            state = "disabled"
+        elif stale:
+            state = "unknown"
+        if state not in ("unknown", "disabled") and values.get("pending") in ("stop", "stop-after-start"):
+            state = "stopping"
+        title, tone = {
+            "disabled": ("录制功能未启用", "gray"), "idle": ("未录制", "gray"),
+            "starting": ("正在启动录制", "orange"), "recording": ("录制中", "red"),
+            "stopping": ("正在停止录制", "orange"), "saving": ("正在保存", "orange"),
+            "saved": ("已保存", "green"), "incomplete": ("保存不完整", "red"),
+            "error": ("录制异常", "red"), "unknown": ("录制状态未知", "orange"),
+        }.get(state, ("录制状态未知", "orange"))
+        detail = ""
+        if state == "unknown":
+            detail = "服务未连接或状态已过期，机器人可能仍在录制"
+        elif state not in ("disabled", "idle"):
+            try:
+                seconds = max(0, int(float(values.get("elapsed", "0s").removesuffix("s"))))
+                duration = f"{seconds // 60:02d}:{seconds % 60:02d}"
+                if state == "recording":
+                    title += " · " + duration
+                else:
+                    detail = "本段时长 " + duration
+            except (ValueError, OverflowError):
+                pass
+        for prefix, label in (("recording error: ", "异常"), ("recording missing topics: ", "缺失话题"),
+                              ("recording path: ", "保存路径")):
+            for line in snapshot.status:
+                if line.startswith(prefix):
+                    detail += ("；" if detail else "") + label + "：" + line.removeprefix(prefix)
+        return content + banner("机器人录制", title, detail, tone)
 
     def refresh_status(self, snapshot):
         with self._lock:

@@ -16,7 +16,6 @@ def main():
     from rclpy.executors import SingleThreadedExecutor
     from std_msgs.msg import Float32MultiArray, Int32MultiArray
     from rp_teleop.live_config import LiveConfig
-    from rp_teleop.runtime.buffers import Latest
     from rp_teleop.runtime.policy import Decision
     from rp_teleop.contracts.targets import BodyPoints, TargetSnapshot, HandTarget, PreviewLayers
     from rp_teleop.outputs.ros2 import RosOutput, body_values
@@ -32,8 +31,8 @@ def main():
     received = {c: [] for c in config.ros_topics}
     subscriptions = [node.create_subscription(t, topic, lambda msg, c=c: received[c].append(list(msg.data)), 21)
                      for (c, topic), t in zip(config.ros_topics.items(), (Float32MultiArray, Int32MultiArray, Int32MultiArray))]
-    mailbox, stop = Latest(), threading.Event()
-    output = RosOutput(config, mailbox, stop)
+    stop = threading.Event()
+    output = RosOutput(config, stop)
     try:
         output.start()
         if not output.ready.wait(10) or output.error:
@@ -45,7 +44,8 @@ def main():
                                       HandTarget((8000, 0, 0, 0, 0, 0)), 1, now,
                                       preview=PreviewLayers(human=BodyPoints(("Pelvis",), ((9, 9, 9),)),
                                                             scaled=BodyPoints(("Pelvis",), ((8, 8, 8),))))
-            mailbox.put(Decision(snapshot, (True, True, True), (now+100_000_000,)*3, now+100_000_000))
+            decision = Decision(snapshot, (True, True, True), (now+100_000_000,)*3, now+100_000_000)
+            output.publish_once(decision)
             executor.spin_once(timeout_sec=0.02)
             if all(received.values()):
                 break
@@ -58,10 +58,12 @@ def main():
         # Stop renewing the lease. Drain in-flight DDS messages, then verify silence.
         deadline = time.monotonic()+0.4
         while time.monotonic() < deadline:
+            output.publish_once(decision)
             executor.spin_once(timeout_sec=0.02)
         counts = {c: len(v) for c, v in received.items()}
         deadline = time.monotonic()+0.3
         while time.monotonic() < deadline:
+            output.publish_once(decision)
             executor.spin_once(timeout_sec=0.02)
         assert counts == {c: len(v) for c, v in received.items()}
         print("ROS check passed: final targets only, 35-float body, two 6-int hands, expired lease stops publication")

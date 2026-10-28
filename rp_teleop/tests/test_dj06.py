@@ -121,7 +121,7 @@ def test_dj06_mapping_is_shared_across_all_live_sources():
     configs = [LiveConfig.load(f"configs/teleop/{name}.yaml")
                for name in ("pico", "pico_skeleton", "pnlink", "pn_demo")]
     assert all(config.dj06 == configs[0].dj06 for config in configs)
-    assert all(config.ros_enabled and not config.publish_enabled for config in configs)
+    assert all(config.ros_enabled and not config.initial_e for config in configs)
     assert configs[0].dj06["buttons"] == {114: "A", 116: "X"}
     assert configs[0].dj06["mapping"] == {"DOWN": "C", "LEFT": "RECORD_STOP", "RIGHT": "RECORD_START"}
     for config in configs[:2]:

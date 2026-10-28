@@ -222,6 +222,8 @@ class LiveConfig:
         source_hz = positive(source.get("rate_hz", 50), "source rate", 500)
         startup_timeout = positive(runtime.get("startup_timeout_s", 60), "startup timeout")
         output_hz = positive(ros.get("rate_hz", 50), "output rate", 200)
+        if ros.get("enabled", True) and tick_hz != output_hz:
+            raise ValueError("runtime.tick_hz must equal ros.rate_hz: control and publication share one clock")
         control_hz = positive(source.get("control_hz", 100), "control_hz", 1000)
         event_capacity = integer(runtime.get("event_queue_capacity", 256), "event_queue_capacity")
         worker_poll_s = positive(runtime.get("worker_poll_ms", 2), "worker_poll_ms", 1000) / 1000

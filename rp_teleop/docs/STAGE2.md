@@ -36,14 +36,15 @@ ROS 入口不要加 -I；普通离线测试使用 -I 避免终端 PYTHONPATH 污
 
 身体默认超时 200 ms、手部 250 ms；过渡为身体 2000 ms、手部 300 ms。
 runtime.tick_hz=50，output_lease_ms=100；worker_poll_ms=2 只用于手部空闲轮询，
-身体由输入通知唤醒。ROS 按 ros.rate_hz 独立调度，默认 50 Hz。
+身体由输入通知唤醒。ROS 与主循环共享 50 Hz 节拍，决策后立即发布；
+启用 ROS 时 runtime.tick_hz 必须与 ros.rate_hz 一致。
 
 GMR 默认 actual_human_height=1.75 m、align_pelvis_xy_yaw=true、
 height_strategy=bootstrap、height_bootstrap_frames=30。实际最低点目标以
 processors/pico.yaml 的 min_link_height_m 为准。修改它影响人体进入 IK 前的整体 Z，
 不能等同于所有机器人关节或根高度改变相同距离。
 
-bootstrap 对采集侧前 30 个新有效人体帧逐次更新偏移，然后固定最后一次值，
+bootstrap 对身体 worker 消费的前 30 个新有效人体帧逐次更新偏移，然后固定最后一次值，
 不取平均。A/X/E 不重新估计地面，generation 变化会重建校准器。
 启动或重连时若双脚离地，可能错误地把空中最低点作为新地面。
 per_frame 会持续最低点贴地；none 保留来源高度。上述规则只适用于 PICO，

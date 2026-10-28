@@ -1,8 +1,8 @@
-"""PN-Link source owner and PN-specific body/hand normalization.
+"""PN-Link SDK owner and raw per-channel dispatch.
 
 The source process is the only owner of the PN SDK.  It serializes capture,
 calibration and stop commands with SDK polling, then fans one immutable
-snapshot into body, left-hand and right-hand ``SourceFrame`` channels.
+snapshot into body, left-hand and right-hand ``PNFrame`` channels.
 """
 
 from __future__ import annotations
@@ -16,236 +16,66 @@ import queue
 import socket
 import time
 
-import numpy as np
-
-from ..contracts.frames import (CHANNELS, CapturedHand, HAND_POINTS_SIZE, PN_BODY_NAMES,
-                                PN_BODY_PARENTS, SourceFrame)
-from ..contracts.targets import BodyPoints
+from ..contracts.frames import (CHANNELS, PN_BODY_NAMES, PN_BODY_PARENTS,
+                                PN_HAND_FINGERS, PNFrame, PNJoints)
 
 
-PN_HAND_FINGERS = ("Thumb", "Index", "Middle", "Ring", "Pinky")
-NATIVE_TO_CANONICAL = np.asarray(((0., 0., 1.), (1., 0., 0.), (0., 1., 0.)))
-
-
-def _quat(value):
-    q = np.asarray(value, dtype=np.float64).reshape(-1)
-    if q.shape != (4,) or not np.all(np.isfinite(q)):
-        raise ValueError("PN quaternion must contain four finite values")
-    norm = float(np.linalg.norm(q))
-    if norm < 1e-8:
-        raise ValueError("PN quaternion must have non-zero norm")
-    return q / norm
-
-
-def _mul(left, right):
-    lw, lx, ly, lz = left
-    rw, rx, ry, rz = right
-    return np.asarray((lw*rw-lx*rx-ly*ry-lz*rz,
-                       lw*rx+lx*rw+ly*rz-lz*ry,
-                       lw*ry-lx*rz+ly*rw+lz*rx,
-                       lw*rz+lx*ry-ly*rx+lz*rw))
-
-
-def _rotate(q, vector):
-    q = _quat(q)
-    pure = np.asarray((0., *np.asarray(vector, dtype=np.float64)))
-    return _mul(_mul(q, pure), (q[0], -q[1], -q[2], -q[3]))[1:]
-
-
-def native_pose_to_canonical(position_cm, rotation_wxyz):
-    """Convert PN native (+X left,+Y up,+Z forward, cm) to ROS axes."""
-    position = np.asarray(position_cm, dtype=np.float64).reshape(-1)
-    if position.shape != (3,) or not np.all(np.isfinite(position)):
-        raise ValueError("PN native position must contain three finite cm values")
-    q = _quat(rotation_wxyz)
-    return NATIVE_TO_CANONICAL @ position / 100.0, _quat((q[0], q[3], q[1], q[2]))
-
-
-def _pose_parts(value):
-    if isinstance(value, Mapping):
-        position = value.get("position", value.get("position_m", value.get("position_cm", value.get("xyz"))))
-        rotation = value.get("rotation", value.get("quaternion_wxyz", value.get("wxyz")))
-        parent = value.get("parent")
-    elif hasattr(value, "position") and hasattr(value, "wxyz"):
-        position, rotation, parent = value.position, value.wxyz, getattr(value, "parent", None)
-    else:
-        try:
+def capture_joints(poses, channel):
+    """Copy SDK records without doing coordinate conversion or FK."""
+    if not isinstance(poses, Mapping) or not poses:
+        raise ValueError(f"PN {channel} unavailable")
+    required = PN_BODY_NAMES if channel == "body" else (
+        channel.capitalize() + "Hand",
+        *(channel.capitalize() + "InHand" + finger for finger in PN_HAND_FINGERS[1:]),
+        *(channel.capitalize() + "Hand" + finger + str(n)
+          for finger in PN_HAND_FINGERS for n in (1, 2, 3)),
+    )
+    missing = set(required) - poses.keys()
+    if missing:
+        raise ValueError(f"PN {channel} is missing joints: {sorted(missing)}")
+    names, positions, rotations, parents = [], [], [], []
+    for name, value in poses.items():
+        if name == "timestamp_ns":
+            continue
+        if isinstance(value, Mapping):
+            position = value.get("position", value.get("position_m", value.get("position_cm", value.get("xyz"))))
+            rotation = value.get("rotation", value.get("quaternion_wxyz", value.get("wxyz")))
+            parent = value.get("parent")
+        elif hasattr(value, "position") and hasattr(value, "wxyz"):
+            position, rotation, parent = value.position, value.wxyz, getattr(value, "parent", None)
+        else:
             position, rotation = value
             parent = None
-        except (TypeError, ValueError) as exc:
-            raise ValueError("PN pose must contain position and quaternion") from exc
-    if position is None or rotation is None:
-        raise ValueError("PN pose is missing position or quaternion")
-    position = np.asarray(position, dtype=np.float64).reshape(-1)
-    if position.shape != (3,) or not np.all(np.isfinite(position)):
-        raise ValueError("PN position must contain three finite values")
-    return position, _quat(rotation), parent
-
-
-def world_from_local(joints: Mapping[str, object], *, position_scale=0.01,
-                     parents: Mapping[str, str | None] | None = None,
-                     native_axes=False):
-    """Resolve local PN poses into world metres and canonical wxyz poses."""
-    if not math.isfinite(float(position_scale)) or position_scale <= 0:
-        raise ValueError("position_scale must be finite and positive")
-    # A hand snapshot carries its own parent links.  Only the body adapter
-    # supplies the fixed PN body graph explicitly.
-    parent_map = dict(parents or {})
-    for name, value in joints.items():
-        if isinstance(value, Mapping) and value.get("parent") is not None:
-            parent_map.setdefault(str(name), value["parent"])
-        elif hasattr(value, "parent"):
-            parent_map.setdefault(str(name), value.parent)
-    resolved, visiting = {}, set()
-
-    def resolve(name):
-        if name in resolved:
-            return resolved[name]
-        if name in visiting or name not in joints:
-            raise ValueError(f"missing or cyclic PN joint {name!r}")
-        visiting.add(name)
-        position, rotation, _ = _pose_parts(joints[name])
-        if native_axes:
-            position, rotation = native_pose_to_canonical(position, rotation)
-            scale = 1.0
-        else:
-            scale = float(position_scale)
-        parent = parent_map.get(name)
-        if parent is None:
-            world_position, world_rotation = position * scale, rotation
-        else:
-            parent_position, parent_rotation = resolve(parent)
-            world_position = parent_position + _rotate(parent_rotation, position * scale)
-            world_rotation = _mul(parent_rotation, rotation)
-        visiting.remove(name)
-        resolved[name] = (world_position, _quat(world_rotation))
-        return resolved[name]
-
-    for name in joints:
-        resolve(str(name))
-    return resolved
-
-
-def body_source_values(poses: Mapping[str, object], *, local=False, position_scale=0.01,
-                       native_axes=False):
-    """Serialize the explicit 21-joint PN body payload (21 x xyz+wxyz)."""
-    world = world_from_local(poses, position_scale=position_scale,
-                             parents=PN_BODY_PARENTS if local else {}, native_axes=native_axes) if local else {
-        str(name): (_pose_parts(value)[0], _pose_parts(value)[1]) for name, value in poses.items()
-    }
-    missing = sorted(set(PN_BODY_NAMES) - set(world))
-    if missing:
-        raise ValueError(f"PN body is missing joints: {missing}")
-    values = []
-    for name in PN_BODY_NAMES:
-        position, rotation = world[name]
-        values.extend(float(v) for v in (*position, *rotation))
-    return tuple(values)
-
-
-def hand_points(joints: Mapping[str, object], side: str, options=None):
-    """FK PN local finger bones and return wrist-local six points in metres."""
-    return hand_geometry(joints, side, options)[0]
-
-
-def hand_geometry(joints: Mapping[str, object], side: str, options=None):
-    """Return solver six points and a physical, canonical wrist-local preview."""
-    if side not in ("left", "right"):
-        raise ValueError("hand side must be left or right")
-    options = dict(options or {})
-    root = side.capitalize() + "Hand"
-    if root not in joints:
-        raise ValueError(f"{root} missing")
-    native_axes = bool(options.get("native_axes", False))
-    # hand_demo's basis consumes PN-native wrist-local coordinates. Convert
-    # only the display skeleton to canonical body axes after the shared FK.
-    world = world_from_local(joints, position_scale=float(options.get("position_scale", 0.01)),
-                             parents=None, native_axes=False)
-    basis_value = options.get("basis", np.eye(3))
-    # The live config may provide a distinct PN-native to RPHand basis for
-    # each side.  Keep the functional adapter usable with one shared matrix
-    # for tests and offline providers.
-    if isinstance(basis_value, Mapping):
-        basis_value = basis_value.get(side, np.eye(3))
-    basis = np.asarray(basis_value, dtype=np.float64)
-    if (basis.shape != (3, 3) or not np.allclose(basis @ basis.T, np.eye(3), atol=1e-6)
-            or not np.isclose(np.linalg.det(basis), 1)):
-        raise ValueError("PN hand basis must be a proper rotation")
-    scale = float(options.get("scale", 1.0))
-    lengths = np.asarray(options.get("tip_lengths", (0.025, 0.022, 0.025, 0.023, 0.020)), dtype=float)
-    if (not math.isfinite(scale) or not 0 < scale < 10 or lengths.shape != (5,)
-            or not np.all(np.isfinite(lengths)) or np.any(lengths <= 0)):
-        raise ValueError("invalid PN hand scale or tip lengths")
-    parents = {}
-    for name, value in joints.items():
-        _, _, parent = _pose_parts(value)
-        parents[name] = parent
-    # Keep the wrist as a world-space anchor before converting every point to
-    # the wrist-local contract.  Using the world origin here only works for a
-    # synthetic hand rooted at (0, 0, 0) and violates the six-point contract
-    # for live PN frames.
-    points = [world[root][0]]
-    names, positions, skeleton_parents = [root], [world[root][0]], [None]
-    for index, finger in enumerate(PN_HAND_FINGERS):
-        chain = [] if finger == "Thumb" else [side.capitalize() + "InHand" + finger]
-        chain += [root + finger + str(n) for n in (1, 2, 3)]
-        if not all(name in world for name in chain):
-            raise ValueError(f"PN hand is missing {finger} chain")
-        previous = root
-        for name in chain:
-            names.append(name)
-            positions.append(world[name][0])
-            skeleton_parents.append(previous)
-            previous = name
-        distal = world[chain[-1]][0]
-        children = [name for name, parent in parents.items() if parent == chain[-1]]
-        if (len(children) == 1 and children[0] in world
-                and children[0] not in parents.values()):
-            tip = world[children[0]][0]
-        else:
-            _, rotation = world[chain[-1]]
-            direction = 1.0 if side == "left" else -1.0
-            tip = distal + _rotate(rotation, (direction * lengths[index], 0., 0.))
-        points.append(tip)
-        names.append(root + finger + "Tip")
-        positions.append(tip)
-        skeleton_parents.append(previous)
-    wrist, wrist_rotation = world[root]
-    inverse = (wrist_rotation[0], -wrist_rotation[1], -wrist_rotation[2], -wrist_rotation[3])
-    local = np.asarray([_rotate(inverse, point - wrist) for point in points])
-    values = local @ basis.T * scale
-    flat = tuple(float(value) for value in values.reshape(-1))
-    if len(flat) != HAND_POINTS_SIZE:
-        raise ValueError("PN hand did not produce six points")
-    display = np.asarray([_rotate(inverse, point - wrist) for point in positions])
-    if native_axes:
-        display = display @ NATIVE_TO_CANONICAL.T
-    skeleton = BodyPoints(tuple(names), tuple(map(tuple, display)), tuple(skeleton_parents), root)
-    return flat, skeleton
+        names.append(str(name))
+        positions.append(position)
+        rotations.append(rotation)
+        parents.append(parent)
+    return PNJoints(tuple(names), tuple(positions), tuple(rotations), tuple(parents))
 
 
 class PNAdapter:
     """Fan one PN snapshot into independent body and hand channels."""
 
-    def __init__(self, mailboxes, config):
-        self.boxes, self.config = mailboxes, config
+    def __init__(self, mailboxes):
+        self.boxes = mailboxes
         self.sequence = dict.fromkeys(CHANNELS, 0)
         self.generation = dict.fromkeys(CHANNELS, 0)
         self.valid = dict.fromkeys(CHANNELS, False)
         self.identity = {}
         self.source_clock = dict.fromkeys(CHANNELS, 0)
         self.external_generation = None
-        self.frames = {}
+        self.capture_epoch = 0
 
     def invalidate_all(self, reason):
+        self.capture_epoch += 1
         for channel in CHANNELS:
-            self._emit(channel, (), 0, time.monotonic_ns(), False, reason,
-                       external_generation=self.external_generation)
+            self._emit(channel, None, 0, time.monotonic_ns(), False, reason)
 
     def _sync_external_generation(self, external_generation):
         if external_generation is None or external_generation == self.external_generation:
             return False
         self.external_generation = external_generation
+        self.capture_epoch += 1
         # A reconnect/recalibration is a new epoch for every lane, including a
         # lane that was already invalid.  This prevents a hand that recovers in
         # the same snapshot from retaining its old DexPilot history.
@@ -254,10 +84,10 @@ class PNAdapter:
         self.identity.clear()
         return True
 
-    def _emit(self, channel, values, source_ns, received_ns, valid=True, reason="", *,
-              external_generation=None, generation_changed=False, hands=()):
+    def _emit(self, channel, joints, source_ns, received_ns, valid=True, reason="", *,
+              generation_changed=False):
         source_ns = max(0, int(source_ns or 0))
-        identity = (source_ns, tuple(values) if valid else ("invalid", reason))
+        identity = (source_ns, joints if valid else ("invalid", reason))
         if identity == self.identity.get(channel):
             return False
         if valid and ((not self.valid[channel] and not generation_changed)
@@ -269,9 +99,8 @@ class PNAdapter:
         self.identity[channel] = identity
         self.source_clock[channel] = source_ns
         self.sequence[channel] += 1
-        frame = SourceFrame(channel, self.sequence[channel], self.generation[channel],
-                            int(received_ns), source_ns, values, valid, reason, hands)
-        self.frames[channel] = frame
+        frame = PNFrame(channel, self.sequence[channel], self.generation[channel],
+                        int(received_ns), source_ns, joints, valid, reason, self.capture_epoch)
         self.boxes[channel].put(frame)
         return True
 
@@ -284,39 +113,21 @@ class PNAdapter:
             external_generation = int(external_generation)
         generation_changed = self._sync_external_generation(external_generation)
         source_ns = int(snapshot.get("timestamp_ns", snapshot.get("source_timestamp_ns", 0)) or 0)
-        hands = snapshot.get("hands", {})
-        previews = []
-        hand_options = dict(getattr(self.config, "pn", {}).get("hands", {}))
-        for side in ("left", "right"):
-            raw = hands.get(side) if isinstance(hands, Mapping) else None
+        # Dispatch the body before even copying either hand's records.
+        for channel in CHANNELS:
+            if channel == "body":
+                raw = snapshot.get("body", snapshot.get("poses"))
+            else:
+                hands = snapshot.get("hands", {})
+                raw = hands.get(channel) if isinstance(hands, Mapping) else None
             try:
-                if not isinstance(raw, Mapping) or not raw:
-                    raise ValueError("PN hand unavailable")
+                joints = capture_joints(raw, channel)
                 stamp = int(raw.get("timestamp_ns", source_ns) or source_ns)
-                joints = {name: value for name, value in raw.items() if name != "timestamp_ns"}
-                values, skeleton = hand_geometry(joints, side, hand_options)
-                self._emit(side, values, stamp, now_ns, external_generation=external_generation,
+                self._emit(channel, joints, stamp, now_ns,
                            generation_changed=generation_changed)
-                frame = self.frames[side]
-                previews.append(CapturedHand(side, skeleton, frame.generation, frame.received_ns))
             except (ValueError, TypeError, KeyError) as exc:
-                self._emit(side, (), source_ns, now_ns, False, str(exc),
-                           external_generation=external_generation, generation_changed=generation_changed)
-        # Bundle the body and both physical hands from this SDK snapshot. The
-        # preprocessor can attach them before any independent solver runs.
-        options = dict(getattr(self.config, "pn", {}).get("body", {}))
-        body = snapshot.get("body", snapshot.get("poses"))
-        try:
-            if not isinstance(body, Mapping):
-                raise ValueError("PN body unavailable")
-            values = body_source_values(body, local=bool(options.get("local", False)),
-                                        position_scale=float(options.get("position_scale", 0.01)),
-                                        native_axes=bool(options.get("native_axes", False)))
-            self._emit("body", values, source_ns, now_ns, external_generation=external_generation,
-                       generation_changed=generation_changed, hands=tuple(previews))
-        except (ValueError, TypeError, KeyError) as exc:
-            self._emit("body", (), source_ns, now_ns, False, str(exc),
-                       external_generation=external_generation, generation_changed=generation_changed)
+                self._emit(channel, None, source_ns, now_ns, False, str(exc),
+                           generation_changed=generation_changed)
 
 
 class JsonlProvider:
@@ -355,7 +166,7 @@ class PNLinkProvider:
         self.calibration_delay_s = float(options.get("calibration_delay_s", 10))
         if not math.isfinite(self.calibration_delay_s) or not 0 <= self.calibration_delay_s <= 120:
             raise ValueError("PN calibration_delay_s must be between 0 and 120")
-        network = dict(options.get("network", options.get("pn_network", {})))
+        network = dict(options.get("network", {}))
         self.local_ip = str(network.get("local_ip", "10.42.0.101"))
         self.local_port = int(network.get("local_port", 8002))
         self.server_ip = str(network.get("server_ip", "10.42.0.202"))
@@ -591,7 +402,7 @@ class PNLinkProvider:
 
 
 def _provider(config):
-    options = dict(getattr(config, "pn", {}) or {})
+    options = dict(config.pn)
     provider = dict(options.get("provider", {}))
     kind = provider.get("kind", "sdk")
     if kind == "jsonl":
@@ -608,7 +419,7 @@ def source_worker(config, inputs, events, stop, status, commands=None):
     provider = None
     try:
         provider = _provider(config)
-        adapter = PNAdapter(inputs, config)
+        adapter = PNAdapter(inputs)
         status.put(("ready", "PN-Link source owner ready"))
         command_queue = commands
         period_ns = round(1e9 / config.source_hz)
@@ -627,7 +438,7 @@ def source_worker(config, inputs, events, stop, status, commands=None):
                 adapter.handle(snapshot)
             deadline_ns += period_ns
             now_ns = time.monotonic_ns()
-            # Include acquisition/preprocessing work in the period; skip missed slots.
+            # Include acquisition/dispatch work in the period; skip missed slots.
             if deadline_ns < now_ns:
                 deadline_ns += ((now_ns-deadline_ns+period_ns-1) // period_ns) * period_ns
             stop.wait(max(0, deadline_ns-time.monotonic_ns()) / 1e9)

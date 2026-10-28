@@ -10,11 +10,17 @@ from rp_teleop.live_config import LiveConfig
 from rp_teleop.runtime.session import TeleopSession
 
 
-@pytest.mark.parametrize("flag,expected", ((None, False), ("--dj06", True), ("--no-dj06", False)))
-@pytest.mark.parametrize("publish", (False, True))
-@pytest.mark.parametrize("recording_flag,recording", ((None, False), ("--recording", True), ("--no-recording", False)))
-def test_cli_options_apply_before_runtime_construction(monkeypatch, flag, expected, publish,
-                                                     recording_flag, recording):
+@pytest.mark.parametrize("flags,dj06,publish,recording", [
+    pytest.param([], False, False, False, id="defaults"),
+    pytest.param(["--dj06"], True, False, False, id="dj06-only"),
+    pytest.param(["--publish"], False, True, False, id="publish-only"),
+    pytest.param(["--recording"], False, False, True, id="recording-only"),
+    pytest.param(["--dj06", "--publish", "--recording"], True, True, True, id="all-enabled"),
+    pytest.param(["--no-dj06", "--no-publish", "--no-recording"], False, False, False, id="all-disabled"),
+    pytest.param(["--dj06", "--no-dj06", "--publish", "--no-publish", "--recording", "--no-recording"],
+                 False, False, False, id="last-option-wins"),
+])
+def test_cli_options_apply_before_runtime_construction(monkeypatch, flags, dj06, publish, recording):
     captured = []
     original = TeleopSession.from_config
 
@@ -26,23 +32,22 @@ def test_cli_options_apply_before_runtime_construction(monkeypatch, flag, expect
     monkeypatch.setattr(TeleopSession, "from_config", from_config)
     monkeypatch.setattr(TeleopSession, "run", lambda self: None)
     monkeypatch.setattr(sys, "argv", ["rp-teleop", "--config", "configs/teleop/pnlink.yaml"]
-                        + ([flag] if flag else []) + (["--publish"] if publish else [])
-                        + ([recording_flag] if recording_flag else []))
+                        + flags)
     try:
         __main__.main()
         session = captured[0]
-        assert session.live.config.dj06["enabled"] is expected
-        assert any(thread.name == "rp-dj06" for thread in session.live.threads) is expected
+        assert session.live.config.dj06["enabled"] is dj06
+        assert any(thread.name == "rp-dj06" for thread in session.live.threads) is dj06
         assert session.live.config.ros_enabled
-        assert session.live.config.publish_enabled is publish
-        assert (session.live.ros is not None) is publish
+        assert session.live.config.initial_e is publish
+        assert session.live.ros is not None
         assert session.live.config.recording["enabled"] is recording
         assert (session.live.recording is not None) is recording
         if recording:
             assert not session.live.recording.commands
             assert session.live.recording.snapshot()["pending"] is None
         assert session.live.config.pn["auto_start_capture"] is True
-        assert not session.live.policy.enabled
+        assert session.live.policy.enabled is publish
     finally:
         for session in captured:
             session.close()

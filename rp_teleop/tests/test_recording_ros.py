@@ -22,10 +22,12 @@ def test_robot_recording_ros_roundtrip_without_target_publication(monkeypatch):
     from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
     from capture_recorder.msg import RecordingStatus
     from capture_recorder.srv import StartRecording, StopRecording
+    from std_msgs.msg import Float32MultiArray, Int32MultiArray
 
     namespace = "/rp_teleop_test_" + uuid.uuid4().hex[:8]
     config = LiveConfig.load("configs/teleop/pnlink.yaml")
-    config = replace(config, performance_log=False, recording={
+    config = replace(config, performance_log=False,
+                     ros_topics={c: f"{namespace}/{c}" for c in ("body", "left", "right")}, recording={
         **config.recording, "enabled": True,
         "start_service": namespace + "/start", "stop_service": namespace + "/stop",
         "status_topic": namespace + "/status", "request_timeout_s": 3.0,
@@ -35,6 +37,10 @@ def test_robot_recording_ros_roundtrip_without_target_publication(monkeypatch):
     node = rclpy.create_node("test_robot_recorder", context=context)
     executor = SingleThreadedExecutor(context=context)
     executor.add_node(node)
+    targets = []
+    subscriptions = [node.create_subscription(kind, topic, targets.append, 10)
+                     for topic, kind in zip(config.ros_topics.values(),
+                                            (Float32MultiArray, Int32MultiArray, Int32MultiArray))]
     publisher = node.create_publisher(RecordingStatus, config.recording["status_topic"],
                                      QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                                 durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -81,7 +87,8 @@ def test_robot_recording_ros_roundtrip_without_target_publication(monkeypatch):
         pytest.fail(f"ROS recording did not converge: {runtime.recording.snapshot()}")
 
     try:
-        assert runtime.ros is None and not runtime.config.publish_enabled
+        assert runtime.ros is not None and not runtime.config.initial_e
+        runtime.ros.start()
         runtime.recording.start()
         wait_for(lambda: runtime.recording.snapshot()["can_start"])
         runtime.keys.put(ControlEvent("RECORD_START", "keyboard", 1, time.monotonic_ns()))
@@ -97,6 +104,8 @@ def test_robot_recording_ros_roundtrip_without_target_publication(monkeypatch):
         state.update(state="idle", result="saved")
         wait_for(lambda: runtime.recording.snapshot()["result"] == "saved")
         assert "recording path: /test/robot/test-session" in runtime.tick().status
+        assert runtime.ros.sent == {"body": 0, "left": 0, "right": 0}
+        assert not targets
         assert node.count_publishers("/tracking/current_reference") == 0
         assert node.count_publishers("/dexhand_left/cmd") == 0
         assert node.count_publishers("/dexhand_right/cmd") == 0

@@ -38,7 +38,7 @@ def samples(config, now, sequence=1, generation=1):
 
 def policy(config):
     return RuntimePolicy(config.preview.stand, {s: controller_target((0, 0), config.controller[s]) for s in ("left", "right")},
-                         config.timeout_ns, dict.fromkeys(CHANNELS, 0), output_enabled=True)
+                         config.timeout_ns, dict.fromkeys(CHANNELS, 0), initial_enabled=config.initial_e)
 
 
 def event(p, action, now, sequence):
@@ -82,14 +82,13 @@ def test_outage_recovery_requires_new_a_and_is_independent():
 
 
 @pytest.mark.parametrize("publish", (False, True))
-def test_launch_publish_permission_requires_first_fresh_a(publish):
+def test_initial_e_and_manual_toggle_are_independent_of_follow_mode(publish):
     config, now = settings(), 1_000_000_000
-    p = policy(config)
-    p.output_enabled = publish
-    p.auto_enable_on_follow = True
-    assert not any(p.decide(now).allowed)
+    p = policy(replace(config, initial_e=publish))
+    assert all(p.decide(now).allowed) is publish  # E permits local stand immediately.
     event(p, "A", now, 1)
-    assert not p.enabled
+    assert p.enabled is publish
+    assert not any(p.decide(now).allowed)  # Follow still needs fresh input and A.
     frames, candidates = samples(config, now + 1)
     p.observe(frames, candidates, {}, now + 1)
     assert not any(p.decide(now + 1).allowed)
@@ -98,10 +97,11 @@ def test_launch_publish_permission_requires_first_fresh_a(publish):
     assert all(p.decide(now + 2).allowed) is publish
     event(p, "X", now + 3, 3)
     assert all(p.decide(now + 3).allowed) is publish
-    event(p, "OUTPUT_OFF", now + 4, 4)
+    event(p, "E", now + 4, 4)
     event(p, "A", now + 5, 5)
-    assert not p.enabled  # Later A does not undo an explicit keyboard disable.
-    event(p, "OUTPUT_ON", now + 6, 6)
+    assert p.enabled is not publish  # A never changes E, with or without --publish.
+    assert all(p.decide(now + 5).allowed) is not publish
+    event(p, "E", now + 6, 6)
     assert all(p.decide(now + 6).allowed) is publish
 
 
@@ -206,16 +206,21 @@ def idle_source(config, inputs, events, stop, status, commands):
     stop.wait()
 
 
-def slow_body(config, source, results, stop, status):
+def slow_body(config, source, prepared_output, results, stop, status):
+    prepare = PicoHumanPreprocessor(config.body).process
     status.put(("ready", "test body"))
-    while not stop.wait(0.4):
-        prepared = source.get()
-        if prepared:
+    while not stop.wait(.01):
+        frame = source.get()
+        if frame and frame.valid:
+            prepared = prepare(frame)
+            prepared_output.put(prepared)
+            if stop.wait(.4):
+                break
             results.put(TargetCandidate(prepared.frame, time.monotonic_ns(), config.preview.stand,
                                         human=prepared.points))
 
 
-def failed_body(config, source, results, stop, status):
+def failed_body(config, source, prepared_output, results, stop, status):
     status.put(("error", "test initialization failure"))
 
 
@@ -242,11 +247,11 @@ def test_pn_controls_route_in_order_and_calibration_requires_stand(monkeypatch, 
         runtime.keys.put(ControlEvent("C", "keyboard", 2, now + 7))
         runtime.tick()
         assert commands.empty()
-        for sequence, action in enumerate(("OUTPUT_ON", "OUTPUT_ON", "OUTPUT_OFF", "OUTPUT_OFF"), 6):
-            runtime.keys.put(ControlEvent(action, "dj06", sequence, now + sequence + 10))
+        for sequence, enabled in enumerate((True, False, True, False), 6):
+            runtime.keys.put(ControlEvent("E", "keyboard", sequence, now + sequence + 10))
             runtime.tick()
-            assert runtime.policy.enabled == (action == "OUTPUT_ON")
-        runtime.keys.put(ControlEvent("STOP", "keyboard", 3, now + 30))
+            assert runtime.policy.enabled is enabled
+        runtime.keys.put(ControlEvent("STOP", "keyboard", 10, now + 30))
         runtime.keys.put(ControlEvent("N", "dj06", 10, now + 31))
         runtime.tick()
         assert runtime.stop.is_set() and commands.empty()
@@ -270,7 +275,10 @@ def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
             for c in CHANNELS:
                 runtime.inputs[c].put(frames[c])
             runtime.tick()
-            if runtime.ready == {"source", "body", "left", "right"} and runtime.policy.fresh("left", time.monotonic_ns()) and runtime.policy.fresh("right", time.monotonic_ns()):
+            if (runtime.ready == {"source", "body", "left", "right"}
+                    and runtime.prepared["body"].get() is not None
+                    and runtime.policy.fresh("left", time.monotonic_ns())
+                    and runtime.policy.fresh("right", time.monotonic_ns())):
                 break
             time.sleep(0.01)
         else:
@@ -279,7 +287,7 @@ def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
         assert runtime.results["right"].get().target.counts[1] == 4000
         snapshot = runtime.tick()
         assert snapshot.preview.human is not None
-        assert runtime.body_input.get().frame.sequence == sequence
+        assert runtime.prepared["body"].get().frame.sequence <= sequence
         now = time.monotonic_ns()
         runtime.keys.put(ControlEvent("A", "test", 1, now))
         runtime.keys.put(ControlEvent("E", "test", 2, now))
@@ -510,8 +518,7 @@ def test_spatial_switches_hold_xy_yaw_and_recovery_waits_for_a():
     config = settings()
     p = RuntimePolicy(config.preview.stand,
                       {s: controller_target((0, 0), config.controller[s]) for s in ("left", "right")},
-                      dict.fromkeys(CHANNELS, 5_000_000_000), dict.fromkeys(CHANNELS, 1_000_000_000),
-                      output_enabled=True)
+                      dict.fromkeys(CHANNELS, 5_000_000_000), dict.fromkeys(CHANNELS, 1_000_000_000))
     start = 1_000_000_000
     sequence = 0
     preprocessor = PicoHumanPreprocessor(config.body)

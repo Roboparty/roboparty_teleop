@@ -6,11 +6,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from rp_teleop.contracts.frames import SourceFrame
+from rp_teleop.contracts.frames import PNFrame
 from rp_teleop.live_config import LiveConfig
 from rp_teleop.outputs.ros2 import body_values
 from rp_teleop.processors.human import prepare_pn
-from rp_teleop.sources.pnlink import body_source_values, hand_geometry
+from rp_teleop.processors.pn_geometry import hand_geometry
+from rp_teleop.sources.pnlink import capture_joints
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = json.loads((Path(__file__).parent / 'fixtures/pn_legacy_reference.json').read_text())
@@ -30,8 +31,8 @@ def processor(config):
 
 
 def prepared(config, poses, sequence, now_ns, *, generation=1, source_ns=None):
-    frame = SourceFrame('body', sequence, generation, now_ns,
-                        now_ns if source_ns is None else source_ns, body_source_values(poses))
+    frame = PNFrame('body', sequence, generation, now_ns,
+                    now_ns if source_ns is None else source_ns, capture_joints(poses, 'body'))
     return prepare_pn(frame)
 
 
@@ -100,7 +101,7 @@ def test_native_hand_geometry_and_counts_match_hand_demo(config, side):
     solver = RPHandRetargeter(side, config.hand_dexpilot_config)
     observed = []
     for case in REFERENCE['hands'][side]:
-        values, skeleton = hand_geometry(case['joints'], side, config.pn['hands'])
+        values, skeleton = hand_geometry(capture_joints(case['joints'], side).pose_map(), side, config.pn['hands'])
         points = np.asarray(values).reshape(6, 3)
         np.testing.assert_allclose(points, case['points'], atol=1e-12)
         assert len(skeleton.names) == 25

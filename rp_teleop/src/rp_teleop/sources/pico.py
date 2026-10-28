@@ -78,7 +78,7 @@ class PicoAdapter:
             self.buttons[key] = bool(value)
             if self.config.control_debug and previous != bool(value):
                 print(f"[pico-button] input={origin} key={key} previous={previous} pressed={bool(value)}", flush=True)
-            if reset or previous is None or previous or not value or key not in self.config.buttons:
+            if reset or previous is None or previous or not value:
                 if previous is None and value:
                     print(f"[pico-button] key={key} held at startup; release then press", flush=True)
                 continue

@@ -4,13 +4,14 @@
 
 ```text
 PICO 26 poses -> sources/pico.py + pico_hand.py -> six points
-PN local joints -> sources/pnlink.py FK/source adapter -> six points
+PN local joints -> sources/pnlink.py raw dispatch -> hand worker / processors/pn_geometry.py -> six points
 six points -> RPHandRetargeter.solve -> six radians -> HandCountMapping -> HandTarget
 ```
 
 统一输入是 `(6, 3)` 有限数值，按 wrist、thumb、index、middle、ring、pinky 排列，
-单位为米，手腕位置为零。进程间 `SourceFrame.values` 按行展平为 18 个数；
-controller 模式仍为 trigger/grip 两个数。原始设备骨骼不进入公共求解器。
+单位为米，手腕位置为零。PICO 的进程间 `SourceFrame.values` 按行展平为 18 个数；
+PN 使用 `PNFrame.joints` 传原始关节，手部 worker 转成 `PreparedHand.values` 的 18 个数。
+controller 模式仍为 trigger/grip 两个数。原始设备骨骼不进入 DexPilot 求解器。
 
 坐标采用左右 RPHand 各自的手腕局部系：伸指沿 +Z，拇指侧沿 +X，掌侧屈曲左手
 为 +Y、右手为 -Y。PICO 原始 OpenXR 顺序是 palm、wrist，其余点保持 SDK 顺序；
@@ -23,7 +24,8 @@ PN-Link 适配参考 `nyt/hand_demo/nyt_hand/geometry.py`：局部关节树 FK�
 FK 和指尖补全必须在 PN 原生手腕局部系中完成，随后应用 pn.hands.basis；
 不能先转到身体规范轴，再应用针对原生轴配置的 basis。25 点显示骨架才单独转到身体规范轴。
 不要把 PN 填成 PICO 26 点。PN 的 20 个局部手关节由同一 SDK owner 分流，
-`sources/pnlink.py` 先做 FK 和指尖补全，再输出六点；校准、重连或数据代次变化会清除历史。
+每侧 worker 调用 `processors/pn_geometry.py` 做 FK 和指尖补全，先提交六点及局部预览骨架，
+再运行 DexPilot；身体分发不等待这些计算。校准、重连或数据代次变化会清除历史。
 全身动捕的身体重定向另走 body 链路。
 
 `processors/hands/dexpilot.py` 只依赖六点和机器人配置，输出顺序为

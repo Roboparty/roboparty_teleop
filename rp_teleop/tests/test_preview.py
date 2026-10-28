@@ -1,7 +1,8 @@
 """Focused stage-one checks: immutable targets, resource/FK mapping, lifecycle."""
 
 from dataclasses import replace
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 import socket
@@ -15,10 +16,39 @@ from rp_teleop import TeleopSession
 from rp_teleop.config import PreviewConfig
 from rp_teleop.contracts.frames import BODY_NAMES, PN_BODY_NAMES, PN_BODY_PARENTS
 from rp_teleop.contracts.targets import BodyPoints, BodyTarget, HandTarget, PreviewLayers, TargetSnapshot
-from rp_teleop.sources.pnlink import hand_geometry
+from rp_teleop.processors.pn_geometry import hand_geometry
+from rp_teleop.sources.pnlink import capture_joints
 from rp_teleop.visualization.model import RobotModel
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs/teleop/preview.yaml"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def cached_mesh_loading():
+    # URDFs and joint state stay independent; only reuse parsed mesh assets.
+    cached = lru_cache(maxsize=None)(trimesh.load)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(trimesh, "load", lambda *args, **kwargs: cached(*args, **kwargs).copy())
+        yield
+
+
+@pytest.fixture
+def preview():
+    from rp_teleop.visualization.viser import ViserBackend
+
+    @contextmanager
+    def open_preview(config, snapshot):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        viewer = ViserBackend(replace(config, port=port))
+        try:
+            viewer.render(snapshot)
+            yield viewer
+        finally:
+            viewer.close()
+
+    return open_preview
 
 
 def test_targets_and_config(monkeypatch, tmp_path):
@@ -155,7 +185,7 @@ def pn_hand_snapshot(config, sequence=1, curl=0.):
                                                                            4. if i == 0 and n == 1 else 0., 0.),
                                 "rotation": (np.cos(curl/2), 0, -sign*np.sin(curl/2), 0)}
                 parent = name
-        _, local = hand_geometry(joints, side)
+        _, local = hand_geometry(capture_joints(joints, side).pose_map(), side)
         wrist = np.asarray(human.positions[human.names.index(root)])
         rotation = np.array(((0, 0, sign), (0, 1, 0), (-sign, 0, 0)))
         hands[side + "_hand"] = replace(local, positions=tuple(map(tuple,
@@ -163,21 +193,15 @@ def pn_hand_snapshot(config, sequence=1, curl=0.):
     return replace(snapshot, preview=replace(snapshot.preview, human=human, **hands))
 
 
-def test_human_hands_stay_attached_in_all_layouts_and_hide_independently():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    config = replace(PreviewConfig.load(CONFIG), port=port)
+def test_human_hands_stay_attached_in_all_layouts_and_hide_independently(preview):
+    config = PreviewConfig.load(CONFIG)
     assert config.show_human_hands
-    session = TeleopSession(config)
     snapshot = pn_hand_snapshot(config)
     shifted = {name: replace(getattr(snapshot.preview, name), positions=tuple(
         (x+10007, y-10005, z+.4) for x, y, z in getattr(snapshot.preview, name).positions))
         for name in ("human", "left_hand", "right_hand")}
     snapshot = replace(snapshot, preview=replace(snapshot.preview, **shifted))
-    session.submit(snapshot)
-    with session:
-        viewer = session.observer.backend
+    with preview(config, snapshot) as viewer:
         layers = viewer.layers
         for layout, alignment in (("叠加对照", "XY"), ("叠加对照", "XYZ"), ("前后对照", "XY"), ("世界位置", "XY")):
             layers.mode.value, layers.alignment.value = layout, alignment
@@ -207,19 +231,13 @@ def test_human_hands_stay_attached_in_all_layouts_and_hide_independently():
         assert viewer.root.visible and viewer._latest.body == snapshot.body
 
 
-def test_display_centering_preserves_targets_height_rotation_and_world_view():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    config = replace(PreviewConfig.load(CONFIG), port=port, show_human=True, show_scaled=True, show_robot_fk=True,
+def test_display_centering_preserves_targets_height_rotation_and_world_view(preview):
+    config = replace(PreviewConfig.load(CONFIG), show_human=True, show_scaled=True, show_robot_fk=True,
                      display_mode="centered")
-    session = TeleopSession(config)
     snapshot = diagnostic_snapshot(config)
     snapshot = replace(snapshot, body=replace(snapshot.body, root_position=(4, -3, .9),
                                               root_wxyz=(.9, .1, .2, .3)))
-    session.submit(snapshot)
-    with session:
-        viewer = session.observer.backend
+    with preview(config, snapshot) as viewer:
         layers = viewer.layers
         assert layers.human_root.visible and layers.scaled_root.visible
         assert layers.robot_fk_root.visible
@@ -255,20 +273,14 @@ def test_display_centering_preserves_targets_height_rotation_and_world_view():
         assert viewer.root.visible
 
 
-def test_overlay_translation_opacity_and_world_pose_are_display_only():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    config = replace(PreviewConfig.load(CONFIG), port=port, display_mode="overlay")
-    session = TeleopSession(config)
+def test_overlay_translation_opacity_and_world_pose_are_display_only(preview):
+    config = replace(PreviewConfig.load(CONFIG), display_mode="overlay")
     snapshot = diagnostic_snapshot(config)
     snapshot = replace(snapshot, body=replace(snapshot.body, root_position=(4, -3, .8),
                                               root_wxyz=(.9, .1, .2, .3)),
                        status=(*snapshot.status, "recording: saved; pending=-; elapsed=12.0s",
                                "recording path: /robot/raw/session1"))
-    session.submit(snapshot)
-    with session:
-        viewer = session.observer.backend
+    with preview(config, snapshot) as viewer:
         layers = viewer.layers
         np.testing.assert_allclose(viewer.root.position, (4, -3, .8))
         np.testing.assert_allclose(layers.points["human"].points[0], (4, -3, .95))
@@ -277,8 +289,9 @@ def test_overlay_translation_opacity_and_world_pose_are_display_only():
                                    np.diff(before, axis=0), atol=1e-6)
         assert viewer.origin_label.text == "世界原点"
         assert "4.000 m" in viewer.world_pose.content
-        assert "| 发布许可 | 关闭 |" in viewer.runtime_status.content
-        assert "| 机器人录制 | saved; pending=-; elapsed=12.0s |" in viewer.runtime_status.content
+        assert "发布已关闭" in viewer.runtime_status.content
+        assert "已保存" in viewer.runtime_status.content
+        assert "00:12" in viewer.runtime_status.content
         layers.alignment.value = "XYZ"
         viewer.opacity.value = .25
         viewer.left_visible.value = False
@@ -298,16 +311,10 @@ def test_overlay_translation_opacity_and_world_pose_are_display_only():
         np.testing.assert_array_equal(snapshot.preview.human.positions, before)
 
 
-def test_camera_fits_portrait_landscape_and_preserves_manual_view(monkeypatch):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    config = replace(PreviewConfig.load(CONFIG), port=port)
-    session = TeleopSession(config)
+def test_camera_fits_portrait_landscape_and_preserves_manual_view(monkeypatch, preview):
+    config = PreviewConfig.load(CONFIG)
     snapshot = diagnostic_snapshot(config)
-    session.submit(snapshot)
-    with session:
-        viewer = session.observer.backend
+    with preview(config, snapshot) as viewer:
         camera = SimpleNamespace(aspect=1.5)
         client = SimpleNamespace(camera=camera, atomic=nullcontext)
         for aspect in (0.46, 1.5):

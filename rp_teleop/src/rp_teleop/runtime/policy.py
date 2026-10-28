@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass
 
-from ..contracts.frames import CHANNELS, PN_COMMANDS
+from ..contracts.frames import CHANNELS, PN_COMMANDS, PNFrame
 from ..contracts.targets import PreviewLayers, TargetSnapshot
+from ..processors.human import attach_hand
 from .selection import BodyAnchor, TargetSelector, stand_at
 
 
@@ -42,10 +43,12 @@ class RuntimePolicy:
         self._human_anchor = None
         self._human_generation = None
         self.human = None
+        self.hands = {}
         self._follow_epoch = dict.fromkeys(CHANNELS, 0)
 
-    def observe(self, inputs, candidates, failures, now_ns, *, human=None):
+    def observe(self, inputs, candidates, failures, now_ns, *, human=None, hands=None):
         self.human = human
+        self.hands = hands or {}
         self.failures = dict(failures)
         for channel in CHANNELS:
             frame = inputs.get(channel)
@@ -125,8 +128,18 @@ class RuntimePolicy:
         self._body_anchor = BodyAnchor.between(candidate.target, self.selectors["body"].output)
         self._body_anchor_generation = candidate.frame.generation
 
-    def _preview_and_candidates(self, now_ns):
-        human = scaled = robot_fk = body = None
+    def _aligned_candidates(self, now_ns):
+        candidate = self.candidates.get("body") if self.fresh("body", now_ns) else None
+        body = None
+        if candidate is not None:
+            if self._body_anchor_generation != candidate.frame.generation:
+                self._anchor_body(candidate)
+            body = self._body_anchor.body(candidate.target) if self.follow_align_xy_yaw else candidate.target
+        hands = {c: self.candidates[c].target if self.fresh(c, now_ns) else None for c in ("left", "right")}
+        return {"body": body, **hands}
+
+    def preview(self, now_ns):
+        human = scaled = robot_fk = None
         human_hands = {}
         frame = self.inputs.get("body")
         body_candidate = self.candidates.get("body") if self.fresh("body", now_ns) else None
@@ -146,16 +159,19 @@ class RuntimePolicy:
             self._human_generation = frame.generation
             # Live human input does not wait for a solver result or permission to follow.
             human = self._human_anchor.points(prepared.points)
-            for hand in prepared.hands:
-                current = self.inputs.get(hand.side)
-                if (current and current.valid and current.generation == hand.generation
-                        and 0 <= now_ns-current.received_ns <= self.timeouts[hand.side]
-                        and 0 <= now_ns-hand.received_ns <= self.timeouts[hand.side]):
-                    human_hands[hand.side] = self._human_anchor.points(hand.points)
+            for side, hand in self.hands.items():
+                current = self.inputs.get(side)
+                if (hand and hand.skeleton and current and current.valid
+                        and current.generation == hand.frame.generation
+                        and isinstance(prepared.frame, PNFrame) and isinstance(hand.frame, PNFrame)
+                        and prepared.frame.capture_epoch == hand.frame.capture_epoch
+                        and 0 <= now_ns-current.received_ns <= self.timeouts[side]
+                        and 0 <= now_ns-hand.frame.received_ns <= self.timeouts[side]):
+                    human_hands[side] = self._human_anchor.points(attach_hand(prepared, hand))
         if candidate is not None:
-            body, scaled = candidate.target, candidate.scaled
+            scaled = candidate.scaled
             if self.follow_align_xy_yaw:
-                body, scaled = self._body_anchor.body(body), self._body_anchor.points(scaled)
+                scaled = self._body_anchor.points(scaled)
                 candidate_fk = self._body_anchor.points(candidate.robot_fk)
             else:
                 candidate_fk = candidate.robot_fk
@@ -163,13 +179,11 @@ class RuntimePolicy:
             # stand or waiting for A so it cannot be mistaken for that pose.
             if self.mode == "follow" and not self.rearm["body"]:
                 robot_fk = candidate_fk
-        hands = {c: self.candidates[c].target if self.fresh(c, now_ns) else None for c in ("left", "right")}
-        return PreviewLayers(human, scaled, robot_fk, human_hands.get("left"), human_hands.get("right")), {
-            "body": body, **hands}
+        return PreviewLayers(human, scaled, robot_fk, human_hands.get("left"), human_hands.get("right"))
 
-    def decide(self, now_ns):
+    def decide(self, now_ns, *, include_preview=True):
         targets, allowed, deadlines, status, input_stamps = [], [], [], [], []
-        preview, aligned_candidates = self._preview_and_candidates(now_ns)
+        aligned_candidates = self._aligned_candidates(now_ns)
         for channel in CHANNELS:
             fresh = self.fresh(channel, now_ns)
             if not fresh:
@@ -212,5 +226,5 @@ class RuntimePolicy:
         self.sequence += 1
         snapshot = TargetSnapshot(*targets, self.sequence, now_ns,
                                   status=(f"{self.mode}; E {'on' if self.enabled else 'off'}", *status),
-                                  preview=preview)
+                                  preview=self.preview(now_ns) if include_preview else PreviewLayers())
         return Decision(snapshot, tuple(allowed), tuple(deadlines), now_ns + self.lease_ns, tuple(input_stamps))

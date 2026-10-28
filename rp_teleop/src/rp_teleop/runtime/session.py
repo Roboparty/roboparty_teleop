@@ -88,6 +88,7 @@ class TeleopSession:
             while not self._stop.wait(max(0, deadline_ns-time.monotonic_ns()) / 1e9):
                 self.observer.raise_if_failed()
                 if self.live is not None:
+                    # Selection and ROS publication complete before handing off the preview.
                     self.observer.submit(self.live.tick())
                     if self.live.stop.is_set():
                         break

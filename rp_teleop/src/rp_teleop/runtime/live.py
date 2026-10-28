@@ -13,7 +13,6 @@ from ..control.console import colored, print_controls
 from ..recording.client import RecordingClient
 from ..outputs.ros2 import RosOutput
 from ..processors.controller import controller_target
-from ..processors.human import BodyInput
 from ..sources.pico import source_worker
 from ..sources.pnlink import source_worker as pn_source_worker
 from .buffers import Latest, SharedLatest, StopSignal
@@ -32,13 +31,9 @@ class LiveRuntime:
         self.link_monitor = LinkMonitor()
         context = mp.get_context("spawn")
         self.stop = StopSignal(context)
-        self.inputs = {c: SharedLatest(context) for c in CHANNELS}
+        self.inputs = {c: SharedLatest(context, notify=c == "body") for c in CHANNELS}
+        self.prepared = {c: SharedLatest(context) for c in CHANNELS}
         self.results = {c: SharedLatest(context) for c in CHANNELS}
-        self.body_input = SharedLatest(context, notify=True)
-        self.inputs["body"] = BodyInput(self.inputs["body"], self.body_input,
-                                        config.body, config.timeout_ns["body"],
-                                        source_kind=config.source_kind)
-        self._human = None
         self.events = context.Queue(maxsize=config.event_capacity)
         self.source_commands = context.Queue(maxsize=config.event_capacity)
         self.keys = queue.Queue(maxsize=config.event_capacity)
@@ -47,12 +42,15 @@ class LiveRuntime:
         self.processes = {
             "source": context.Process(target=source_entry, name=f"rp-{config.source_kind}-source",
                                        args=source_args),
-            "body": context.Process(target=body_entry, name="rp-body", args=(config, self.body_input, self.results["body"], self.stop, self.status["body"])),
+            "body": context.Process(target=body_entry, name="rp-body",
+                                    args=(config, self.inputs["body"], self.prepared["body"],
+                                          self.results["body"], self.stop, self.status["body"])),
         }
         for side in ("left", "right"):
             self.processes[side] = context.Process(
                 target=hand_worker, name=f"rp-{side}-hand",
-                args=(config, side, self.inputs[side], self.results[side], self.stop, self.status[side]))
+                args=(config, side, self.inputs[side], self.prepared[side],
+                      self.results[side], self.stop, self.status[side]))
         self.threads = []
         if keyboard:
             self.threads.append(threading.Thread(target=keyboard_worker, name="rp-keyboard", daemon=True,
@@ -61,7 +59,7 @@ class LiveRuntime:
             self.threads.append(threading.Thread(target=dj06_worker, name="rp-dj06", daemon=True,
                                                  args=(config.dj06, self.keys, self.stop)))
         self.output = Latest()
-        self.ros = RosOutput(config, self.output, self.stop) if config.ros_enabled else None
+        self.ros = RosOutput(config, self.stop) if config.ros_enabled else None
         self.recording = RecordingClient(config.recording) if config.ros_enabled and config.recording["enabled"] else None
         self.policy = RuntimePolicy(config.preview.stand,
                                     {s: controller_target((0, 0), config.controller[s]) for s in ("left", "right")},
@@ -122,7 +120,6 @@ class LiveRuntime:
 
     def tick(self):
         self.performance.sample("tick")
-        self.performance.report()
         now = time.monotonic_ns()
         if self.stop.is_set():
             self.policy.stopping, self.policy.enabled = True, False
@@ -135,11 +132,12 @@ class LiveRuntime:
         failures.update({c: self.errors[c] for c in CHANNELS if c in self.errors})
         inputs = {c: self.inputs[c].get() for c in CHANNELS}
         candidates = {c: self.results[c].get() for c in CHANNELS}
-        self._human = self.body_input.get()
+        human = self.prepared["body"].get()
+        hands = {side: self.prepared[side].get() for side in ("left", "right")}
         # Sample time after copying mailboxes: a concurrently arriving frame
         # must not appear to come from the future and latch a false outage.
         now = time.monotonic_ns()
-        self.policy.observe(inputs, candidates, failures, now, human=self._human)
+        self.policy.observe(inputs, candidates, failures, now, human=human, hands=hands)
         pending = []
         for events in (self.events, self.keys):
             for _ in range(self.config.event_capacity):
@@ -191,7 +189,12 @@ class LiveRuntime:
         if self.stop.is_set() or self.policy.stopping:
             self.policy.stopping, self.policy.enabled = True, False
             self.stop.set()
-        decision = self.policy.decide(now)
+        decision = self.policy.decide(now, include_preview=False)
+        self.output.put(decision)
+        if self.ros and self.ros.ready.is_set():
+            started = time.monotonic_ns()
+            self.ros.publish_once(decision)
+            self.performance.sample("publish", duration_ns=time.monotonic_ns()-started)
         for c, description in zip(CHANNELS, decision.snapshot.status[1:]):
             if self._last_health.get(c) != description:
                 print(f"[state] {description}", flush=True)
@@ -209,9 +212,12 @@ class LiveRuntime:
             diagnostics.append("ROS target publishing disabled (ros.enabled: false)")
         diagnostics.extend(self.recording.diagnostics() if self.recording else
                            ("recording: disabled (--recording required)",))
-        snapshot = replace(decision.snapshot, status=(*decision.snapshot.status, *dict.fromkeys(diagnostics)),
-                           links=self.link_monitor.snapshot(self.policy, decision, self.ros, now))
-        self.output.put(replace(decision, snapshot=snapshot))
+        snapshot = replace(decision.snapshot, preview=self.policy.preview(now),
+                           status=(*decision.snapshot.status, *dict.fromkeys(diagnostics)),
+                           links=self.link_monitor.snapshot(self.policy, decision, self.ros, time.monotonic_ns()))
+        if self.stop.is_set():
+            self.output.put(None)
+        self.performance.report()
         return snapshot
 
     def request_stop(self):

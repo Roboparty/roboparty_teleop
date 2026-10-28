@@ -3,4 +3,4 @@ robot_xml: ../../assets/robots/rp1_description/mjcf/robot_28dof.teleop.xml
 calibration: pn/pn_axis_to_rp1_28dof_current.json
 solve_hz: 50
 # Applied after IK, before A/X alignment and transitions; stand is unchanged.
-root_z_offset_m: -0.04
+root_z_offset_m: -0.02

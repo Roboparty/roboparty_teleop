@@ -192,10 +192,12 @@ def test_hand_worker_resets_generations_and_rejects_expired_results(monkeypatch)
                                 mapping=SimpleNamespace(to_counts=lambda _: (0,) * 6))
     monkeypatch.setitem(hands.__dict__, "RPHandRetargeter", lambda *_: processor)
     monkeypatch.setattr(workers.time, "monotonic_ns", lambda: clock[0])
-    config = SimpleNamespace(controller={"left": {}}, hand_mode="skeleton",
+    config = SimpleNamespace(controller={"left": {}}, pn={}, hand_mode="skeleton",
+                             performance_log=False, performance_log_dir="logs/performance",
                              hand_dexpilot_config=None, timeout_ns={"left": 100}, worker_poll_s=0)
     status = queue.Queue()
     workers.hand_worker(config, "left", SimpleNamespace(get=get),
+                        SimpleNamespace(put=lambda value: None),
                         SimpleNamespace(put=results.append), stop, status)
     assert status.get()[0] == "ready" and status.empty()
     assert len(solves) == 3

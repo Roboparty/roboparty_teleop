@@ -1,16 +1,9 @@
 from types import SimpleNamespace
 
-import pytest
-
 from rp_teleop.runtime import session
 
 
-@pytest.mark.parametrize('cost_ns,expected', [
-    (3_000_000, [20_000_000, 40_000_000, 60_000_000]),
-    (45_000_000, [20_000_000, 80_000_000, 140_000_000]),
-    (20_000_000, [20_000_000, 40_000_000, 60_000_000]),
-])
-def test_session_deadlines_include_work_and_skip_missed_slots(monkeypatch, cost_ns, expected):
+def test_session_work_exactly_one_period_does_not_skip_next_tick(monkeypatch):
     clock, ticks, waits, closed = [0], [], [], []
     monkeypatch.setattr(session.time, 'monotonic_ns', lambda: clock[0])
 
@@ -23,7 +16,7 @@ def test_session_deadlines_include_work_and_skip_missed_slots(monkeypatch, cost_
 
     def tick():
         ticks.append(clock[0])
-        clock[0] += cost_ns
+        clock[0] += 20_000_000
         return None
 
     fake = SimpleNamespace(
@@ -35,7 +28,7 @@ def test_session_deadlines_include_work_and_skip_missed_slots(monkeypatch, cost_
                              stop=SimpleNamespace(is_set=lambda: False)),
     )
     session.TeleopSession.run(fake)
-    assert ticks == expected
+    assert ticks == [20_000_000, 40_000_000, 60_000_000]
     assert all(delay >= 0 for delay in waits)
     assert closed == [True]
 

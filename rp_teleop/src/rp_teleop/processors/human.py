@@ -1,13 +1,14 @@
-"""Source-owned human preparation and shared wrist attachment for display/IK."""
+"""Worker-owned human preparation and independent wrist attachment for preview."""
 
 from dataclasses import replace
-import time
 
 import numpy as np
 
-from ..contracts.frames import BODY_NAMES, PN_BODY_NAMES, PN_BODY_PARENTS, PreparedBody
+from ..contracts.frames import (BODY_NAMES, PN_BODY_NAMES, PN_BODY_PARENTS,
+                                PNFrame, PreparedBody, PreparedHand, HAND_POINTS_SIZE)
 from ..contracts.targets import BodyPoints
-from .body_alignment import LiveBodyAligner, _quat_normalize, _rotate
+from .body_alignment import LiveBodyAligner, _rotate
+from .pn_geometry import body_world_poses, hand_geometry
 
 PICO_PARENTS = {
     "Pelvis": None, "Left_Hip": "Pelvis", "Right_Hip": "Pelvis", "Spine1": "Pelvis",
@@ -22,27 +23,6 @@ PICO_PARENTS = {
 }
 
 
-class BodyInput:
-    def __init__(self, raw, prepared, config, timeout_ns, *, source_kind):
-        self.raw, self.prepared = raw, prepared
-        self.prepare = prepare_pn if source_kind in ("pn", "pnlink") else PicoHumanPreprocessor(config).process
-        self.timeout_ns = timeout_ns
-
-    def put(self, frame):
-        prepared = None
-        try:
-            if frame.valid and 0 <= time.monotonic_ns()-frame.received_ns <= self.timeout_ns:
-                prepared = self.prepare(frame)
-        except (ValueError, TypeError) as exc:
-            frame = replace(frame, valid=False, values=(), reason=f"Human preprocessing: {exc}")
-        if not self.raw.put(frame):
-            return False
-        return self.prepared.put(prepared)
-
-    def get(self):
-        return self.raw.get()
-
-
 def input_poses(frame, names):
     if len(frame.values) != len(names) * 7:
         raise ValueError(f"Body frame must contain {len(names)} joints")
@@ -54,23 +34,32 @@ def prepare_body(frame, poses, names, parents, root_name, source_kind):
     points = BodyPoints(names, tuple(tuple(poses[name][0]) for name in names),
                         tuple(parents[name] for name in names), root_name)
     orientations = tuple(tuple(poses[name][1]) for name in names)
-    hands = []
-    for hand in frame.hands:
-        if hand.points.root_name not in poses:
-            continue
-        wrist, rotation = poses[hand.points.root_name]
-        attached = replace(hand.points, positions=tuple(
-            tuple(wrist + _rotate(rotation, np.asarray(point))) for point in hand.points.positions))
-        hands.append(replace(hand, points=attached))
-    return PreparedBody(frame, points, orientations, root_name, source_kind, points.parents, tuple(hands))
+    return PreparedBody(frame, points, orientations, root_name, source_kind, points.parents)
 
 
-def prepare_pn(frame):
+def prepare_pn(frame, options=None):
     if not frame.valid:
         return None
-    poses = {name: (position, _quat_normalize(quaternion))
-             for name, (position, quaternion) in input_poses(frame, PN_BODY_NAMES).items()}
+    poses = body_world_poses(frame.joints.pose_map(), **(options or {}))
     return prepare_body(frame, poses, PN_BODY_NAMES, PN_BODY_PARENTS, "Hips", "pn")
+
+
+def prepare_hand(frame, options=None):
+    if isinstance(frame, PNFrame):
+        values, skeleton = hand_geometry(frame.joints.pose_map(), frame.channel, options)
+    else:
+        values, skeleton = frame.values, None
+    if len(values) != HAND_POINTS_SIZE:
+        raise ValueError(f"expected {HAND_POINTS_SIZE} hand values")
+    return PreparedHand(frame, values, skeleton)
+
+
+def attach_hand(body, hand):
+    skeleton = hand.skeleton
+    index = body.points.names.index(skeleton.root_name)
+    wrist, rotation = np.asarray(body.points.positions[index]), body.orientations[index]
+    return replace(skeleton, positions=tuple(
+        tuple(wrist + _rotate(rotation, np.asarray(point))) for point in skeleton.positions))
 
 
 class PicoHumanPreprocessor:

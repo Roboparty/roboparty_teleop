@@ -5,13 +5,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from rp_teleop.contracts.frames import CHANNELS, HAND_POINTS_SIZE, PN_BODY_NAMES, SourceFrame
+from rp_teleop.contracts.frames import CHANNELS, PN_BODY_NAMES, PNFrame, SourceFrame
 from rp_teleop.live_config import LiveConfig
-from rp_teleop.processors.human import prepare_pn
+from rp_teleop.processors.human import prepare_pn, prepare_hand, attach_hand
 from rp_teleop.runtime.buffers import SharedLatest
 from rp_teleop.runtime.policy import RuntimePolicy
-from rp_teleop.sources.pnlink import (PNAdapter, PNLinkProvider, body_source_values,
-                                       hand_geometry, hand_points, native_pose_to_canonical)
+from rp_teleop.sources.pnlink import PNAdapter, PNLinkProvider, capture_joints
+from rp_teleop.processors.pn_geometry import hand_geometry, native_pose_to_canonical
 
 
 CONFIG = "configs/teleop/pn_demo.yaml"
@@ -266,37 +266,34 @@ def hand_joints(side="left"):
     return result
 
 
-def test_native_pn_axes_and_hand_fk_contract():
+def test_native_pn_axes_convert_centimetres_to_canonical_metres():
     position, quaternion = native_pose_to_canonical((1., 2., 3.), (1., 0., 0., 0.))
     np.testing.assert_allclose(position, (0.03, 0.01, 0.02))
     np.testing.assert_allclose(quaternion, (1., 0., 0., 0.))
-    points = hand_points(hand_joints(), "left", {"position_scale": 0.01})
-    assert len(points) == HAND_POINTS_SIZE
-    assert points[:3] == (0.0, 0.0, 0.0)
-    translated = hand_joints()
-    translated["LeftHand"].position = np.asarray((5., 6., 7.))
-    assert hand_points(translated, "left", {"position_scale": 0.01})[:3] == (0.0, 0.0, 0.0)
 
 
 def test_pn_hand_basis_can_be_selected_per_side():
     options = {"position_scale": 0.01,
                "basis": {"left": np.eye(3).tolist(),
                          "right": np.diag((-1., -1., 1.)).tolist()}}
-    left = hand_points(hand_joints("left"), "left", options)
-    right = hand_points(hand_joints("right"), "right", options)
+    left, _ = hand_geometry(capture_joints(hand_joints("left"), "left").pose_map(), "left", options)
+    right, _ = hand_geometry(capture_joints(hand_joints("right"), "right").pose_map(), "right", options)
     assert np.isfinite(left).all()
     assert np.isfinite(right).all()
     assert left != right
 
 
 def test_pn_body_preserves_topology_and_preprocessor_root():
-    config = LiveConfig.load(CONFIG)
-    values = body_source_values(body_world())
-    prepared = prepare_pn(SourceFrame("body", 1, 1, 1, 1, values))
+    prepared = prepare_pn(PNFrame("body", 1, 1, 1, 1, capture_joints(body_world(), "body")))
     assert prepared.source_kind == "pn"
     assert prepared.root_name == "Hips"
     assert prepared.points.names == PN_BODY_NAMES
     assert prepared.points.parents[0] is None
+
+
+def test_pn_body_cannot_use_the_old_flat_source_frame():
+    with pytest.raises(ValueError, match="PICO body input must contain 168"):
+        SourceFrame("body", 1, 1, 1, 1, (0.,) * (len(PN_BODY_NAMES) * 7))
 
 
 def test_pn_sdk_flat_joint_list_gets_contract_parent_links():
@@ -327,8 +324,7 @@ def test_pn_adapter_generation_invalidates_all_channels():
     # Keep the mailbox fake explicit so each channel records independent frames.
     records = {name: [] for name in ("body", "left", "right")}
     boxes = {name: SimpleNamespace(put=records[name].append) for name in records}
-    config = SimpleNamespace(pn={"body": {}, "hands": {}})
-    adapter = PNAdapter(boxes, config)
+    adapter = PNAdapter(boxes)
     adapter.handle({"generation": 4, "timestamp_ns": 1, "body": body_world(), "hands": {}}, now_ns=10)
     first = {name: records[name][-1] for name in records}
     assert first["body"].generation == 1
@@ -343,8 +339,7 @@ def test_pn_adapter_generation_invalidates_all_channels():
 def test_pn_hands_recover_independently():
     records = {name: [] for name in ("body", "left", "right")}
     boxes = {name: SimpleNamespace(put=records[name].append) for name in records}
-    config = SimpleNamespace(pn={"body": {}, "hands": {"position_scale": 0.01}})
-    adapter = PNAdapter(boxes, config)
+    adapter = PNAdapter(boxes)
     adapter.handle({"generation": 1, "timestamp_ns": 1,
                     "body": body_world(), "hands": {"left": hand_joints("left")}}, now_ns=10)
     assert records["left"][-1].valid is True
@@ -366,7 +361,8 @@ def test_hand_preview_axes_do_not_change_native_solver_points(side, native):
     joints[root].position = np.array((30., -20., 40.))
     joints[root].wxyz = np.array((.5, .5, .5, .5))
     basis = np.array(((0., 0., 1.), (1., 0., 0.), (0., 1., 0.)))
-    values, skeleton = hand_geometry(joints, side, {"native_axes": native, "basis": basis, "scale": 1.7})
+    values, skeleton = hand_geometry(capture_joints(joints, side).pose_map(), side,
+                                     {"native_axes": native, "basis": basis, "scale": 1.7})
     assert len(skeleton.names) == 25
     assert sum(parent is not None for parent in skeleton.parents) == 24
     assert sum(name.endswith("Tip") for name in skeleton.names) == 5
@@ -390,7 +386,7 @@ def test_hand_preview_uses_sdk_endpoint_when_present():
     joints = hand_joints()
     joints["LeftThumbEnd"] = SimpleNamespace(parent="LeftHandThumb3", position=np.array((3., 1., 0.)),
                                              wxyz=np.array((1., 0., 0., 0.)))
-    values, skeleton = hand_geometry(joints, "left")
+    values, skeleton = hand_geometry(capture_joints(joints, "left").pose_map(), "left")
     tip = skeleton.positions[skeleton.names.index("LeftHandThumbTip")]
     np.testing.assert_allclose(tip, (.09, .01, 0.))
     np.testing.assert_allclose(values[3:6], tip)
@@ -400,7 +396,7 @@ def test_hand_preview_uses_sdk_endpoint_when_present():
 def test_hand_preview_attachment_freshness_recovery_and_mailbox():
     config = LiveConfig.load(CONFIG)
     boxes = {channel: SharedLatest(mp.get_context("spawn")) for channel in CHANNELS}
-    adapter = PNAdapter(boxes, config)
+    adapter = PNAdapter(boxes)
     policy = RuntimePolicy(config.preview.stand, dict.fromkeys(("left", "right"), config.preview.hand_presets["open"]),
                            {"body": 1000, "left": 100, "right": 1000}, dict.fromkeys(CHANNELS, 0))
     body = body_world()
@@ -416,24 +412,24 @@ def test_hand_preview_attachment_freshness_recovery_and_mailbox():
         prepared = prepare_pn(frames["body"])
         assert boxes["body"].put(prepared)  # Largest payload fits the actual shared slot.
         assert boxes["body"].get() == prepared
-        policy.observe(frames, {}, {}, now, human=prepared)
+        hands = {side: prepare_hand(frames[side]) if frames[side].valid else None
+                 for side in ("left", "right")}
+        policy.observe(frames, {}, {}, now, human=prepared, hands=hands)
         return frames, prepared, policy.decide(now).snapshot
 
     frames, prepared, snapshot = capture(1, 10)
-    without = prepare_pn(replace(frames["body"], hands=()))
-    assert prepared.points == without.points and prepared.orientations == without.orientations
     assert len(prepared.points.names) == 21
     assert snapshot.body == config.preview.stand and not policy.enabled
-    for hand in prepared.hands:
-        wrist_index = prepared.points.names.index(hand.points.root_name)
-        np.testing.assert_allclose(hand.points.positions[0], prepared.points.positions[wrist_index])
+    for side, hand in policy.hands.items():
+        attached = attach_hand(prepared, hand)
+        wrist_index = prepared.points.names.index(hand.skeleton.root_name)
+        np.testing.assert_allclose(attached.positions[0], prepared.points.positions[wrist_index])
         # Use an independent quaternion rotation for the entire skeleton.
         from scipy.spatial.transform import Rotation
         rotation = Rotation.from_quat(np.roll(prepared.orientations[wrist_index], -1))
-        local = next(h for h in frames["body"].hands if h.side == hand.side)
-        expected = rotation.apply(local.points.positions) + prepared.points.positions[wrist_index]
-        np.testing.assert_allclose(hand.points.positions, expected, atol=1e-12)
-        shown = getattr(snapshot.preview, hand.side + "_hand")
+        expected = rotation.apply(hand.skeleton.positions) + prepared.points.positions[wrist_index]
+        np.testing.assert_allclose(attached.positions, expected, atol=1e-12)
+        shown = getattr(snapshot.preview, side + "_hand")
         np.testing.assert_allclose(shown.positions[0], snapshot.preview.human.positions[wrist_index])
     expired = policy.decide(111).snapshot
     assert expired.preview.left_hand is None and expired.preview.right_hand is not None
@@ -446,15 +442,21 @@ def test_hand_preview_attachment_freshness_recovery_and_mailbox():
     frames, prepared, recovered = capture(3, 130)
     assert frames["left"].generation != frames["body"].generation
     assert recovered.preview.left_hand is not None
-    # A newer hand generation must not revive an older bundled skeleton.
+    # A newer hand generation must not revive an older prepared skeleton.
     changed = replace(frames["left"], sequence=frames["left"].sequence + 1,
                       generation=frames["left"].generation + 1)
-    policy.observe({**frames, "left": changed}, {}, {}, 131, human=prepared)
+    policy.observe({**frames, "left": changed}, {}, {}, 131, human=prepared, hands=policy.hands)
     assert policy.decide(131).snapshot.preview.left_hand is None
+    old_hands = policy.hands
     sample["generation"] = 2
-    _, _, reconnected = capture(4, 140)
+    frames, prepared, reconnected = capture(4, 140)
     assert reconnected.preview.left_hand is not None and reconnected.preview.right_hand is not None
+    # The body may arrive first after a reconnect; do not attach a previous epoch.
+    mixed = {side: replace(old_hands[side], frame=replace(old_hands[side].frame,
+                          generation=frames[side].generation)) for side in old_hands}
+    policy.observe(frames, {}, {}, 140, human=prepared, hands=mixed)
+    assert policy.preview(140).left_hand is None and policy.preview(140).right_hand is None
     invalid = replace(frames["body"], valid=False)
-    assert invalid.hands == ()
+    assert invalid.joints is None
     policy.observe({"body": replace(invalid, sequence=100)}, {}, {}, 141, human=prepared)
     assert policy.decide(141).snapshot.preview.left_hand is None

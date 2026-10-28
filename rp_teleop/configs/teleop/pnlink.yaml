@@ -11,7 +11,7 @@ dexpilot: ../hands/pn_hand_dexpilot.yaml
 source:
   kind: pnlink
   mode: polling
-  rate_hz: 50
+  rate_hz: 100
   control_hz: 100
   buttons: {}
 
@@ -71,7 +71,7 @@ visualization:
   robot_opacity: 0.45
   comparison_spacing_m: 1.3
 
-# ROS capability is enabled; target publishing still requires --publish.
+# E gates target publishing; --publish starts with E enabled.
 ros:
   enabled: true
   rate_hz: 50
