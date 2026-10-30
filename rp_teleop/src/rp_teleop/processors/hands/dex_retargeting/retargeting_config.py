@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import yaml
 
-from .kinematics_adaptor import MimicJointKinematicAdaptor
+from .kinematics_adaptor import MimicJointKinematicAdaptor, TableJointKinematicAdaptor
 from .optimizer_utils import LPFilter
 from .robot_wrapper import RobotWrapper
 from .seq_retarget import SeqRetargeting
@@ -142,7 +142,7 @@ class RetargetingConfig:
         config = RetargetingConfig(**cfg)
         return config
 
-    def build(self) -> SeqRetargeting:
+    def build(self, hand_profile=None) -> SeqRetargeting:
         from .optimizer import (
             VectorOptimizer,
             PositionOptimizer,
@@ -153,6 +153,15 @@ class RetargetingConfig:
         robot = RobotWrapper(self.urdf_path)
 
         joint_names = self.target_joint_names if self.target_joint_names is not None else robot.dof_joint_names
+
+        if hand_profile is not None:
+            if tuple(joint_names) != hand_profile.joint_names or self.ignore_mimic_joint or not self.has_joint_limits:
+                raise ValueError("Hand profile requires its six active joints, coupling, and limits")
+            hand_profile.validate_urdf(self.urdf_path)
+            for name, (low, high) in hand_profile.joint_limits.items():
+                index = robot.get_joint_index(name)
+                robot.model.lowerPositionLimit[index] = low
+                robot.model.upperPositionLimit[index] = high
 
         if self.type == "position":
             optimizer = PositionOptimizer(
@@ -197,7 +206,9 @@ class RetargetingConfig:
         has_mimic_joints, source_names, mimic_names, multipliers, offsets = parse_mimic_joint(
             self.urdf_path
         )
-        if has_mimic_joints and not self.ignore_mimic_joint:
+        if hand_profile is not None:
+            optimizer.set_kinematic_adaptor(TableJointKinematicAdaptor(robot, joint_names, hand_profile))
+        elif has_mimic_joints and not self.ignore_mimic_joint:
             adaptor = MimicJointKinematicAdaptor(
                 robot,
                 target_joint_names=joint_names,
@@ -219,6 +230,8 @@ class RetargetingConfig:
             has_joint_limits=self.has_joint_limits,
             lp_filter=lp_filter,
         )
+        if hand_profile is not None:
+            optimizer.set_joint_limit(hand_profile.active_limits, epsilon=0.0)
         return retargeting
 
 

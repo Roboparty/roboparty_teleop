@@ -1,4 +1,5 @@
 # Same six-point convention and smoothing as nyt/hand_demo.
+hand_model_profile: rphand.yaml
 left:
   type: dexpilot
   urdf_path: ../../assets/hands/rphand/left/urdf/rphand_left.urdf
@@ -8,7 +9,6 @@ left:
   scaling_factor: 1.0
   low_pass_alpha: 0.35
   max_solve_time_s: 0.015
-  thumb_flexion_side_coupling: 0.8
   hardware:
     counts_min: [0, 0, 0, 0, 0, 0]
     counts_max: [10000, 10000, 10000, 10000, 10000, 10000]
@@ -23,7 +23,6 @@ right:
   scaling_factor: 1.0
   low_pass_alpha: 0.35
   max_solve_time_s: 0.015
-  thumb_flexion_side_coupling: 0.8
   hardware:
     counts_min: [0, 0, 0, 0, 0, 0]
     counts_max: [10000, 10000, 10000, 10000, 10000, 10000]

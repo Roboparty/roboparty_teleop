@@ -1,3 +1,4 @@
+hand_model_profile: rphand.yaml
 left:
   type: dexpilot
   urdf_path: ../../assets/hands/rphand/left/urdf/rphand_left.urdf

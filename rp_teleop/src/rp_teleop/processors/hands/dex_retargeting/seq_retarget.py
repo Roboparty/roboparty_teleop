@@ -115,6 +115,8 @@ class SeqRetargeting:
         self.accumulated_time += time.perf_counter() - tic
         self.num_retargeting += 1
         self.last_qpos = qpos
+        if self.filter is not None:
+            qpos = self.filter.next(qpos)
         robot_qpos = np.zeros(self.optimizer.robot.dof)
         robot_qpos[self.optimizer.idx_pin2fixed] = fixed_qpos
         robot_qpos[self.optimizer.idx_pin2target] = qpos
@@ -122,8 +124,6 @@ class SeqRetargeting:
         if self.optimizer.adaptor is not None:
             robot_qpos = self.optimizer.adaptor.forward_qpos(robot_qpos)
 
-        if self.filter is not None:
-            robot_qpos = self.filter.next(robot_qpos)
         return robot_qpos
 
     def set_qpos(self, robot_qpos: np.ndarray):
@@ -135,6 +135,8 @@ class SeqRetargeting:
         robot_qpos[self.optimizer.idx_pin2target] = self.last_qpos
         if fixed_qpos is not None:
             robot_qpos[self.optimizer.idx_pin2fixed] = fixed_qpos
+        if self.optimizer.adaptor is not None:
+            robot_qpos = self.optimizer.adaptor.forward_qpos(robot_qpos)
         return robot_qpos
 
     def verbose(self):

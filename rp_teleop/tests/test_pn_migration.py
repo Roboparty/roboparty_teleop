@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from rp_teleop.contracts.frames import PNFrame
 from rp_teleop.live_config import LiveConfig
@@ -94,11 +95,19 @@ def test_pn_dt_is_dispatch_interval_with_old_bounds(config, processor, monkeypat
 
 
 @pytest.mark.parametrize('side', ('left', 'right'))
-def test_native_hand_geometry_and_counts_match_hand_demo(config, side):
+def test_native_hand_geometry_and_legacy_model_counts_match_hand_demo(config, side, tmp_path):
     pytest.importorskip('pinocchio')
     pytest.importorskip('nlopt')
     from rp_teleop.processors.hands import RPHandRetargeter
-    solver = RPHandRetargeter(side, config.hand_dexpilot_config)
+    # Keep the old golden sequence as a legacy-model regression. The new profile
+    # intentionally changes FK and counts and is checked in test_hand_model.py.
+    document = yaml.safe_load(config.hand_dexpilot_config.read_text())
+    document.pop("hand_model_profile", None)
+    for values in (document["left"], document["right"]):
+        values["urdf_path"] = str((config.hand_dexpilot_config.parent / values["urdf_path"]).resolve())
+    legacy_path = tmp_path / "legacy.yaml"
+    legacy_path.write_text(yaml.safe_dump(document))
+    solver = RPHandRetargeter(side, legacy_path)
     observed = []
     for case in REFERENCE['hands'][side]:
         values, skeleton = hand_geometry(capture_joints(case['joints'], side).pose_map(), side, config.pn['hands'])

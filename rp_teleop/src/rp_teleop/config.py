@@ -51,6 +51,7 @@ class PreviewConfig:
     robot_opacity: float = 0.45
     overlay_alignment: str = "xy"
     show_human_hands: bool = True
+    hand_model_profile: Path | None = None
 
     @classmethod
     def load(cls, path: str | Path) -> "PreviewConfig":
@@ -108,4 +109,5 @@ class PreviewConfig:
             names, counts_range, presets, str(viewer.get("host", "127.0.0.1")), port, rate,
             layers.get("human", True), layers.get("scaled", False), layers.get("robot_fk", False),
             display_mode, spacing, opacity, alignment, layers.get("human_hands", True),
+            hands_path if "kinematics" in hands else None,
         )

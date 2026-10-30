@@ -105,7 +105,8 @@ def test_meshes_mapping_and_wrist_attachment():
     assert not np.allclose(before["left"], model.hand_transform("left"))
     np.testing.assert_allclose(before["right"], model.hand_transform("right"))
     expected = model.hand_limits["left"][:, 1]
-    np.testing.assert_allclose(list(model.hand_angles("left", [10000] * 6).values()), expected)
+    closed = model.hand_angles("left", [10000] * 6)
+    np.testing.assert_allclose([closed[n] for n in session.config.hand_joint_names], expected)
     with pytest.raises(ValueError):
         model.hand_angles("right", [10001] * 6)
 

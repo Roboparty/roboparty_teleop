@@ -100,3 +100,22 @@ class MimicJointKinematicAdaptor(KinematicAdaptor):
         for i, index in enumerate(self.idx_target2source):
             target_jacobian[..., index] += mimic_joint_jacobian[..., i]
         return target_jacobian
+
+
+class TableJointKinematicAdaptor(MimicJointKinematicAdaptor):
+    """Passive values and chain-rule slopes from one shared hand profile."""
+
+    def __init__(self, robot, target_joint_names, profile):
+        super().__init__(robot, target_joint_names,
+                         [c.driver for c in profile.couplings],
+                         [c.follower for c in profile.couplings],
+                         [1.0] * len(profile.couplings), [0.0] * len(profile.couplings))
+        self.curves = profile.couplings
+        self._entries = tuple(zip(self.idx_pin2source, self.idx_pin2mimic, self.curves))
+
+    def forward_qpos(self, pin_qpos: np.ndarray) -> np.ndarray:
+        # Every objective evaluation calls this before backward_jacobian.
+        # Reuse its linear chain-rule implementation with the current segment slopes.
+        for i, (source, follower, curve) in enumerate(self._entries):
+            pin_qpos[follower], self.multipliers[i] = curve.evaluate(pin_qpos[source])
+        return pin_qpos

@@ -15,3 +15,6 @@ data/pico/npz/*
 
 # Offline dataset conversion environment
 /.venv-lerobot/
+
+# Local calibration workbenches, captures, and generated experiment artifacts
+/experiments/

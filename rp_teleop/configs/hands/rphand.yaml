@@ -2,8 +2,16 @@ urdf:
   left: ../../assets/hands/rphand/left/urdf/rphand_left.urdf
   right: ../../assets/hands/rphand/right/urdf/rphand_right.urdf
 joint_names: [finger11, finger12, finger21, finger31, finger41, finger51]
-# Same nominal linear counts mapping as the frozen RPHandRetargeter.
-# This is a display model, not a calibrated hardware conversion.
+# Shared by DexPilot, command mapping, and preview.
+kinematics:
+  active_limits_degrees:
+    finger11: [0, 87.5]
+    finger12: [0, 65]
+    finger21: [0, 72]
+    finger31: [0, 72]
+    finger41: [0, 72]
+    finger51: [0, 72]
+  coupling_table: ../../assets/hands/rphand/kinematics/rphand_coupling.json
 counts_range: [0, 10000]
 presets:
   open: [0, 0, 0, 0, 0, 0]

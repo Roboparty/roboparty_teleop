@@ -239,6 +239,14 @@ class LiveConfig:
             if not isinstance(dexpilot_value, str) or not dexpilot_value.strip():
                 raise ValueError("dexpilot must be a non-empty resource path")
             dexpilot_path = _resource(path, dexpilot_value)
+        if hand_mode == "skeleton":
+            solver_document = _document(dexpilot_path)
+            profile_value = solver_document.get("hand_model_profile")
+            if profile_value is not None and (not isinstance(profile_value, str) or not profile_value.strip()):
+                raise ValueError("hand_model_profile must be a resource path")
+            solver_profile = _resource(dexpilot_path, profile_value) if profile_value is not None else None
+            if solver_profile != preview.hand_model_profile:
+                raise ValueError("DexPilot and preview must use the same hand_model_profile")
         recording_doc = doc.get("recording", {})
         if isinstance(recording_doc, str):
             recording_doc = _document(_resource(path, recording_doc))
