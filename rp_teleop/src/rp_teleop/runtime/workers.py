@@ -14,7 +14,7 @@ def body_worker(config, source, prepared_output, results, stop, status):
     try:
         from ..processors.body import create_body_processor
         processor = create_body_processor(config)
-        if config.source_kind in ("pn", "pnlink"):
+        if config.source_kind == "pnlink":
             def prepare(frame):
                 return prepare_pn(frame, config.pn.get("body", {}))
         else:

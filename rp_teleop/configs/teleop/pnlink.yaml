@@ -74,7 +74,6 @@ visualization:
 # E gates target publishing; --publish starts with E enabled.
 ros:
   enabled: true
-  rate_hz: 50
   topics:
     body: /tracking/current_reference
     left: /dexhand_left/cmd

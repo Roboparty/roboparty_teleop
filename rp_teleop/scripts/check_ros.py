@@ -35,8 +35,6 @@ def main():
     output = RosOutput(config, stop)
     try:
         output.start()
-        if not output.ready.wait(10) or output.error:
-            raise RuntimeError(f"ROS startup failed: {output.error}")
         deadline = time.monotonic()+5
         while time.monotonic() < deadline:
             now = time.monotonic_ns()

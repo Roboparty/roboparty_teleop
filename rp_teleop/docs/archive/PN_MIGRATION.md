@@ -1,5 +1,10 @@
 # PN 算法迁移与参数
 
+> 历史档案，2026-10-30 归档。下文按原记录保留，包含当时的计划、参数、测试结果与路径，
+> 不作为当前操作手册或完成承诺。现行行为见[运行手册](../OPERATIONS.md)、
+> [重定向](../RETARGETING.md)和[状态](../STATUS.md)。文中源码路径以项目根目录为基准；
+> /tmp 和外部项目路径仅用于追溯，不保证新环境可用。
+
 本次对齐两个已经调好的 demo：身体 roboparty_pnlink 的 pn_rp1_calibration.py /
 pn_rp1_retarget.py，以及 nyt/hand_demo 的 geometry.py / retarget.py。
 算法在本项目内运行，不导入旧项目。SDK 单 owner、身体/左右手独立进程和公共 A/X 策略不变。
@@ -16,10 +21,10 @@ PNRetargeter 直接创建 MuJoCo/mink 模型和任务，保留原任务顺序、
 | 参数入口 | 当前值与作用 |
 | --- | --- |
 | pn.yaml: solve_hz | 50；两次开始求解至少间隔 20 ms，等待后读取最新帧 |
-| pn.yaml: root_z_offset_m | -0.04 m；只在 IK 完成后作用于 live 候选，站姿不变 |
+| pn.yaml: root_z_offset_m | 可调高度补偿；本机 -0.02 m，旧 demo -0.04 m；只作用于 IK 后的 live 候选 |
 | PN JSON: root_position_scale | 0.78；机器人根参考 + 比例 × 人体相对标定根位移 |
 | source_calibration.position_rules | 分段目标骨长、机械关节偏置和 CAD 残差，非整体均匀缩放 |
-| torso_compensation | 补偿机器人缺少腰部 pitch，自身上限由 JSON 定义 |
+| torso_compensation | 可选腰部 pitch 补偿；当前标定 enabled=false，上限由 JSON 定义 |
 | solver.damping / task_gain | 0.01 / 0.7；单步 QP 阻尼和任务增益 |
 | solver.posture_cost / knee_posture_cost | 0.01 / 3；姿态正则与由人体几何计算的膝屈曲目标 |
 | solver.floor_enabled / floor_clearance_m | true / 0.002 m；IK 内足底碰撞胶囊的地面约束 |
@@ -31,8 +36,10 @@ dt 首次为 0.02 s，之后使用实际求解开始间隔并限制在 [0.001, 0
 每帧只执行一次约束 QP，求解后检查速度、加速度和关节限位。generation 变化、输入断流恢复
 或源时钟倒退会重置为旧版 IDLE，清除速度/接触历史；正常连续帧保留求解状态。
 
--0.04 m 是旧 bridge 的求解后补偿，必须在 IK 后、公共 XY/yaw 对齐与过渡前应用，
-显示 FK 使用补偿后的同一 qpos。它不反馈进 solver。IK 地面约束约束的是补偿前的碰撞几何，
+root_z_offset_m 是可调的求解后补偿，旧 bridge 使用 -0.04 m，本机穿戴调试使用 -0.02 m。
+它可能随动捕身高、标定和穿戴状态调整，并非已标定的身高换算公式；修改后需重启。
+补偿在 IK 后、公共 XY/yaw 对齐与过渡前应用，候选 FK 使用补偿后的同一 qpos。
+它不反馈进 solver，也不修改站姿。IK 地面约束约束的是补偿前的碰撞几何，
 所以不能据此保证补偿后 mesh 永远不穿地。穿戴后应核对最终脚底；不要再叠加 -0.1 m 人体贴地。
 
 JSON 保留旧文件内容以便追溯；其中 reference_task_tracking 属于旧扩展工具元数据，
@@ -52,7 +59,8 @@ JSON 保留旧文件内容以便追溯；其中 reference_task_tracking 属于�
 pnlink.yaml 的 pn.hands 保持旧 basis、scale=1，以及指尖长度
 [0.025, 0.022, 0.025, 0.023, 0.020] m。
 pn_hand_dexpilot.yaml 使用 scaling_factor=1、low_pass_alpha=0.35、max_solve_time_s=0.015。
-六路顺序和 0..10000 映射与旧版一致。PICO 仍使用自己的配置，alpha=0.10。
+六路顺序和 0..10000 输出契约不变；主动限位和从动联动已切换到共享查表模型，
+不再要求角度/counts 与旧线性 URDF 模型等价。PICO 仍使用自己的滤波配置，alpha=0.10。
 
 ## 回归与验收
 
@@ -63,20 +71,25 @@ tests/fixtures/pn_legacy_reference.json 保存由旧 demo 生成的输入与输�
 两个旧项目路径。它调用旧 demo 生成参考，不能用迁移后的实现覆盖基线后再宣称等价。
 
 - 身体 48 次连续输出覆盖标准姿态、平移、转身、躯干 pitch、屈膝和恢复；
-  逐帧比较 35 项 qpos（绝对误差阈值 1e-7）、目标帧和最终 FK。
-- 左右手各 120 次连续求解覆盖张手、计数、各指捏合和松开；
-  六点阈值 1e-12 m、角度阈值 2e-5 rad、counts 允许整数舍入差 1。
+  逐帧比较补偿前 35 项 qpos（绝对误差阈值 1e-7）、目标帧和按当前偏移构造的最终 FK。
+  高度补偿另用多个参数值验证只改变输出与 FK、不改变 solver 历史。
+- 手部仅用旧参考的输入与六点验证 PN 几何（阈值 1e-12 m），不再启动旧线性模型。
+  原始角度/counts 留在参考文件中供历史追溯，不作为当前模型的验收标准。
+- 当前共享模型分别用 PN/PICO 滤波配置运行左右手各 120 次连续求解，检查六路响应、
+  有限值与限位、counts/预览一致性和重置；另检查非线性雅可比与滤波后的从动关系。
 - 另检查重置、dt 边界、最新帧调度、超时及公共运行策略。
 
 ```bash
 uv sync --locked --extra pn --extra dexpilot
-uv run --locked --no-sync python -I -m pytest -q tests/test_pn_migration.py tests/test_pnlink.py
+uv run --locked --no-sync python -I -m pytest -q tests/test_pn_migration.py tests/test_pnlink.py tests/test_hand_model.py
 ```
 
 独立进程合成输入已连续运行 100 秒，三路无求解错误、双手各六路均有响应，并完成退出回收。
 没有向机器人发布，也没有执行设备标定。穿戴后仍需核对 C 标定、真实手势、脚底高度及重连恢复。
 
 ## 实时链路复测（2026-10-26）
+
+以下为当时版本的历史测试记录；当前调度以 [ARCHITECTURE.md](../ARCHITECTURE.md) 为准。
 
 本轮使用已连接但未穿戴的 PN-Link、DJ06 和真实 ROS 话题，未触发标定或机器人录制。
 PN 独立环境未安装 GMR，37 项 PN 测试通过；完整环境 142 项通过，1 项 ROS 录制测试按条件跳过。

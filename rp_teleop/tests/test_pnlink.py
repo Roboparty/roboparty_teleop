@@ -242,25 +242,25 @@ def test_calibration_unavailable_progress_does_not_drop_result(calibration_repli
 
 
 def body_world():
-    return {name: ([0.0, 0.0, 1.0 + index * 0.01], [1.0, 0.0, 0.0, 0.0])
+    return {name: dict(position=[0.0, 0.0, 1.0 + index * 0.01], wxyz=[1.0, 0.0, 0.0, 0.0], parent=None)
             for index, name in enumerate(PN_BODY_NAMES)}
 
 
 def hand_joints(side="left"):
     prefix = side.capitalize()
     root = prefix + "Hand"
-    result = {root: SimpleNamespace(parent=None, position=np.zeros(3),
+    result = {root: dict(parent=None, position=np.zeros(3),
                                     wxyz=np.array([1., 0., 0., 0.]))}
     for finger_index, finger in enumerate(("Thumb", "Index", "Middle", "Ring", "Pinky")):
         parent = root
         if finger != "Thumb":
             name = prefix + "InHand" + finger
-            result[name] = SimpleNamespace(parent=parent, position=np.array([1., finger_index, 0.]),
+            result[name] = dict(parent=parent, position=np.array([1., finger_index, 0.]),
                                            wxyz=np.array([1., 0., 0., 0.]))
             parent = name
         for number in (1, 2, 3):
             name = root + finger + str(number)
-            result[name] = SimpleNamespace(parent=parent, position=np.array([2., 0., 0.]),
+            result[name] = dict(parent=parent, position=np.array([2., 0., 0.]),
                                            wxyz=np.array([1., 0., 0., 0.]))
             parent = name
     return result
@@ -358,8 +358,8 @@ def test_hand_preview_axes_do_not_change_native_solver_points(side, native):
     joints = hand_joints(side)
     root = side.capitalize() + "Hand"
     # Root translation and rotation must cancel in the wrist-local payload.
-    joints[root].position = np.array((30., -20., 40.))
-    joints[root].wxyz = np.array((.5, .5, .5, .5))
+    joints[root]["position"] = np.array((30., -20., 40.))
+    joints[root]["wxyz"] = np.array((.5, .5, .5, .5))
     basis = np.array(((0., 0., 1.), (1., 0., 0.), (0., 1., 0.)))
     values, skeleton = hand_geometry(capture_joints(joints, side).pose_map(), side,
                                      {"native_axes": native, "basis": basis, "scale": 1.7})
@@ -384,7 +384,7 @@ def test_hand_preview_axes_do_not_change_native_solver_points(side, native):
 
 def test_hand_preview_uses_sdk_endpoint_when_present():
     joints = hand_joints()
-    joints["LeftThumbEnd"] = SimpleNamespace(parent="LeftHandThumb3", position=np.array((3., 1., 0.)),
+    joints["LeftThumbEnd"] = dict(parent="LeftHandThumb3", position=np.array((3., 1., 0.)),
                                              wxyz=np.array((1., 0., 0., 0.)))
     values, skeleton = hand_geometry(capture_joints(joints, "left").pose_map(), "left")
     tip = skeleton.positions[skeleton.names.index("LeftHandThumbTip")]
@@ -400,9 +400,9 @@ def test_hand_preview_attachment_freshness_recovery_and_mailbox():
     policy = RuntimePolicy(config.preview.stand, dict.fromkeys(("left", "right"), config.preview.hand_presets["open"]),
                            {"body": 1000, "left": 100, "right": 1000}, dict.fromkeys(CHANNELS, 0))
     body = body_world()
-    body["Hips"] = ((3., -4., 1.), (np.sqrt(.5), 0., 0., np.sqrt(.5)))
-    body["LeftHand"] = ((3., -3.5, 1.3), (.5, .5, .5, .5))
-    body["RightHand"] = ((3., -4.5, 1.3), (np.sqrt(.5), 0., np.sqrt(.5), 0.))
+    body["Hips"].update(position=(3., -4., 1.), wxyz=(np.sqrt(.5), 0., 0., np.sqrt(.5)))
+    body["LeftHand"].update(position=(3., -3.5, 1.3), wxyz=(.5, .5, .5, .5))
+    body["RightHand"].update(position=(3., -4.5, 1.3), wxyz=(np.sqrt(.5), 0., np.sqrt(.5), 0.))
     sample = {"generation": 1, "body": body,
               "hands": {side: hand_joints(side) for side in ("left", "right")}}
 

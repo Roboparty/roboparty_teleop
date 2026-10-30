@@ -148,8 +148,6 @@ class TargetCandidate:
     scaled: BodyPoints | None = None
     # Robot body positions generated from the exact qpos in ``target``.
     robot_fk: BodyPoints | None = None
-    # Aligned human positions consumed by the retargeter for body candidates.
-    human: BodyPoints | None = None
 
 
 PN_COMMANDS = frozenset(("N", "F", "C", "R"))

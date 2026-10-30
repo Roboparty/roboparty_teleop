@@ -21,7 +21,7 @@ from ..contracts.frames import (CHANNELS, PN_BODY_NAMES, PN_BODY_PARENTS,
 
 
 def capture_joints(poses, channel):
-    """Copy SDK records without doing coordinate conversion or FK."""
+    """Copy position/wxyz/parent records; units and axes come from source config."""
     if not isinstance(poses, Mapping) or not poses:
         raise ValueError(f"PN {channel} unavailable")
     required = PN_BODY_NAMES if channel == "body" else (
@@ -35,21 +35,10 @@ def capture_joints(poses, channel):
         raise ValueError(f"PN {channel} is missing joints: {sorted(missing)}")
     names, positions, rotations, parents = [], [], [], []
     for name, value in poses.items():
-        if name == "timestamp_ns":
-            continue
-        if isinstance(value, Mapping):
-            position = value.get("position", value.get("position_m", value.get("position_cm", value.get("xyz"))))
-            rotation = value.get("rotation", value.get("quaternion_wxyz", value.get("wxyz")))
-            parent = value.get("parent")
-        elif hasattr(value, "position") and hasattr(value, "wxyz"):
-            position, rotation, parent = value.position, value.wxyz, getattr(value, "parent", None)
-        else:
-            position, rotation = value
-            parent = None
         names.append(str(name))
-        positions.append(position)
-        rotations.append(rotation)
-        parents.append(parent)
+        positions.append(value["position"])
+        rotations.append(value["wxyz"])
+        parents.append(value["parent"])
     return PNJoints(tuple(names), tuple(positions), tuple(rotations), tuple(parents))
 
 
@@ -112,18 +101,17 @@ class PNAdapter:
         if external_generation is not None:
             external_generation = int(external_generation)
         generation_changed = self._sync_external_generation(external_generation)
-        source_ns = int(snapshot.get("timestamp_ns", snapshot.get("source_timestamp_ns", 0)) or 0)
+        source_ns = int(snapshot.get("timestamp_ns", 0))
         # Dispatch the body before even copying either hand's records.
         for channel in CHANNELS:
             if channel == "body":
-                raw = snapshot.get("body", snapshot.get("poses"))
+                raw = snapshot.get("body")
             else:
                 hands = snapshot.get("hands", {})
                 raw = hands.get(channel) if isinstance(hands, Mapping) else None
             try:
                 joints = capture_joints(raw, channel)
-                stamp = int(raw.get("timestamp_ns", source_ns) or source_ns)
-                self._emit(channel, joints, stamp, now_ns,
+                self._emit(channel, joints, source_ns, now_ns,
                            generation_changed=generation_changed)
             except (ValueError, TypeError, KeyError) as exc:
                 self._emit(channel, None, source_ns, now_ns, False, str(exc),
@@ -339,7 +327,7 @@ class PNLinkProvider:
                 position = joint.get_default_local_position()
             if name in result:
                 raise ValueError(f"duplicate PN joint {name}")
-            result[name] = {"parent": parents[name], "position_cm": list(position),
+            result[name] = {"parent": parents[name], "position": list(position),
                             "wxyz": list(joint.get_local_rotation())}
         return result
 
@@ -409,30 +397,25 @@ def _provider(config):
         return JsonlProvider(provider["path"])
     if kind == "sdk":
         return PNLinkProvider({**options, **provider})
-    if kind == "factory":
-        module_name, attribute = str(provider["factory"]).split(":", 1)
-        return getattr(importlib.import_module(module_name), attribute)(options)
     raise ValueError(f"unsupported PN provider kind: {kind}")
 
 
-def source_worker(config, inputs, events, stop, status, commands=None):
+def source_worker(config, inputs, events, stop, status, commands):
     provider = None
     try:
         provider = _provider(config)
         adapter = PNAdapter(inputs)
         status.put(("ready", "PN-Link source owner ready"))
-        command_queue = commands
         period_ns = round(1e9 / config.source_hz)
         deadline_ns = time.monotonic_ns()
         while not stop.is_set():
-            if command_queue is not None:
-                for _ in range(16):
-                    try:
-                        command = command_queue.get_nowait()
-                    except queue.Empty:
-                        break
-                    if hasattr(provider, "command") and provider.command(command):
-                        adapter.invalidate_all(f"PN command {command} started; waiting for new generation")
+            for _ in range(16):
+                try:
+                    command = commands.get_nowait()
+                except queue.Empty:
+                    break
+                if provider.command(command):
+                    adapter.invalidate_all(f"PN command {command} started; waiting for new generation")
             snapshot = provider.poll()
             if snapshot is not None:
                 adapter.handle(snapshot)

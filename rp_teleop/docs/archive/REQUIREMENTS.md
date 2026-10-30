@@ -1,5 +1,10 @@
 # 全身遥操重构需求
 
+> 历史档案，2026-10-30 归档。下文按原记录保留，包含当时的计划、参数、测试结果与路径，
+> 不作为当前操作手册或完成承诺。现行行为见[运行手册](../OPERATIONS.md)、
+> [重定向](../RETARGETING.md)和[状态](../STATUS.md)。文中源码路径以项目根目录为基准；
+> /tmp 和外部项目路径仅用于追溯，不保证新环境可用。
+
 状态：本次重构范围说明。
 
 本次工作新建独立的 `rp_teleop` 项目，开发期间放在旧 `roboparty_teleop` 仓库的
@@ -61,14 +66,13 @@ PN 局部手部骨骼                -> FK/指尖提取 -> DexPilot -> counts
   求解器核心和统一的六路输出契约。
 - PICO 适配器负责 26 点 PoseArray、坐标系和四元数转换；PN 适配器负责局部骨骼 FK、
   单位转换和腕部/指尖提取。两者不能直接交换原始输入格式。
-- `HandCommandSelector` 负责在 controller 与 skeleton 目标之间切换和过渡，不让输入
-  适配器互相知道，也不让 controller 输入进入 DexPilot。
+- controller / skeleton 在启动时选择；公共 `TargetSelector` 处理跟随、保持和复原过渡，
+  controller 输入不进入 DexPilot。
 
-建议以旧项目 `dexhand/dex_retargeting` 为求解器版本参考，在新项目中通过明确依赖或
-带来源与许可证的 vendored 依赖接入唯一 DexPilot 核心，不运行时导入旧项目目录。保留 `hand_demo` 的
- 纯 Python FK、PN 局部骨骼适配和左右手 worker 设计。两边 URDF、坐标基、滤波和 counts
- 反向配置需要用固定手势做离线对照，确认后再收敛为一个 rphand 模型配置；不能因为都叫
-  DexPilot 就直接认为输出数值已经等价。
+项目内保留带来源与许可证的唯一 DexPilot 核心，不运行时导入旧项目目录。
+PN 局部骨骼 FK 和左右手 worker 保持独立；PN/PICO skeleton 与预览已共用
+`rphand.yaml` 的主动限位和非线性从动关系。六路 counts 固定正向，不保留旧模型
+回退或反向配置；PN 与 PICO 的滤波系数仍分别配置。
 
 ## 四、控制流
 
@@ -144,7 +148,7 @@ PICO 手柄只作为控制输入时，接收其按键/摇杆/扳机消息并映�
 
 这里的“当前位置/朝向”来自最后选定的软件目标，不是机器人实测反馈；软件连续过渡
 不能代替真机闭环状态确认。仅关闭 E 时最终预览仍跟随，之后打开 E 也不负责从真机
-实际姿态重新规划运动。具体实现、配置与限制见 [架构说明](ARCHITECTURE.md)。
+实际姿态重新规划运动。具体实现、配置与限制见 [架构说明](../ARCHITECTURE.md)。
 
 ## 六、RP1 录制
 

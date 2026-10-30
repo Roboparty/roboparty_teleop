@@ -43,7 +43,6 @@ visualization:
   comparison_spacing_m: 1.3
 ros:
   enabled: true
-  rate_hz: 50
   topics:
     body: /tracking/current_reference
     left: /dexhand_left/cmd

@@ -9,7 +9,7 @@ from ..contracts.targets import BodyPoints, BodyTarget
 
 
 def create_body_processor(config):
-    if config.source_kind in ("pn", "pnlink"):
+    if config.source_kind == "pnlink":
         from .pn_body import PNBodyProcessor
         return PNBodyProcessor(config.body, config.preview.stand.joint_names,
                                timeout_ns=config.timeout_ns["body"])
@@ -54,4 +54,4 @@ class BodyOutput:
         scaled_points = BodyPoints(tuple(scaled), tuple(tuple(pose[0]) for pose in scaled.values()))
         robot_fk = BodyPoints(self.body_names, tuple(tuple(point) for point in self.data.xpos[1:]))
         return TargetCandidate(prepared.frame, time.monotonic_ns(), target,
-                               scaled=scaled_points, robot_fk=robot_fk, human=prepared.points)
+                               scaled=scaled_points, robot_fk=robot_fk)

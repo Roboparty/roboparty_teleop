@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import multiprocessing as mp
+import queue
 import sys
 import threading
 import time
@@ -61,7 +62,7 @@ def test_spawn_worker_prepares_and_solves_without_runtime_ticks():
         assert result is not None
         assert result.frame.sequence > 1
         assert runtime.prepared["body"].get().frame.sequence >= result.frame.sequence
-        assert runtime.output.get() is None  # No policy tick or publication permission.
+        assert runtime.policy.sequence == 0
     finally:
         runtime.close()
 
@@ -167,7 +168,7 @@ def test_pn_acquisition_period_includes_work_and_skips_overruns(monkeypatch, wor
 
     monkeypatch.setattr(pnlink, "time", SimpleNamespace(monotonic_ns=lambda: now[0]))
     monkeypatch.setattr(pnlink, "_provider", lambda _: SimpleNamespace(poll=poll, close=lambda: closed.append(True)))
-    pnlink.source_worker(settings(), {}, None, Stop(), SimpleNamespace(put=lambda _: None))
+    pnlink.source_worker(settings(), {}, None, Stop(), SimpleNamespace(put=lambda _: None), queue.Queue())
     assert starts == expected_ms
     assert closed == [True]
 
@@ -326,13 +327,13 @@ def test_same_cycle_permissions_expiry_and_recovery(monkeypatch, ros_transport):
 def test_revocation_or_expiry_during_serialization_prevents_send(monkeypatch, ros_transport, reason):
     runtime = prepared_runtime(monkeypatch)
     original = ros2.body_values
+    started = ros_transport.clock[0]
     def convert(target):
         if reason == "stop":
             runtime.request_stop()
         else:
-            decision = runtime.output.get()
-            expiry = decision.lease_ns if reason == "lease" else decision.deadlines_ns[0]
-            ros_transport.clock[0] = expiry
+            duration = runtime.config.lease_ns if reason == "lease" else runtime.config.timeout_ns["body"]
+            ros_transport.clock[0] = started + duration
         return original(target)
     monkeypatch.setattr(ros2, "body_values", convert)
     try:
@@ -352,7 +353,6 @@ def test_publish_failure_surfaces_and_cleanup_is_idempotent(monkeypatch, ros_tra
     try:
         with pytest.raises(RuntimeError, match="DDS failure"):
             runtime.tick()
-        assert runtime.ros.error is not None
         assert not ros_transport.messages
     finally:
         runtime.close()
@@ -381,18 +381,18 @@ def test_ros_startup_failure_releases_partial_context(monkeypatch, ros_transport
     with pytest.raises(RuntimeError, match="node startup failure"):
         output.start()
     output.close()
-    assert not output.ready.is_set()
+    assert output.closed
     assert ros_transport.destroyed == ["context"]
 
 
-def test_live_config_rejects_two_different_publication_clocks(monkeypatch):
+def test_live_config_rejects_removed_publication_clock(monkeypatch):
     from rp_teleop import live_config
     original = live_config._document
     def document(path):
         doc = original(path)
         if doc.get("mode") == "live":
-            doc = {**doc, "runtime": {**doc["runtime"], "tick_hz": 100}}
+            doc = {**doc, "ros": {**doc["ros"], "rate_hz": 50}}
         return doc
     monkeypatch.setattr(live_config, "_document", document)
-    with pytest.raises(ValueError, match="share one clock"):
+    with pytest.raises(ValueError, match="runtime.tick_hz"):
         LiveConfig.load("configs/teleop/pnlink.yaml")

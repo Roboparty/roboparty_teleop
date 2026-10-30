@@ -33,4 +33,4 @@ The loader converts degrees to radians and precomputes segment slopes once at
 startup. FK uses table values; analytic Jacobians use the same segment slopes.
 No source workbook, absolute workstation path, or experiment module is needed at
 runtime. Validation results and limitations are recorded in
-[`docs/RPHAND_VALIDATION.md`](../../../../docs/RPHAND_VALIDATION.md).
+[`docs/archive/RPHAND_VALIDATION.md`](../../../../docs/archive/RPHAND_VALIDATION.md).

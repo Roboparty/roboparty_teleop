@@ -15,7 +15,7 @@ from ..outputs.ros2 import RosOutput
 from ..processors.controller import controller_target
 from ..sources.pico import source_worker
 from ..sources.pnlink import source_worker as pn_source_worker
-from .buffers import Latest, SharedLatest, StopSignal
+from .buffers import SharedLatest, StopSignal
 from .policy import RuntimePolicy
 from .workers import body_worker, hand_worker
 from .performance import PerformanceLog
@@ -25,7 +25,7 @@ from .link_metrics import LinkMonitor
 class LiveRuntime:
     def __init__(self, config, *, source_entry=source_worker, body_entry=body_worker, keyboard=True):
         self.config = config
-        if source_entry is source_worker and config.source_kind in ("pn", "pnlink"):
+        if source_entry is source_worker and config.source_kind == "pnlink":
             source_entry = pn_source_worker
         self.performance = PerformanceLog.from_config("runtime", config)
         self.link_monitor = LinkMonitor()
@@ -58,7 +58,6 @@ class LiveRuntime:
         if config.dj06["enabled"]:
             self.threads.append(threading.Thread(target=dj06_worker, name="rp-dj06", daemon=True,
                                                  args=(config.dj06, self.keys, self.stop)))
-        self.output = Latest()
         self.ros = RosOutput(config, self.stop) if config.ros_enabled else None
         self.recording = RecordingClient(config.recording) if config.ros_enabled and config.recording["enabled"] else None
         self.policy = RuntimePolicy(config.preview.stand,
@@ -112,18 +111,12 @@ class LiveRuntime:
                     raise RuntimeError(f"{name} startup failed: {self.errors[name]}")
                 if now-self.started_ns > self.config.startup_timeout_s * 1e9:
                     raise TimeoutError(f"{name} startup timed out")
-        if self.ros:
-            if self.ros.error:
-                raise RuntimeError("ROS output failed") from self.ros.error
-            if not self.ros.ready.is_set() and now-self.started_ns > self.config.startup_timeout_s * 1e9:
-                raise TimeoutError("ROS output startup timed out")
 
     def tick(self):
         self.performance.sample("tick")
         now = time.monotonic_ns()
         if self.stop.is_set():
             self.policy.stopping, self.policy.enabled = True, False
-            self.output.put(None)
             return self.policy.decide(now).snapshot
         self._health(now)
         failures = {}
@@ -168,7 +161,7 @@ class LiveRuntime:
                     if state["error"]:
                         result += f"; {state['error']}"
             if result == "source-command":
-                if self.config.source_kind not in ("pn", "pnlink"):
+                if self.config.source_kind != "pnlink":
                     result = "ignored: PN command requires a PN source"
                 else:
                     try:
@@ -190,8 +183,7 @@ class LiveRuntime:
             self.policy.stopping, self.policy.enabled = True, False
             self.stop.set()
         decision = self.policy.decide(now, include_preview=False)
-        self.output.put(decision)
-        if self.ros and self.ros.ready.is_set():
+        if self.ros:
             started = time.monotonic_ns()
             self.ros.publish_once(decision)
             self.performance.sample("publish", duration_ns=time.monotonic_ns()-started)
@@ -215,8 +207,6 @@ class LiveRuntime:
         snapshot = replace(decision.snapshot, preview=self.policy.preview(now),
                            status=(*decision.snapshot.status, *dict.fromkeys(diagnostics)),
                            links=self.link_monitor.snapshot(self.policy, decision, self.ros, time.monotonic_ns()))
-        if self.stop.is_set():
-            self.output.put(None)
         self.performance.report()
         return snapshot
 
@@ -224,7 +214,6 @@ class LiveRuntime:
         if not self._stop_reported:
             print("[control] action=STOP result=publication-revoked; shutting down", flush=True)
             self._stop_reported = True
-        self.output.put(None)
         self.stop.set()
 
     def close(self):

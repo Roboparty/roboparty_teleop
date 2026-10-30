@@ -180,3 +180,30 @@ def test_pn_pico_and_preview_share_profile_and_reject_mismatch(monkeypatch):
     monkeypatch.setattr(PreviewConfig, "load", lambda path: replace(original(path), hand_model_profile=None))
     with pytest.raises(ValueError, match="same hand_model_profile"):
         LiveConfig.load(ROOT / "configs/teleop/pnlink.yaml")
+
+
+@pytest.mark.parametrize("config_name", ("pn_hand_dexpilot", "rp_hand_dexpilot"))
+@pytest.mark.parametrize("side", ("left", "right"))
+def test_current_profile_continuous_gestures_and_reset(config_name, side):
+    pytest.importorskip("pinocchio")
+    pytest.importorskip("nlopt")
+    from rp_teleop.processors.hands import RPHandRetargeter
+    solver = RPHandRetargeter(side, ROOT / f"configs/hands/{config_name}.yaml")
+    cases = json.loads((ROOT / "tests/fixtures/pn_legacy_reference.json").read_text())["hands"][side]
+    preview = RobotModel(PreviewConfig.load(ROOT / "configs/teleop/preview.yaml"), load_meshes=False)
+    observed, first = [], None
+    for case in cases:
+        for _ in range(12):
+            angles = solver.solve(case["points"])
+            counts = solver.mapping.to_counts(angles)
+            if first is None:
+                first = angles.copy()
+            assert np.isfinite(angles).all()
+            assert np.all(angles >= solver.joint_limits[:, 0])
+            assert np.all(angles <= solver.joint_limits[:, 1])
+            shown = preview.hand_angles(side, counts)
+            np.testing.assert_allclose([shown[n] for n in solver.hand_profile.joint_names], angles, atol=1e-4)
+        observed.append(counts)
+    assert np.all(np.ptp(observed, axis=0) > 1000)
+    solver.reset()
+    np.testing.assert_allclose(solver.solve(cases[0]["points"]), first, atol=2e-5, rtol=0)

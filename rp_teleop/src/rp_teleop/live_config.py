@@ -59,11 +59,10 @@ class LiveConfig:
     body: dict
     controller: dict
     hand_mode: str
-    hand_dexpilot_config: Path
+    hand_dexpilot_config: Path | None
     buttons: dict[str, str]
     ros_enabled: bool
     ros_topics: dict[str, str]
-    output_hz: float
     control_hz: float
     tick_hz: float
     lease_ns: int
@@ -96,12 +95,12 @@ class LiveConfig:
             raise ValueError("Live sources require the RP1 28-DoF robot configuration")
         source = doc.get("source", {})
         source_kind = str(source.get("kind", "pico")).strip().lower()
-        if source_kind not in ("pico", "pn", "pnlink"):
-            raise ValueError("source.kind must be pico, pn or pnlink")
+        if source_kind not in ("pico", "pnlink"):
+            raise ValueError("source.kind must be pico or pnlink")
         mode = source.get("mode", "callback")
         if mode not in ("polling", "callback"):
             raise ValueError("source.mode must be polling or callback")
-        if source_kind in ("pn", "pnlink") and mode != "polling":
+        if source_kind == "pnlink" and mode != "polling":
             raise ValueError("PN-Link source requires source.mode: polling")
         runtime = doc.get("runtime", {})
         timeouts = {c: int(positive(runtime.get("timeout_ms", {}).get(c, 200 if c == "body" else 250),
@@ -115,11 +114,11 @@ class LiveConfig:
         body_path = _resource(path, doc["body"])
         body = _document(body_path)
         body["robot_xml"] = _resource(body_path, body["robot_xml"])
-        if source_kind in ("pn", "pnlink"):
+        if source_kind == "pnlink":
             body["solve_hz"] = positive(body.get("solve_hz", 50), "PN solve_hz", 50)
             if body["solve_hz"] < 10:
                 raise ValueError("PN solve_hz must be between 10 and 50")
-            body["root_z_offset_m"] = float(body.get("root_z_offset_m", -0.04))
+            body["root_z_offset_m"] = float(body["root_z_offset_m"])
             if not math.isfinite(body["root_z_offset_m"]):
                 raise ValueError("PN root_z_offset_m must be finite")
             body["calibration"] = _resource(body_path, body["calibration"])
@@ -134,7 +133,7 @@ class LiveConfig:
             if not isinstance(body.get("align_pelvis_xy_yaw", True), bool):
                 raise ValueError("align_pelvis_xy_yaw must be boolean")
         pn = doc.get("pn", {})
-        if source_kind in ("pn", "pnlink"):
+        if source_kind == "pnlink":
             if not isinstance(pn, dict):
                 raise ValueError("pn must be a mapping")
             auto_start_capture = pn.get("auto_start_capture", True)
@@ -144,24 +143,29 @@ class LiveConfig:
             if not math.isfinite(calibration_delay_s) or not 0 <= calibration_delay_s <= 120:
                 raise ValueError("pn.calibration_delay_s must be between 0 and 120")
             provider = pn.get("provider", {})
-            if not isinstance(provider, dict) or provider.get("kind", "sdk") not in ("sdk", "jsonl", "factory"):
-                raise ValueError("pn.provider.kind must be sdk, jsonl or factory")
+            if not isinstance(provider, dict) or provider.get("kind", "sdk") not in ("sdk", "jsonl"):
+                raise ValueError("pn.provider.kind must be sdk or jsonl")
             if provider.get("kind") == "jsonl":
                 if not provider.get("path"):
                     raise ValueError("pn.provider.path is required for jsonl")
                 provider = {**provider, "path": str(_resource(path, provider["path"]))}
-            if provider.get("kind") == "factory" and ":" not in str(provider.get("factory", "")):
-                raise ValueError("pn.provider.factory must be module:callable")
             pn = {**pn, "provider": provider,
                   "calibration_delay_s": calibration_delay_s, "auto_start_capture": auto_start_capture}
         controller = controller_settings(_document(_resource(path, doc["controller"])))
         hand_mode = str(doc.get("hand_mode", "controller")).strip().lower()
         if hand_mode not in ("controller", "skeleton"):
             raise ValueError("hand_mode must be controller or skeleton")
-        # Resolve this optional resource after scalar validation below. This
-        # keeps malformed runtime settings useful when a config is copied to a
-        # temporary directory without its adjacent solver resource.
-        dexpilot_value = doc.get("dexpilot")
+        if source_kind == "pnlink" and hand_mode != "skeleton":
+            raise ValueError("PN-Link requires hand_mode: skeleton")
+        dexpilot_path = None
+        if hand_mode == "skeleton":
+            dexpilot_path = _resource(path, doc["dexpilot"])
+            solver_document = _document(dexpilot_path)
+            profile_value = solver_document.get("hand_model_profile")
+            if not isinstance(profile_value, str) or not profile_value.strip():
+                raise ValueError("hand_model_profile must be a resource path")
+            if _resource(dexpilot_path, profile_value) != preview.hand_model_profile:
+                raise ValueError("DexPilot and preview must use the same hand_model_profile")
         buttons = dict(source.get("buttons", {"right_primary": "A", "left_primary": "X"}))
         if any(k not in ("left_primary", "right_primary", "left_secondary", "right_secondary", "left_axis_click", "right_axis_click")
                or v not in ("A", "X", "E", "STOP", "RECORD_START", "RECORD_STOP") for k, v in buttons.items()):
@@ -183,7 +187,7 @@ class LiveConfig:
             raise ValueError("dj06.enabled and dj06.address are invalid")
         allowed_directions = {"UP", "DOWN", "LEFT", "RIGHT"}
         allowed_actions = {"A", "X", "E", "STOP", "C", "RECORD_START", "RECORD_STOP"}
-        if source_kind in ("pn", "pnlink"):
+        if source_kind == "pnlink":
             allowed_actions |= PN_COMMANDS
         if (not isinstance(dj06["mapping"], dict)
                 or set(dj06["mapping"]) - allowed_directions
@@ -196,6 +200,8 @@ class LiveConfig:
         if any(not isinstance(dj06[key], bool) for key in ("swipe_invert_x", "swipe_invert_y")):
             raise ValueError("dj06 swipe inversion settings must be boolean")
         ros = doc.get("ros", {})
+        if "rate_hz" in ros:
+            raise ValueError("Use runtime.tick_hz for both control and ROS publication")
         if not isinstance(ros.get("enabled", True), bool):
             raise ValueError("ros.enabled must be boolean")
         topics = {"body": "/tracking/current_reference", "left": "/dexhand_left/cmd", "right": "/dexhand_right/cmd"}
@@ -217,36 +223,13 @@ class LiveConfig:
         spatial = {key: runtime.get(key, True) for key in ("stand_preserve_xy_yaw", "follow_align_xy_yaw")}
         if any(not isinstance(value, bool) for value in spatial.values()):
             raise ValueError("XY/yaw policy settings must be boolean")
-        # Evaluate every scalar setting before resolving the optional solver
-        # file so callers see the actual malformed setting first.
         source_hz = positive(source.get("rate_hz", 50), "source rate", 500)
         startup_timeout = positive(runtime.get("startup_timeout_s", 60), "startup timeout")
-        output_hz = positive(ros.get("rate_hz", 50), "output rate", 200)
-        if ros.get("enabled", True) and tick_hz != output_hz:
-            raise ValueError("runtime.tick_hz must equal ros.rate_hz: control and publication share one clock")
         control_hz = positive(source.get("control_hz", 100), "control_hz", 1000)
         event_capacity = integer(runtime.get("event_queue_capacity", 256), "event_queue_capacity")
         worker_poll_s = positive(runtime.get("worker_poll_ms", 2), "worker_poll_ms", 1000) / 1000
         shutdown_timeout = positive(runtime.get("shutdown_timeout_s", 2), "shutdown_timeout_s", 60)
         terminate_timeout = positive(runtime.get("terminate_timeout_s", 1), "terminate_timeout_s", 60)
-        default_dexpilot_path = Path(__file__).resolve().parents[2] / "configs/hands/rp_hand_dexpilot.yaml"
-        if hand_mode != "skeleton":
-            # Controller mode never imports or validates the solver resource.
-            dexpilot_path = default_dexpilot_path
-        elif dexpilot_value is None:
-            dexpilot_path = default_dexpilot_path
-        else:
-            if not isinstance(dexpilot_value, str) or not dexpilot_value.strip():
-                raise ValueError("dexpilot must be a non-empty resource path")
-            dexpilot_path = _resource(path, dexpilot_value)
-        if hand_mode == "skeleton":
-            solver_document = _document(dexpilot_path)
-            profile_value = solver_document.get("hand_model_profile")
-            if profile_value is not None and (not isinstance(profile_value, str) or not profile_value.strip()):
-                raise ValueError("hand_model_profile must be a resource path")
-            solver_profile = _resource(dexpilot_path, profile_value) if profile_value is not None else None
-            if solver_profile != preview.hand_model_profile:
-                raise ValueError("DexPilot and preview must use the same hand_model_profile")
         recording_doc = doc.get("recording", {})
         if isinstance(recording_doc, str):
             recording_doc = _document(_resource(path, recording_doc))
@@ -254,7 +237,7 @@ class LiveConfig:
         return cls(preview, source_kind, mode, source_hz,
                    timeouts, transitions, startup_timeout,
                    body, controller, hand_mode, dexpilot_path, buttons, ros.get("enabled", True), topics,
-                   output_hz, control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
+                   control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
                    shutdown_timeout, terminate_timeout, debug,
                    spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], performance_log, performance_dir,
                    False, pn, dj06, recording=recording)

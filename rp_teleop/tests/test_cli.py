@@ -60,7 +60,10 @@ def test_recording_requires_explicit_option_even_when_yaml_enables_it(monkeypatc
     session = TeleopSession.from_config("configs/teleop/pnlink.yaml")
     runtime = session.live
     monkeypatch.setattr(runtime, "_health", lambda _: None)
+    monkeypatch.setattr(runtime.ros, "publish_once", lambda _: None)
     try:
+        assert runtime.config.ros_enabled
+        assert not runtime.config.recording["enabled"]
         assert runtime.recording is None
         for source in ("keyboard", "pico", "dj06"):
             for sequence, action in enumerate(("RECORD_START", "RECORD_STOP"), 1):

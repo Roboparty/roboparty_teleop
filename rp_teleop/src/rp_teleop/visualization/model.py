@@ -52,9 +52,8 @@ def load_urdf(path: Path, *, load_meshes: bool = True, hand_profile: HandModelPr
 class RobotModel:
     def __init__(self, config: PreviewConfig, *, load_meshes: bool = True):
         self.config = config
-        self.hand_profile = (HandModelProfile.load(config.hand_model_profile)
-                             if config.hand_model_profile is not None else None)
-        if self.hand_profile is not None and self.hand_profile.joint_names != config.hand_joint_names:
+        self.hand_profile = HandModelProfile.load(config.hand_model_profile)
+        if self.hand_profile.joint_names != config.hand_joint_names:
             raise ValueError("Preview and hand profile must use the same six active joints")
         self.body = load_urdf(config.body_urdf, load_meshes=load_meshes)
         self.hands = {side: load_urdf(path, load_meshes=load_meshes, hand_profile=self.hand_profile)
@@ -68,8 +67,7 @@ class RobotModel:
         self.mount_transforms = {}
         for side, hand in self.hands.items():
             expected = set(config.hand_joint_names)
-            if self.hand_profile is not None:
-                expected.update(c.follower for c in self.hand_profile.couplings)
+            expected.update(c.follower for c in self.hand_profile.couplings)
             if set(hand.actuated_joint_names) != expected:
                 raise ValueError(f"{side} hand joint layout does not match configuration")
             self.hand_limits[side] = np.array([
@@ -91,7 +89,7 @@ class RobotModel:
         limits = self.hand_limits[side]
         angles = limits[:, 0] + (values - low) / (high - low) * (limits[:, 1] - limits[:, 0])
         active = dict(zip(self.config.hand_joint_names, angles))
-        return self.hand_profile.configuration(active) if self.hand_profile is not None else active
+        return self.hand_profile.configuration(active)
 
     def configurations(self, snapshot: TargetSnapshot) -> tuple[dict, dict]:
         body = dict(zip(snapshot.body.joint_names, snapshot.body.positions))

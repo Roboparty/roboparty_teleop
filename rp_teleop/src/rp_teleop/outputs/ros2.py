@@ -1,6 +1,5 @@
 """ROS conversion and leased publication on the runtime's control thread."""
 
-import threading
 import time
 
 from ..contracts.frames import CHANNELS
@@ -38,8 +37,6 @@ def eligible(decision, index, now_ns):
 class RosOutput:
     def __init__(self, config, stop):
         self.config, self.stop = config, stop
-        self.ready = threading.Event()
-        self.error = None
         self.sent = dict.fromkeys(CHANNELS, 0)
         self.measurements = dict.fromkeys(CHANNELS, (0, 0, None))
         self.node = self.context = None
@@ -50,7 +47,7 @@ class RosOutput:
     def start(self):
         if self.closed:
             raise RuntimeError("A closed ROS output cannot restart")
-        if self.ready.is_set():
+        if self.node is not None:
             return
         try:
             import rclpy
@@ -66,33 +63,27 @@ class RosOutput:
             self.types = (Float32MultiArray, Int32MultiArray, Int32MultiArray)
             self.publishers = [self.node.create_publisher(t, self.config.ros_topics[c], qos(21 if c == "body" else 1))
                                for c, t in zip(CHANNELS, self.types)]
-            self.ready.set()
-        except BaseException as exc:
-            self.error = exc
+        except BaseException:
             self.close()
             raise
 
     def publish_once(self, decision):
-        if self.closed or not self.ready.is_set():
+        if self.closed or self.node is None:
             raise RuntimeError("ROS output is not running")
-        try:
-            for index, channel in enumerate(CHANNELS):
-                if self.stop.is_set() or not eligible(decision, index, time.monotonic_ns()):
-                    continue
-                snapshot = decision.snapshot
-                target = (snapshot.body, snapshot.left_hand, snapshot.right_hand)[index]
-                message = self.types[index]()
-                message.data = body_values(target) if index == 0 else hand_values(target)
-                # Policy changes share this thread; STOP may arrive independently.
-                if self.stop.is_set() or not eligible(decision, index, time.monotonic_ns()):
-                    continue
-                published_ns = time.monotonic_ns()
-                self.publishers[index].publish(message)
-                self.sent[channel] += 1
-                self.measurements[channel] = (self.sent[channel], published_ns, decision.input_stamps[index])
-        except BaseException as exc:
-            self.error = exc
-            raise
+        for index, channel in enumerate(CHANNELS):
+            if self.stop.is_set() or not eligible(decision, index, time.monotonic_ns()):
+                continue
+            snapshot = decision.snapshot
+            target = (snapshot.body, snapshot.left_hand, snapshot.right_hand)[index]
+            message = self.types[index]()
+            message.data = body_values(target) if index == 0 else hand_values(target)
+            # Policy changes share this thread; STOP may arrive independently.
+            if self.stop.is_set() or not eligible(decision, index, time.monotonic_ns()):
+                continue
+            published_ns = time.monotonic_ns()
+            self.publishers[index].publish(message)
+            self.sent[channel] += 1
+            self.measurements[channel] = (self.sent[channel], published_ns, decision.input_stamps[index])
 
     def close(self):
         if self.closed:

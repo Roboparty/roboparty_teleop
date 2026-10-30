@@ -37,7 +37,7 @@ class PNBodyProcessor:
         self._last_dispatch_ns = now_ns
         self._last_received_ns, self._last_source_ns = frame.received_ns, frame.source_ns
         qpos = self.solver.retarget(body_poses(prepared), dt=dt, source_time_s=frame.source_ns/1e9).copy()
-        # Preserve the old bridge's output-only correction, outside solver history.
+        # Operator-tuned height correction stays outside solver history.
         qpos[2] += self.root_z_offset_m
         return self.output.candidate(prepared, qpos, self.solver.last_targets)
 
@@ -87,8 +87,6 @@ class PNBodyAdapter:
         self.root_scale = float(self.calibration["root_position_scale"])
         self.source_root_ref = np.array(self.calibration["source_root_reference_position_m"])
         self.robot_root_ref = np.array(self.calibration["root_reference_position_m"])
-        self.source_tpose = {name: [np.array(pose[0]), np.array(pose[1])]
-                             for name, pose in self.calibration["source_tpose_world"].items()}
         self.torso_compensation = {
             **DEFAULT_TORSO_COMPENSATION, **config.get("torso_compensation", {})
         }

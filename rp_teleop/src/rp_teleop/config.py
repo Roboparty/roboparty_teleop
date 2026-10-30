@@ -43,6 +43,7 @@ class PreviewConfig:
     host: str
     port: int
     render_hz: float
+    hand_model_profile: Path
     show_human: bool = True
     show_scaled: bool = False
     show_robot_fk: bool = False
@@ -51,7 +52,6 @@ class PreviewConfig:
     robot_opacity: float = 0.45
     overlay_alignment: str = "xy"
     show_human_hands: bool = True
-    hand_model_profile: Path | None = None
 
     @classmethod
     def load(cls, path: str | Path) -> "PreviewConfig":
@@ -106,8 +106,7 @@ class PreviewConfig:
             mounts,
             BodyTarget(tuple(robot["stand"]), tuple(robot["stand"].values()),
                        robot["root_position"], robot["root_wxyz"]),
-            names, counts_range, presets, str(viewer.get("host", "127.0.0.1")), port, rate,
+            names, counts_range, presets, str(viewer.get("host", "127.0.0.1")), port, rate, hands_path,
             layers.get("human", True), layers.get("scaled", False), layers.get("robot_fk", False),
             display_mode, spacing, opacity, alignment, layers.get("human_hands", True),
-            hands_path if "kinematics" in hands else None,
         )

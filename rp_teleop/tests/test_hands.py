@@ -123,15 +123,12 @@ def test_pico_points_order_axes_and_world_pose_invariance(side, signs):
         canonical_hand_to_points(state, side)
 
 
-def test_motor_mapping_reverse_clamp_and_validation():
+def test_motor_mapping_clamp_and_validation():
     limits = np.tile([-1.0, 1.0], (6, 1))
-    mapping = HandCountMapping(limits, counts_min=[100] * 6, counts_max=[9000] * 6,
-                               reverse=[False, True, False, True, False, False])
-    assert mapping.to_counts([-2, -1, 0, 0, 1, 2]) == (100, 9000, 5000, 5000, 9000, 9000)
+    mapping = HandCountMapping(limits, counts_min=[100] * 6, counts_max=[9000] * 6)
+    assert mapping.to_counts([-2, -1, 0, 0, 1, 2]) == (100, 100, 5000, 5000, 9000, 9000)
     with pytest.raises(ValueError):
         mapping.to_counts([float("nan")] * 6)
-    with pytest.raises(ValueError):
-        HandCountMapping(limits, reverse=[0] * 6)
     with pytest.raises(ValueError):
         HandCountMapping(limits, counts_max=[10001] * 6)
 
@@ -149,7 +146,6 @@ def test_solver_reset_clears_filter_and_projection_and_rejects_failed_solution(m
     solver.reset()
     assert not core.optimizer.projected.any()
     assert not core.filter.is_init
-    assert core.num_retargeting == 0
     np.testing.assert_allclose(core.last_qpos, core.joint_limits.mean(axis=1))
     with pytest.raises(ValueError, match="wrist-local"):
         solver.solve(points + 1)

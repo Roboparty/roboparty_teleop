@@ -1,5 +1,10 @@
 # 实时前端优化方案
 
+> 历史档案，2026-10-30 归档。下文按原记录保留，包含当时的计划、参数、测试结果与路径，
+> 不作为当前操作手册或完成承诺。现行行为见[运行手册](../OPERATIONS.md)、
+> [重定向](../RETARGETING.md)和[状态](../STATUS.md)。文中源码路径以项目根目录为基准；
+> /tmp 和外部项目路径仅用于追溯，不保证新环境可用。
+
 更新：2026-10-27。
 
 状态：第一轮显示优化及基础实时链路面板已实现，其余为后续方案。
@@ -180,9 +185,9 @@ PN 当前可用的本地接收时间位于 SDK 轮询和快照提取之后。以
 
 主要文件：
 
-- [viser.py](../src/rp_teleop/visualization/viser.py)：控件、坐标轴、相机与状态展示。
-- [layers.py](../src/rp_teleop/visualization/layers.py)：布局、人体与手骨架显示。
-- [config.py](../src/rp_teleop/config.py)、[启动配置](../configs/teleop/)：默认值。
+- [viser.py](../../src/rp_teleop/visualization/viser.py)：控件、坐标轴、相机与状态展示。
+- [layers.py](../../src/rp_teleop/visualization/layers.py)：布局、人体与手骨架显示。
+- [config.py](../../src/rp_teleop/config.py)、[启动配置](../../configs/teleop/)：默认值。
 
 ### 第二步：状态与时间统计
 
@@ -194,9 +199,9 @@ PN 当前可用的本地接收时间位于 SDK 轮询和快照提取之后。以
 不在控制循环或发布路径中等待浏览器，不新增逐帧日志、历史帧队列或应用进程。
 指标汇总按低频进行；已有最新快照覆盖机制继续保留。
 
-主要入口是 [targets.py](../src/rp_teleop/contracts/targets.py)、
-[live.py](../src/rp_teleop/runtime/live.py)、[ros2.py](../src/rp_teleop/outputs/ros2.py)、
-[dj06.py](../src/rp_teleop/control/dj06.py) 和 [observer.py](../src/rp_teleop/visualization/observer.py)。
+主要入口是 [targets.py](../../src/rp_teleop/contracts/targets.py)、
+[live.py](../../src/rp_teleop/runtime/live.py)、[ros2.py](../../src/rp_teleop/outputs/ros2.py)、
+[dj06.py](../../src/rp_teleop/control/dj06.py) 和 [observer.py](../../src/rp_teleop/visualization/observer.py)。
 准确的发布耗时需要少量后端采样，无法只通过改前端文案获得。
 
 ### 第三步：验证与收尾

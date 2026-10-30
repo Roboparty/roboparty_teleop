@@ -2,34 +2,16 @@
 
 from copy import deepcopy
 from pathlib import Path
-import xml.etree.ElementTree as ET
 
 import numpy as np
 import yaml
 
 from ...hand_model import HandModelProfile
 from .dex_retargeting import RetargetingConfig
-from .dex_retargeting.optimizer import DexPilotOptimizer
 from .mapping import HandCountMapping
 
 
 TARGET_JOINT_NAMES = ("finger11", "finger12", "finger21", "finger31", "finger41", "finger51")
-
-
-def _limits(path: Path) -> np.ndarray:
-    root = ET.parse(path).getroot()
-    joints = {joint.get("name"): joint for joint in root.findall("joint")}
-    result = []
-    for name in TARGET_JOINT_NAMES:
-        limit = joints.get(name)
-        limit = None if limit is None else limit.find("limit")
-        if limit is None:
-            raise ValueError(f"URDF joint {name!r} has no limits")
-        low, high = float(limit.get("lower")), float(limit.get("upper"))
-        if not np.isfinite([low, high]).all() or low >= high:
-            raise ValueError(f"Invalid limits for {name}: [{low}, {high}]")
-        result.append((low, high))
-    return np.asarray(result, dtype=np.float32)
 
 
 class RPHandRetargeter:
@@ -42,10 +24,9 @@ class RPHandRetargeter:
         with path.open(encoding="utf-8") as stream:
             document = yaml.safe_load(stream)
         profile_path = document.get("hand_model_profile")
-        if profile_path is not None and (not isinstance(profile_path, str) or not profile_path.strip()):
+        if not isinstance(profile_path, str) or not profile_path.strip():
             raise ValueError("hand_model_profile must be a resource path")
-        self.hand_profile = (HandModelProfile.load(path.parent / profile_path)
-                             if profile_path is not None else None)
+        self.hand_profile = HandModelProfile.load(path.parent / profile_path)
         values = deepcopy(document[side])
         max_time = float(values.pop("max_solve_time_s", 0.015))
         hardware = values.pop("hardware", {})
@@ -60,17 +41,15 @@ class RPHandRetargeter:
             if not np.isfinite(value) or value <= 0 or (key == "low_pass_alpha" and value > 1):
                 raise ValueError(f"invalid {key}")
             values[key] = value
-        values["target_link_human_indices_dexpilot"] = np.asarray(
-            DexPilotOptimizer.generate_link_indices(5))
         urdf = (path.parent / values["urdf_path"]).resolve()
         values["urdf_path"] = str(urdf)
-        config = RetargetingConfig.from_dict(values)
+        config = RetargetingConfig(**values)
         self.side = side
         self._retargeting = config.build(hand_profile=self.hand_profile)
         self._retargeting.optimizer.opt.set_maxtime(max_time)
         self._human_indices = self._retargeting.optimizer.target_link_human_indices
         self._hardware_indices = [self._retargeting.joint_names.index(name) for name in TARGET_JOINT_NAMES]
-        self.joint_limits = (self.hand_profile.active_limits if self.hand_profile is not None else _limits(urdf))
+        self.joint_limits = self.hand_profile.active_limits
         self.mapping = HandCountMapping(self.joint_limits, **hardware)
 
     def solve(self, points) -> np.ndarray:
@@ -93,6 +72,3 @@ class RPHandRetargeter:
     def reset(self):
         """Forget warm-start, pinch projection and smoothing across discontinuities."""
         self._retargeting.reset()
-        self._retargeting.optimizer.projected[:] = False
-        if self._retargeting.filter is not None:
-            self._retargeting.filter.reset()

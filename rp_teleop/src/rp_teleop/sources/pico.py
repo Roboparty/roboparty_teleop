@@ -254,7 +254,7 @@ def poll_snapshot(sdk, *, include_hands=True):
     return {"body": body, "controllers": controllers, "hands": hands}
 
 
-def source_worker(config, inputs, events, stop, status, commands=None):
+def source_worker(config, inputs, events, stop, status, commands):
     sdk = None
     try:
         import xrobotoolkit_sdk as sdk

@@ -216,8 +216,7 @@ def slow_body(config, source, prepared_output, results, stop, status):
             prepared_output.put(prepared)
             if stop.wait(.4):
                 break
-            results.put(TargetCandidate(prepared.frame, time.monotonic_ns(), config.preview.stand,
-                                        human=prepared.points))
+            results.put(TargetCandidate(prepared.frame, time.monotonic_ns(), config.preview.stand))
 
 
 def failed_body(config, source, prepared_output, results, stop, status):
@@ -226,7 +225,7 @@ def failed_body(config, source, prepared_output, results, stop, status):
 
 def test_pn_controls_route_in_order_and_calibration_requires_stand(monkeypatch, capsys):
     config = LiveConfig.load(CONFIG.with_name("pnlink.yaml"))
-    runtime = LiveRuntime(replace(config, performance_log=False), keyboard=False)
+    runtime = LiveRuntime(replace(config, ros_enabled=False, performance_log=False), keyboard=False)
     monkeypatch.setattr(runtime, "_health", lambda now: None)
     # Use a synchronous mailbox to inspect dispatch without a real SDK or feeder thread.
     runtime.source_commands.close()
@@ -320,7 +319,7 @@ def test_spawn_runtime_slow_body_does_not_block_hands_or_exit(capsys):
         runtime.close()
     assert all(not p.is_alive() for p in runtime.processes.values())
     assert all(not t.is_alive() for t in runtime.threads)
-    assert runtime.output.get() is None
+    assert runtime.stop.is_set()
     assert "action=STOP result=publication-revoked" in capsys.readouterr().out
 
 
@@ -503,6 +502,8 @@ def test_side_overrides_and_runtime_settings(tmp_path):
     doc = yaml.safe_load(CONFIG.read_text())
     for key in ("robot", "hands", "body", "controller", "dj06", "recording"):
         doc[key] = str((CONFIG.parent / doc[key]).resolve())
+    if "dexpilot" in doc:
+        doc["dexpilot"] = str((CONFIG.parent / doc["dexpilot"]).resolve())
     for key, value in (("event_queue_capacity", 2.5), ("tick_hz", 0), ("output_lease_ms", 1),
                        ("shutdown_timeout_s", -1), ("worker_poll_ms", float("nan"))):
         changed = {**doc, "runtime": {**doc["runtime"], key: value}}
@@ -640,7 +641,7 @@ def test_live_human_updates_without_solver_and_keeps_floor_when_results_arrive()
         if solve:
             target = replace(config.preview.stand, root_position=prepared.root_position,
                              root_wxyz=prepared.root_wxyz)
-            candidates["body"] = TargetCandidate(frame, frame.received_ns, target, human=prepared.points)
+            candidates["body"] = TargetCandidate(frame, frame.received_ns, target)
         p.observe({"body": frame}, candidates, {}, frame.received_ns, human=prepared)
         return frame.received_ns, p.decide(frame.received_ns).snapshot
 

@@ -1,5 +1,14 @@
 # PN runtime parameter audit
 
+> 历史档案，2026-10-30 归档。下文按原记录保留，包含当时的计划、参数、测试结果与路径，
+> 不作为当前操作手册或完成承诺。现行行为见[运行手册](../OPERATIONS.md)、
+> [重定向](../RETARGETING.md)和[状态](../STATUS.md)。文中源码路径以项目根目录为基准；
+> /tmp 和外部项目路径仅用于追溯，不保证新环境可用。
+
+Historical snapshot from 2026-10-27. Current contracts are in [ARCHITECTURE.md](../ARCHITECTURE.md).
+2026-10-30: the unused PNBodyAdapter.source_tpose copy was removed. The fixture
+generator reads the original demo's adapter, so its historical data is unaffected.
+
 Date: 2026-10-27. Scope: the current working-tree `pnlink.yaml` ->
 `pn.yaml` -> `pn_axis_to_rp1_28dof_current.json` live body path.
 This is a cleanup inventory, not a deletion patch. Calibration provenance,

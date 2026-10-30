@@ -44,11 +44,11 @@ def test_source_dispatches_body_before_copying_hands_and_does_no_fk(monkeypatch)
     assert all(isinstance(frame, PNFrame) and frame.valid for frame in frames.values())
     assert len({frame.capture_epoch for frame in frames.values()}) == 1
     left = frames["left"].joints
-    sample["hands"]["left"]["LeftHand"].position[:] = 999
+    sample["hands"]["left"]["LeftHand"]["position"][:] = 999
     assert left.positions[left.names.index("LeftHand")] == (0., 0., 0.)
     assert boxes["left"].get() == frames["left"]
     # Returning to the same input must not refresh its age or sequence.
-    sample["hands"]["left"]["LeftHand"].position[:] = 0
+    sample["hands"]["left"]["LeftHand"]["position"][:] = 0
     adapter.handle(sample, now_ns=20)
     assert boxes["body"].get() == frames["body"]
     assert boxes["left"].get() == frames["left"]

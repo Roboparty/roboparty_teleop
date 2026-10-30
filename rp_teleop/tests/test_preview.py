@@ -173,18 +173,18 @@ def pn_hand_snapshot(config, sequence=1, curl=0.):
     hands = {}
     for side, sign in (("left", 1), ("right", -1)):
         root = side.capitalize() + "Hand"
-        joints = {root: {"parent": None, "position": (0, 0, 0), "rotation": (1, 0, 0, 0)}}
+        joints = {root: {"parent": None, "position": (0, 0, 0), "wxyz": (1, 0, 0, 0)}}
         for i, finger in enumerate(("Thumb", "Index", "Middle", "Ring", "Pinky")):
             parent = root
             if i:
                 parent = side.capitalize() + "InHand" + finger
                 joints[parent] = {"parent": root, "position": (sign * 3., (2.5-i)*1.8, 0.),
-                                  "rotation": (1, 0, 0, 0)}
+                                  "wxyz": (1, 0, 0, 0)}
             for n in (1, 2, 3):
                 name = root + finger + str(n)
                 joints[name] = {"parent": parent, "position": (sign * (3. if n == 1 else 2.),
                                                                            4. if i == 0 and n == 1 else 0., 0.),
-                                "rotation": (np.cos(curl/2), 0, -sign*np.sin(curl/2), 0)}
+                                "wxyz": (np.cos(curl/2), 0, -sign*np.sin(curl/2), 0)}
                 parent = name
         _, local = hand_geometry(capture_joints(joints, side).pose_map(), side)
         wrist = np.asarray(human.positions[human.names.index(root)])
