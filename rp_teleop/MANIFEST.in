@@ -1,4 +1,4 @@
-include uv.lock .python-version .gitignore
+include uv.lock .python-version .gitignore record
 recursive-include configs *.yaml
 recursive-include configs *.json *.jsonl
 recursive-include assets *.urdf *.STL *.csv *.md *.xml *.json

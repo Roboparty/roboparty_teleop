@@ -499,6 +499,8 @@ uv build
 
 ## 配套录制
 
+当前 PN-Link 动捕 + `rp1_deploy_wbc` 的板端与电脑端启动、DJ06 操作、EGO 采集和保存验收见[PN-Link 遥操与录制 SOP](rp_teleop/docs/PNLINK_SOP_ZH.md)。以下入口属于旧版 `unified_teleop` 的 PICO B/Y 流程。
+
 新增入口 `./scripts/rp1_deploy/run_local_recording.sh` 运行遥操和 PICO B/Y 录制控制，保留原遥操网页并增加录制信息面板。
 原入口 `./scripts/rp1_deploy/run_local.sh` 保持原来的遥操与可视化行为。
 A 开始遥操，X 停止遥操；B 开始录制，Y 停止并保存。数据由 RP1 上的 `roboparty_capture` 采集保存。

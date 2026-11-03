@@ -1,8 +1,13 @@
-# PN-Link 遥操启动 SOP（审阅稿）
+# PN-Link 动捕遥操与录制 SOP
 
-操作顺序：**连接充电宝和网线 → 检查网络连通 → 穿戴动捕 → 连接 DJ06 → 启动机器人板端和电脑端程序 → C 标定 → A 跟随 → X 复原**。
+操作顺序：**机器人上电准备（使用 EGO 时先拔 USB，启动完成后再插回）→ 连接充电宝和网线 → 检查网络连通 → 穿戴动捕 → 连接 DJ06 → 启动机器人板端和电脑端程序 → C 标定 → 右滑开录 → A 跟随 → X 复原 → 左滑保存 → 下载与回放检查**。
 
 本文适用于已完成环境安装的现场操作。启动命令在 `roboparty_teleop/rp_teleop/` 目录执行。
+
+本文包含 PN-Link 全身与双手遥操、WBC 板端 EGO 与机器人数据录制。电脑端为 Ubuntu 22.04 / ROS 2 Humble，板端为 ROS 2 Jazzy，两端统一 `ROS_DOMAIN_ID=0`。
+文中的 A/X/C 为电脑键盘操作；DJ06 实体 A 对应跟随，实体 B 短按对应 X 复原。板端游戏手柄是另一套控制。
+
+**当前实机上电注意事项：机器人连接着 EGO 相机上电启动时，会出现 USB Hub 掉线。需要使用 EGO 时，先拔掉 EGO 的 USB，再给机器人上电；等机器人启动完成后，再插回 EGO 的 USB。随后再启动带 `--ego` 的采集程序，具体顺序见第 4.1 节。**
 
 ## 1. 穿戴前：接电、接网线并检查连通
 
@@ -60,21 +65,60 @@ ping -c 4 10.42.0.202
 
 ### 4.1 机器人板端
 
-`rp1_deploy_wbc` 是部署在机器人板子上的项目。以下命令在**机器人板子的终端**中执行，使用板端的 `~/rp1_deploy_wbc` 目录：
+`rp1_deploy_wbc` 是部署在机器人板子上的项目，本机源码在 `/home/wsy/data/cwl/code/rp1_deploy_wbc`。
+以下命令通过 SSH 在**机器人板子**上执行；板端地址与目录按当前部署填写，现场不同则替换。
+使用 EGO 相机时，按以下顺序准备：
+
+1. **机器人上电前，先拔掉 EGO 相机的 USB。** 当前连接 EGO 上电启动会出现 USB Hub 掉线。
+2. **给机器人上电，等待板端系统启动完成。** 此时保持 EGO 的 USB 拔出。
+3. **启动完成后，再插回 EGO 的 USB。** 这里的“启动完成”指机器人上电及板端系统启动完成，不是先启动 EGO 采集程序。
+4. **再执行下面的板端启动命令。** 带 `--ego` 的采集程序应在相机 USB 插回后启动。
+
+检查磁盘空间，准备好机器人支撑、急停与动作空间，再继续。
 
 ```bash
+ssh robo@192.168.137.250
 cd ~/rp1_deploy_wbc
-./tools/start_rp1_teleop.sh
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+df -h .
+./tools/start_rp1_teleop.sh --capture --ego
 ```
 
-确认板端程序启动正常、没有报错，并保持运行。
+`--capture` 启动录制服务，`--ego` 同时打开 EGO；**启动服务不会立即开始录制**。
+只录机器人数据时省略 `--ego`；完全不录制时省略 `--capture --ego`。
+双手驱动默认开启，左手 `can0`、右手 `can3`，两只手 node ID 均为 1。
+
+首次部署缺少采集依赖时，先在板端仓库运行 `./tools/setup_capture.sh`；采集代码更新后运行 `./tools/build_capture.sh`。
+日常组合入口会构建并重启身体、手柄与双手，不会构建 capture。
+默认实时隔离模式可能要求在 inference 会话中输入 sudo 密码，按终端提示完成，不要用 sudo 启动整个脚本。
+
+确认以下四个后台会话均已启动：
+
+| screen 会话 | 内容 |
+| --- | --- |
+| `inference_session` | 身体驱动与 WBC 推理 |
+| `joy_session` | 板端游戏手柄 |
+| `dexhand_session` | 双手驱动与手柄映射 |
+| `capture_session` | EGO 与机器人数据采集、录制服务 |
+
+```bash
+screen -ls
+screen -r capture_session
+# Ctrl+A，再 D：脱离会话，后台继续运行。
+```
+
+其他会话用相同方式查看；组合入口日志在板端 `log/teleop/<会话名>.log`。
+已有 `capture_session` 或 `/recorder` 时，带 `--capture` 的启动会拒绝重复运行。启动失败后先检查日志，已启动组件可能仍在运行。
+若 WBC 已正常运行、只需补开采集，在相同板端 ROS 环境的新终端执行 `./tools/start_capture.sh --ego` 并保持前台运行，无需重启 WBC。
+同一 EGO 只运行一份采集程序。
 
 接着使用**机器人板端手柄**，依次操作：
 
 1. **按 X 使能电机。** 从失能切换到使能时，左右灵巧手会同时执行回零，等待双手回零完成。
-2. **按 A 复位机器人电机。** 等待复位完成。
-3. **按 B 开始推理。** 确认机器人状态正常。
-4. **推荐测试左右灵巧手。** 按方向键左，观察左手测试动作；等动作结束后再按方向键右，观察右手测试动作。确认两只手的拇指侧摆、拇指屈伸和四指运动都正常，再继续电脑端遥操。
+2. **测试左右灵巧手。** 按方向键左，观察左手测试动作；等动作结束后再按方向键右，观察右手测试动作。确认两只手的拇指侧摆、拇指屈伸和四指运动都正常，再继续复位身体与启动推理。
+3. **按 A 复位机器人电机。** 等待复位完成。
+4. **按 B 开始推理。** 确认机器人状态正常，再继续电脑端遥操。
 
 | 板端手柄按键 | 功能 |
 | --- | --- |
@@ -111,7 +155,8 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_DOMAIN_ID=0
 export ROS_LOCALHOST_ONLY=0
 export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/configs/ros/fastdds_robot_link.xml"
-./scripts/run_pnlink.sh --dj06 --publish
+export CAPTURE_SETUP=/home/wsy/data/cwl/code/roboparty_capture/install/teleop_interfaces/setup.bash
+./scripts/run_pnlink.sh --dj06 --publish --recording
 ```
 
 `FASTRTPS_DEFAULT_PROFILES_FILE` 指定 Fast DDS 启动时读取的配置文件，`$PWD` 是当前目录，因此先进入 `rp_teleop` 再执行。此命令只选择配置文件，不会自动修改电脑 IP 或 XML 内的地址。
@@ -120,13 +165,26 @@ export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/configs/ros/fastdds_robot_link.xml"
 
 这份 XML 只供电脑端使用。换网口或修改 IP、DDS 配置后，重新启动电脑端遥操程序。其他终端运行 ROS 检查命令时，也需设置相同环境；若 CLI 仍显示旧信息，在该终端执行 `ros2 daemon stop` 后重试。
 
-`--dj06` 启用 DJ06；`--publish` 在启动时打开发布许可并发送站姿目标。程序启动后默认开始 PN 动捕采集，按 A 后才进入跟随。
+`ros_humble` 退出默认 uv/conda 环境并加载系统 ROS；启动脚本再使用项目自己的 uv / Python 3.10 环境。
+`--dj06` 启用 DJ06；`--publish` 在启动时打开发布许可并发送站姿目标；`--recording` 启用远端录制控制，右滑才开始录制。
+程序启动后默认开始 PN 动捕采集，按 A 后才进入跟随。PN 动捕采集与板端数据录制是两个独立状态。
+
+`CAPTURE_SETUP` 指向**电脑本机编译的 Humble 录制接口**，加载它不会启动采集节点。
+脚本也可自动发现上述同级路径，其他安装位置需显式指定；不能复制板端 ARM64 的 install 到电脑使用。
+当前本机 `roboparty_capture` 与 WBC 的 `StartRecording`、`StopRecording`、`RecordingStatus` 字段一致，更新后需保持一致。
+如果本机尚未构建接口，可在新终端 `ros_humble` 后进入 `/home/wsy/data/cwl/code/rp1_deploy_wbc`，执行 `./tools/setup_capture.sh`，再将 `CAPTURE_SETUP` 改为 `/home/wsy/data/cwl/code/rp1_deploy_wbc/install/setup.bash`。
+该安装会安装依赖和 SDK 并构建，不打开设备，也不启动 WBC，无需每次执行。
+
+任务名在启动前修改 [recording/rp1.yaml](../configs/recording/rp1.yaml) 的 `task`，默认 `teleop`。
+必须显式传入 `--recording`；只改 YAML 的 enabled 不会启用实时入口录制。
+当前程序已包含身体和双手目标发布，不需要另外启动旧全身或双手遥操桥接。
 
 启动后检查：
 
 - 终端出现 `[dj06] connected address=...`，并打印按钮、滑动映射。
 - PN-Link 已连接并开始采集，没有持续报错或断流。
 - 打开 [实时预览](http://127.0.0.1:8083)，能看到人体和机器人目标模型。终端若显示不同地址，以终端为准。
+- 机器人录制状态显示 `idle`，没有接口缺失或服务未连接错误。
 
 键盘操作应在**启动程序的终端**中进行，先将焦点切回终端。预览网页用于观察。
 
@@ -198,15 +256,149 @@ export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/configs/ros/fastdds_robot_link.xml"
 | 标定 | C | 下滑 |
 | 跟随 | A | 实体 A 键 |
 | 复原 | X | 实体 B 键短按 |
+| 开始机器人录制 | B | 右滑 |
+| 停止录制并保存 | S | 左滑 |
 
 1. **开始跟随：** 标定成功且姿态正常后，按 A 或 DJ06 实体 A 键。从小幅、缓慢的动作开始，确认机器人响应正常后再继续操作。
 2. **复原：** 按 X 或短按 DJ06 实体 B 键，机器人目标回到原地站姿并张手，默认保留目标的水平位置与朝向。
 3. **再次跟随：** 确认动捕数据正常后，再按 A。
-4. **结束操作：** 先按 X，待机器人完成复原，再在终端按 Esc 或 Ctrl+C 退出。
+4. **结束本段：** 先按 X，待机器人完成复原，再左滑或按键盘 S 停录，等 `saved`。完整退出顺序见第 7 节。
 
 X 不会关闭发布许可；复原期间仍会发布站姿目标。需要切换发布许可时使用键盘 E。软件复原不能替代机器人侧急停。
 
-## 7. 常见问题
+**DJ06 实体 B 是复原，键盘 B 才是开录；键盘停录用 S。** DJ06 上滑和触摸单击无绑定。
+A/X、E 与录制独立：复原不停止录制，停录不停止跟随；关闭发布许可也不等于硬件停机，双手驱动可能继续下发最后目标。
+
+DJ06 当前设置 `swipe_invert_x: true`、`swipe_invert_y: false`，穿戴方向改变时需核对滑动方向。
+可在正式启动前，使用第 4.2 节的电脑目录和环境执行：
+
+```bash
+./scripts/run_dj06.sh --no-recording
+```
+
+右滑应打印 `action=RECORD_START`，左滑应打印 `action=RECORD_STOP`。方向相反时修改 `dj06.yaml` 的 `swipe_invert_x/y`。
+测试结束 Ctrl+C，再启动 PN 程序；同一时间只运行一份 DJ06 读取进程。蓝牙重连后需重启识别，正在录制时先在原终端按 S 保存。
+
+## 7. 录制与保存
+
+### 7.1 每段操作
+
+1. 确认标定成功、机器人站姿正常，机器人录制状态为 `idle`。
+2. **DJ06 右滑**，或按键盘 **B**，等终端或网页显示 `recording`。请求已排队不代表开录成功；EGO 未就绪时等待设备出数后再重试。
+3. **DJ06 实体 A** 或键盘 **A** 开始跟随，完成本段任务。
+4. **DJ06 实体 B 短按**或键盘 **X** 复原，等待回站姿并张手。
+5. **DJ06 左滑**或键盘 **S** 停录，等 `saving` 结束，确认最终 `result=saved`。出现 `incomplete` 或错误时保留记录并排查。
+6. 检查缺失话题、消息数量与保存路径，再右滑开始下一段。
+
+停止请求返回成功后仍需等待最终状态。退出电脑遥操不会自动停止板端录制，数据也不会自动复制回电脑。
+
+### 7.2 板端检查与文件
+
+在板端另开检查终端：
+
+```bash
+cd ~/rp1_deploy_wbc
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+ros2 topic echo --once /recording/status
+ros2 topic hz /tracking/current_reference
+# Ctrl+C 结束单项检查，再检查左右手命令。
+ros2 topic hz /dexhand_left/cmd
+ros2 topic hz /dexhand_right/cmd
+```
+
+电脑允许发布且输入正常时，身体参考与双手命令默认约 50 Hz。
+保存后确认 `counts_final: true`、`result: saved`、`missing_topics: []`，并核对 `topics` 对应的 `message_counts`。
+`saved` 只表示正常收尾，不保证所有预期数据齐全或全程无丢包。
+
+默认文件在**板端** `~/rp1_deploy_wbc/recordings/raw/<session>/`，以状态中的 `path` 为准。
+交接时保留整个目录，包括 `session.json` 和 `bag/` 内的 MCAP、`metadata.yaml`。
+
+**电脑端统一使用 `./record` 下载和回放。** 确认板端最终状态为 `saved` 后，在电脑执行：
+
+```bash
+cd /home/wsy/data/cwl/code/roboparty_teleop/rp_teleop
+./record list --remote
+./record pull --replay
+```
+
+第一条 `list --remote` 查看机器人录制及本地是否已有，第二条 `pull --replay` 下载最新一段并打开本地回放。
+常用命令如下，均在上面的 `rp_teleop/` 目录执行：
+
+| 命令 | 用途 |
+| --- | --- |
+| `./record` | 打开交互菜单，可按序号选择操作或本地录制 |
+| `./record list` | 查看本地录制 |
+| `./record list --remote` | 查看机器人录制，标出本地是否已有 |
+| `./record pull` | 只下载机器人最新一段已保存录制 |
+| `./record pull <录制编号>` | 下载指定录制 |
+| `./record pull --all` | 下载全部已保存录制 |
+| `./record replay` | 离线回放本地最新一段已保存录制 |
+| `./record replay <录制编号>` | 离线回放本地指定录制 |
+| `./record pull --replay` | 下载最新一段，校验通过后直接回放 |
+
+录制编号是完整目录名，例如 `20261103_110858_931f78f7`，填写时不包含尖括号。
+不填编号时按录制开始时间选择最新一段；`pull` 只下载，`replay` 只回放，`--replay` 才把两步连起来。
+下载中断后重跑相同命令即可续传，机器人上的原始文件保留。
+
+默认从 `robo@192.168.137.250:/home/robo/rp1_deploy_wbc/recordings/raw` 拉取到
+`rp_teleop/recordings/raw/`，校验通过后打开原始双目视频、身体与双手曲线，无需先转 LeRobot。
+回放缓存自动写入 `rp_teleop/recordings/replay/<录制编号>/`，默认打开本地 Rerun 窗口，已有缓存会校验后复用。
+本地查看和回放不需要机器人在线，也不需要先运行 `ros_humble`。
+连接配置、指定 session、批量拉取和中断续传见[机器人录制拉取与回放](REPLAY.md)。
+
+`--capture --ego` 记录十路数据：
+
+| 数据 | 内容 |
+| --- | --- |
+| `/joint_states`、`/imu` | 机器人关节状态与 IMU |
+| `/action`、`/tracking/current_reference` | 策略目标与身体参考 |
+| `/dexhand_left/cmd`、`/dexhand_right/cmd` | 双手目标命令 |
+| `/ego/left/video`、`/ego/right/video` | 左右 H264 视频 |
+| `/ego/accel`、`/ego/gyro` | EGO 加速度与角速度 |
+
+EGO 四路仅存在于 MCAP，**不会出现在运行中的 ROS topic 列表里**。
+策略目标与双手命令不等于电机反馈；EGO 与机器人时钟未自动完成跨设备同步。
+
+### 7.3 正常退出
+
+1. DJ06 B 或键盘 X 复原，左滑或键盘 S 停录，确认 `saved`。
+2. 按实机流程支撑机器人，用板端手柄停止推理并失能。
+3. 在电脑遥操终端按 Esc 或 Ctrl+C。
+4. 板端关闭遥操，再关闭采集：
+
+```bash
+cd ~/rp1_deploy_wbc
+./tools/stop_rp1_teleop.sh
+screen -r capture_session
+# 在 capture 会话中按 Ctrl+C，正常退出采集。
+```
+
+停止脚本保留 `capture_session`；独立前台启动的采集就在原终端 Ctrl+C。
+关闭 SSH 或脱离 screen 不会停止后台进程。
+
+### 7.4 异常恢复
+
+| 现象 | 处理 |
+| --- | --- |
+| 录制 `unknown` 或接口导入失败 | 检查 `CAPTURE_SETUP`、Python 3.10/Humble、板端 `/recorder`、domain 和电脑 DDS 网口 IP |
+| 开始或停止超时 | 状态未知不代表已停止；先检查板端状态，同一客户端可再次请求停止，不要换客户端反复开录 |
+| DJ06 断连 | 原终端键盘 S 停录并确认保存，再处理重连与重启 |
+| 最终有 `missing_topics` | 检查推理、发布许可、输入数据与 DDS 连通；保留缺失标记 |
+| EGO 断流、写盘失败或队列溢出 | 等自动收尾，检查 `incomplete`、磁盘和设备；设备断开后重连并重启采集 |
+
+如果电脑遥操已经退出，新的客户端不能停止旧客户端创建的段。在第 7.2 节的板端检查终端读取当前 `session_id`，替换下面的值再停录：
+
+```bash
+ros2 service call /recording/stop capture_recorder/srv/StopRecording \
+  "{session_id: '替换为当前段的session_id'}"
+ros2 topic echo --once /recording/status
+```
+
+确认最终保存结果后再关闭采集。本文启动参数、DJ06 映射与接口已按两端代码核对；此次文档更新未执行实机联合录制验收。
+
+## 8. 常见问题
 
 ### USB 网口能 ping 通，但 ROS 话题通信异常
 

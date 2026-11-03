@@ -141,6 +141,8 @@ PN 默认自动开始动捕采集，和机器人录制开关无关。
 
 ## 机器人录制
 
+两端启动命令、板端手柄初始化、DJ06 操作与逐段验收见[PN-Link 遥操与录制 SOP](PNLINK_SOP_ZH.md)。
+
 公共配置为 [recording/rp1.yaml](../configs/recording/rp1.yaml)。
 机器人先启动 capture_recorder；两端 ROS domain、网络及消息定义需匹配。
 本机需安装兼容 Python 3.10 / ROS Humble 的录制服务接口。
@@ -159,7 +161,7 @@ CAPTURE_SETUP=/path/to/local/interfaces/setup.bash ./scripts/run_pnlink.sh --dj0
 正常流程：B/右滑请求开始，等 recording；A 跟随；X 复原；S/左滑停止，等 saved 或 incomplete。
 PICO 对应右 B、右 A、左 X、左 Y。
 终端显示请求和保存结果；页面的机器人录制状态区显示状态、时长、保存路径、异常和缺失话题。
-文件保存在机器人返回的路径，目前不会自动复制到本机。
+文件保存在机器人返回的路径；确认 saved 后用拉取脚本复制到本机。
 
 重复开始/停止不会重复创建录制；开始未确认时请求停止，会等确认后使用同一 request ID。
 超时表示结果未知，不自动换 ID 重开；可对同一请求重试停止。
@@ -167,6 +169,13 @@ PICO 对应右 B、右 A、左 X、左 Y。
 客户端只停止自己发起的录制，其他客户端的录制只展示状态。
 
 Esc/Ctrl+C 退出遥操不会自动停止机器人录制；退出前先请求停止并确认保存结果。
+
+在 `rp_teleop/` 执行 `./record list --remote` 查看远端录制，
+执行 `./record pull --replay` 拉取最近一段 saved 录制并打开本地回放。
+支持指定 session、批量拉取、续传与 SHA256 校验，保留机器人源文件。
+执行 `./record replay` 离线查看本地最新一段，或追加录制编号查看指定一段。
+`./record list` 查看本地录制，直接运行 `./record` 打开交互菜单。
+无需先转训练数据；配置和双目视频、曲线、质量检查见[机器人录制拉取与回放](REPLAY.md)。
 
 ## 实时可视化
 

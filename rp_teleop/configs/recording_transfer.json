@@ -1,0 +1,7 @@
+{
+  "host": "robo@192.168.137.250",
+  "port": 22,
+  "remote_root": "/home/robo/rp1_deploy_wbc/recordings/raw",
+  "local_root": "recordings",
+  "connect_timeout": 10
+}

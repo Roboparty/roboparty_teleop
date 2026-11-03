@@ -113,6 +113,12 @@ ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=166 RP_TELEOP_TEST_ROS=1 \
 这里使用本机测试服务，不连接机器人。接口定义和 Python ABI 必须匹配 ROS Humble。
 这些检查不能代替机器人接收、真实录制服务和运动验收。
 
+原始 MCAP 回放使用独立 `.venv-replay` 与 `replay` extra，不依赖 ROS。
+统一入口 `./record` 使用系统 Python 标准库，`src/rp_teleop/recording/cli.py` 负责命令路由与菜单。
+传输实现位于 `src/rp_teleop/recording/transfer.py`，使用 SSH/rsync；旧脚本继续保留兼容。
+`tests/test_record_cli.py` 与 `tests/test_transfer.py` 不需要机器人。
+启动和专项测试命令见[机器人录制拉取与回放](REPLAY.md)。
+
 ## 打包与独立部署
 
 部署单位是完整项目目录。复制到父仓库外时排除 .venv、缓存、日志和构建产物，

@@ -28,10 +28,27 @@ uv run --locked python scripts/preview.py --port 8081
 PN 动捕采集默认自动开始。`--publish` 会在启动时打开发布许可并发送站姿。
 A 跟随、X 复原、E 切换发布许可；跟踪失效恢复后需重新按 A。
 
+## 录制下载与回放
+
+确认机器人录制状态为 saved 后，在本目录执行：
+
+```bash
+./record                 # 交互菜单
+./record list            # 查看本地录制
+./record list --remote   # 查看机器人录制
+./record pull --replay   # 下载最新一段并回放
+./record replay          # 离线回放本地最新一段
+```
+
+`pull` 只下载，`replay` 只回放；两者都可追加完整录制编号。
+配置、批量下载、续传和回放选项见[机器人录制拉取与回放](docs/REPLAY.md)。
+
 ## 文档导航
 
 | 要解决的问题 | 主文档 |
 | --- | --- |
+| PN-Link 穿戴与标定、两端启动、DJ06 操作、整段录制与保存验收 | [PN-Link 遥操与录制 SOP](docs/PNLINK_SOP_ZH.md) |
+| 从机器人拉取录制、续传校验、双目视频与身体/双手曲线回放 | [机器人录制拉取与回放](docs/REPLAY.md) |
 | 安装设备 SDK、启动、按键、标定、录制、查看画面和日志 | [运行手册](docs/OPERATIONS.md) |
 | 身体与手部坐标、模型、参数作用及调节 | [重定向与参数](docs/RETARGETING.md) |
 | 进程、数据契约、状态机和 ROS 输出 | [架构](docs/ARCHITECTURE.md) |

@@ -1,5 +1,8 @@
 # RP1 全身 + 双手遥操 + 录制 SOP
 
+> 本页保留旧版 `unified_teleop` + 独立 `roboparty_capture` 的 PICO 流程。
+> 当前 PN-Link 动捕 + `rp1_deploy_wbc` 的启动命令、DJ06 操作与 EGO 录制请使用[PN-Link 遥操与录制 SOP](../rp_teleop/docs/PNLINK_SOP_ZH.md)，不要混用两套启动入口。
+
 按顺序开 5 个终端：RP1 3 个，本机 2 个。命令按 Bash 写；统一 `ROS_DOMAIN_ID=0`。
 板端地址 `robo@192.168.137.250`，板端 ROS **Jazzy**，本机 **Humble**。
 
