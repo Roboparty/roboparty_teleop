@@ -67,8 +67,16 @@ def remote_operation(operation, root, name=None):
     root = Path(root)
     if not root.is_absolute() or not root.is_dir():
         raise ValueError(f"Remote recording root must be an existing absolute directory: {root}")
+    if operation == "delete-plan":
+        with transfer_lock(root):
+            return deletion_plan(root, name, remote=True)
+    if operation == "delete":
+        expected = json.loads(name)
+        with transfer_lock(root):
+            return delete_recording(root, expected, remote=True)
     if operation == "snapshot":
-        return snapshot(root / session_name(name))
+        with transfer_lock(root):
+            return snapshot(root / session_name(name))
     return list_recordings(root)
 
 
@@ -119,6 +127,7 @@ class Remote:
     def copy(self, name, destination):
         subprocess.run([
             "rsync", "-rt", "--checksum", "--partial", "--partial-dir=.rsync-partial",
+            "--rsync-path", shlex.join(["flock", "-n", self.root.rstrip('/') + "/.transfer.lock", "rsync"]),
             "--protect-args", "--info=progress2", "--timeout=60", "-e", shlex.join(self.ssh),
             "--", f"{self.host}:{self.root.rstrip('/')}/{session_name(name)}/", str(destination) + "/",
         ], check=True)
@@ -150,6 +159,62 @@ def transfer_lock(root):
         except BlockingIOError as exc:
             raise ValueError(f"Another transfer is using {root}") from exc
         yield
+
+
+def checked_path(root, *parts):
+    for parent in (root, *root.parents):
+        if parent.is_symlink():
+            raise ValueError(f"Refusing symlink: {parent}")
+    path = root
+    for part in ("", *parts):
+        path = path / part
+        if path.is_symlink():
+            raise ValueError(f"Refusing symlink: {path}")
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"Path outside recording root: {path}")
+    return path
+
+
+def deletion_plan(root, name, *, remote=False, cache_only=False):
+    """Capture exact paths and file identities before asking for confirmation."""
+    name = session_name(name)
+    parts = [(name,)] if remote else [("replay", name)] if cache_only else [
+        ("raw", name), ("replay", name), (".incoming", name), ("transfers", name + ".json")]
+    entries = []
+    for components in parts:
+        path = checked_path(root, *components)
+        if not path.exists():
+            continue
+        if components[0] == "raw" or remote:
+            metadata = json.loads((path / "session.json").read_text())
+            if not isinstance(metadata, dict) or metadata.get("status") not in ("saved", "incomplete", "failed") or not metadata.get("closed_time_ns"):
+                raise ValueError(f"Recording is not finalized: {name}")
+        files = files_in(path) if path.is_dir() else [path]
+        # Include directory identities so replacement/empty-directory changes invalidate confirmation.
+        nodes = [path, *path.rglob("*")] if path.is_dir() else [path]
+        identities = []
+        for node in sorted(nodes):
+            stat = node.stat()
+            identities.append([str(node.relative_to(root)), stat.st_dev, stat.st_ino,
+                               stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns])
+        entries.append({"path": str(path.relative_to(root)), "bytes": sum(p.stat().st_size for p in files),
+                        "fingerprint": hashlib.sha256(json.dumps(identities).encode()).hexdigest()})
+    if not entries:
+        raise ValueError(f"No matching data: {name}")
+    return {"name": name, "cache_only": cache_only, "entries": entries}
+
+
+def delete_recording(root, expected, *, remote=False):
+    current = deletion_plan(root, expected["name"], remote=remote, cache_only=expected["cache_only"])
+    if current != expected:
+        raise ValueError("Data changed after confirmation; refresh and select again")
+    for entry in current["entries"]:
+        path = checked_path(root, *Path(entry["path"]).parts)
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    return {"deleted": current["name"]}
 
 
 def pull_one(remote, root, name):
@@ -300,7 +365,8 @@ def main(argv=None):
             command = [str(project / "scripts/replay_recording.sh"), str(targets[0]),
                        "--output", str(root / "replay" / targets[0].name), "--mode", args.mode]
             print("Opening replay: " + shlex.join(command), flush=True)
-            return subprocess.call(command)
+            with transfer_lock(root):
+                return subprocess.call(command)
         return 0
     except KeyboardInterrupt:
         print("Interrupted. Partial files are retained; rerun the same command to resume.", file=sys.stderr)

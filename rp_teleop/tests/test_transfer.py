@@ -43,6 +43,71 @@ class LocalRemote:
                         str(Path(self.root) / name) + "/", str(destination) + "/"], check=True)
 
 
+@pytest.mark.parametrize("status", ["recording", "saving", "unknown"])
+def test_delete_refuses_unfinalized(tmp_path, status):
+    path = recording(tmp_path, status=status)
+    with pytest.raises(ValueError, match="not finalized"):
+        transfer.remote_operation("delete-plan", str(tmp_path), path.name)
+    assert path.exists()
+
+
+def test_remote_delete_rechecks_and_removes_only_selected(tmp_path):
+    first = recording(tmp_path, "first")
+    second = recording(tmp_path, "second", status="incomplete")
+    plan = transfer.remote_operation("delete-plan", str(tmp_path), first.name)
+    (first / "bag/extra").write_text("changed")
+    with pytest.raises(ValueError, match="changed"):
+        transfer.remote_operation("delete", str(tmp_path), json.dumps(plan))
+    assert first.exists()
+    plan = transfer.remote_operation("delete-plan", str(tmp_path), first.name)
+    transfer.remote_operation("delete", str(tmp_path), json.dumps(plan))
+    assert not first.exists() and second.exists()
+    with transfer.transfer_lock(tmp_path):
+        with pytest.raises(ValueError, match="Another transfer"):
+            transfer.remote_operation("delete-plan", str(tmp_path), second.name)
+
+
+def test_delete_refuses_symlinks_and_traversal(tmp_path):
+    root = tmp_path / "local"
+    target = recording(tmp_path / "outside")
+    root.mkdir()
+    (root / "raw").symlink_to(target.parent, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlink"):
+        transfer.deletion_plan(root, target.name)
+    for name in ("../outside", ".", "..", "/outside"):
+        with pytest.raises(ValueError):
+            transfer.deletion_plan(root, name)
+    assert target.exists()
+
+
+def test_local_delete_removes_related_files(tmp_path):
+    root = tmp_path / "local"
+    path = recording(root / "raw")
+    for category in ("replay", ".incoming"):
+        (root / category / path.name).mkdir(parents=True)
+        (root / category / path.name / "data").write_text("data")
+    (root / "transfers").mkdir()
+    (root / "transfers" / (path.name + ".json")).write_text("{}")
+    plan = transfer.deletion_plan(root, path.name)
+    with transfer.transfer_lock(root):
+        transfer.delete_recording(root, plan)
+    assert not path.exists()
+    assert not (root / "replay" / path.name).exists()
+    assert not (root / ".incoming" / path.name).exists()
+    assert not (root / "transfers" / (path.name + ".json")).exists()
+
+
+def test_remote_helper_delete_protocol_without_ssh(tmp_path):
+    path = recording(tmp_path / "robot")
+    result = subprocess.run([sys.executable, str(MODULE), "--remote", "delete-plan",
+                             str(path.parent), path.name], capture_output=True, text=True, check=True)
+    plan = json.loads(result.stdout)
+    result = subprocess.run([sys.executable, str(MODULE), "--remote", "delete",
+                             str(path.parent), json.dumps(plan)], capture_output=True, text=True, check=True)
+    assert json.loads(result.stdout) == {"deleted": path.name}
+    assert not path.exists()
+
+
 def test_pull_reuse_and_corrupt_existing_copy(tmp_path):
     source = recording(tmp_path / "robot")
     remote = LocalRemote(source.parent)
