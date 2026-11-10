@@ -48,6 +48,22 @@ def digest(path):
     return result.hexdigest()
 
 
+def cache_signatures_match(previous, expected):
+    """Compare cache inputs without tying a replay to its source directory.
+
+    Older reports included ``source`` in the signature. It remains accepted
+    for compatibility, but source paths are metadata rather than cache input:
+    the content hashes and replay options determine whether a cache is valid.
+    """
+    if not isinstance(previous, dict) or not isinstance(expected, dict):
+        return False
+    previous = dict(previous)
+    expected = dict(expected)
+    previous.pop("source", None)
+    expected.pop("source", None)
+    return previous == expected
+
+
 def joint_order(names, source):
     """Generic WBC joint_N/action_N use RP1 URDF order, not CAN motor order."""
     names = list(names)
@@ -299,20 +315,22 @@ def build_replay(session, output, *, preview_width=960, stale_ms=100, hand_stale
         raise ValueError(f"No MCAP found in {session / 'bag'}")
     manifest = session / "bag/metadata.yaml"
     sources = [session / "session.json", *bags, *([manifest] if manifest.is_file() else [])]
-    signature = dict(cache_version=CACHE_VERSION, source=str(session),
+    signature = dict(cache_version=CACHE_VERSION,
                      hashes={str(p.relative_to(session)): digest(p) for p in sources},
                      preview_width=preview_width, stale_ms=stale_ms, hand_stale_ms=hand_stale_ms)
     report_path, rrd_path = output / "report.json", output / "replay.rrd"
     if output.exists():
         if report_path.is_file() and rrd_path.is_file():
             previous = json.loads(report_path.read_text())
-            if previous.get("status") == "complete" and previous.get("signature") == signature:
+            if (previous.get("status") == "complete"
+                    and cache_signatures_match(previous.get("signature"), signature)):
                 if previous.get("rrd_bytes") == rrd_path.stat().st_size and previous.get("rrd_sha256") == digest(rrd_path):
                     print(f"Using cache: {rrd_path}", flush=True)
                     return rrd_path, previous
         raise ValueError(f"Output exists but is incomplete or has different inputs/options: {output}; choose --output NEW_DIR")
     output.mkdir(parents=True)
-    report = dict(status="building", signature=signature, session=metadata, warnings=[], topics={}, videos={},
+    report = dict(status="building", signature=signature, source=str(session), session=metadata,
+                  warnings=[], topics={}, videos={},
                   joint_order=list(RP1_JOINT_NAMES), timeline="MCAP receive time; no physical clock synchronization")
     record = None
     try:

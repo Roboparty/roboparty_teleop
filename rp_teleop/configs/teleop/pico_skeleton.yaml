@@ -17,6 +17,7 @@ source:
     right_secondary: RECORD_START
     left_secondary: RECORD_STOP
 dj06: ../controls/dj06.yaml
+gamepad: ../controls/gamepad.yaml
 recording: ../recording/rp1.yaml
 runtime:
   stand_preserve_xy_yaw: true

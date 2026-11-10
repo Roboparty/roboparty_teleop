@@ -13,11 +13,14 @@ def test_terminal_reference_tracks_enabled_inputs_and_recording():
     config = LiveConfig.load("configs/teleop/pnlink.yaml")
     text = control_reference(config)
     assert "DJ06: OFF" in text and "  DJ06 |" not in text
+    assert "GAMEPAD: OFF" in text and "  GAMEPAD |" not in text
     assert "RECORDING: OFF (--recording required)" in text
     config = replace(config, dj06={**config.dj06, "enabled": True},
+                     gamepad={**config.gamepad, "enabled": True},
                      recording={**config.recording, "enabled": True})
     text = control_reference(config)
     assert "DJ06: ON" in text and "Swipe RIGHT" in text and "Button B" in text
+    assert "GAMEPAD: ON" in text and "  GAMEPAD |" in text and "D-pad Down" in text
     assert "RECORDING: ON" in text and "--recording required" not in text
     pico = control_reference(LiveConfig.load("configs/teleop/pico_skeleton.yaml"))
     assert "PICO CONTROLLERS" in pico and "Right B" in pico and "Left Y" in pico

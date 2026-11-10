@@ -3,6 +3,8 @@
 import os
 import sys
 
+from .gamepad import BUTTON_LABELS
+
 
 KEYBOARD_ACTIONS = {
     "A": "A", "X": "X", "B": "RECORD_START", "S": "RECORD_STOP", "E": "E",
@@ -51,7 +53,8 @@ def control_reference(config, *, color=False):
     lines.append("  TARGET PUBLISH: " + paint("E toggles on/off", "1;33"))
     lines.append(f"  ROS: {'ON' if config.ros_enabled else 'OFF'} | "
                  f"RECORDING: {'ON' if recording else 'OFF (--recording required)'} | "
-                 f"DJ06: {'ON' if config.dj06['enabled'] else 'OFF'}")
+                 f"DJ06: {'ON' if config.dj06['enabled'] else 'OFF'} | "
+                 f"GAMEPAD: {'ON' if config.gamepad['enabled'] else 'OFF'}")
     lines.append(paint("  KEYBOARD", "1;33"))
     for key, action in (*KEYBOARD_ACTIONS.items(), ("Esc/Ctrl+C", "STOP")):
         suffix = " [PN only; unavailable]" if action in ("N", "F", "C", "R") and config.source_kind == "pico" else ""
@@ -72,6 +75,14 @@ def control_reference(config, *, color=False):
                 detail += " [unavailable for PICO]"
             lines.append(f"    {paint(('Swipe ' + direction).ljust(12), '1;32')} {detail}")
         lines.append("    Tap          Unassigned")
+    if config.gamepad["enabled"]:
+        lines.append(paint(f"  GAMEPAD | {config.gamepad['address']}", "1;35"))
+        for code, action in config.gamepad["buttons"].items():
+            name = BUTTON_LABELS.get(code, f"Key {code}")
+            detail = label(action)
+            if action == "C" and config.source_kind == "pico":
+                detail += " [unavailable for PICO]"
+            lines.append(f"    {paint(name.ljust(12), '1;32')} {detail}")
     lines.append(paint("=" * 66, "1;36"))
     return "\n".join(lines)
 

@@ -223,7 +223,8 @@ def failed_body(config, source, prepared_output, results, stop, status):
     status.put(("error", "test initialization failure"))
 
 
-def test_pn_controls_route_in_order_and_calibration_requires_stand(monkeypatch, capsys):
+@pytest.mark.parametrize("source", ["dj06", "gamepad"])
+def test_pn_controls_route_in_order_and_calibration_requires_stand(monkeypatch, capsys, source):
     config = LiveConfig.load(CONFIG.with_name("pnlink.yaml"))
     runtime = LiveRuntime(replace(config, ros_enabled=False, performance_log=False), keyboard=False)
     monkeypatch.setattr(runtime, "_health", lambda now: None)
@@ -234,14 +235,14 @@ def test_pn_controls_route_in_order_and_calibration_requires_stand(monkeypatch, 
     now = time.monotonic_ns()
     try:
         for sequence, action in enumerate(("N", "A", "C", "X", "C"), 1):
-            runtime.keys.put(ControlEvent(action, "dj06", sequence, now + sequence))
+            runtime.keys.put(ControlEvent(action, source, sequence, now + sequence))
         runtime.tick()
         assert [commands.get_nowait(), commands.get_nowait()] == ["n", "c"]
         assert commands.empty() and runtime.policy.mode == "stand"
         logs = capsys.readouterr().out
         assert "rejected: calibration requires stand mode" in logs
         # Duplicate calibration must not be queued again; keyboard follows the same guard.
-        runtime.keys.put(ControlEvent("C", "dj06", 5, now + 5))
+        runtime.keys.put(ControlEvent("C", source, 5, now + 5))
         runtime.keys.put(ControlEvent("A", "keyboard", 1, now + 6))
         runtime.keys.put(ControlEvent("C", "keyboard", 2, now + 7))
         runtime.tick()
@@ -251,7 +252,7 @@ def test_pn_controls_route_in_order_and_calibration_requires_stand(monkeypatch, 
             runtime.tick()
             assert runtime.policy.enabled is enabled
         runtime.keys.put(ControlEvent("STOP", "keyboard", 10, now + 30))
-        runtime.keys.put(ControlEvent("N", "dj06", 10, now + 31))
+        runtime.keys.put(ControlEvent("N", source, 10, now + 31))
         runtime.tick()
         assert runtime.stop.is_set() and commands.empty()
     finally:
@@ -500,7 +501,7 @@ def test_side_overrides_and_runtime_settings(tmp_path):
     with pytest.raises(ValueError):
         controller_settings({**common, "left": {"scle": 0.4}})
     doc = yaml.safe_load(CONFIG.read_text())
-    for key in ("robot", "hands", "body", "controller", "dj06", "recording"):
+    for key in ("robot", "hands", "body", "controller", "dj06", "gamepad", "recording"):
         doc[key] = str((CONFIG.parent / doc[key]).resolve())
     if "dexpilot" in doc:
         doc["dexpilot"] = str((CONFIG.parent / doc["dexpilot"]).resolve())

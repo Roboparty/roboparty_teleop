@@ -14,12 +14,15 @@ def main():
     parser.add_argument("--host")
     parser.add_argument("--dj06", action=argparse.BooleanOptionalAction, default=False,
                         help="enable DJ06 input (default: disabled)")
+    parser.add_argument("--gamepad", action=argparse.BooleanOptionalAction, default=False,
+                        help="enable Linux gamepad input (default: disabled)")
     parser.add_argument("--publish", action=argparse.BooleanOptionalAction, default=False,
                         help="start with E enabled; publishing is still toggled by E (default: disabled)")
     parser.add_argument("--recording", action=argparse.BooleanOptionalAction, default=False,
                         help="enable robot recording controls; does not start recording (default: disabled)")
     args = parser.parse_args()
     session = TeleopSession.from_config(args.config, dj06_enabled=args.dj06,
+                                       gamepad_enabled=args.gamepad,
                                        initial_e=args.publish, recording_enabled=args.recording)
     config = session.config
     if args.host is not None:

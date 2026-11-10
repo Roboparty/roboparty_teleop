@@ -24,9 +24,11 @@ uv run --locked python scripts/preview.py --port 8081
 | PICO 身体与手柄手势 | `./scripts/run_pico_controller.sh` | http://127.0.0.1:8082 |
 | PICO 身体与骨骼手 | `./scripts/run_pico_skeleton.sh` | http://127.0.0.1:8082 |
 
-先按[运行手册](docs/OPERATIONS.md)准备设备。实时入口默认关闭发布许可、DJ06 和机器人录制；
+先按[运行手册](docs/OPERATIONS.md)准备设备。实时入口默认关闭发布许可、DJ06、游戏手柄和机器人录制；
 PN 动捕采集默认自动开始。`--publish` 会在启动时打开发布许可并发送站姿。
 A 跟随、X 复原、E 切换发布许可；跟踪失效恢复后需重新按 A。
+电脑端 Xbox 手柄可用 `--gamepad` 启用：A 跟随、X 复原、B 开录、Y 停录、方向键下标定；
+录制还需 `--recording`。映射和独立按键检查见[游戏手柄说明](docs/OPERATIONS.md#蓝牙游戏手柄xbox)。
 
 ## 录制下载与回放
 

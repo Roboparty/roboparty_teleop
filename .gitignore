@@ -17,4 +17,5 @@ data/pico/npz/*
 /.venv-lerobot/
 
 # Local calibration workbenches, captures, and generated experiment artifacts
-/experiments/
+/experiments/*
+!/experiments/end_effector_analysis/

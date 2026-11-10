@@ -7,6 +7,7 @@ import math
 from .config import PreviewConfig, _document, _resource
 from .contracts.frames import CHANNELS, PN_COMMANDS
 from .contracts.targets import finite_tuple
+from .control.gamepad import gamepad_settings
 from .recording.config import recording_settings
 
 
@@ -84,6 +85,7 @@ class LiveConfig:
         "buttons": {},
     })
     recording: dict = field(default_factory=lambda: recording_settings({}))
+    gamepad: dict = field(default_factory=lambda: gamepad_settings({}, set()))
 
     @classmethod
     def load(cls, path):
@@ -199,6 +201,10 @@ class LiveConfig:
             raise ValueError("Invalid dj06 buttons")
         if any(not isinstance(dj06[key], bool) for key in ("swipe_invert_x", "swipe_invert_y")):
             raise ValueError("dj06 swipe inversion settings must be boolean")
+        gamepad_doc = doc.get("gamepad", {})
+        if isinstance(gamepad_doc, str):
+            gamepad_doc = _document(_resource(path, gamepad_doc))
+        gamepad = gamepad_settings(gamepad_doc, allowed_actions)
         ros = doc.get("ros", {})
         if "rate_hz" in ros:
             raise ValueError("Use runtime.tick_hz for both control and ROS publication")
@@ -240,4 +246,4 @@ class LiveConfig:
                    control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
                    shutdown_timeout, terminate_timeout, debug,
                    spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], performance_log, performance_dir,
-                   False, pn, dj06, recording=recording)
+                   False, pn, dj06, recording=recording, gamepad=gamepad)

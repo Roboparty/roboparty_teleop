@@ -16,6 +16,7 @@ source:
   buttons: {}
 
 dj06: ../controls/dj06.yaml
+gamepad: ../controls/gamepad.yaml
 recording: ../recording/rp1.yaml
 
 pn:

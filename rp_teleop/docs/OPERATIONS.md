@@ -71,9 +71,10 @@ controller 使用 trigger/grip 手势映射；skeleton 使用 DexPilot。
 
 | 选项 | 含义 |
 | --- | --- |
-| 不加选项 | E 发布许可关闭；DJ06 和机器人录制功能关闭 |
+| 不加选项 | E 发布许可关闭；DJ06、游戏手柄和机器人录制功能关闭 |
 | `--publish` / `--no-publish` | 设置 E 的初始状态；运行中仍可按 E 切换 |
 | `--dj06` / `--no-dj06` | 启用/关闭 DJ06，键盘始终保留 |
+| `--gamepad` / `--no-gamepad` | 启用/关闭电脑端蓝牙游戏手柄，键盘始终保留 |
 | `--recording` / `--no-recording` | 启用/关闭机器人录制控制，不自动开始录制 |
 
 `ros.enabled: true` 会创建 publisher，E 决定是否实际发送目标。
@@ -126,6 +127,41 @@ PICO 右 A 跟随、左 X 复原，右 B 开始录制、左 Y 停止并保存。
 穿戴方向不同可调整 `swipe_invert_x/y`。
 启动和操作日志会打印实际映射、键码与方向。
 找不到或读不到设备时键盘仍可用；蓝牙连接或重连后需重启遥操以重新识别。
+
+### 蓝牙游戏手柄（Xbox）
+
+电脑端游戏手柄使用 `--gamepad` 启用，与 DJ06 一样发送统一控制事件。
+通过 Python `evdev` 库读取 Linux 输入，蓝牙配对和连接由操作系统负责。
+公共映射位于 [gamepad.yaml](../configs/controls/gamepad.yaml)，按蓝牙地址选择设备，
+不依赖会随重连变化的 `/dev/input/event*` 编号。
+当前 Xbox Wireless Controller 地址为 `83:28:03:11:85:C8`，更换手柄时修改 `address`。
+
+| 实体键 | Linux 键码 | 功能 |
+| --- | --- | --- |
+| A | 304 | 跟随 |
+| X | 307 | 复原站姿并张手 |
+| B | 305 | 开始机器人录制，需 `--recording` |
+| Y | 308 | 停止录制并保存，需 `--recording` |
+| 方向键下 | `ABS_HAT0Y=1` / 545 | PN 标定，需先 X 复原；PICO 不支持 |
+
+摇杆、方向键其余方向、Home、扳机和肩键默认不绑定。发布许可仍由键盘 E 或启动参数 `--publish` 控制。
+方向键下的轴事件统一映射为 `BTN_DPAD_DOWN`（545），也支持直接上报该键码的手柄。
+
+```bash
+# 只检查按键，不启动动捕、ROS 或录制；Ctrl+C 退出
+uv run --locked --inexact python scripts/check_gamepad.py
+# 也可以指定检查时长：追加 --seconds 30
+
+# PN 遥操：开启发布许可和录制控制，按 B 才开始录制
+./scripts/run_pnlink.sh --gamepad --publish --recording
+```
+
+PICO 两个启动脚本也接受 `--gamepad`。程序按下时触发一次，长按不重复；
+启动或重连时已按住的键需松开再按。当前用户需有输入设备的读取权限。
+遥操运行时独占手柄，避免 Home 等按键同时触发桌面或其他程序；检查脚本非独占读取。
+蓝牙断开后每秒重新查找设备，重连后自动恢复读取。
+断连不会自动复原或停止录制，可用原终端 X 复原、S 停录并确认保存。
+正常顺序为 X 复原、方向键下标定、B 开录、A 跟随、X 复原、Y 停录，等待 `saved`。
 
 ## PN 标定
 

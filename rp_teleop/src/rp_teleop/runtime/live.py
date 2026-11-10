@@ -9,6 +9,7 @@ import time
 from ..contracts.frames import CHANNELS
 from ..control.keyboard import keyboard_worker
 from ..control.dj06 import dj06_worker
+from ..control.gamepad import gamepad_worker
 from ..control.console import colored, print_controls
 from ..recording.client import RecordingClient
 from ..outputs.ros2 import RosOutput
@@ -58,6 +59,9 @@ class LiveRuntime:
         if config.dj06["enabled"]:
             self.threads.append(threading.Thread(target=dj06_worker, name="rp-dj06", daemon=True,
                                                  args=(config.dj06, self.keys, self.stop)))
+        if config.gamepad["enabled"]:
+            self.threads.append(threading.Thread(target=gamepad_worker, name="rp-gamepad", daemon=True,
+                                                 args=(config.gamepad, self.keys, self.stop)))
         self.ros = RosOutput(config, self.stop) if config.ros_enabled else None
         self.recording = RecordingClient(config.recording) if config.ros_enabled and config.recording["enabled"] else None
         self.policy = RuntimePolicy(config.preview.stand,

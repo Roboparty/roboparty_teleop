@@ -55,7 +55,7 @@ PICO 继续在输入适配器完成 SDK 轴转换及手部六点提取，身体�
 | processors/pico_body.py | PICO GMR 初始化、求解和代次重置 |
 | processors/pn_body.py、pn_solver.py | PN 分段标定目标、单步 mink IK 和输入连续性管理 |
 | processors/controller.py、hands/ | trigger/grip 手势、DexPilot、六路 counts |
-| control/ | 键盘、DJ06、终端彩色按键表 |
+| control/ | 键盘、DJ06、evdev 游戏手柄、终端彩色按键表 |
 | runtime/live.py、workers.py | 进程启动、健康监督、输入/输出调度与退出 |
 | runtime/policy.py、selection.py | 单写者状态机、每路恢复锁存、XY/yaw 对齐和过渡 |
 | outputs/ros2.py | 最终身体 35 项和双手各 6 项 ROS 消息 |
