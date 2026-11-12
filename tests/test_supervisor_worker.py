@@ -55,6 +55,10 @@ def test_supervisor_worker_owns_output_and_stops_stale_publication():
             self.opened = False
             self.lifecycle_threads.append(("close", threading.get_ident()))
 
+        def tick(self):
+            assert self.opened
+            self.lifecycle_threads.append(("tick", threading.get_ident()))
+
     class Observer:
         def __init__(self) -> None:
             self.statuses: list[str] = []
@@ -83,8 +87,10 @@ def test_supervisor_worker_owns_output_and_stops_stale_publication():
         _wait_until(lambda: supervisor.state is ReferenceState.STALE)
         time.sleep(0.02)
         stale_count = len(sink.payloads)
+        stale_ticks = sum(name == "tick" for name, _ in sink.lifecycle_threads)
         time.sleep(0.03)
         assert len(sink.payloads) == stale_count
+        assert sum(name == "tick" for name, _ in sink.lifecycle_threads) > stale_ticks
 
         # A can be requested while stale; a genuinely new raw reference is
         # still required before final output resumes.
@@ -140,6 +146,39 @@ def test_supervised_runner_removes_final_sinks_from_gmr_pipeline():
     assert runner.pipeline.sinks == {}
     assert runner._supervisor_worker is not None
     assert len(runner._supervisor_worker.routes["rp1_gmr"]) == 1
+
+
+@pytest.mark.parametrize("output_type, controls", [
+    ("zmq", False), ("sim2real_zmq", False), ("sim2real_zmq", True),
+])
+def test_source_age_metadata_is_opt_in(output_type, controls, monkeypatch):
+    from dataclasses import replace
+    import json
+    from unified_teleop.sinks import sim2real
+
+    output = {**_supervised_config().outputs[0], "type": output_type}
+    if controls:
+        output["control_endpoint"] = "tcp://127.0.0.1:28703"
+    runner = UnifiedTeleopRunner(replace(_supervised_config(), outputs=(output,)))
+    reference = replace(_reference(1), body_position=[[0, 0, 0.8]],
+        body_orientation=[[1, 0, 0, 0]], metadata={"joint_names": ["joint_a"],
+            "body_names": ["base_link"], "publish_t_ns": 175, "custom": "keep"})
+    original = runner.pipeline.encoder(reference)
+    monkeypatch.setattr(runner.pipeline, "handle_source_frame", lambda *args, **kwargs: [reference])
+    monkeypatch.setattr(runner._supervisor_worker.supervisor, "_clock_ns", lambda: 1_075_000_000)
+    monkeypatch.setattr(sim2real.time, "monotonic_ns", lambda: 1_075_000_000)
+    runner._produce_supervised_references(
+        SourceFrame(timestamp_ns=10, received_monotonic_ns=1_000_000_000),
+        changed_components=frozenset({"body"}))
+    observed = runner._supervisor_worker.supervisor.latest_reference()
+    payload = runner.pipeline.encoder(observed)
+    if controls:
+        assert payload["metadata"]["input_observed_monotonic_ns"] == 1_000_000_000
+        assert json.loads(runner._sinks[0]._encoder(payload))["source_age_ms"] == 75
+    else:
+        assert payload == original
+        assert runner._sinks[0]._encoder(payload) == runner._sinks[0]._encoder(original)
+    assert runner.pipeline.encoder(reference) == original
 
 
 def test_callback_ingress_latches_button_edges_before_latest_frame_conflation():
@@ -409,3 +448,21 @@ def test_deploy_policy_keeps_publishing_idle_when_supervisor_would_stop():
         assert sink.payloads[-1]["root_position"][2] == 0.9
     finally:
         worker.stop()
+
+
+def test_controller_actions_can_be_delegated_while_keyboard_stop_stays_local():
+    from dataclasses import replace
+    from types import SimpleNamespace
+    config = _supervised_config()
+    config = replace(config, supervision={**config.supervision, "controller_stop": False})
+    runner = UnifiedTeleopRunner(config)
+    observed, source_samples = [], []
+    runner._supervisor_worker = SimpleNamespace(observe_buttons=lambda **values: observed.append(values))
+    runner._source_sinks = [SimpleNamespace(on_source_sample=source_samples.append)]
+    frame = SourceFrame(timestamp_ns=1, controllers={"left": {"primary_button": True}})
+    runner._observe_supervisor_buttons(frame)
+    assert observed[-1]["left_primary"] is False
+    assert source_samples == [frame]
+    runner._keyboard = SimpleNamespace(left_primary=True, right_primary=False)
+    runner._observe_button_levels(frame)
+    assert observed[-1]["left_primary"] is True

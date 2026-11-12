@@ -13,7 +13,7 @@ YAML input fields -> AcquisitionPlan (before SDK getter calls)
   -> XRobotFrameNormalizer (metres, wxyz, named 24-point body)
   -> FrameSelector (defensive post-normalize boundary)
   -> dependency-routed processors and raw Pico topic observers
-  -> RP1BodyProcessor (GMR or HHTools/SOMA backend, Body delta only)
+  -> RP1BodyProcessor (GMR, motion_tracking or HHTools/SOMA, Body delta only)
        -> raw RobotReference (in-memory)
        -> asynchronous mjviser observer (normalized/scaled/FK + stream health)
   -> ReferenceSupervisor (independent fixed-rate thread)
@@ -74,7 +74,7 @@ valid pose of the other wrist. Per-side stale detection cannot distinguish a
 legitimately stationary wrist from a frozen cache until the SDK exposes
 per-side timestamps or an explicit tracking-valid heartbeat.
 
-While live, a rising edge on the left controller primary button (`X`) enters
+On the generic ROS 2/ZMQ profiles, a rising edge on the left controller primary button (`X`) enters
 `MANUAL_STOP`: GMR and the viewer continue, but no new final ROS 2/ZMQ publish
 is started. Release and press right `A` to resume using the newest fresh
 reference. The viewer colors final Supervisor state separately from raw GMR
@@ -82,6 +82,12 @@ health, so a healthy producer with manually blocked output is unambiguous.
 The `configs/rp1_deploy/` inference profile does not use this Supervisor gate
 for the tracking topic: left/right primary start and stop the deploy idle/live
 blend instead, and the stand pose keeps publishing.
+
+The UFO profile sets `supervision.controller_stop: false`: PICO X goes to the
+external consumer; terminal/web X still stops references, and A re-arms them.
+The Supervisor flushes independent button messages even while Body references
+are blocked. Consumers must check source and transport age; fields, endpoints
+and consumer requirements are in the [UFO interface guide](../README.md#连接外部-ufo-rp1-teleop).
 
 ## Configuration
 
@@ -183,8 +189,11 @@ conversion. Arm IK intentionally refuses those poses until an explicit
 matrix is a placeholder, not a robot calibration. Measure and validate the
 rotation/offset in simulation before enabling robot command output.
 
-The RP1 path performs live pelvis XY/yaw continuation and the sim2real-style
-minimum-height bootstrap before GMR. Its optional viewer renders three
+The generic RP1 path performs live pelvis XY/yaw continuation and the sim2real-style
+minimum-height bootstrap before GMR. The UFO `motion_tracking` backend owns
+its height bootstrap, disables those shared corrections, and retains its IK
+state and height baseline across tracking loss; restarting the frontend
+recalibrates them. The optional viewer renders three
 same-frame layers: the canonical normalized 24-point body, the sparse
 aligned/scaled targets emitted directly by the retarget backend, and the RP1
 31-D qpos/27-body FK reference. The scaled layer keeps canonical body order but

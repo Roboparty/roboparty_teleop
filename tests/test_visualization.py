@@ -588,6 +588,7 @@ def test_pico_max_is_observed_before_latest_frame_buffer_discards_samples(tmp_pa
     observer._health_monitor = GMRHealthMonitor(clock=lambda: now[0])
     runner = object.__new__(UnifiedTeleopRunner)
     runner._observers = [observer]
+    runner._source_sinks = []
     runner._buffer = LatestFrameBuffer()
     for index, arrival_s in enumerate((0.0, 0.8, 0.9)):
         now[0] = arrival_s

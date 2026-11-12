@@ -2,6 +2,7 @@
 set -euo pipefail
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+teleop_config="${TELEOP_CONFIG:-${project_root}/configs/teleop_zmq.yaml}"
 
 export XR_SOURCE_MODE="${XR_SOURCE_MODE:-polling}"
 export TELEOP_ASSETS="${TELEOP_ASSETS:-${project_root}/assets}"
@@ -15,13 +16,6 @@ export PYTHONPATH="${project_root}${TELEOP_PYTHON_SITE:+:${TELEOP_PYTHON_SITE}}$
 # shellcheck disable=SC1091
 source "${project_root}/scripts/lib/resolve_teleop_python.sh"
 
-for required_path in "${RP1_ROBOT_XML}" "${RP1_GMR_IK_CONFIG}" "${RP1_VISUALIZATION_CONFIG}"; do
-  if [[ ! -e "${required_path}" ]]; then
-    echo "Required path not found: ${required_path}" >&2
-    exit 1
-  fi
-done
-
 required_modules=(yaml numpy zmq mujoco viser mjviser xrobotoolkit_sdk)
 for module in "${required_modules[@]}"; do
   if ! "${teleop_python}" -c "import ${module}" >/dev/null 2>&1; then
@@ -31,10 +25,10 @@ for module in "${required_modules[@]}"; do
 done
 
 "${teleop_python}" "${project_root}/scripts/preflight_body_retarget.py" \
-  --config "${project_root}/configs/teleop_zmq.yaml" \
+  --config "${teleop_config}" \
   --teleop-python "${teleop_python}"
 
-echo "Starting RP1 body-only ZMQ teleop at ${RP1_ZMQ_ENDPOINT}. Viewer: http://localhost:8080."
-echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Left X=stop output; right A=resume/re-arm. Ctrl-C=exit."
+echo "Starting RP1 teleop with ${teleop_config}. Viewer: http://localhost:8080."
+echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Web/terminal X=stop reference output; A=resume/re-arm. Ctrl-C=exit."
 exec "${teleop_python}" -m unified_teleop \
-  --config "${project_root}/configs/teleop_zmq.yaml" --check-sdk --run
+  --config "${teleop_config}" --check-sdk --run

@@ -16,7 +16,7 @@ from .pico_topics_names import resolve_topic_names
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
 VALID_PROCESSORS = RP1_BODY_PROCESSORS | {"roboparty_arm_ik"}
-VALID_RETARGETERS = frozenset({"gmr", "soma"})
+VALID_RETARGETERS = frozenset({"gmr", "soma", "motion_tracking"})
 RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array"})
 DEFAULT_PICO_VISUALIZATION_LAYERS = {
     "pico_body": True,
@@ -45,13 +45,13 @@ def _config_bool(value: Any, name: str) -> bool:
 
 
 def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = None) -> str:
-    """Return ``gmr`` or ``soma`` for one configured body processor."""
+    """Resolve the configured body retargeting backend."""
 
     options = dict(options or {})
     explicit = options.get("retargeter")
     kind = None if explicit is None else str(explicit).strip().lower()
     if kind is not None and kind not in VALID_RETARGETERS:
-        raise TeleopValidationError(f"retargeter must be gmr or soma, got {explicit!r}")
+        raise TeleopValidationError(f"retargeter must be gmr or soma or motion_tracking, got {explicit!r}")
     if processor_name == "rp1_soma":
         if kind is not None and kind != "soma":
             raise TeleopValidationError("rp1_soma requires retargeter: soma")
@@ -61,7 +61,7 @@ def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = 
     return kind
 
 
-def validate_gmr_options(options: Mapping[str, Any] | None) -> None:
+def validate_gmr_options(options: Mapping[str, Any] | None, kind: str = "gmr") -> None:
     options = dict(options or {})
     missing = [
         key
@@ -70,9 +70,9 @@ def validate_gmr_options(options: Mapping[str, Any] | None) -> None:
     ]
     if missing:
         raise TeleopValidationError(
-            "gmr retargeter requires "
+            f"{kind} retargeter requires "
             + ", ".join(sorted(missing))
-            + "; official GMR does not register RP1"
+            + ("; official GMR does not register RP1" if kind == "gmr" else "")
         )
 
 
@@ -167,8 +167,11 @@ def _validate_configured_retargeter(
         kind = resolve_retargeter(name, options)
         if kind == "soma":
             validate_soma_options(options)
-        elif kind == "gmr":
-            validate_gmr_options(options)
+        elif kind in {"gmr", "motion_tracking"}:
+            validate_gmr_options(options, kind)
+            if kind == "motion_tracking" and (options.get("align_pelvis_xy_yaw", False)
+                    or options.get("height_strategy", "none") != "none"):
+                raise TeleopValidationError("motion_tracking owns height alignment; use align_pelvis_xy_yaw: false and height_strategy: none")
 
 
 def parse_teleop_visualization_layers(raw: Any) -> dict[str, bool] | None:
@@ -422,11 +425,14 @@ class TeleopConfig:
             "stale_after_ms",
             "stale_action",
             "rate_window_s",
+            "controller_stop",
         }
         if unknown_supervision:
             raise TeleopValidationError(
                 f"unsupported supervision options: {sorted(unknown_supervision)}"
             )
+        if type(supervision.get("controller_stop", True)) is not bool:
+            raise TeleopValidationError("supervision.controller_stop must be a boolean")
         if supervision.get("enabled", False):
             if not retarget:
                 raise TeleopValidationError("retarget: false cannot enable supervision")

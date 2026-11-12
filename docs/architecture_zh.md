@@ -192,8 +192,10 @@ sequence（或加入明确的 tracking-valid heartbeat），再给 processor 做
 ## 5. RP1 全身链路
 
 `RP1BodyProcessor` 将 24 点 `BodyState` 对齐后交给可切换的 retarget backend，再拆成
-31 维 RP1 合同。YAML 用 `retargeter: gmr | soma` 选择算法，路由名仍可以是
-`rp1_gmr`（默认）或别名 `rp1_soma`。`outputs.processor` 必须与 `processors` 里的名字一致。
+31 维 RP1 合同。YAML 用 `retargeter: gmr | motion_tracking | soma` 选择算法，路由名可用
+`rp1_body`、`rp1_gmr`（默认）或别名 `rp1_soma`。`outputs.processor` 必须与 `processors` 里的名字一致。
+
+`motion_tracking` 复用 RP1 模型、FK 和输出接口，自行处理高度，须关闭共享的 pelvis XY/yaw 对齐和高度修正。原 UFO 重定向参数及外部消费端要求见 [README](../README.md#连接外部-ufo-rp1-teleop)。
 
 默认 `gmr` 使用官方 [YanjieZe/GMR](https://github.com/YanjieZe/GMR)（`pyproject.toml`
 的 `gmr` extra，pin `bb1bbe40774794fceb2a7c579a3464a28e68c844`）只作为求解器。
@@ -453,12 +455,12 @@ root 看起来成为世界原点。机器人 mesh、normalized 24 点人体数�
 
 PICO 按键见 [pico_buttons_zh.md](pico_buttons_zh.md)。
 
-当前两份 RP1 首测配置使用 `command_gate: always` 让 retarget producer 正常工作，
+普通 `teleop_ros2.yaml` / `teleop_zmq.yaml` 使用 `command_gate: always` 让 retarget producer 正常工作，
 最终发送门由 `ReferenceSupervisor` 独立管理。输入同时读取 controllers，但控制器
 不进入 retargeter 或输出协议，只用于断流后的人工恢复门。机器人侧的 policy enable、
 LB 或急停仍必须保持可用。
 
-运行中按下左控制器主键 `X` 的上升沿会进入 `MANUAL_STOP`。此时 retarget、FK 和
+在这两份普通配置中，按下左控制器主键 `X` 的上升沿会进入 `MANUAL_STOP`。此时 retarget、FK 和
 三层 viewer 继续更新，但 Supervisor 的 `tick()` 始终返回空，因此不会再调用
 ROS2/ZMQ `publish()`；即使配置为 `hold_last`，人工停止也不会继续发送旧帧。
 左 X 与右 A 同帧时停止优先。恢复必须先松开左 X，并让右 A 在停止后经历
@@ -469,6 +471,8 @@ unknown，不会伪造一次 A release。
 `rp1_deploy` 当前默认 `vr_stop_behavior: transition_to_default`，实际会过渡到默认姿态
 并继续发布；只有其 `stop_publish` 行为才与这里的传输阻断一致。未来实现
 `return_default` 时应作为另一种显式策略，不能与 `MANUAL_STOP` 混在一起。
+
+`teleop_ufo.yaml` 使用 `supervision.controller_stop: false`，将 PICO 按键交给外部消费端。参考暂停时独立按键通道继续工作，网页/终端门控仍有效；按键区别见本节开头的说明，消息与时效约定见 README。
 
 框架仍支持 `command_gate: controller`。以后启用双臂或 controller 组件时，可恢复右 A armed、右 B disarmed 的发送门控。
 
@@ -483,10 +487,8 @@ unknown，不会伪造一次 A release。
 
 Body 新鲜度只使用 Body 自身时间戳、24 个 IMU 时间戳和 24 点内容，绝不使用仍可能由头显或控制器推进的设备级全局时间戳。pipeline 按处理器声明的依赖组件调度：body retargeter 只响应 body；双臂响应配置指定的 wrist source，并在启用 head recenter 时响应 Head。配置加载还会验证这些输入已被 YAML 选中。控制器或 Hand 仍更新但 Body 冻结时，对应原始 topic/processor 可以继续更新，GMR 与 Supervisor 仍会 fail closed。
 
-输入 Body 过时后，retarget producer 暂停求解并重置 pelvis 连续对齐与 backend warm-start；Supervisor
-线程仍按固定频率独立运行。当前 `stop` 策略会停止最终发送，但不会销毁 SDK、
-Viewer 或 ROS/ZMQ transport。新的 Body 数据返回后，retargeter 会重新锚定 pelvis、生成
-新的 raw reference 并更新 viewer；这不等于机器人输出已经恢复。
+输入 Body 过时后，retarget producer 暂停求解，并通知处理器重置连续状态；Supervisor
+线程仍按固定频率独立运行。启用了 pelvis 连续对齐的配置在恢复时重新锚定；backend 的重置按各自实现处理。`motion_tracking` 保留 IK 状态及高度标定值，重启前端才重新标定。当前 `stop` 策略会停止最终参考发送，但不会销毁 SDK、Viewer 或 ROS/ZMQ transport。新的 Body 数据返回后，retargeter 生成新的 raw reference 并更新 viewer；这不等于最终参考输出已经恢复。
 
 Supervisor 在第一次发生 stale 后保持 `WAIT_REARM`。它必须观察到 PICO 右手 A
 在断流后松开，再接受新的 A 上升沿；该请求可以在 Body 恢复之前或之后锁存。
@@ -497,7 +499,7 @@ Supervisor 在第一次发生 stale 后保持 `WAIT_REARM`。它必须观察到 
 按键事件才能到达当前进程。
 
 最终一次 route fan-out 与按键状态转换由同一把锁串行化。已经进入 ROS/DDS 或
-ZMQ 中间件队列的消息无法撤回，但左 X 处理返回后不会再开始新的 publish，多 sink
+ZMQ 中间件队列的消息无法撤回，但普通配置的左 X 处理返回后不会再开始新的参考 publish，多 sink
 也不会出现同一周期只发送一部分的情况。
 
 任意 sink 打开失败时，已打开的 sink 会逆序关闭。退出或异常时，即使某个 source/sink 关闭失败，也会继续清理其余资源。

@@ -188,6 +188,11 @@ class SupervisedOutputWorker:
                                 sink.publish(payload)
                     if self.deploy_services is not None:
                         self.deploy_services.spin_once()
+                    # Flush independent controls even when reference publication is blocked.
+                    for sink in opened:
+                        tick = getattr(sink, "tick", None)
+                        if tick is not None:
+                            tick()
                 deadline += period_s
                 delay = deadline - time.monotonic()
                 if delay <= 0:

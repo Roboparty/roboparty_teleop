@@ -293,3 +293,48 @@ def test_ros2_sink_resolves_reliable_history_21_qos():
             sys.modules.pop("std_msgs.msg", None)
         else:
             sys.modules["std_msgs.msg"] = old_std
+
+
+def test_reference_control_channel_retains_edges_without_body_and_rejects_cached_input(monkeypatch):
+    from dataclasses import replace
+    from unified_teleop.sources import SourceFrame
+    from unified_teleop.sinks import sim2real
+
+    clock = [1_000_000_000]
+    monkeypatch.setattr(sim2real.time, "monotonic_ns", lambda: clock[0])
+    sink = Sim2RealMotionZmqSink(control_endpoint="tcp://127.0.0.1:28703")
+    messages = []
+    sink.controls.publish = messages.append
+    def frame(stamp, pressed):
+        return SourceFrame(timestamp_ns=stamp, received_monotonic_ns=clock[0],
+            component_timestamps={"controllers": stamp}, controllers={
+                "left": {"primary_button": False, "secondary_button": False},
+                "right": {"primary_button": False, "secondary_button": pressed}})
+    sink.on_source_sample(frame(1, False))
+    sink.on_source_sample(frame(2, True))
+    sink.on_source_sample(frame(3, False))
+    sink.tick()
+    assert [m["controller_buttons"]["right_key_two"] for m in messages] == [False, True, False]
+    clock[0] += 50_000_000
+    sink.on_source_sample(frame(3, False))
+    sink.tick()
+    assert len(messages) == 3  # Re-reading SDK cache cannot extend the deadline.
+    sink.on_source_sample(replace(frame(4, False), controllers={}))
+    sink.on_source_sample(frame(5, True))
+    clock[0] += 201_000_000
+    sink.tick()
+    assert len(messages) == 3
+
+
+def test_reference_source_age_survives_republication(monkeypatch):
+    from unified_teleop.sinks import sim2real
+    reference = _sim2real_reference()
+    reference.metadata["input_observed_monotonic_ns"] = 1_000_000_000
+    sink = Sim2RealMotionZmqSink(control_endpoint="tcp://127.0.0.1:28703")
+    monkeypatch.setattr(sim2real.time, "monotonic_ns", lambda: 1_075_000_000)
+    assert json.loads(sink._encode_reference(reference))["source_age_ms"] == 75
+    monkeypatch.setattr(sim2real.time, "monotonic_ns", lambda: 1_201_000_000)
+    assert json.loads(sink._encode_reference(reference))["source_age_ms"] == 201
+    del reference.metadata["input_observed_monotonic_ns"]
+    with pytest.raises(ValueError, match="input_observed"):
+        sink._encode_reference(reference)

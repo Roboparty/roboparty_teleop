@@ -11,7 +11,7 @@ from typing import Any
 
 from .arm_targets import CalibratedArmTargetMapper
 from .config import RP1_BODY_PROCESSORS, TeleopConfig, body_processor_names, resolve_retargeter
-from .integrations import create_roboparty_arm_ik, create_rp1_gmr
+from .integrations import create_roboparty_arm_ik, create_rp1_gmr, create_rp1_motion_tracking
 from .normalizer import XRobotFrameNormalizer
 from .processors import (
     GMRBodyRetargeter,
@@ -81,11 +81,12 @@ def _build_body_backend(
     options.pop("retargeter", None)
     soma_options = dict(options.pop("soma", {}) or {})
     joint_names = options.pop("joint_names", None)
-    if kind == "gmr":
+    if kind in {"gmr", "motion_tracking"}:
         factory_kwargs = _pop_known(options, _GMR_FACTORY_OPTION_KEYS)
         factory_kwargs.update(options)
         options.clear()
-        return GMRBodyRetargeter(factory=create_rp1_gmr, **factory_kwargs)
+        factory = create_rp1_gmr if kind == "gmr" else create_rp1_motion_tracking
+        return GMRBodyRetargeter(factory=factory, **factory_kwargs)
     options.pop("target_robot", None)
     options.pop("ik_config", None)
     options.pop("verbose", None)
@@ -152,6 +153,9 @@ def build_processors(
                     expected_joint_names=expected_joint_names,
                     expected_body_names=expected_body_names,
                 )
+            if resolve_retargeter(name, options) == "motion_tracking":
+                options.setdefault("align_pelvis_xy_yaw", False)
+                options.setdefault("height_strategy", "none")
             shared = _pop_known(options, _BODY_PROCESSOR_OPTION_KEYS)
             backend = _build_body_backend(config, name=name, options=options)
             processors.append(
@@ -189,6 +193,8 @@ def build_sinks(config: TeleopConfig) -> tuple[dict[str, list[Any]], list[Any]]:
         if kind == "zmq":
             sink = ZmqSink(**values)
         elif kind in {"sim2real_zmq", "sim2real_motion_zmq"}:
+            if values.get("control_endpoint") and not config.supervision.get("enabled"):
+                raise ValueError("control_endpoint requires supervision for independent controls")
             sink = Sim2RealMotionZmqSink(**values)
         elif kind == "ros2_float_array":
             sink = Ros2FloatArraySink(**values)
@@ -327,6 +333,8 @@ class UnifiedTeleopRunner:
             capture_visualization=capture_visualization,
         )
         routes, self._sinks = build_sinks(config)
+        self._source_sinks = [sink for sink in self._sinks if hasattr(sink, "on_source_sample")]
+        self._controller_stop = config.supervision.get("controller_stop", True)
         self.pipeline = TeleopPipeline(
             XRobotFrameNormalizer(), self._input_selector, self._processors,
             {} if self._supervision_enabled else routes,
@@ -529,7 +537,9 @@ class UnifiedTeleopRunner:
             self._supervisor_worker.observe_buttons(
                 right_primary=self._raw_button(merged, "right", "primary"),
                 right_secondary=self._raw_button(merged, "right", "secondary"),
-                left_primary=self._raw_button(merged, "left", "primary"),
+                # The consumer may own controller actions; keyboard stop stays local.
+                left_primary=(self._keyboard.left_primary if not self._controller_stop
+                              else self._raw_button(merged, "left", "primary")),
             )
         if self.pipeline.recovery_pending:
             self.pipeline.handle_recovery_frame(merged, body_ready=False)
@@ -543,7 +553,7 @@ class UnifiedTeleopRunner:
 
     def _observe_source_sample(self, frame: Any) -> None:
         if frame is not None:
-            for observer in self._observers:
+            for observer in [*self._observers, *self._source_sinks]:
                 callback = getattr(observer, "on_source_sample", None)
                 if callback is not None:
                     callback(frame)
@@ -581,6 +591,12 @@ class UnifiedTeleopRunner:
                     setter(str(exc))
             raise
         for reference in references:
+            if any(output.get("control_endpoint") and output["processor"] == reference.processor
+                   for output in self.config.outputs):
+                reference = replace(reference, metadata={
+                    **reference.metadata,
+                    "input_observed_monotonic_ns": input_observed_monotonic_ns,
+                })
             self._supervisor_worker.observe(
                 reference,
                 input_observed_monotonic_ns=input_observed_monotonic_ns,
