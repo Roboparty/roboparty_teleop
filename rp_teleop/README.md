@@ -30,6 +30,29 @@ A 跟随、X 复原、E 切换发布许可；跟踪失效恢复后需重新按 A
 电脑端 Xbox 手柄可用 `--gamepad` 启用：A 跟随、X 复原、B 开录、Y 停录、方向键下标定；
 录制还需 `--recording`。映射和独立按键检查见[游戏手柄说明](docs/OPERATIONS.md#蓝牙游戏手柄xbox)。
 
+## ROS 输出配置
+
+在所用的 `configs/teleop/*.yaml` 中逐路配置开关和话题，例如只发布身体：
+
+```yaml
+ros:
+  body:
+    enabled: true
+    topic: /tracking/current_reference
+  left:
+    enabled: false
+    topic: /dexhand_left/cmd
+  right:
+    enabled: false
+    topic: /dexhand_right/cmd
+```
+
+关闭的通道不创建 publisher、不发送消息，数据处理和可视化继续运行。
+三路全部关闭时不启动 ROS 输出。省略的通道或 `enabled` 默认开启，省略 `topic` 使用默认话题。
+配置在启动时读取，修改后需要重启；旧的 `ros.enabled` / `ros.topics` 写法需迁移为上面的结构。
+`--publish` 打开启动时的发布许可，E 可切换许可；两者都不会启用 YAML 中关闭的通道。
+修改话题名后，机器人订阅端及录制、回放的话题映射也需要相应调整。
+
 ## 录制下载与回放
 
 确认机器人录制状态为 saved 后，在本目录执行：

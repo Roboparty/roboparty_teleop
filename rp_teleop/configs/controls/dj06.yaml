@@ -1,5 +1,5 @@
 enabled: false
-address: "68:89:75:D6:69:CA"
+name: "DJ-06"
 buttons: {114: A, 116: X}
 mapping: {DOWN: C, RIGHT: RECORD_START, LEFT: RECORD_STOP}
 swipe_invert_x: true

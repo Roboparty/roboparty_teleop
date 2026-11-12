@@ -74,8 +74,12 @@ visualization:
 
 # E gates target publishing; --publish starts with E enabled.
 ros:
-  enabled: true
-  topics:
-    body: /tracking/current_reference
-    left: /dexhand_left/cmd
-    right: /dexhand_right/cmd
+  body:
+    enabled: true
+    topic: /tracking/current_reference
+  left:
+    enabled: true
+    topic: /dexhand_left/cmd
+  right:
+    enabled: true
+    topic: /dexhand_right/cmd

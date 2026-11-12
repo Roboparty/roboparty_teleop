@@ -3,13 +3,13 @@
 import contextlib
 import fcntl
 import queue
+from pathlib import Path
 import selectors
 import struct
 import time
 
 from evdev import InputDevice, ecodes
 
-from .dj06 import find_devices
 from ..contracts.frames import ControlEvent
 
 BUTTON_LABELS = {172: "Home", 304: "A", 305: "B", 307: "X", 308: "Y", 310: "LB", 311: "RB",
@@ -18,20 +18,32 @@ BUTTON_LABELS = {172: "Home", 304: "A", 305: "B", 307: "X", 308: "Y", 310: "LB",
 
 
 def gamepad_settings(document, allowed_actions):
-    if not isinstance(document, dict) or set(document) - {"enabled", "address", "buttons"}:
-        raise ValueError("gamepad must contain only enabled, address and buttons")
+    if not isinstance(document, dict) or set(document) - {"enabled", "name", "buttons"}:
+        raise ValueError("gamepad must contain only enabled, name and buttons")
     result = {"enabled": document.get("enabled", False),
-              "address": document.get("address", ""), "buttons": document.get("buttons", {})}
-    if not isinstance(result["enabled"], bool) or not isinstance(result["address"], str):
-        raise ValueError("gamepad.enabled and gamepad.address are invalid")
+              "name": document.get("name", ""), "buttons": document.get("buttons", {})}
+    if not isinstance(result["enabled"], bool) or not isinstance(result["name"], str):
+        raise ValueError("gamepad.enabled and gamepad.name are invalid")
     if (not isinstance(result["buttons"], dict)
             or any(type(code) is not int or not 0 < code <= 0x2ff for code in result["buttons"])
             or any(not isinstance(action, str) or action not in allowed_actions
                    for action in result["buttons"].values())):
         raise ValueError("Invalid gamepad buttons")
-    if result["enabled"] and not result["address"].strip():
-        raise ValueError("gamepad.address is required when enabled")
+    if result["enabled"] and not result["name"].strip():
+        raise ValueError("gamepad.name is required when enabled")
     return result
+
+
+def find_devices(name):
+    paths = []
+    for entry in sorted(Path("/sys/class/input").glob("event*")):
+        try:
+            device_name = (entry / "device/name").read_text().strip()
+        except OSError:
+            continue
+        if device_name == name:
+            paths.append(Path("/dev/input") / entry.name)
+    return paths
 
 
 class ButtonDecoder:
@@ -53,9 +65,9 @@ class ButtonDecoder:
 
 
 def gamepad_worker(config, events, stop, *, grab=True, report_unmapped=False):
-    address = config.get("address", "").strip()
-    if not address:
-        print("[gamepad] disabled: no address configured", flush=True)
+    name = config.get("name", "").strip()
+    if not name:
+        print("[gamepad] disabled: no name configured", flush=True)
         return
     sequence = 0
     last_notice = None
@@ -67,9 +79,13 @@ def gamepad_worker(config, events, stop, *, grab=True, report_unmapped=False):
             last_notice = message
 
     while not stop.is_set():
-        paths = find_devices(address)
+        paths = find_devices(name)
         if not paths:
-            notice(f"waiting for device: {address}; keyboard remains available")
+            notice(f"waiting for device: {name}; keyboard remains available")
+        if len(paths) > 1:
+            notice(f"multiple devices named {name!r}; connect only one; keyboard remains available")
+            stop.wait(1.0)
+            continue
         for path in paths:
             if stop.is_set():
                 break
@@ -98,7 +114,7 @@ def gamepad_worker(config, events, stop, *, grab=True, report_unmapped=False):
                 decoder = ButtonDecoder(held)
                 # Discard queued events predating the initial held-button snapshot.
                 ready_ns = time.monotonic_ns()
-                notice(f"connected address={address} device={path} exclusive={grab}")
+                notice(f"connected name={name} device={path} exclusive={grab}")
                 print(f"[gamepad] buttons={config['buttons']}", flush=True)
                 with selectors.DefaultSelector() as selector:
                     selector.register(device.fd, selectors.EVENT_READ)

@@ -24,8 +24,8 @@ def main():
     with args.config.open() as stream:
         config = gamepad_settings(yaml.safe_load(stream),
                                   {"A", "X", "E", "STOP", "RECORD_START", "RECORD_STOP", *PN_COMMANDS})
-    if not config["address"].strip():
-        parser.error("gamepad.address is required")
+    if not config["name"].strip():
+        parser.error("gamepad.name is required")
     stop, events = threading.Event(), queue.Queue(maxsize=256)
     worker = threading.Thread(target=gamepad_worker, args=(config, events, stop),
                               kwargs={"grab": False, "report_unmapped": True}, daemon=True)

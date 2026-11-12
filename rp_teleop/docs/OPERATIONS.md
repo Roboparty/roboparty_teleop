@@ -77,7 +77,7 @@ controller 使用 trigger/grip 手势映射；skeleton 使用 DexPilot。
 | `--gamepad` / `--no-gamepad` | 启用/关闭电脑端蓝牙游戏手柄，键盘始终保留 |
 | `--recording` / `--no-recording` | 启用/关闭机器人录制控制，不自动开始录制 |
 
-`ros.enabled: true` 会创建 publisher，E 决定是否实际发送目标。
+`ros.body/left/right.enabled: true` 会创建 publisher，E 决定是否实际发送目标。
 `--publish` 启动时即可发送站姿，按 A 后接入有效跟随目标。
 录制必须显式使用 `--recording`；即使 YAML 写为 enabled，也不能替代该选项。
 
@@ -113,7 +113,7 @@ PICO 右 A 跟随、左 X 复原，右 B 开始录制、左 Y 停止并保存。
 
 使用 `--dj06` 启用，映射由公共 [dj06.yaml](../configs/controls/dj06.yaml) 管理。
 先在操作系统连接设备，确保当前用户可读取对应 `/dev/input/event*`。
-本机调试设备蓝牙地址为 `68:89:75:D6:69:CA`，其他设备使用其实际地址。
+按设备完整名称（区分大小写）匹配，默认 name 为 DJ-06，更换同名设备无需修改配置；使用时只连接一只 DJ-06。
 
 | 操作 | 功能 |
 | --- | --- |
@@ -132,9 +132,10 @@ PICO 右 A 跟随、左 X 复原，右 B 开始录制、左 Y 停止并保存。
 
 电脑端游戏手柄使用 `--gamepad` 启用，与 DJ06 一样发送统一控制事件。
 通过 Python `evdev` 库读取 Linux 输入，蓝牙配对和连接由操作系统负责。
-公共映射位于 [gamepad.yaml](../configs/controls/gamepad.yaml)，按蓝牙地址选择设备，
+公共映射位于 [gamepad.yaml](../configs/controls/gamepad.yaml)，按设备完整名称（区分大小写）选择设备，
 不依赖会随重连变化的 `/dev/input/event*` 编号。
-当前 Xbox Wireless Controller 地址为 `83:28:03:11:85:C8`，更换手柄时修改 `address`。
+默认按名称 Xbox Wireless Controller 匹配，更换同名手柄无需修改配置，不再使用 address。
+多只同名设备同时连接时提示只连接一只；按键检查和断线重连沿用现有逻辑。
 
 | 实体键 | Linux 键码 | 功能 |
 | --- | --- | --- |

@@ -86,7 +86,7 @@ controller 模式直接产生预设 counts；PN 只使用 skeleton 模式。
 ## 状态和输出
 
 初始为 stand，发布许可、录制和控制输入开关按[启动选项](OPERATIONS.md#启动选项)初始化。
-ros.enabled 开启时创建目标 publisher；实际发送由 E 和各路资格共同决定。
+ros.body/left/right.enabled 开启时创建目标 publisher；实际发送由 E 和各路资格共同决定。
 
 - A 仅接入当时新鲜、有效、当前代次的候选；无输入时 A 不预约以后恢复。
 - 某路失效后该路保持最终目标、停止跟随发布。输入恢复先恢复诊断和候选，需要新的 A。
@@ -111,7 +111,7 @@ ros.enabled 开启时创建目标 publisher；实际发送由 E 和各路资格�
 | 左手 | /dexhand_left/cmd | Int32MultiArray，6 路 0..10000 counts | RELIABLE、VOLATILE、KEEP_LAST(1) |
 | 右手 | /dexhand_right/cmd | 同左手 | 同左手 |
 
-话题通过 ros.topics 配置。身体关节顺序由
+话题通过 ros.body/left/right.topic 配置。身体关节顺序由
 [RP1_JOINT_NAMES](../src/rp_teleop/outputs/ros2.py) 定义，
 手部固定为 finger11、finger12、finger21、finger31、finger41、finger51。
 输入中的四元数顺序由适配器规范为 wxyz；显示点、scaled 和 robot_fk 不进入命令。

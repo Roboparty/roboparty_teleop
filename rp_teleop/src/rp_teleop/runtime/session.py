@@ -37,9 +37,9 @@ class TeleopSession:
             from ..live_config import LiveConfig
             config = LiveConfig.load(path)
             if recording_enabled and not config.ros_enabled:
-                raise ValueError("--recording requires ros.enabled: true")
-            if gamepad_enabled and not config.gamepad["address"].strip():
-                raise ValueError("--gamepad requires gamepad.address")
+                raise ValueError("--recording requires at least one enabled ROS output")
+            if gamepad_enabled and not config.gamepad["name"].strip():
+                raise ValueError("--gamepad requires gamepad.name")
             config = replace(config, dj06={**config.dj06, "enabled": dj06_enabled},
                              gamepad={**config.gamepad, "enabled": gamepad_enabled},
                              initial_e=initial_e,

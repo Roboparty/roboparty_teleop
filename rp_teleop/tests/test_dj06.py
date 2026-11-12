@@ -127,3 +127,12 @@ def test_dj06_mapping_is_shared_across_all_live_sources():
     for config in configs[:2]:
         assert config.buttons == {"right_primary": "A", "left_primary": "X",
                                   "right_secondary": "RECORD_START", "left_secondary": "RECORD_STOP"}
+
+
+def test_find_devices_matches_name_and_keeps_input_nodes(monkeypatch, tmp_path):
+    for number, name in enumerate(("DJ-06", "Other", "DJ-06", "DJ-06 Extra")):
+        device = tmp_path / f"event{number}" / "device"
+        device.mkdir(parents=True)
+        (device / "name").write_text(name + "\n")
+    monkeypatch.setattr(dj06, "Path", lambda value: tmp_path if value == "/sys/class/input" else Path(value))
+    assert dj06.find_devices("DJ-06") == [Path("/dev/input/event0"), Path("/dev/input/event2")]

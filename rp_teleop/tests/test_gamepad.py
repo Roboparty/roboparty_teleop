@@ -63,7 +63,7 @@ def run_worker(monkeypatch, connections, *, capacity=256, grab=True, grab_error=
             self.closed = True
 
     monkeypatch.setattr(gamepad, "InputDevice", Device)
-    monkeypatch.setattr(gamepad, "find_devices", lambda address: [Path("/fake/gamepad")])
+    monkeypatch.setattr(gamepad, "find_devices", lambda name: [Path("/fake/gamepad")])
     monkeypatch.setattr(gamepad, "fcntl", SimpleNamespace(ioctl=lambda *args: None))
     monkeypatch.setattr(gamepad, "time", SimpleNamespace(CLOCK_MONOTONIC=1, monotonic_ns=lambda: 1))
     events, stop = queue.Queue(maxsize=capacity), Stop()
@@ -133,7 +133,7 @@ def test_missing_device_wait_is_interruptible(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("document", [None, {"butons": {}}, {"enabled": "true"},
-                                    {"address": 123}, {"enabled": True},
+                                    {"name": 123}, {"address": "old"}, {"enabled": True},
                                     {"buttons": {"304": "A"}}, {"buttons": {True: "A"}},
                                     {"buttons": {768: "A"}}, {"buttons": {304: "INVALID"}},
                                     {"buttons": {304: []}}])
@@ -149,3 +149,23 @@ def test_gamepad_mapping_shared_across_live_sources():
     assert not configs[0].gamepad["enabled"]
     assert configs[0].gamepad["buttons"] == {
         304: "A", 307: "X", 305: "RECORD_START", 308: "RECORD_STOP", 545: "C"}
+
+
+def test_find_devices_matches_full_name_without_mac(monkeypatch, tmp_path):
+    for number, name in enumerate(("Xbox Wireless Controller", "Other Controller",
+                                   "Xbox Wireless Controller Extra", "Xbox Wireless Controller")):
+        device = tmp_path / f"event{number}" / "device"
+        device.mkdir(parents=True)
+        (device / "name").write_text(name + "\n")
+    monkeypatch.setattr(gamepad, "Path", lambda value: tmp_path if value == "/sys/class/input" else Path(value))
+    assert gamepad.find_devices("Xbox Wireless Controller") == [Path("/dev/input/event0"), Path("/dev/input/event3")]
+
+
+def test_multiple_named_devices_wait_without_opening(monkeypatch, capsys):
+    config = LiveConfig.load("configs/teleop/pnlink.yaml").gamepad
+    monkeypatch.setattr(gamepad, "find_devices", lambda _: [Path("/fake/one"), Path("/fake/two")])
+    monkeypatch.setattr(gamepad, "InputDevice", lambda _: pytest.fail("must not choose an arbitrary device"))
+    stop = threading.Event()
+    monkeypatch.setattr(stop, "wait", lambda _: stop.set())
+    gamepad.gamepad_worker(config, queue.Queue(), stop)
+    assert "multiple devices named" in capsys.readouterr().out

@@ -62,6 +62,7 @@ class RosOutput:
                                   history=HistoryPolicy.KEEP_LAST, durability=DurabilityPolicy.VOLATILE)
             self.types = (Float32MultiArray, Int32MultiArray, Int32MultiArray)
             self.publishers = [self.node.create_publisher(t, self.config.ros_topics[c], qos(21 if c == "body" else 1))
+                               if self.config.ros_channels[c] else None
                                for c, t in zip(CHANNELS, self.types)]
         except BaseException:
             self.close()
@@ -71,6 +72,8 @@ class RosOutput:
         if self.closed or self.node is None:
             raise RuntimeError("ROS output is not running")
         for index, channel in enumerate(CHANNELS):
+            if self.publishers[index] is None:
+                continue
             if self.stop.is_set() or not eligible(decision, index, time.monotonic_ns()):
                 continue
             snapshot = decision.snapshot

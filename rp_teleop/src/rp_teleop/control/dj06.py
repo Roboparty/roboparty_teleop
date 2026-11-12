@@ -74,26 +74,26 @@ class GestureDecoder:
         return direction
 
 
-def find_devices(address):
+def find_devices(name):
     result = []
     for entry in sorted(Path("/sys/class/input").glob("event*")):
         try:
-            unique = (entry / "device/uniq").read_text().strip()
+            device_name = (entry / "device/name").read_text().strip()
         except OSError:
             continue
-        if unique.lower() == address.lower():
+        if device_name == name:
             result.append(Path("/dev/input") / entry.name)
     return result
 
 
 def dj06_worker(config, events, stop):
-    address = config.get("address", "")
-    if not address:
-        print("[dj06] disabled: no address configured", flush=True)
+    name = config.get("name", "").strip()
+    if not name:
+        print("[dj06] disabled: no name configured", flush=True)
         return
-    paths = find_devices(address)
+    paths = find_devices(name)
     if not paths:
-        print(f"[dj06] device not found: {address}", flush=True)
+        print(f"[dj06] device not found: {name}", flush=True)
         return
     selector = selectors.DefaultSelector()
     opened = []
@@ -112,7 +112,7 @@ def dj06_worker(config, events, stop):
                 print(f"[dj06] cannot open {path}: {exc}", flush=True)
         if not opened:
             return
-        print(f"[dj06] connected address={address}", flush=True)
+        print(f"[dj06] connected name={name}", flush=True)
         mapping = config.get("mapping", {})
         buttons = config["buttons"]
         print(f"[dj06] buttons={buttons}; swipes={mapping}", flush=True)

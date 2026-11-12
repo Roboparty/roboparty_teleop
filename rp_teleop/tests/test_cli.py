@@ -84,11 +84,11 @@ def test_recording_rejects_preview_and_disabled_ros(monkeypatch):
         TeleopSession.from_config("configs/teleop/preview.yaml", recording_enabled=True)
     config = LiveConfig.load("configs/teleop/pnlink.yaml")
     monkeypatch.setattr(LiveConfig, "load", lambda _: replace(config, ros_enabled=False))
-    with pytest.raises(ValueError, match="--recording requires ros.enabled: true"):
+    with pytest.raises(ValueError, match="--recording requires at least one enabled ROS output"):
         TeleopSession.from_config("configs/teleop/pnlink.yaml", recording_enabled=True)
 
 
-def test_gamepad_requires_live_config_address_and_explicit_flag(monkeypatch):
+def test_gamepad_requires_live_config_name_and_explicit_flag(monkeypatch):
     with pytest.raises(ValueError, match="require a live"):
         TeleopSession.from_config("configs/teleop/preview.yaml", gamepad_enabled=True)
     config = LiveConfig.load("configs/teleop/pnlink.yaml")
@@ -100,6 +100,6 @@ def test_gamepad_requires_live_config_address_and_explicit_flag(monkeypatch):
         assert not any(thread.name == "rp-gamepad" for thread in session.live.threads)
     finally:
         session.close()
-    config = replace(config, gamepad={**config.gamepad, "address": ""})
-    with pytest.raises(ValueError, match="--gamepad requires gamepad.address"):
+    config = replace(config, gamepad={**config.gamepad, "name": ""})
+    with pytest.raises(ValueError, match="--gamepad requires gamepad.name"):
         TeleopSession.from_config("configs/teleop/pnlink.yaml", gamepad_enabled=True)

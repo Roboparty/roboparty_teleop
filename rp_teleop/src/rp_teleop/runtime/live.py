@@ -205,7 +205,7 @@ class LiveRuntime:
         if self.ros:
             diagnostics.append("ROS sent: " + ", ".join(f"{c}={self.ros.sent[c]}" for c in CHANNELS))
         else:
-            diagnostics.append("ROS target publishing disabled (ros.enabled: false)")
+            diagnostics.append("ROS target publishing disabled (all ROS outputs disabled)")
         diagnostics.extend(self.recording.diagnostics() if self.recording else
                            ("recording: disabled (--recording required)",))
         snapshot = replace(decision.snapshot, preview=self.policy.preview(now),

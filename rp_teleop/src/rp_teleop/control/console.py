@@ -64,7 +64,7 @@ def control_reference(config, *, color=False):
         for key, action in config.buttons.items():
             lines.append(f"    {paint(PICO_KEYS[key].ljust(12), '1;32')} {label(action)}")
     if config.dj06["enabled"]:
-        lines.append(paint(f"  DJ06 | {config.dj06['address']}", "1;35"))
+        lines.append(paint(f"  DJ06 | {config.dj06['name']}", "1;35"))
         for key, action in config.dj06["buttons"].items():
             name = {114: "Button A", 116: "Button B"}.get(key, f"Key {key}")
             lines.append(f"    {paint(name.ljust(12), '1;32')} {label(action)}")
@@ -76,7 +76,7 @@ def control_reference(config, *, color=False):
             lines.append(f"    {paint(('Swipe ' + direction).ljust(12), '1;32')} {detail}")
         lines.append("    Tap          Unassigned")
     if config.gamepad["enabled"]:
-        lines.append(paint(f"  GAMEPAD | {config.gamepad['address']}", "1;35"))
+        lines.append(paint(f"  GAMEPAD | {config.gamepad['name']}", "1;35"))
         for code, action in config.gamepad["buttons"].items():
             name = BUTTON_LABELS.get(code, f"Key {code}")
             detail = label(action)

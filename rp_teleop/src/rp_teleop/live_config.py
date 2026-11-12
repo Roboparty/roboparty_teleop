@@ -74,13 +74,14 @@ class LiveConfig:
     control_debug: bool
     stand_preserve_xy_yaw: bool
     follow_align_xy_yaw: bool
+    ros_channels: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(CHANNELS, True))
     performance_log: bool = False
     performance_log_dir: Path = Path("logs/performance")
     initial_e: bool = False
     pn: dict = field(default_factory=dict)
     dj06: dict = field(default_factory=lambda: {
         "enabled": False,
-        "address": "",
+        "name": "",
         "mapping": {},
         "buttons": {},
     })
@@ -179,14 +180,14 @@ class LiveConfig:
             raise ValueError("dj06 must be a mapping")
         dj06 = {
             "enabled": dj06_doc.get("enabled", False),
-            "address": dj06_doc.get("address", ""),
+            "name": dj06_doc.get("name", ""),
             "mapping": dj06_doc.get("mapping", {}),
             "buttons": dj06_doc.get("buttons", {}),
             "swipe_invert_x": dj06_doc.get("swipe_invert_x", False),
             "swipe_invert_y": dj06_doc.get("swipe_invert_y", False),
         }
-        if not isinstance(dj06["enabled"], bool) or not isinstance(dj06["address"], str):
-            raise ValueError("dj06.enabled and dj06.address are invalid")
+        if not isinstance(dj06["enabled"], bool) or not isinstance(dj06["name"], str):
+            raise ValueError("dj06.enabled and dj06.name are invalid")
         allowed_directions = {"UP", "DOWN", "LEFT", "RIGHT"}
         allowed_actions = {"A", "X", "E", "STOP", "C", "RECORD_START", "RECORD_STOP"}
         if source_kind == "pnlink":
@@ -206,12 +207,23 @@ class LiveConfig:
             gamepad_doc = _document(_resource(path, gamepad_doc))
         gamepad = gamepad_settings(gamepad_doc, allowed_actions)
         ros = doc.get("ros", {})
+        if not isinstance(ros, dict):
+            raise ValueError("ros must be a mapping")
         if "rate_hz" in ros:
             raise ValueError("Use runtime.tick_hz for both control and ROS publication")
-        if not isinstance(ros.get("enabled", True), bool):
-            raise ValueError("ros.enabled must be boolean")
+        if set(ros) - set(CHANNELS):
+            raise ValueError("ros must contain body/left/right mappings with enabled and topic")
         topics = {"body": "/tracking/current_reference", "left": "/dexhand_left/cmd", "right": "/dexhand_right/cmd"}
-        topics.update(ros.get("topics", {}))
+        ros_channels = {}
+        for channel in CHANNELS:
+            output = ros.get(channel, {})
+            if not isinstance(output, dict) or set(output) - {"enabled", "topic"}:
+                raise ValueError(f"ros.{channel} must contain enabled and topic")
+            enabled = output.get("enabled", True)
+            if not isinstance(enabled, bool):
+                raise ValueError(f"ros.{channel}.enabled must be boolean")
+            ros_channels[channel] = enabled
+            topics[channel] = output.get("topic", topics[channel])
         if set(topics) != set(CHANNELS) or any(not isinstance(v, str) or not v.startswith("/") for v in topics.values()):
             raise ValueError("Invalid ROS topics")
         debug = doc.get("logging", {}).get("control_debug", False)
@@ -242,8 +254,8 @@ class LiveConfig:
         recording = recording_settings(recording_doc)
         return cls(preview, source_kind, mode, source_hz,
                    timeouts, transitions, startup_timeout,
-                   body, controller, hand_mode, dexpilot_path, buttons, ros.get("enabled", True), topics,
+                   body, controller, hand_mode, dexpilot_path, buttons, any(ros_channels.values()), topics,
                    control_hz, tick_hz, lease_ns, event_capacity, worker_poll_s,
                    shutdown_timeout, terminate_timeout, debug,
-                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], performance_log, performance_dir,
+                   spatial["stand_preserve_xy_yaw"], spatial["follow_align_xy_yaw"], ros_channels, performance_log, performance_dir,
                    False, pn, dj06, recording=recording, gamepad=gamepad)
