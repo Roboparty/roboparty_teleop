@@ -7,7 +7,7 @@ name = "rp-teleop"
 version = "0.1.0"
 description = "RoboParty full-body and dexterous-hand teleoperation runtime"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
   "evdev>=1.9.3",
   "numpy>=1.24",

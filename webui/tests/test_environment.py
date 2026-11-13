@@ -16,7 +16,7 @@ def installation(tmp_path, monkeypatch):
         path = project / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
-    ros = tmp_path / "humble/setup.bash"
+    ros = tmp_path / "jazzy/setup.bash"
     ros.parent.mkdir()
     ros.touch()
     return project, ros

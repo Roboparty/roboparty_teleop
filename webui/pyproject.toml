@@ -2,7 +2,7 @@
 name = "rp-webui"
 version = "0.1.0"
 description = "Local web console for rp_teleop field operation"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.110",
   "uvicorn>=0.29",

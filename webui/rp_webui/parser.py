@@ -42,7 +42,7 @@ HINTS = (
     (r"xrobotoolkit_sdk", "未找到 PICO XRobot SDK：请工程师安装"),
     (r"PICO source error", "PICO 数据源出错：检查 PC Service 是否运行、头显是否连接"),
     (r"uv: (command )?not found", "未找到 uv：请工程师安装项目环境"),
-    (r"No module named '?rclpy", "未加载 ROS 环境：请工程师检查 ROS Humble 安装"),
+    (r"No module named '?rclpy", "未加载 ROS 环境：请工程师检查 ROS Jazzy 安装"),
     (r"requires gamepad.address", "Xbox 手柄未配置地址：请工程师填写 gamepad.yaml"),
 )
 ERROR = re.compile(r"Traceback|Error\b|Error:|startup failed|startup timed out|source error|"

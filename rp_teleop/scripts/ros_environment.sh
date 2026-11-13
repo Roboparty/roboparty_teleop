@@ -3,8 +3,8 @@
 rp_source_ros() {
   local rp_project="$1" rp_capture_setup="${CAPTURE_SETUP:-}" rp_result=0
   set +u
-  if [[ -f /opt/ros/humble/setup.bash ]]; then
-    source /opt/ros/humble/setup.bash || rp_result=$?
+  if [[ -f /opt/ros/jazzy/setup.bash ]]; then
+    source /opt/ros/jazzy/setup.bash || rp_result=$?
   fi
   set -u
   [[ "$rp_result" == 0 ]] || return "$rp_result"

@@ -34,7 +34,7 @@ def basic_environment(mode, *, mock=False, environ=None, which=None,
     add("config", "当前采集配置", (modes.TELEOP_DIR / selected.config).is_file())
     add("launcher", "原 ROS 环境脚本", (modes.TELEOP_DIR / "scripts/ros_environment.sh").is_file())
     add("python", "原遥操虚拟环境 Python", (modes.TELEOP_DIR / ".venv/bin/python").is_file())
-    add("ros_setup", "ROS Humble setup", Path(ros_setup or "/opt/ros/humble/setup.bash").is_file())
+    add("ros_setup", "ROS Jazzy setup", Path(ros_setup or "/opt/ros/jazzy/setup.bash").is_file())
     capture = env.get("CAPTURE_SETUP")
     capture_path = Path(capture).expanduser() if capture else (
         modes.TELEOP_DIR / "../../roboparty_capture/install/teleop_interfaces/setup.bash")

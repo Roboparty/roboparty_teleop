@@ -1,15 +1,16 @@
 # 网页控制台方案
 
-状态：Windows 开发阶段，遥操控制、设备管理及数据管理入口已实现并通过模拟回归；PC Service 自动管理、真实遗留停录仍禁用待核实，未完成 Ubuntu 和真机联调。更新：2026-11-13。分支：`dev/webui`。
+状态：Windows 开发与模拟阶段已完成，Linux 联调进行中；已迁移至 Ubuntu 24.04 + ROS 2 Jazzy + Python 3.12，演示模式下真实遥操全链路通过，真实 SSH / 录制接口仍待验证。PC Service 自动管理、真实遗留停录仍禁用待核实。更新：2026-11-13。分支：`dev/webui`。
 
 ## 当前进度（2026-11-13）
 
 - Windows 阶段本轮约定范围已完成：遥操控制、设备管理适配、录制数据管理、基础环境检测及关键异常回归；前端沿用现有风格。
-- 最新完整测试：**85 passed、1 skipped、1 warning**。跳过项为 Windows 无 `fcntl`，warning 为 Starlette/httpx 弃用提醒。
+- Windows 阶段测试记录：**85 passed、1 skipped、1 warning**。当时跳过项为 Windows 无 `fcntl`，warning 为 Starlette/httpx 弃用提醒。
+- Linux（Ubuntu 24.04 + ROS 2 Jazzy + Python 3.12）：已迁移，WebUI **94 passed、1 skipped**，配置加载 **7 passed**，原项目回归 **229 passed、3 skipped**，回放 **17 passed**，浏览器模拟通过、页面脚本错误为 0。演示模式全链路：4 个 worker 均就绪，Esc 停止退出码 0，无异常提示。详见验收清单。
 - 已完成浏览器主要模拟流程验证，无页面脚本错误；后续基础环境检测与异常修复已通过完整自动化回归。
 - 用户已同意暂缓精细下载进度；保留后台任务状态与日志。基础环境检测只检查安装入口，不证明 ROS/SDK/DDS 实际可用。
-- 下一步：Ubuntu 主机联调，先验证不依赖真机的真实程序调用、依赖、文件锁、传输及回放，再进入真机调试。
-- 未验证/未启用：真实 SSH、ROS、SDK、DDS 和机器人操作；PC Service 自动管理、真实遗留录制恢复仍禁用，须核实后启用。
+- 下一步：用受控 SSH 测试服务验证远端列表、下载、删除和失败提示；按 Jazzy 重新编译 teleop_interfaces 录制接口；之后进入真机调试。
+- 未验证/未启用：真实 SSH、录制接口（需按 Jazzy 重编译）、SDK（PICO 需 Python 3.12 版 XRobot SDK）、DDS 和机器人操作；PC Service 自动管理、真实遗留录制恢复仍禁用，须核实后启用。
 - 原 `rp_teleop` 代码未修改。详细验收记录见 [验收清单](验收清单.md)，操作流程见 [使用说明](使用说明.md)。
 
 ## 一句话目标
