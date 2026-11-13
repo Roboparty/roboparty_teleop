@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-from . import modes
+from . import logs, modes
 from .parser import LogParser, initial_state, now_ms
 
 # Page action -> character written to teleop stdin (see rp_teleop control/console.py).
@@ -97,7 +97,7 @@ class TeleopRunner:
                 env[key] = value
         modes.LOG_DIR.mkdir(parents=True, exist_ok=True)
         self.log_path = modes.LOG_DIR / time.strftime(f"teleop_%Y%m%d_%H%M%S_{options.mode.id}.log")
-        self._log_file = self.log_path.open("a", encoding="utf-8")
+        self._log_file = logs.RotatingLog(self.log_path, max_bytes=logs.TELEOP_LOG_BYTES)
         self.options = options
         self.state = initial_state(source=options.mode.source, publish=options.publish,
                                    recording=options.recording, dj06=options.dj06, gamepad=options.gamepad)
@@ -284,7 +284,6 @@ class TeleopRunner:
         if self._log_file:
             prefix = "" if kind == "teleop" else "[网页控制台] "
             self._log_file.write(f"{stamp} {prefix}{text}\n")
-            self._log_file.flush()
 
     def _publish_state(self):
         self.emit("state", None)

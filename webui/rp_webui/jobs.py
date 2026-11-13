@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 
-from . import modes
+from . import logs, modes
 from .parser import now_ms
 
 
@@ -46,9 +46,8 @@ class ManagedProcess:
     def _read(self):
         import codecs
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        written = 0
         try:
-            with self.log_path.open("w", encoding="utf-8") as log:
+            with logs.RotatingLog(self.log_path, max_bytes=logs.TASK_LOG_BYTES) as log:
                 while True:
                     raw = self.proc.stdout.read1(8192)
                     if not raw:
@@ -56,11 +55,9 @@ class ManagedProcess:
                     text = decoder.decode(raw)
                     with self._lock:
                         self._output = (self._output + text)[-262144:]
-                    if written < 8 * 1024 * 1024:
-                        log.write(text)
-                        log.flush()
-                        written += len(raw)
+                    log.write(text)
                 rest = decoder.decode(b"", final=True)
+                log.write(rest)
                 with self._lock:
                     self._output = (self._output + rest)[-262144:]
         finally:

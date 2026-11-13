@@ -13,4 +13,4 @@ export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
 export FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-$WEBUI_DIR/../rp_teleop/configs/ros/fastdds_robot_link.xml}"
 
 cd -- "$WEBUI_DIR"
-exec uv run --project "$WEBUI_DIR" --no-dev python -m rp_webui "$@"
+exec uv run --project "$WEBUI_DIR" --locked --no-dev python -m rp_webui "$@"
