@@ -1,0 +1,18 @@
+{
+  "robot": {
+    "deploy_dir": "/home/robo/rp1_deploy_wbc",
+    "ros_setup": "/opt/ros/jazzy/setup.bash",
+    "capture_session": "capture_session",
+    "sessions": ["inference_session", "joy_session", "dexhand_session", "capture_session"],
+    "recovery_enabled": false
+  },
+  "dds": {
+    "template": "../rp_teleop/configs/ros/fastdds_robot_link.xml",
+    "runtime": "runtime/fastdds_robot_link.xml"
+  },
+  "runtime": {
+    "domain_id": "0",
+    "rmw_implementation": "rmw_fastrtps_cpp",
+    "capture_setup": ""
+  }
+}

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# 启动网页控制台。在采集电脑上运行一次，之后用浏览器操作：http://127.0.0.1:8090
+#   ./start.sh            正常使用
+#   ./start.sh --mock     模拟模式：不连接设备和机器人，用于熟悉界面
+set -euo pipefail
+
+WEBUI_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+# ROS settings from the SOP; values already exported in this terminal take precedence.
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
+export FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-$WEBUI_DIR/../rp_teleop/configs/ros/fastdds_robot_link.xml}"
+
+cd -- "$WEBUI_DIR"
+exec uv run --project "$WEBUI_DIR" --no-dev python -m rp_webui "$@"
