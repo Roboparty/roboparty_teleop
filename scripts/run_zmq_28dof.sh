@@ -12,15 +12,8 @@ export RP1_28DOF_VISUALIZATION_CONFIG="${RP1_28DOF_VISUALIZATION_CONFIG:-${proje
 export RP1_ZMQ_ENDPOINT="${RP1_ZMQ_ENDPOINT:-tcp://*:28701}"
 export PYTHONPATH="${project_root}${TELEOP_PYTHON_SITE:+:${TELEOP_PYTHON_SITE}}${PYTHONPATH:+:${PYTHONPATH}}"
 
-ros_distro="${ROS_DISTRO:-humble}"
-ros_setup="/opt/ros/${ros_distro}/setup.bash"
-if [[ -f "${ros_setup}" ]]; then
-  unset AMENT_CURRENT_PREFIX COLCON_CURRENT_PREFIX
-  # shellcheck disable=SC1090
-  set +u
-  source "${ros_setup}"
-  set -u
-fi
+# shellcheck disable=SC1091
+source "${project_root}/scripts/lib/source_ros.sh" optional
 
 # shellcheck disable=SC1091
 source "${project_root}/scripts/lib/resolve_teleop_python.sh"

@@ -10,7 +10,8 @@
 
 ## 环境与构建：RP1 GMR + ROS 2
 
-以下步骤适用于 **Ubuntu 22.04 x86_64 + ROS 2 Humble + 系统 Python 3.10**。
+以下步骤适用于 x86_64 上的 **Ubuntu 22.04 + ROS 2 Humble + 系统 Python 3.10**，
+以及 **Ubuntu 24.04 + ROS 2 Jazzy + 系统 Python 3.12**。
 除明确写出的下载目录外，命令在**本仓库根目录、同一个 Bash 终端**中按顺序执行，
 每条成功后再执行下一条；出现报错时先停下，不要继续粘贴后续步骤。行末 `\` 表示命令续行。
 
@@ -26,35 +27,41 @@ PC Service 到第 5 步再在独立终端启动。
 | 依赖                             | 安装位置 / 作用                              |
 | -------------------------------- | -------------------------------------------- |
 | uv                               | 管理本项目 `.venv` 和 Python 依赖          |
-| ROS 2 Humble                     | 系统安装，提供 `rclpy` 和 ROS 消息包       |
+| ROS 2 Humble 或 Jazzy            | 系统安装，提供 `rclpy` 和 ROS 消息包       |
 | XRoboToolkit PC Service          | 系统应用，负责连接头显、接收跟踪数据         |
 | 原生 SDK `libPXREARobotSDK.so` | C++ 客户端库，供 Python 扩展连接 PC Service  |
-| Python 扩展 `xrobotoolkit_sdk` | 按 Python 3.10 编译，安装到当前项目环境      |
+| Python 扩展 `xrobotoolkit_sdk` | 按当前项目解释器编译，安装到项目环境        |
 | PICO 头显端应用与跟踪设备        | 实时运行时需要；仅构建和导入检查时不需要连接 |
 
 若尚未安装 uv 或 ROS，请先完成 [uv 安装](https://docs.astral.sh/uv/getting-started/installation/)
-和 [ROS 2 Humble Ubuntu 安装](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html)。
+和对应的 ROS 2 Ubuntu 安装说明：[Humble](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html)、
+[Jazzy](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html)。
 配置好 ROS apt 软件源后，安装本项目使用的系统包和 SDK 编译工具：
 
 ```bash
+. /etc/os-release
+case "$VERSION_CODENAME" in
+  jammy) export ROS_DISTRO=humble ;;
+  noble) export ROS_DISTRO=jazzy ;;
+esac
 sudo apt update
 sudo apt install build-essential cmake git python3-dev python3-venv \
   libssl-dev zlib1g-dev libgl1 libglfw3 \
-  ros-humble-ros-base ros-humble-rclpy ros-humble-std-msgs \
-  ros-humble-sensor-msgs ros-humble-geometry-msgs ros-humble-std-srvs
+  "ros-${ROS_DISTRO}-ros-base" "ros-${ROS_DISTRO}-rclpy" "ros-${ROS_DISTRO}-std-msgs" \
+  "ros-${ROS_DISTRO}-sensor-msgs" "ros-${ROS_DISTRO}-geometry-msgs" "ros-${ROS_DISTRO}-std-srvs"
 
 uv --version
 /usr/bin/python3 --version
-test -f /opt/ros/humble/setup.bash
+test -f "/opt/ros/${ROS_DISTRO}/setup.bash"
 ```
 
-Python 应显示 `3.10.x`，最后一条命令成功时没有输出。
+Humble 对应 `3.10.x`，Jazzy 对应 `3.12.x`。
 
 **安装 PC Service**：从 [官方 Releases](https://github.com/XR-Robotics/XRoboToolkit-PC-Service/releases)
-下载匹配 Ubuntu 22.04、amd64 的 `.deb`。在下载目录中安装，下面的文件名需替换为实际文件名：
+下载匹配本机 Ubuntu 版本（22.04 或 24.04）和 amd64 的 `.deb`。在下载目录中安装，下面的文件名需替换为实际文件名：
 
 ```bash
-sudo apt install ./XRoboToolkit_PC_Service_版本号_ubuntu_22.04_amd64.deb
+sudo apt install ./XRoboToolkit_PC_Service_版本号_ubuntu_系统版本_amd64.deb
 ```
 
 已安装 PC Service 时可以跳过。服务启动命令在第 5 步执行，避免安装过程中被前台服务占住终端。
@@ -73,7 +80,8 @@ sudo apt install ./XRoboToolkit_PC_Service_版本号_ubuntu_22.04_amd64.deb
 然后执行下面的命令。若终端还激活着其他 Python 环境，先退出该环境。
 
 ```bash
-source /opt/ros/humble/setup.bash
+project_root="$PWD"
+source scripts/lib/source_ros.sh
 export PYTHONNOUSERSITE=1
 
 # 首次创建；已有按此方式创建的环境时跳过这一条。
@@ -85,8 +93,7 @@ uv sync --locked --python /usr/bin/python3 --extra test --extra zmq --extra view
 source .venv/bin/activate
 ```
 
-使用系统解释器是为了匹配 ROS 原生扩展；`--system-site-packages` 不能替代
-`source /opt/ros/humble/setup.bash`。参见 [ROS Python 环境说明](https://docs.ros.org/en/humble/How-To-Guides/Using-Python-Packages.html)。
+使用系统解释器是为了匹配 ROS 原生扩展。`--system-site-packages` 让解释器可以访问系统 Python 包，ROS 2 的路径由 `source_ros.sh` 加载。
 
 ### 3. 从源码构建并接入 XRoboToolkit SDK
 
@@ -183,11 +190,12 @@ cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
 
 cd "$TELEOP_ROOT"
 # .pth 告诉当前虚拟环境去哪里查找 Python 扩展。
+teleop_site_packages="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
 printf '%s\n' "$TELEOP_ROOT/.venv/vendor/xrobot" \
-  > .venv/lib/python3.10/site-packages/teleop_xrobot_sdk.pth
+  > "$teleop_site_packages/teleop_xrobot_sdk.pth"
 ```
 
-预期 CMake 找到当前 `.venv/bin/python`（3.10）和 pybind11 3.0.1，最后输出
+预期 CMake 找到当前 `.venv/bin/python` 和 pybind11 3.0.1，最后输出
 `[100%] Built target xrobotoolkit_sdk`。
 
 `$ORIGIN` 在这里必须保留为字面值（所以用了单引号），让扩展从自身所在目录加载原生库。
@@ -202,7 +210,8 @@ printf '%s\n' "$TELEOP_ROOT/.venv/vendor/xrobot" \
 在本仓库根目录执行。每个新终端都需要重新加载 ROS 和已经创建好的项目环境：
 
 ```bash
-source /opt/ros/humble/setup.bash
+project_root="$PWD"
+source scripts/lib/source_ros.sh
 export PYTHONNOUSERSITE=1
 source .venv/bin/activate
 export XR_SOURCE_MODE=polling
@@ -233,7 +242,7 @@ IK 初始化或实时跟踪。**`--check-sdk` 遇到导入错误仍可能返回�
 ```
 
 日常启动也只需在仓库根目录执行上述脚本，**无需先激活 `.venv` 或手动加载 ROS**。
-脚本会自动加载 ROS 2，默认使用项目 `.venv/bin/python`，并检查依赖与资源。默认打开 [浏览器 viewer](http://localhost:8080)，在首个有效 Body 参考产生后发布 `/tracking/current_reference`。这是 **24 自由度、31 个浮点值的全身参考**，不会初始化双臂 IK。
+脚本会自动加载已安装的 ROS 2。两版都安装时，按项目解释器版本选择 Humble 或 Jazzy，也可以用 `ROS_DISTRO` 指定。脚本默认使用项目 `.venv/bin/python` 并检查依赖与资源。默认打开 [浏览器 viewer](http://localhost:8080)，在首个有效 Body 参考产生后发布 `/tracking/current_reference`。这是 **24 自由度、31 个浮点值的全身参考**，不会初始化双臂 IK。
 
 启动日志应出现 `loaded rp1_3_24dof: nq=31`、viser 监听 `8080` 及 SDK 的
 `server connect`。这些表示模型和服务初始化成功；实时数据需要继续查看 viewer 和 ROS 话题。
@@ -241,7 +250,8 @@ IK 初始化或实时跟踪。**`--check-sdk` 遇到导入错误仍可能返回�
 在另一个终端加载 ROS 环境后查看（若自定义了 ROS domain / DDS 设置，应保持一致）：
 
 ```bash
-source /opt/ros/humble/setup.bash
+project_root="$PWD"
+source scripts/lib/source_ros.sh
 ros2 topic info /tracking/current_reference --verbose
 ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
   --qos-reliability best_effort --qos-durability volatile --once
@@ -286,7 +296,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 
 ### SOMA / HHTools
 
-HHTools 在独立解释器中运行，不要把主 ROS 环境升级到 Python 3.12。先在 HHTools 仓库按其说明安装带 RP1 preset 的环境，再配置：
+HHTools 使用独立的 Python 3.12 环境，主 ROS 环境使用对应发行版的系统 Python。先在 HHTools 仓库按其说明安装带 RP1 preset 的环境，再配置：
 
 ```bash
 export HHTOOLS_PYTHON=/absolute/path/to/human-humanoid-tools/.venv/bin/python
@@ -338,7 +348,7 @@ ros2 service call /stop_teleop std_srvs/srv/Trigger '{}'
 
 不要同时启动 GMR 与 SOMA deploy，也不要同时运行外部 `start_rp1_motion_tracking_teleop_local.sh`。
 
-ROS 两端需使用相同 `ROS_DOMAIN_ID`。本机调试可设 `ROS_LOCALHOST_ONLY=1`；跨机器通信需两端允许网络发现，并检查网卡、防火墙及 DDS 配置。deploy 脚本默认使用 `rmw_fastrtps_cpp`、domain 0、`ROS_LOCALHOST_ONLY=0` 和仓库内 Fast DDS XML。诊断终端应与启动进程使用相同的 domain 和相关中间件设置。
+ROS 两端需使用相同 `ROS_DOMAIN_ID`，跨机器通信需两端允许网络发现。deploy 脚本默认使用 `rmw_fastrtps_cpp`、domain 0 和仓库内 Fast DDS XML。本机调试在 Humble 上可设 `ROS_LOCALHOST_ONLY=1`，在 Jazzy 上可设 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`。诊断终端应与启动进程使用相同的 domain 和相关中间件设置。
 
 ## 配置与资源
 
@@ -398,7 +408,7 @@ Body 参考的新鲜度只由 Body 更新决定，手柄或手部更新不会延
 
 | 现象                                               | 检查与处理                                                                                                                   |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 找不到 `rclpy` 或原生扩展                        | 加载 `/opt/ros/humble/setup.bash`；检查 `.venv/bin/python --version` 和 `.venv/pyvenv.cfg`，确认基于系统 Python 3.10   |
+| 找不到 `rclpy` 或原生扩展                        | 加载对应的 ROS 2 环境，确认 `.venv/bin/python --version` 匹配该发行版。Humble 用 3.10，Jazzy 用 3.12。   |
 | 找不到 `xrobotoolkit_sdk`                        | 按第 3 步构建 SDK；检查 `.pth` 是否指向当前环境的 `.venv/vendor/xrobot`                                                  |
 | SDK 导入提示 `.so` 缺失 / undefined symbol       | 对 SDK 扩展运行 `ldd`，检查 `not found`；使用同一套头文件/Pybind/原生库构建，不要混用版本                                                       |
 | `undefined environment variable: XR_SOURCE_MODE` | 手动加载 YAML 前 `export XR_SOURCE_MODE=polling`，或使用会设置默认值的启动脚本                                             |
