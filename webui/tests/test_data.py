@@ -42,6 +42,25 @@ class CommandJobs:
         return self.result
 
 
+def test_replay_cleanup_does_not_unlink_new_generation(tmp_path):
+    async def run():
+        service = DataService(Jobs(), lambda *_: None)
+        old = [tmp_path / "old-input", tmp_path / "old-result"]
+        new = [tmp_path / "new-input", tmp_path / "new-result"]
+        for path in old + new:
+            path.touch()
+        service._replay_input, service._replay_result = old
+        class OldProcess:
+            async def stop(self):
+                service._replay_input, service._replay_result = new
+        service._replay_worker = OldProcess()
+        await service._stop_replay_process()
+        assert all(not path.exists() for path in old)
+        assert all(path.exists() for path in new)
+        assert service._replay_input == new[0]
+    asyncio.run(run())
+
+
 def test_snapshot_shape_and_refresh():
     async def run():
         service = DataService(Jobs(), lambda *_: None, mock=True)

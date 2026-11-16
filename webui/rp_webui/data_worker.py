@@ -96,6 +96,25 @@ def main(argv=None):
             output.parent.mkdir(parents=True, exist_ok=True)
             command = [str(teleop_dir / "scripts/replay_recording.sh"), str(session),
                        "--output", str(output), "--mode", "web"]
+            # Keep all conversion/signature decisions in the existing CLI. The
+            # adapter only runs terminal commands and translates their outcome.
+            deadline = time.monotonic() + float(request.get("ready_timeout", 50))
+            code, diagnostic = run_logged([*command, "--save-only"], deadline)
+            if code:
+                error = ("cache_conflict" if "Output exists but is incomplete or has different inputs/options:"
+                         in diagnostic else "prepare_failed")
+                publish_result(result_path, {"error": error})
+                return 1
+            decoder = teleop_dir / ".venv-replay/bin/rerun"
+            if not decoder.is_file():
+                publish_result(result_path, {"error": "decoder_missing"})
+                return 1
+            # Hash/signature validity is not SDK decode compatibility. Ask the
+            # installed decoder, never reimplement RRD parsing or delete cache.
+            code, _ = run_logged([str(decoder), "rrd", "verify", str(output / "replay.rrd")], deadline)
+            if code:
+                publish_result(result_path, {"error": "rrd_incompatible"})
+                return 1
             proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             import queue
             import re
@@ -114,7 +133,6 @@ def main(argv=None):
                 except queue.Full:
                     pass
             threading.Thread(target=read_output, daemon=True).start()
-            deadline = time.monotonic() + float(request.get("ready_timeout", 30))
             text, candidate, url = "", None, None
             while time.monotonic() < deadline and proc.poll() is None:
                 try:
@@ -137,7 +155,9 @@ def main(argv=None):
                     proc.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-                raise RuntimeError("Viewer did not become ready before timeout")
+                    proc.wait()
+                publish_result(result_path, {"error": "viewer_timeout"})
+                return 1
             result = {"ready": True, "url": url, "pid": proc.pid, "output": str(output)}
             temporary = result_path.with_name(result_path.name + ".tmp")
             with temporary.open("x", encoding="utf-8") as stream:
@@ -162,6 +182,42 @@ def main(argv=None):
         json.dump(result, stream, ensure_ascii=False)
     temporary.replace(result_path)
     return 0
+
+
+def publish_result(path, result):
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("x", encoding="utf-8") as stream:
+        json.dump(result, stream, ensure_ascii=False)
+    temporary.replace(path)
+
+
+def run_logged(command, deadline):
+    """Stream diagnostics into the parent's bounded log; retain only a short tail."""
+    import threading
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail = [""]
+    def read():
+        for line in iter(lambda: proc.stdout.readline(8192), ""):
+            print(line, end="", flush=True)
+            tail[0] = (tail[0] + line)[-12000:]
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        code = proc.wait(timeout=max(.01, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        print("Replay preparation timed out", flush=True)
+        code = 124
+    finally:
+        reader.join(timeout=1)
+        if not reader.is_alive():
+            proc.stdout.close()
+    return code, tail[0]
 
 
 def config_identity(config, root):

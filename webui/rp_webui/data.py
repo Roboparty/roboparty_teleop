@@ -39,6 +39,22 @@ def _session(value):
     return value
 
 
+class ReplayError(RuntimeError):
+    """Operator-facing diagnostic, with raw subprocess output kept in the log."""
+    def __init__(self, code, log_path):
+        messages = {
+            "cache_conflict": "回放缓存与当前数据或选项不匹配：请确认后使用“清缓存”，再重新回放；原始录制不会被清除",
+            "rrd_incompatible": "回放缓存无法由当前 Rerun 解码：请确认后清理缓存并重新回放；若仍失败，请检查回放环境",
+            "decoder_missing": "回放校验工具不可用：请检查独立回放环境中的 Rerun 安装",
+            "prepare_failed": "回放准备失败：请检查录制格式、完整性及回放环境",
+            "viewer_timeout": "Viewer 未在期限内就绪",
+            "worker_exited": "回放 worker 在 Viewer 就绪前退出",
+        }
+        self.log_path = str(log_path) if log_path else None
+        message = messages.get(code, messages["prepare_failed"])
+        super().__init__(message + (f"；日志：{self.log_path}" if self.log_path else ""))
+
+
 class DataService:
     def __init__(self, jobs, emit, *, mock=False):
         self.jobs, self.emit, self.mock = jobs, emit, mock
@@ -253,17 +269,26 @@ class DataService:
 
     async def _stop_replay_process(self):
         process, self._replay_worker = self._replay_worker, None
-        if process is not None:
-            await process.stop()
-        for path in (getattr(self, "_replay_input", None), getattr(self, "_replay_result", None)):
-            if path:
-                path.unlink(missing_ok=True)
+        paths = (getattr(self, "_replay_input", None), getattr(self, "_replay_result", None))
         self._replay_input = self._replay_result = None
+        try:
+            if process is not None:
+                await process.stop()
+        finally:
+            # A new generation may start while the old process is stopping.
+            # Never unlink the new generation's request/result files.
+            for path in paths:
+                if path:
+                    path.unlink(missing_ok=True)
 
     async def _monitor_replay(self, generation, process):
         try:
             code = await process.wait()
             if generation == self._replay_generation and self._busy == "replay":
+                # Reap descendants and request/result files on natural exit too.
+                await self._stop_replay_process()
+                if generation != self._replay_generation:
+                    return
                 self._busy = None
                 self._state["replay"] = {"status": "stopped" if code == 0 else "error", "url": None, "name": None}
                 self.emit("state", None)
@@ -310,14 +335,20 @@ class DataService:
                     while time.monotonic() < deadline:
                         if generation != self._replay_generation:
                             raise asyncio.CancelledError
-                        if process.proc.poll() is not None:
-                            raise RuntimeError("回放 worker 在 Viewer 就绪前退出")
                         if result_path.is_file() and not result_path.is_symlink():
                             result = json.loads(result_path.read_text(encoding="utf-8"))
+                            if result.get("error"):
+                                raise ReplayError(result["error"], process.log_path)
                             break
+                        if process.proc.poll() is not None:
+                            # An atomic result may have landed between the first
+                            # file check and poll; inspect it on the next iteration.
+                            if result_path.is_file() and not result_path.is_symlink():
+                                continue
+                            raise ReplayError("worker_exited", process.log_path)
                         await asyncio.sleep(.1)
                     if not result:
-                        raise RuntimeError("Viewer 未在期限内就绪")
+                        raise ReplayError("viewer_timeout", process.log_path)
                 if generation != self._replay_generation:
                     raise asyncio.CancelledError
                 self._state["replay"] = {"status": "ready", "url": result["url"], "name": name}
