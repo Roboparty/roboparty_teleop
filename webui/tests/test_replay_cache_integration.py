@@ -179,7 +179,7 @@ def test_sdk_version_not_validated_by_cache_signature(recording, sdk_version):
         assert fingerprint(cache) == before
 
 
-@pytest.mark.parametrize("failure", ["signature", "sdk"])
+@pytest.mark.parametrize("failure", ["signature", "sdk", "schema"])
 def test_worker_failure_logs_and_releases_service_and_file_locks(recording, tmp_path, monkeypatch, failure):
     """Real DataService -> JobManager -> worker -> wrapper -> replay subprocess.
 
@@ -193,6 +193,15 @@ def test_worker_failure_logs_and_releases_service_and_file_locks(recording, tmp_
     root, session, cache, report = recording
     if failure == "signature":
         report["signature"]["cache_version"] -= 1
+    elif failure == "schema":
+        # A disposable metadata mismatch, not a claim of recording real schema-5 data.
+        # Copy so the recording fixture's original-input invariant still applies.
+        legacy = session.with_name("legacy_schema")
+        shutil.copytree(session, legacy)
+        session = legacy
+        metadata = json.loads((session / "session.json").read_text())
+        metadata["schema_version"] = 5
+        (session / "session.json").write_text(json.dumps(metadata))
     else:
         rrd = cache / "replay.rrd"
         content = bytearray(rrd.read_bytes())
@@ -201,6 +210,7 @@ def test_worker_failure_logs_and_releases_service_and_file_locks(recording, tmp_
         report.update(rrd_bytes=len(content), rrd_sha256=hashlib.sha256(content).hexdigest())
     write_report(cache, report)
     before = fingerprint(cache)
+    raw_before = fingerprint(session)
     runtime, logs = tmp_path / "runtime", tmp_path / "logs"
     monkeypatch.setattr(modes, "RUNTIME_DIR", runtime)
     monkeypatch.setattr(modes, "LOG_DIR", logs)
@@ -226,9 +236,10 @@ def test_worker_failure_logs_and_releases_service_and_file_locks(recording, tmp_
                 await asyncio.wait_for(jobs._tasks[ident], timeout=45)
                 row = jobs.records[ident]
                 assert row["status"] == "failed", row
-                expected = "回放缓存与当前数据或选项不匹配" if failure == "signature" else "回放缓存无法由当前 Rerun 解码"
+                expected = {"signature": "回放缓存与当前数据或选项不匹配",
+                            "sdk": "回放缓存无法由当前 Rerun 解码",
+                            "schema": "回放准备失败：请检查录制格式"}[failure]
                 assert expected in row["message"]
-                assert "缓存" in row["message"]
                 assert Path(row["log_path"]).is_file()
                 state = service.snapshot()
                 assert not state["busy"] and state["operation"] is None
@@ -241,14 +252,18 @@ def test_worker_failure_logs_and_releases_service_and_file_locks(recording, tmp_
                 if failure == "signature":
                     assert "Replay failed: Output exists but is incomplete or has different inputs/options:" in text
                     assert "choose --output NEW_DIR" in text
+                elif failure == "schema":
+                    assert "Expected WBC capture schema_version=6" in text
+                    assert not (root / "replay" / session.name).exists()
                 else:
                     assert "incompatible with the local Rerun version" in text
                 assert "Viewer did not become ready before timeout" not in text
                 assert "Viewer:" not in text
                 assert fingerprint(cache) == before
+                assert fingerprint(session) == raw_before
                 # A second real worker acquires the same flock, proving release.
-                preview = await service.delete_preview("integration", "local", session.name, cache_only=True)
-                assert preview["plan"]["name"] == session.name
+                preview = await service.delete_preview("integration", "local", cache.name, cache_only=True)
+                assert preview["plan"]["name"] == cache.name
                 await service.refresh("local")
                 assert not list(runtime.iterdir())
         finally:
