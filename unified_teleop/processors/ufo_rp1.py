@@ -1,7 +1,7 @@
 # Adapted from the UFO RP1 XRobotRetargeter and its foot-height alignment.
 # Original G1 source: https://github.com/Axellwppr/motion_tracking (sim2real)
 # Commit: 0d5ba31e33397f3543d350d98b637e26d92f470a
-# Companion RP1 mapping: assets/gmr/xrobot_to_rp1_motion_tracking.json.
+# Companion RP1 mapping: assets/gmr/xrobot_to_rp1_ufo.json.
 # Its numeric parameters are preserved; wrist names match the existing RP1 model.
 #
 # MIT License
@@ -39,7 +39,7 @@ import numpy as np
 from .rp1_fk import RP1_24DOF_JOINT_NAMES
 
 
-class MotionTrackingRetargeter:
+class UFORP1Retargeter:
     """Original RP1 scaling, two-stage Mink IK and robot-foot height bootstrap.
 
     Input is the existing normalizer's right-handed XYZ / wxyz pose mapping.
@@ -49,16 +49,16 @@ class MotionTrackingRetargeter:
     def __init__(self, *, robot_xml, ik_config, actual_human_height=1.75,
                  target_robot="rp1_3_24dof", verbose=False):
         if target_robot != "rp1_3_24dof":
-            raise ValueError("motion_tracking supports only rp1_3_24dof")
+            raise ValueError("ufo_rp1 supports only rp1_3_24dof")
         self.model = mujoco.MjModel.from_xml_path(str(Path(robot_xml).expanduser()))
         self.model.opt.timestep = .005
         names = tuple(self.model.joint(i).name for i in range(self.model.njnt)
                       if self.model.jnt_type[i] != mujoco.mjtJoint.mjJNT_FREE)
         if names != RP1_24DOF_JOINT_NAMES or self.model.nq != 31 or self.model.nv != 30:
-            raise ValueError("motion_tracking requires the canonical RP1 24-DoF model")
+            raise ValueError("ufo_rp1 requires the canonical RP1 24-DoF model")
         cfg = json.loads(Path(ik_config).expanduser().read_text())
         if any(cfg.get(key) for key in ("joint_groups", "task_groups", "joint_limits", "upper_body_scale")):
-            raise ValueError("motion_tracking RP1 does not support grouped IK or scale calibration")
+            raise ValueError("ufo_rp1 RP1 does not support grouped IK or scale calibration")
         height, assumed_height = float(actual_human_height), float(cfg["human_height_assumption"])
         if not np.isfinite([height, assumed_height]).all() or min(height, assumed_height) <= 0:
             raise ValueError("human heights must be positive and finite")

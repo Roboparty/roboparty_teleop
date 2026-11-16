@@ -164,15 +164,15 @@ def test_build_processors_default_gmr_backend():
     assert processors[0].name == "rp1_gmr"
 
 
-MOTION_TRACKING_OPTIONS = {
-    "retargeter": "motion_tracking",
+UFO_RP1_OPTIONS = {
+    "retargeter": "ufo_rp1",
     "robot_xml": str(PROJECT_ROOT / "assets/robots/rp1_description/mjcf/robot_24dof.teleop.xml"),
-    "ik_config": str(PROJECT_ROOT / "assets/gmr/xrobot_to_rp1_motion_tracking.json"),
+    "ik_config": str(PROJECT_ROOT / "assets/gmr/xrobot_to_rp1_ufo.json"),
 }
 
 
-def test_motion_tracking_backend_is_lazy_and_owns_alignment():
-    options = dict(MOTION_TRACKING_OPTIONS)
+def test_ufo_rp1_backend_is_lazy_and_owns_alignment():
+    options = dict(UFO_RP1_OPTIONS)
     config = TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": options})
     processor = build_processors(config)[0]
     assert processor._backend._retargeter is None
@@ -181,18 +181,18 @@ def test_motion_tracking_backend_is_lazy_and_owns_alignment():
     for extra in ({"align_pelvis_xy_yaw": True}, {"height_strategy": "bootstrap"}):
         with pytest.raises(TeleopValidationError, match="owns height alignment"):
             TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {**options, **extra}})
-    with pytest.raises(TeleopValidationError, match="motion_tracking retargeter requires"):
-        TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {"retargeter": "motion_tracking"}})
+    with pytest.raises(TeleopValidationError, match="ufo_rp1 retargeter requires"):
+        TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {"retargeter": "ufo_rp1"}})
 
 
-def test_ufo_profile_selects_motion_tracking_and_reference_interface(monkeypatch):
+def test_ufo_profile_selects_ufo_rp1_and_reference_interface(monkeypatch):
     monkeypatch.setenv("XR_SOURCE_MODE", "polling")
     monkeypatch.setenv("RP1_HUMAN_HEIGHT", "1.75")
     config = load_config(PROJECT_ROOT / "configs/teleop_ufo.yaml")
-    assert config.processor_options["rp1_body"]["retargeter"] == "motion_tracking"
+    assert config.processor_options["rp1_body"]["retargeter"] == "ufo_rp1"
     assert config.outputs[0]["type"] == "sim2real_zmq"
     assert config.supervision["controller_stop"] is False
-    assert inspect_yaml_body_retarget(PROJECT_ROOT / "configs/teleop_ufo.yaml")["kind"] == "motion_tracking"
+    assert inspect_yaml_body_retarget(PROJECT_ROOT / "configs/teleop_ufo.yaml")["kind"] == "ufo_rp1"
 
 
 @pytest.mark.parametrize("profile, missing_selected, expected_error", [
@@ -219,7 +219,7 @@ def test_zmq_launcher_checks_selected_assets(tmp_path, profile, missing_selected
     if missing_selected == "ik_config":
         selected = tmp_path / "selected.yaml"
         selected.write_text(config.read_text().replace(
-            "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_motion_tracking.json", missing))
+            "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_ufo.json", missing))
         config = selected
     launch_args = tmp_path / "launch.json"
     env = {
@@ -227,7 +227,7 @@ def test_zmq_launcher_checks_selected_assets(tmp_path, profile, missing_selected
         "UNIFIED_TELEOP_PYTHON": str(python), "TELEOP_CONFIG": str(config),
         "LAUNCH_ARGS": str(launch_args), "TELEOP_ASSETS": str(PROJECT_ROOT / "assets"),
         "RP1_HUMAN_HEIGHT": "1.75", "XR_SOURCE_MODE": "polling",
-        "RP1_ROBOT_XML": missing if missing_selected == "robot_xml" else MOTION_TRACKING_OPTIONS["robot_xml"],
+        "RP1_ROBOT_XML": missing if missing_selected == "robot_xml" else UFO_RP1_OPTIONS["robot_xml"],
         "RP1_GMR_IK_CONFIG": missing,
         "RP1_VISUALIZATION_CONFIG": str(PROJECT_ROOT / "configs/robots/rp1_24dof.yaml"),
     }
@@ -243,7 +243,7 @@ def test_zmq_launcher_checks_selected_assets(tmp_path, profile, missing_selected
             "-m", "unified_teleop", "--config", str(config), "--check-sdk", "--run"]
 
 
-def _motion_tracking_poses():
+def _ufo_rp1_poses():
     import numpy as np
     from unified_teleop.contract import BODY_JOINT_NAMES as XR_BODY_JOINT_NAMES
     positions = {
@@ -279,7 +279,7 @@ def _motion_tracking_poses():
     return poses
 
 
-def test_motion_tracking_matches_legacy_rp1_reference_and_keeps_viewer():
+def test_ufo_rp1_matches_legacy_rp1_reference_and_keeps_viewer():
     import numpy as np
     pytest.importorskip("mink")
     from unified_teleop.normalizer import XRobotFrameNormalizer
@@ -287,12 +287,12 @@ def test_motion_tracking_matches_legacy_rp1_reference_and_keeps_viewer():
     from unified_teleop.sinks import build_sim2real_motion_payload
 
     config = TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {
-        **MOTION_TRACKING_OPTIONS, "build_fk_reference": True}}, visualization={})
+        **UFO_RP1_OPTIONS, "build_fk_reference": True}}, visualization={})
     processor = build_processors(config, capture_visualization=True)[0]
     normalizer = XRobotFrameNormalizer()
     for i in range(20):
         frame = normalizer.normalize(SourceFrame(timestamp_ns=i+1,
-            body=_motion_tracking_poses(), component_timestamps={"body": i+1}))
+            body=_ufo_rp1_poses(), component_timestamps={"body": i+1}))
         ref = processor.process(frame)
         if i in LEGACY_RP1_QPOS:
             actual = np.r_[ref.root_position, ref.root_orientation, ref.joint_position]
@@ -312,12 +312,12 @@ def test_motion_tracking_matches_legacy_rp1_reference_and_keeps_viewer():
 
 @pytest.mark.parametrize("field,value", [("actual_human_height", float("nan")),
     ("actual_human_height", 0), ("target_robot", "rp1_3_28dof")])
-def test_motion_tracking_rejects_invalid_robot_or_height(field, value):
+def test_ufo_rp1_rejects_invalid_robot_or_height(field, value):
     pytest.importorskip("mink")
-    from unified_teleop.processors.motion_tracking import MotionTrackingRetargeter
-    options = {k: v for k, v in MOTION_TRACKING_OPTIONS.items() if k != "retargeter"}
+    from unified_teleop.processors.ufo_rp1 import UFORP1Retargeter
+    options = {k: v for k, v in UFO_RP1_OPTIONS.items() if k != "retargeter"}
     with pytest.raises(ValueError):
-        MotionTrackingRetargeter(**{**options, field: value})
+        UFORP1Retargeter(**{**options, field: value})
 
 
 # Frozen outputs from the original UFO XRobotRetargetWorkerRuntime, 1.75 m neutral input.
@@ -349,17 +349,17 @@ LEGACY_RP1_QPOS = {
 }
 
 
-def test_motion_tracking_rejects_corrupt_input_before_updating_height():
+def test_ufo_rp1_rejects_corrupt_input_before_updating_height():
     import copy
     import numpy as np
     pytest.importorskip("mink")
     from unified_teleop.normalizer import XRobotFrameNormalizer
     from unified_teleop.sources import SourceFrame
-    from unified_teleop.processors.motion_tracking import MotionTrackingRetargeter
-    options = {k: v for k, v in MOTION_TRACKING_OPTIONS.items() if k != "retargeter"}
-    backend = MotionTrackingRetargeter(**options)
+    from unified_teleop.processors.ufo_rp1 import UFORP1Retargeter
+    options = {k: v for k, v in UFO_RP1_OPTIONS.items() if k != "retargeter"}
+    backend = UFORP1Retargeter(**options)
     poses = XRobotFrameNormalizer().normalize(SourceFrame(timestamp_ns=1,
-        body=_motion_tracking_poses())).body.to_named_pose_dict()
+        body=_ufo_rp1_poses())).body.to_named_pose_dict()
     for bad in ([np.nan, 0, 0], [0, 0], [0, float("inf"), 0]):
         data = copy.deepcopy(poses)
         data["Pelvis"] = (bad, poses["Pelvis"][1])

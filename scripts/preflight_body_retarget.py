@@ -42,13 +42,13 @@ def main(argv: list[str] | None = None) -> int:
     kind = info.get("kind")
     if kind is None:
         return 0
-    if kind in {"gmr", "motion_tracking"}:
+    if kind in {"gmr", "ufo_rp1"}:
         probe = (
             "from unified_teleop.integrations import import_gmr_solver; "
             "import_gmr_solver()"
         )
-        if kind == "motion_tracking":
-            probe = "from unified_teleop.processors.motion_tracking import MotionTrackingRetargeter; import daqp"
+        if kind == "ufo_rp1":
+            probe = "from unified_teleop.processors.ufo_rp1 import UFORP1Retargeter; import daqp"
         result = subprocess.run(
             [args.teleop_python, "-c", probe],
             check=False,

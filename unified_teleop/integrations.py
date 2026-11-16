@@ -104,10 +104,10 @@ def create_rp1_gmr(
     return retargeter
 
 
-def create_rp1_motion_tracking(**options: Any) -> Any:
-    from .processors.motion_tracking import MotionTrackingRetargeter
+def create_rp1_ufo(**options: Any) -> Any:
+    from .processors.ufo_rp1 import UFORP1Retargeter
 
-    return MotionTrackingRetargeter(**options)
+    return UFORP1Retargeter(**options)
 
 
 def create_roboparty_arm_ik(*, repository: str, visualization: bool = False) -> Any:

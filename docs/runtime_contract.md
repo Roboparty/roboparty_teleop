@@ -13,7 +13,7 @@ YAML input fields -> AcquisitionPlan (before SDK getter calls)
   -> XRobotFrameNormalizer (metres, wxyz, named 24-point body)
   -> FrameSelector (defensive post-normalize boundary)
   -> dependency-routed processors and raw Pico topic observers
-  -> RP1BodyProcessor (GMR, motion_tracking or HHTools/SOMA, Body delta only)
+  -> RP1BodyProcessor (GMR, UFO RP1 or HHTools/SOMA, Body delta only)
        -> raw RobotReference (in-memory)
        -> asynchronous mjviser observer (normalized/scaled/FK + stream health)
   -> ReferenceSupervisor (independent fixed-rate thread)
@@ -190,7 +190,7 @@ matrix is a placeholder, not a robot calibration. Measure and validate the
 rotation/offset in simulation before enabling robot command output.
 
 The generic RP1 path performs live pelvis XY/yaw continuation and the sim2real-style
-minimum-height bootstrap before GMR. The UFO `motion_tracking` backend owns
+minimum-height bootstrap before GMR. The UFO `ufo_rp1` backend owns
 its height bootstrap, disables those shared corrections, and retains its IK
 state and height baseline across tracking loss; restarting the frontend
 recalibrates them. The optional viewer renders three

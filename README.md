@@ -2,7 +2,7 @@
 
 将 PICO / XRoboToolkit 的人体、手部和手柄数据接入机器人遥操作：
 
-- **RP1 全身参考**：24 点人体跟踪 → GMR、motion_tracking 或 SOMA/HHTools 重定向 → ROS 2 / ZeroMQ。
+- **RP1 全身参考**：24 点人体跟踪 → GMR、UFO RP1 或 SOMA/HHTools 重定向 → ROS 2 / ZeroMQ。
 - **Roboparty 双臂 IK**：手柄、手部或人体腕部目标 → 已标定的机器人腰部坐标 → ROS 2 JointState。
 - **采集与调试**：PICO ROS 话题、浏览器可视化、HHTools 标定用 NPZ 录制。
 
@@ -10,7 +10,7 @@
 
 ## 连接外部 UFO RP1 teleop
 
-本仓库负责 `PICO → 重定向 → reference motion / 手柄按键 → ZMQ`。`teleop_ufo.yaml` 使用原 UFO RP1 的 `motion_tracking` 后端；普通 `teleop_zmq.yaml` 继续使用官方 GMR。外部 UFO 部署端负责参考观测、backward encoder 编码 `z`、policy、仿真及电机控制。
+本仓库负责 `PICO → 重定向 → reference motion / 手柄按键 → ZMQ`。`teleop_ufo.yaml` 使用从原 UFO RP1 流程移植的 `ufo_rp1` 重定向后端；普通 `teleop_zmq.yaml` 继续使用官方 GMR。外部 UFO 部署端负责参考观测、backward encoder 编码 `z`、policy、仿真及电机控制。
 
 完成下文环境安装并启动 PICO 服务后，在本仓库执行：
 
@@ -22,7 +22,7 @@ TELEOP_CONFIG=configs/teleop_ufo.yaml bash scripts/run_zmq.sh
 通过 `TELEOP_CONFIG` 选择配置，并将 `RP1_HUMAN_HEIGHT` 设为实际身高（米）。完成头显全身校准后，双脚踩地、直立开始发送，供首次高度标定使用。
 
 后端复用已有处理器、RP1 模型和 FK，保留原方案的人体缩放、两阶段 Mink/DAQP IK（5 ms 步长、关节速度限制）及前 10 帧踝部最低高度标定（目标 4 cm）。保持 `align_pelvis_xy_yaw: false`、`height_strategy: none`，避免重复对齐。
-映射见 [`xrobot_to_rp1_motion_tracking.json`](assets/gmr/xrobot_to_rp1_motion_tracking.json)，[来源与许可证](unified_teleop/processors/motion_tracking.py)；依赖复用 `--extra gmr`。
+映射见 [`xrobot_to_rp1_ufo.json`](assets/gmr/xrobot_to_rp1_ufo.json)，[来源与许可证](unified_teleop/processors/ufo_rp1.py)；依赖复用 `--extra gmr`。
 
 预览仍使用原有页面 `http://127.0.0.1:8080`，协议仍为 `sim2real_zmq`：
 
@@ -315,7 +315,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 28 DoF GMR + ROS 2    | `scripts/run_ros2_28dof.sh`            | 35-D，普通 Supervisor 门控                    |
 | RP1 28 DoF SOMA + ROS 2   | `scripts/run_ros2_soma_28dof.sh`       | 35-D，需要独立 HHTools 环境                   |
 | RP1 24 DoF GMR + ZMQ      | `scripts/run_zmq.sh`                   | sim2real JSON                                 |
-| UFO RP1 24 DoF + ZMQ     | `TELEOP_CONFIG=configs/teleop_ufo.yaml bash scripts/run_zmq.sh` | 原 motion_tracking 重定向；reference + 独立按键，policy 在外部 |
+| UFO RP1 24 DoF + ZMQ     | `TELEOP_CONFIG=configs/teleop_ufo.yaml bash scripts/run_zmq.sh` | 原 UFO RP1 重定向；reference + 独立按键，policy 在外部 |
 | RP1 28 DoF GMR + ZMQ      | `scripts/run_zmq_28dof.sh`             | sim2real JSON，可选 PICO ROS 话题             |
 | RP1 28 DoF GMR + 手部显示 | `scripts/run_zmq_gmr_hands.sh`         | ZMQ 全身参考和手部叠加显示；不做双臂 IK       |
 | RP1 24 DoF SOMA + ZMQ     | `scripts/run_zmq_soma.sh`              | 需要独立 HHTools 环境                         |
@@ -332,7 +332,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | 基础配置、数据结构 | 默认 `numpy`、`PyYAML` | 无                                                                      |
 | 测试               | `--extra test`           | 默认测试不要求连接头显                                                  |
 | GMR 重定向         | `--extra gmr`            | 本仓库 RP1 MJCF 与 IK JSON                                              |
-| UFO RP1 motion_tracking 重定向 | 复用 `--extra gmr` 的 MuJoCo/Mink/DAQP | 本仓库原 RP1 映射，不需要 UFO 模型即可预览与发布 |
+| UFO RP1 重定向 | 复用 `--extra gmr` 的 MuJoCo/Mink/DAQP | 本仓库原 RP1 映射，不需要 UFO 模型即可预览与发布 |
 | RP1 浏览器 viewer  | `--extra viewer`         | 本仓库模型资源；检查可用图形运行库                                      |
 | ZeroMQ 输出        | `--extra zmq`            | 与下游约定 endpoint                                                     |
 | ROS 2 / PICO 话题  | 系统 ROS 包                | `ros2` extra 是空列表，不安装 ROS                                     |
@@ -439,7 +439,7 @@ has_frame_callback
 ```text
 YAML 字段配置 → AcquisitionPlan → XRobot polling / callback
   → 组件变化检测 → 标准化（米、wxyz）→ 按依赖分发
-  → Body 重定向（GMR / motion_tracking / SOMA）→ 内存参考 → 独立 Supervisor
+  → Body 重定向（GMR / UFO RP1 / SOMA）→ 内存参考 → 独立 Supervisor
       ├─ ROS 2 / ZMQ 最终输出
       └─ deploy 站姿 / 实时参考混合 → ROS 2
   → 异步 viewer / 可选 PICO 话题

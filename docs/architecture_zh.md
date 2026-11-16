@@ -192,10 +192,10 @@ sequence（或加入明确的 tracking-valid heartbeat），再给 processor 做
 ## 5. RP1 全身链路
 
 `RP1BodyProcessor` 将 24 点 `BodyState` 对齐后交给可切换的 retarget backend，再拆成
-31 维 RP1 合同。YAML 用 `retargeter: gmr | motion_tracking | soma` 选择算法，路由名可用
+31 维 RP1 合同。YAML 用 `retargeter: gmr | ufo_rp1 | soma` 选择算法，路由名可用
 `rp1_body`、`rp1_gmr`（默认）或别名 `rp1_soma`。`outputs.processor` 必须与 `processors` 里的名字一致。
 
-`motion_tracking` 复用 RP1 模型、FK 和输出接口，自行处理高度，须关闭共享的 pelvis XY/yaw 对齐和高度修正。原 UFO 重定向参数及外部消费端要求见 [README](../README.md#连接外部-ufo-rp1-teleop)。
+`ufo_rp1` 复用 RP1 模型、FK 和输出接口，自行处理高度，须关闭共享的 pelvis XY/yaw 对齐和高度修正。原 UFO 重定向参数及外部消费端要求见 [README](../README.md#连接外部-ufo-rp1-teleop)。
 
 默认 `gmr` 使用官方 [YanjieZe/GMR](https://github.com/YanjieZe/GMR)（`pyproject.toml`
 的 `gmr` extra，pin `bb1bbe40774794fceb2a7c579a3464a28e68c844`）只作为求解器。
@@ -488,7 +488,7 @@ unknown，不会伪造一次 A release。
 Body 新鲜度只使用 Body 自身时间戳、24 个 IMU 时间戳和 24 点内容，绝不使用仍可能由头显或控制器推进的设备级全局时间戳。pipeline 按处理器声明的依赖组件调度：body retargeter 只响应 body；双臂响应配置指定的 wrist source，并在启用 head recenter 时响应 Head。配置加载还会验证这些输入已被 YAML 选中。控制器或 Hand 仍更新但 Body 冻结时，对应原始 topic/processor 可以继续更新，GMR 与 Supervisor 仍会 fail closed。
 
 输入 Body 过时后，retarget producer 暂停求解，并通知处理器重置连续状态；Supervisor
-线程仍按固定频率独立运行。启用了 pelvis 连续对齐的配置在恢复时重新锚定；backend 的重置按各自实现处理。`motion_tracking` 保留 IK 状态及高度标定值，重启前端才重新标定。当前 `stop` 策略会停止最终参考发送，但不会销毁 SDK、Viewer 或 ROS/ZMQ transport。新的 Body 数据返回后，retargeter 生成新的 raw reference 并更新 viewer；这不等于最终参考输出已经恢复。
+线程仍按固定频率独立运行。启用了 pelvis 连续对齐的配置在恢复时重新锚定；backend 的重置按各自实现处理。`ufo_rp1` 保留 IK 状态及高度标定值，重启前端才重新标定。当前 `stop` 策略会停止最终参考发送，但不会销毁 SDK、Viewer 或 ROS/ZMQ transport。新的 Body 数据返回后，retargeter 生成新的 raw reference 并更新 viewer；这不等于最终参考输出已经恢复。
 
 Supervisor 在第一次发生 stale 后保持 `WAIT_REARM`。它必须观察到 PICO 右手 A
 在断流后松开，再接受新的 A 上升沿；该请求可以在 Body 恢复之前或之后锁存。

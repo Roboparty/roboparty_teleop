@@ -1,4 +1,4 @@
-# PICO/motion_tracking producer for the separate UFO RP1 encoder + policy runtime.
+# PICO/ufo_rp1 producer for the separate UFO RP1 encoder + policy runtime.
 input:
   source: xrobot
   mode: "${XR_SOURCE_MODE}"
@@ -30,14 +30,14 @@ processing:
   processors: [rp1_body]
   options:
     rp1_body:
-      retargeter: motion_tracking
+      retargeter: ufo_rp1
       target_robot: rp1_3_24dof
       actual_human_height: "${RP1_HUMAN_HEIGHT}"
       build_fk_reference: true
       align_pelvis_xy_yaw: false
       height_strategy: none # The backend preserves the original robot-foot bootstrap.
       robot_xml: "${RP1_ROBOT_XML}"
-      ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_motion_tracking.json"
+      ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_ufo.json"
 
 outputs:
   - type: sim2real_zmq

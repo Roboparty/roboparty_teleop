@@ -11,7 +11,7 @@ from typing import Any
 
 from .arm_targets import CalibratedArmTargetMapper
 from .config import RP1_BODY_PROCESSORS, TeleopConfig, body_processor_names, resolve_retargeter
-from .integrations import create_roboparty_arm_ik, create_rp1_gmr, create_rp1_motion_tracking
+from .integrations import create_roboparty_arm_ik, create_rp1_gmr, create_rp1_ufo
 from .normalizer import XRobotFrameNormalizer
 from .processors import (
     GMRBodyRetargeter,
@@ -81,11 +81,11 @@ def _build_body_backend(
     options.pop("retargeter", None)
     soma_options = dict(options.pop("soma", {}) or {})
     joint_names = options.pop("joint_names", None)
-    if kind in {"gmr", "motion_tracking"}:
+    if kind in {"gmr", "ufo_rp1"}:
         factory_kwargs = _pop_known(options, _GMR_FACTORY_OPTION_KEYS)
         factory_kwargs.update(options)
         options.clear()
-        factory = create_rp1_gmr if kind == "gmr" else create_rp1_motion_tracking
+        factory = create_rp1_gmr if kind == "gmr" else create_rp1_ufo
         return GMRBodyRetargeter(factory=factory, **factory_kwargs)
     options.pop("target_robot", None)
     options.pop("ik_config", None)
@@ -153,7 +153,7 @@ def build_processors(
                     expected_joint_names=expected_joint_names,
                     expected_body_names=expected_body_names,
                 )
-            if resolve_retargeter(name, options) == "motion_tracking":
+            if resolve_retargeter(name, options) == "ufo_rp1":
                 options.setdefault("align_pelvis_xy_yaw", False)
                 options.setdefault("height_strategy", "none")
             shared = _pop_known(options, _BODY_PROCESSOR_OPTION_KEYS)
