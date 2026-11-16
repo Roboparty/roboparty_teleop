@@ -1,16 +1,22 @@
 # 网页控制台方案
 
-状态：Windows 开发与模拟阶段已完成，Linux 联调进行中；已迁移至 Ubuntu 24.04 + ROS 2 Jazzy + Python 3.12，演示模式下真实遥操全链路通过，真实 SSH / 录制接口仍待验证。PC Service 自动管理、真实遗留停录仍禁用待核实。更新：2026-11-13。分支：`dev/webui`。
+状态：Windows 开发与模拟、Ubuntu 主要非真机链路及本轮依赖补测已完成；演示、回环 SSH、回放、终端契约、WBC schema 6 无设备真实录制到回放已验证。PICO SDK 与 PC Service 已隔离构建，生命周期结果见最新收尾记录。PC Service 网页自动管理、真实遗留停录仍未启用，不属于已验证能力。更新：2026-11-16。分支：`dev/webui`。
 
-## 当前进度（2026-11-13）
+## 当前进度（2026-11-16）
 
 - Windows 阶段本轮约定范围已完成：遥操控制、设备管理适配、录制数据管理、基础环境检测及关键异常回归；前端沿用现有风格。
 - Windows 阶段测试记录：**85 passed、1 skipped、1 warning**。当时跳过项为 Windows 无 `fcntl`，warning 为 Starlette/httpx 弃用提醒。
 - Linux（Ubuntu 24.04 + ROS 2 Jazzy + Python 3.12）：已迁移，WebUI **94 passed、1 skipped**，配置加载 **7 passed**，原项目回归 **229 passed、3 skipped**，回放 **17 passed**，浏览器模拟通过、页面脚本错误为 0。演示模式全链路：4 个 worker 均就绪，Esc 停止退出码 0，无异常提示。详见验收清单。
 - 已完成浏览器主要模拟流程验证，无页面脚本错误；后续基础环境检测与异常修复已通过完整自动化回归。
 - 用户已同意暂缓精细下载进度；保留后台任务状态与日志。基础环境检测只检查安装入口，不证明 ROS/SDK/DDS 实际可用。
-- 下一步：用受控 SSH 测试服务验证远端列表、下载、删除和失败提示；按 Jazzy 重新编译 teleop_interfaces 录制接口；之后进入真机调试。
-- 未验证/未启用：真实 SSH、录制接口（需按 Jazzy 重编译）、SDK（PICO 需 Python 3.12 版 XRobot SDK）、DDS 和机器人操作；PC Service 自动管理、真实遗留录制恢复仍禁用，须核实后启用。
+- 最新重新实跑：WebUI 默认 **130 passed、19 skipped**；跳过项均独立补测（SSH **8 passed**、缓存/格式拒绝 **10 passed**、配置 **7 passed**）。原项目 **229 passed、3 skipped**，独立回放 **17 passed**，WBC 真实接口 ROS 契约 **1 passed**。各环境覆盖交叉，不简单累加。最新证据见 [非真机收尾验证](非真机收尾验证.md)。
+- 已修复：回放缓存/SDK 错误提示及日志、真实 decoder 预检、自然退出/跨代清理；终端状态/退出码/进程组竞态、布尔输入校验；页面发布/录制默认关闭及损坏存储容错。终端契约新增 27 项、前端设置 8 项；核心代码保持不变。
+- 浏览器：真实缓存失败→确认仅清缓存→原 CLI 重建→Viewer 就绪/停止；真实 pn_demo 四 worker、X stdin 控制及 Esc 正常结束；模拟设备管理与标定流程均补测。
+- 用户许可后，真实 capture 接口已在 runtime 隔离构建，localhost ROS 通信和核心录制状态流转 **1 passed**。中文路径问题通过私有 ASCII bind mount 解决；继续任务后挂载外 overlay 加载已重跑 1 passed。测试使用进程内录制服务，不代表真实录制器写文件通过。
+- PICO 原生 SDK 和 Python 3.12 绑定构建、链接、隔离导入及 24 个必需函数检查通过，已离线重跑；未调用 SDK 设备功能，未安装到项目环境。PC Service 已用隔离 Qt 6.6.3 构建；其启动、单实例、SIGTERM 释放端口和重启已在仅 lo 的独立网络验证，不宣称优雅退出或真机数据链路。
+- 录制版本已核清：相邻已有 rp1_deploy_wbc 的 dexhand 固定提交包含匹配 schema 6 的真实 C++ 录制器。两次干净隔离构建及无设备录制→保存→原 CLI 回放→RRD 解码均通过，每次 40 条合成 IMU，原始文件不变；没有改核心或相邻仓库。旧 schema 拒绝路径专项通过。
+- 真实设备 DDS、EGO 取数和机器人操作未验证；PC Service 自动管理、真实遗留录制恢复保持禁用。历史过程见 [Ubuntu 非真机验证记录](Ubuntu非真机验证记录.md)，最新结果以 [非真机收尾验证](非真机收尾验证.md) 为准。
+- 已本地提交 `a5f4bf1`（终端适配）、`9eba2b7`（回放）、`479fa0b`（SSH 测试）；本次分批归档 `aed1e8c`（旧格式拒绝）、`69b5c37`（ROS/WBC 验证）、`f8276ff`（PICO 验证），进度与验收文档单独提交。均未推送，本机 `.claude/` 配置不纳入提交。
 - 原 `rp_teleop` 代码未修改。详细验收记录见 [验收清单](验收清单.md)，操作流程见 [使用说明](使用说明.md)。
 
 ## 一句话目标
@@ -42,7 +48,7 @@
 
 ## 哪些终端操作要搬到网页
 
-以下按 [PN-Link SOP](../../docs/PNLINK_SOP_ZH.md) 和 [PICO SOP](../../docs/PICO_SOP_ZH.md) 的现场顺序整理。
+以下按 [PN-Link SOP](../../rp_teleop/docs/PNLINK_SOP_ZH.md) 和 [PICO SOP](../../rp_teleop/docs/PICO_SOP_ZH.md) 的现场顺序整理。
 
 | 阶段 | 现在在终端里做的事 | 网页上怎么做 |
 | --- | --- | --- |
@@ -85,7 +91,7 @@
 现有遥操程序已经具备需要的能力，控制台只是换一种方式使用它：
 
 1. **按键**：遥操程序的键盘线程支持从非终端的输入读取按键
-   （[keyboard.py](../../src/rp_teleop/control/keyboard.py)）。
+   （[keyboard.py](../../rp_teleop/src/rp_teleop/control/keyboard.py)）。
    控制台以子进程方式启动遥操程序，按钮按下时把对应字母写进它的输入，效果和在终端按键完全一样。
    A/X/E/录制/标定的处理规则因此完全不变。
 2. **状态**：遥操程序已经把关键状态打印成固定格式的行，控制台读取并解析：
@@ -145,7 +151,7 @@
 
 先在 Windows 上完成所有能开发、能模拟验证的工作，再到 Ubuntu 主机联调，最后进行真机联调。原来的三个功能步骤改为 Windows 阶段内的三个工作包，不再要求每个工作包先完成真机验收才能开发下一包。
 
-### 阶段一：Windows 开发与模拟验证（当前阶段）
+### 阶段一：Windows 开发与模拟验证（已完成）
 
 | 工作包 | 内容 |
 | --- | --- |
@@ -182,7 +188,7 @@
 
 ## 需要工程师提前准备（只做一次）
 
-- 采集电脑上装好项目环境、ROS Humble、本机录制接口；用 PICO 时装好 XRobot SDK 和 PC Service。
+- 采集电脑上装好项目环境、ROS Jazzy 及版本匹配的 capture_recorder 接口；用 PICO 时装好 Python 3.12 兼容的 XRobot SDK 和 PC Service。本机 runtime 的隔离测试产物不等于已完成现场安装或版本兼容验收。
 - 采集电脑到机器人配好 SSH 免密登录（网页没法输密码）。
 - 机器人端启动实时程序时会用到 sudo，需要配置成不用输密码，只放开这一个程序。
 
