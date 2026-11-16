@@ -143,6 +143,9 @@ class LaunchOptions:
             raise ValueError("请选择采集方式")
         if not (TELEOP_DIR / mode.config).is_file():
             raise ValueError(f"找不到配置文件：{mode.config}")
+        for key in ("dj06", "gamepad", "publish", "recording"):
+            if key in payload and not isinstance(payload[key], bool):
+                raise ValueError(f"{key} 必须是布尔值")
         task = str(payload.get("task") or default_task()).strip()
         recording = bool(payload.get("recording")) and not mode.demo
         if recording and not TASK_PATTERN.match(task):

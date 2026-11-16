@@ -144,6 +144,7 @@ class LogParser:
         s = self.state
         if line.startswith("[control] action=STOP result=publication-revoked"):
             s["stop_requested_by_teleop"] = True
+            s["publish"] = False
             return
         m = CONTROL.match(line)
         if not m:

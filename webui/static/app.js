@@ -29,9 +29,19 @@ const now = () => Date.now() + clockOffset;
 
 /* ------------------------------------------------------------------ 设置 */
 const SETUP_KEY = 'rp-webui-setup-v1';
-let setup = Object.assign({ mode: 'pnlink', dj06: true, gamepad: false, publish: true, recording: true, task: '' },
-  JSON.parse(localStorage.getItem(SETUP_KEY) || '{}'));
-const saveSetup = () => localStorage.setItem(SETUP_KEY, JSON.stringify(setup));
+// Match the terminal defaults; persisted, explicitly selected booleans remain valid.
+const setup = { mode: 'pnlink', dj06: true, gamepad: false, publish: false, recording: false, task: '' };
+try {
+  const saved = JSON.parse(localStorage.getItem(SETUP_KEY) || '{}');
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    for (const key of Object.keys(setup)) {
+      if (typeof saved[key] === typeof setup[key]) setup[key] = saved[key];
+    }
+  }
+} catch (_) { /* Corrupt/unavailable browser storage must not prevent startup. */ }
+const saveSetup = () => {
+  try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (_) { /* Session remains usable. */ }
+};
 const TASK_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const ICONS = {

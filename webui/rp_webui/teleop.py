@@ -81,8 +81,8 @@ class TeleopRunner:
         return self.status in ("starting", "running", "stopping")
 
     def start(self, options, *, prepared_env=None):
-        if self.active:
-            raise RuntimeError("遥操程序已在运行")
+        if self.active or (self._stop_task is not None and not self._stop_task.done()):
+            raise RuntimeError("遥操程序已在运行或正在清理")
         self.loop = asyncio.get_running_loop()
         config = modes.runtime_config(options.mode, options.task)
         argv, cwd = self._command(options, config)
@@ -136,6 +136,9 @@ class TeleopRunner:
         if not self.active:
             return False
         if self._stop_task is None or self._stop_task.done():
+            self._we_stopped = True
+            self.status = "stopping"
+            self._publish_state()
             self._stop_task = asyncio.get_running_loop().create_task(self._stop())
         return True
 
@@ -192,6 +195,8 @@ class TeleopRunner:
             self.loop.call_soon_threadsafe(self._on_exit, code)
         except RuntimeError:
             pass  # Event loop already closed during server exit.
+        finally:
+            stream.close()
 
     def _on_line(self, line):
         self._append(line, "teleop")
@@ -210,7 +215,7 @@ class TeleopRunner:
         alerts = self.state["alerts"]
         if self._forced:
             failed, message = True, "遥操程序没有正常退出，已强制结束"
-        elif self._we_stopped:
+        elif self._we_stopped and code == 0:
             failed, message = False, "遥操已结束"
         elif code == 0 and self.status != "starting":
             failed, message = False, "遥操程序已退出"
@@ -241,8 +246,9 @@ class TeleopRunner:
         self._publish_state()
 
     async def _stop(self):
-        self._we_stopped = True
-        self.status = "stopping"
+        # Exit callbacks may run between request_stop() and this task starting.
+        if self._exited.is_set():
+            return
         self._system("正在结束遥操（发送 Esc）")
         self._publish_state()
         try:
@@ -262,11 +268,15 @@ class TeleopRunner:
 
     def _signal(self, name):
         proc = self.proc
-        if proc is None or proc.poll() is not None:
+        if proc is None:
             return
         try:
             if POSIX:
+                # Workers can retain stdout after the group leader has exited.
+                # Still signal its process group so the reader can reach EOF.
                 os.killpg(proc.pid, getattr(signal, name))
+            elif proc.poll() is not None:
+                return
             elif name == "SIGKILL":
                 proc.kill()
             else:
