@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import math
+import threading
+import time
 from typing import Any, Mapping
 
 from .base import Sink, SinkError
@@ -127,3 +130,143 @@ class Ros2FloatArraySink(_Ros2Sink):
         message = self._message_type()
         message.data = _finite_values([value for key in keys for value in payload[key]], "RP1 tracking reference")
         self._publisher.publish(message)
+
+
+class Ros2UFOLatentSink(_Ros2Sink):
+    """Send encoder z and independent PICO button samples to the deployment."""
+
+    message_module = "std_msgs.msg"
+    message_name = "Float32MultiArray"
+    node_name = "unified_teleop_ufo"
+
+    def __init__(self, topic, *, control_topic, model, robot_xml, checkpoint_id,
+                 node=None, qos="best_effort_latest"):
+        super().__init__(topic, node=node, qos=qos)
+        if not topic or not control_topic or topic == control_topic:
+            raise ValueError("latent and control topics must be nonempty and different")
+        self.control_topic = control_topic
+        self.model, self.robot_xml, self.checkpoint_id = model, robot_xml, checkpoint_id
+        self.encoder = None
+        self._last_reference_ns = None
+        self._controls = None
+        self._control_lock = threading.Lock()
+        self._last_control = None
+
+    def _open(self):
+        from std_msgs.msg import MultiArrayDimension, UInt64MultiArray
+        from ..processors.ufo_encoder import UFOReferenceEncoder
+
+        self.encoder = UFOReferenceEncoder(self.model, self.robot_xml, self.checkpoint_id)
+        self._last_reference_ns = None
+        self._dimension_type, self._control_type = MultiArrayDimension, UInt64MultiArray
+        with self._control_lock:
+            self._last_control = None
+        if self.node is None:
+            import rclpy
+            from rclpy.signals import SignalHandlerOptions
+
+            if not rclpy.ok():
+                # Keep DDS alive until close() has sent stop, including on Ctrl+C.
+                rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+                self._owns_context = True
+        super()._open()
+        try:
+            self._controls = self.node.create_publisher(UInt64MultiArray, self.control_topic, 10)
+        except BaseException:
+            super()._close()
+            raise
+
+    def on_source_sample(self, frame):
+        from ..sources.xrobot import _button_error
+
+        stamp = frame.received_monotonic_ns
+        if self._source_unix_ns(stamp) is None:
+            return
+        buttons = {}
+        for side in ("right", "left"):
+            controller = frame.controllers.get(side)
+            for field, key in (("primary", "key_one"), ("secondary", "key_two")):
+                value = (controller.get(f"{field}_button", controller.get(field))
+                         if isinstance(controller, Mapping) else getattr(controller, field, None))
+                if _button_error(value) is not None:
+                    return
+                buttons[f"{side}_{key}"] = bool(value)
+        identity = (frame.component_timestamps.get("controllers", frame.timestamp_ns),
+                    tuple(buttons.values()))
+        with self._control_lock:
+            source_unix_ns = self._source_unix_ns(stamp)
+            if self._controls is None or identity == self._last_control or source_unix_ns is None:
+                return
+            # Send buttons at ingress so encoding cannot delay or discard a stop.
+            message = self._control_type()
+            message.data = [source_unix_ns, sum(int(value) << i for i, value in enumerate(buttons.values()))]
+            message.layout.dim = [self._dimension(f"ufo/{self.checkpoint_id}", 2)]
+            self._controls.publish(message)
+            self._last_control = identity
+
+    @staticmethod
+    def _source_unix_ns(stamp):
+        now = time.monotonic_ns()
+        if type(stamp) is not int or stamp <= 0 or not 0 <= now - stamp < 200_000_000:
+            return None
+        return time.time_ns() - (now - stamp)
+
+    def _dimension(self, label, size):
+        dim = self._dimension_type()
+        dim.label, dim.size, dim.stride = label, size, size
+        return dim
+
+    def _publish(self, payload):
+        stamp = payload.get("metadata", {}).get("input_observed_monotonic_ns")
+        if self._source_unix_ns(stamp) is None:
+            self.encoder.reset()
+            self._last_reference_ns = None
+            return
+        if self._last_reference_ns is not None:
+            if stamp < self._last_reference_ns:
+                return
+            if stamp - self._last_reference_ns > 200_000_000:
+                # Reseed after a pause or a device clock restart with no encoder progress.
+                self.encoder.reset()
+        previous_stamp = self.encoder.last_stamp
+        z = self.encoder.encode(payload)
+        if self.encoder.last_stamp != previous_stamp:
+            self._last_reference_ns = stamp
+        source_unix_ns = self._source_unix_ns(stamp)
+        if z is None or source_unix_ns is None:
+            return
+        message = self._message_type()
+        message.data = z.tolist()
+        message.layout.dim = [self._dimension(f"ufo/{self.checkpoint_id}/{source_unix_ns}", 256)]
+        self._publisher.publish(message)
+
+    def stop_controls(self):
+        """Send Stop and close ingress without touching an in-flight encoder."""
+        with self._control_lock:
+            try:
+                if self._controls is not None:
+                    from rclpy.duration import Duration
+
+                    # Serialize shutdown with ingress; Stop must be the final control message.
+                    message = self._control_type()
+                    message.layout.dim = [self._dimension(f"ufo/{self.checkpoint_id}/stop", 0)]
+                    self._controls.publish(message)
+                    if not self._controls.wait_for_all_acked(Duration(seconds=0.2)):
+                        raise TimeoutError("UFO stop notification was not acknowledged before shutdown")
+            except Exception:
+                logging.getLogger(__name__).exception("UFO stop notification failed; deploy may only see a stream timeout")
+                raise
+            finally:
+                if self._controls is not None:
+                    publisher, self._controls = self._controls, None
+                    self.node.destroy_publisher(publisher)
+
+    def _close(self):
+        try:
+            self.stop_controls()
+        finally:
+            try:
+                if self.encoder is not None:
+                    self.encoder.reset()
+            finally:
+                super()._close()

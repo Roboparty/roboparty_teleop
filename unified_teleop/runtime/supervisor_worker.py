@@ -188,11 +188,6 @@ class SupervisedOutputWorker:
                                 sink.publish(payload)
                     if self.deploy_services is not None:
                         self.deploy_services.spin_once()
-                    # Flush independent controls even when reference publication is blocked.
-                    for sink in opened:
-                        tick = getattr(sink, "tick", None)
-                        if tick is not None:
-                            tick()
                 deadline += period_s
                 delay = deadline - time.monotonic()
                 if delay <= 0:
@@ -219,6 +214,16 @@ class SupervisedOutputWorker:
 
     def stop(self, *, timeout_s: float = 1.0) -> None:
         self._stop.set()
+        # Control shutdown must not wait for encoding or the output lock.
+        for sinks in self.routes.values():
+            for sink in sinks:
+                stop_controls = getattr(sink, "stop_controls", None)
+                if stop_controls is not None:
+                    try:
+                        stop_controls()
+                    except BaseException as exc:
+                        if self._error is None:
+                            self._error = exc
         thread = self._thread
         if thread is not None:
             thread.join(max(0.0, timeout_s))

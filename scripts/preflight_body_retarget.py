@@ -33,7 +33,7 @@ def _expand_optional(value: object) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check body retargeter launch prerequisites")
+    parser = argparse.ArgumentParser(description="Check GMR / SOMA launch prerequisites")
     parser.add_argument("--config", required=True)
     parser.add_argument("--teleop-python", default=sys.executable)
     args = parser.parse_args(argv)
@@ -42,13 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     kind = info.get("kind")
     if kind is None:
         return 0
-    if kind in {"gmr", "ufo_rp1"}:
+    if kind == "gmr":
         probe = (
             "from unified_teleop.integrations import import_gmr_solver; "
             "import_gmr_solver()"
         )
-        if kind == "ufo_rp1":
-            probe = "from unified_teleop.processors.ufo_rp1 import UFORP1Retargeter; import daqp"
         result = subprocess.run(
             [args.teleop_python, "-c", probe],
             check=False,
@@ -58,14 +56,15 @@ def main(argv: list[str] | None = None) -> int:
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "import_gmr_solver failed").strip()
             return _fail(
-                f"{kind} solver is not importable in {args.teleop_python}: {detail[-500:]}. "
+                f"Official GMR solver is not importable in {args.teleop_python}: {detail[-500:]}. "
                 "Install with: uv sync --extra gmr"
             )
         robot_xml = _expand_optional(info.get("robot_xml"))
         ik_config = _expand_optional(info.get("ik_config"))
         if not robot_xml or not ik_config:
             return _fail(
-                f"{kind} retargeter requires robot_xml and ik_config"
+                "gmr retargeter requires robot_xml and ik_config; "
+                "official GMR does not register RP1"
             )
         for label, path in (("robot_xml", robot_xml), ("ik_config", ik_config)):
             if not Path(path).is_file():

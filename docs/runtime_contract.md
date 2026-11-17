@@ -13,7 +13,7 @@ YAML input fields -> AcquisitionPlan (before SDK getter calls)
   -> XRobotFrameNormalizer (metres, wxyz, named 24-point body)
   -> FrameSelector (defensive post-normalize boundary)
   -> dependency-routed processors and raw Pico topic observers
-  -> RP1BodyProcessor (GMR, UFO RP1 or HHTools/SOMA, Body delta only)
+  -> RP1BodyProcessor (GMR or HHTools/SOMA, Body delta only)
        -> raw RobotReference (in-memory)
        -> asynchronous mjviser observer (normalized/scaled/FK + stream health)
   -> ReferenceSupervisor (independent fixed-rate thread)
@@ -83,10 +83,15 @@ The `configs/rp1_deploy/` inference profile does not use this Supervisor gate
 for the tracking topic: left/right primary start and stop the deploy idle/live
 blend instead, and the stand pose keeps publishing.
 
+UFO outputs require `input.mode: callback` so each button group and each Body
+pose/IMU timestamp pair comes from an SDK snapshot. The UFO profile ignores
+`XR_SOURCE_MODE`; split-getter polling is rejected for this output.
+
 The UFO profile sets `supervision.controller_stop: false`: PICO X goes to the
 external consumer; terminal/web X still stops references, and A re-arms them.
-The Supervisor flushes independent button messages even while Body references
-are blocked. Consumers must check source and transport age; fields, endpoints
+The native input callback publishes button messages directly, without waiting
+for reference encoding or its output lock. Shutdown serializes with ingress
+so the explicit Stop is the final control message. Consumers must check source and transport age; fields, topics
 and consumer requirements are in the [UFO interface guide](../README.md#连接外部-ufo-rp1-teleop).
 
 ## Configuration
@@ -190,14 +195,20 @@ matrix is a placeholder, not a robot calibration. Measure and validate the
 rotation/offset in simulation before enabling robot command output.
 
 The generic RP1 path performs live pelvis XY/yaw continuation and the sim2real-style
-minimum-height bootstrap before GMR. The UFO `ufo_rp1` backend owns
-its height bootstrap, disables those shared corrections, and retains its IK
+minimum-height bootstrap before GMR. The UFO profile reuses GMR with `robot_height_target` postprocessing,
+disables those shared corrections, and retains its IK
 state and height baseline across tracking loss; restarting the frontend
 recalibrates them. The optional viewer renders three
 same-frame layers: the canonical normalized 24-point body, the sparse
 aligned/scaled targets emitted directly by the retarget backend, and the RP1
 31-D qpos/27-body FK reference. The scaled layer keeps canonical body order but
 does not synthesize non-retarget joints or feed display-only poses back into IK.
+
+For UFO outputs, the existing FK builder uses float32 qpos and keeps float64 body
+poses for differentiation. The viewer and encoder share those results; the encoder
+selects its metadata-defined 25 bodies from the 27-body reference and validates
+names, shapes, finite values, quaternion norms and the matching qpos. Qpos-only
+offline calls retain the encoder's FK fallback.
 
 Do not connect outputs to a physical robot until the operator gate, robot-side
 emergency stop, calibration, and workspace safety have been validated.

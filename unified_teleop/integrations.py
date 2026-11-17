@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import json
+import math
 from pathlib import Path
 import sys
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 
@@ -20,6 +22,16 @@ def _existing_gmr_asset(value: str | None, name: str) -> Path:
     if not path.is_file():
         raise ValueError(f"{name} not found: {path}")
     return path
+
+
+def _adapt_gmr_mink(motion):
+    if hasattr(motion, "mink"):
+        import mink
+        # Pinned GMR passes limits as arg 6; Mink 1.3 uses that slot for safety_break.
+        def solve_ik(configuration, tasks, dt, solver, damping, limits):
+            return mink.solve_ik(configuration, tasks, dt, solver=solver,
+                                 damping=damping, limits=limits)
+        motion.mink = SimpleNamespace(**{**vars(mink), "solve_ik": solve_ik})
 
 
 def import_gmr_solver() -> tuple[Any, Any, Any]:
@@ -39,6 +51,7 @@ def import_gmr_solver() -> tuple[Any, Any, Any]:
         and hasattr(params, "IK_CONFIG_DICT")
         and hasattr(params, "ROBOT_XML_DICT")
     ):
+        _adapt_gmr_mink(motion)
         return motion.GeneralMotionRetargeting, params.IK_CONFIG_DICT, params.ROBOT_XML_DICT
 
     spec = importlib.util.find_spec("general_motion_retargeting")
@@ -72,6 +85,7 @@ def import_gmr_solver() -> tuple[Any, Any, Any]:
 
     params = load_submodule("params")
     motion = load_submodule("motion_retarget")
+    _adapt_gmr_mink(motion)
     return motion.GeneralMotionRetargeting, params.IK_CONFIG_DICT, params.ROBOT_XML_DICT
 
 
@@ -82,9 +96,31 @@ def create_rp1_gmr(
     robot_xml: str | None = None,
     ik_config: str | None = None,
     verbose: bool = False,
+    max_iter: int | None = None,
+    velocity_limit: float | None = None,
 ) -> Any:
     xml_path = _existing_gmr_asset(robot_xml, "robot_xml")
     ik_path = _existing_gmr_asset(ik_config, "ik_config")
+    if not math.isfinite(float(actual_human_height)) or float(actual_human_height) <= 0:
+        raise ValueError("human height must be positive and finite")
+    if max_iter is not None and (type(max_iter) is not int or max_iter < 0):
+        raise ValueError("max_iter must be a non-negative integer")
+    if velocity_limit is not None and (not math.isfinite(float(velocity_limit)) or float(velocity_limit) <= 0):
+        raise ValueError("velocity_limit must be positive and finite")
+    if max_iter is not None or velocity_limit is not None:
+        cfg = json.loads(ik_path.read_text())
+        if any(cfg.get(key) for key in ("joint_groups", "task_groups", "joint_limits", "upper_body_scale")):
+            raise ValueError("GMR does not support grouped IK or scale calibration")
+        if not math.isfinite(cfg["human_height_assumption"]) or cfg["human_height_assumption"] <= 0:
+            raise ValueError("human heights must be positive and finite")
+        if any(not math.isfinite(v) or v <= 0 for v in cfg["human_scale_table"].values()):
+            raise ValueError("human scales must be positive and finite")
+        for table in (cfg["ik_match_table1"], cfg["ik_match_table2"]):
+            for _, pw, rw, pos, rot in table.values():
+                if (pw < 0 or rw < 0 or len(pos) != 3 or len(rot) != 4
+                        or not all(math.isfinite(v) for v in (pw, rw, *pos, *rot))
+                        or sum(v*v for v in rot) < 1e-16):
+                    raise ValueError("invalid IK weights or position/quaternion offsets")
     GeneralMotionRetargeting, IK_CONFIG_DICT, ROBOT_XML_DICT = import_gmr_solver()
 
     ROBOT_XML_DICT[target_robot] = xml_path
@@ -96,18 +132,20 @@ def create_rp1_gmr(
         verbose=verbose,
     )
     model = getattr(retargeter, "model", None)
+    if max_iter is not None:
+        retargeter.max_iter = max_iter
+    if velocity_limit is not None:
+        import mink
+        import mujoco
+        limits = {model.joint(i).name: float(velocity_limit) for i in range(model.njnt)
+                  if model.jnt_type[i] != mujoco.mjtJoint.mjJNT_FREE}
+        retargeter.ik_limits.append(mink.VelocityLimit(model, limits))
     if model is not None:
         print(
             f"[GMR] loaded {target_robot}: nq={int(model.nq)} nv={int(model.nv)} "
             f"nbody={int(model.nbody)} nu={int(model.nu)} xml={xml_path}"
         )
     return retargeter
-
-
-def create_rp1_ufo(**options: Any) -> Any:
-    from .processors.ufo_rp1 import UFORP1Retargeter
-
-    return UFORP1Retargeter(**options)
 
 
 def create_roboparty_arm_ik(*, repository: str, visualization: bool = False) -> Any:

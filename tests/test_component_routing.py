@@ -164,6 +164,43 @@ def test_replayed_body_after_gap_is_not_new_primary_freshness():
     assert "body" not in older_routed
 
 
+@pytest.mark.parametrize("imu_clock", [False, True])
+def test_body_clock_restart_requires_gap_and_advancing_samples(imu_clock):
+    from dataclasses import replace
+
+    runner = UnifiedTeleopRunner(TeleopConfig(
+        components=("body",), processors=(), outputs=(), retarget=False))
+    tracker = SourceComponentTracker(("body",))
+    accepted = None
+
+    def receive(stamp, *, gap=False, available=True):
+        nonlocal accepted
+        frame = _frame(stamp, body_timestamp_ns=stamp)
+        if imu_clock:
+            frame = replace(frame, body_timestamp_ns=0)
+        if not available:
+            frame = replace(frame, body=None)
+        routed, fresh, key = runner._classify_component_changes(
+            frame, tracker.observe(frame), accepted, allow_clock_reset=gap)
+        if fresh:
+            accepted = key
+            assert "body" in routed
+        return fresh
+
+    assert receive(100)
+    assert not receive(40)  # A normal out-of-order packet cannot restart the clock.
+    assert not receive(41)
+    assert not receive(100, gap=True)  # Presence of the old cache is not new motion.
+    assert not receive(40, gap=True)
+    assert not receive(40, gap=True)
+    assert not receive(39, gap=True)  # Still moving backward: keep waiting.
+    assert not receive(0, gap=True, available=False)
+    assert not receive(40, gap=True)  # Missing Body broke the candidate sequence.
+    assert receive(41, gap=True)
+    assert receive(42)
+    assert not receive(40)  # Normal reorder filtering resumes on the new clock.
+
+
 def test_equal_body_clock_with_changed_pose_remains_fresh():
     config = TeleopConfig(
         components=("body",),

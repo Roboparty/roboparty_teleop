@@ -165,7 +165,9 @@ def test_build_processors_default_gmr_backend():
 
 
 UFO_RP1_OPTIONS = {
-    "retargeter": "ufo_rp1",
+    "retargeter": "gmr",
+    "max_iter": 5, "velocity_limit": 3 * 3.141592653589793,
+    "robot_height_target": 0.04, "robot_height_bootstrap_frames": 10,
     "robot_xml": str(PROJECT_ROOT / "assets/robots/rp1_description/mjcf/robot_24dof.teleop.xml"),
     "ik_config": str(PROJECT_ROOT / "assets/gmr/xrobot_to_rp1_ufo.json"),
 }
@@ -181,27 +183,27 @@ def test_ufo_rp1_backend_is_lazy_and_owns_alignment():
     for extra in ({"align_pelvis_xy_yaw": True}, {"height_strategy": "bootstrap"}):
         with pytest.raises(TeleopValidationError, match="owns height alignment"):
             TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {**options, **extra}})
-    with pytest.raises(TeleopValidationError, match="ufo_rp1 retargeter requires"):
-        TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {"retargeter": "ufo_rp1"}})
 
 
 def test_ufo_profile_selects_ufo_rp1_and_reference_interface(monkeypatch):
     monkeypatch.setenv("XR_SOURCE_MODE", "polling")
     monkeypatch.setenv("RP1_HUMAN_HEIGHT", "1.75")
+    monkeypatch.setenv("UFO_BACKWARD_ONNX", "/models/backward_encoder.onnx")
     config = load_config(PROJECT_ROOT / "configs/teleop_ufo.yaml")
-    assert config.processor_options["rp1_body"]["retargeter"] == "ufo_rp1"
-    assert config.outputs[0]["type"] == "sim2real_zmq"
+    assert config.source_mode == "callback"  # Generic polling env cannot bypass coherent sampling.
+    assert config.processor_options["rp1_body"]["retargeter"] == "gmr"
+    assert config.outputs[0]["type"] == "ros2_ufo_latent"
     assert config.supervision["controller_stop"] is False
-    assert inspect_yaml_body_retarget(PROJECT_ROOT / "configs/teleop_ufo.yaml")["kind"] == "ufo_rp1"
+    assert inspect_yaml_body_retarget(PROJECT_ROOT / "configs/teleop_ufo.yaml")["kind"] == "gmr"
 
 
 @pytest.mark.parametrize("profile, missing_selected, expected_error", [
     ("teleop_ufo.yaml", None, None),
-    ("teleop_zmq.yaml", None, "ik_config not found"),
+    ("teleop_ros2.yaml", None, "ik_config not found"),
     ("teleop_ufo.yaml", "ik_config", "ik_config not found"),
     ("teleop_ufo.yaml", "robot_xml", "robot_xml not found"),
 ])
-def test_zmq_launcher_checks_selected_assets(tmp_path, profile, missing_selected, expected_error):
+def test_ros2_launcher_checks_selected_assets(tmp_path, profile, missing_selected, expected_error):
     # Run the real resource preflight, but never start the SDK or teleop runtime.
     python = tmp_path / "python"
     python.write_text(
@@ -222,16 +224,19 @@ def test_zmq_launcher_checks_selected_assets(tmp_path, profile, missing_selected
             "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_ufo.json", missing))
         config = selected
     launch_args = tmp_path / "launch.json"
+    ros_setup = tmp_path / "setup.bash"
+    ros_setup.write_text("")
     env = {
         **os.environ,
         "UNIFIED_TELEOP_PYTHON": str(python), "TELEOP_CONFIG": str(config),
+        "ROS_SETUP": str(ros_setup),
         "LAUNCH_ARGS": str(launch_args), "TELEOP_ASSETS": str(PROJECT_ROOT / "assets"),
         "RP1_HUMAN_HEIGHT": "1.75", "XR_SOURCE_MODE": "polling",
         "RP1_ROBOT_XML": missing if missing_selected == "robot_xml" else UFO_RP1_OPTIONS["robot_xml"],
         "RP1_GMR_IK_CONFIG": missing,
         "RP1_VISUALIZATION_CONFIG": str(PROJECT_ROOT / "configs/robots/rp1_24dof.yaml"),
     }
-    result = subprocess.run(["bash", "scripts/run_zmq.sh"], cwd=PROJECT_ROOT,
+    result = subprocess.run(["bash", "scripts/run_ros2.sh"], cwd=PROJECT_ROOT,
                             env=env, capture_output=True, text=True, timeout=20)
     if expected_error:
         assert result.returncode != 0
@@ -279,7 +284,12 @@ def _ufo_rp1_poses():
     return poses
 
 
-def test_ufo_rp1_matches_legacy_rp1_reference_and_keeps_viewer():
+def test_ufo_rp1_matches_legacy_rp1_reference_and_keeps_viewer(monkeypatch):
+    # Other integration tests install a fake GMR; use the actual solver for this golden.
+    for name in list(sys.modules):
+        if name == "general_motion_retargeting" or name.startswith("general_motion_retargeting."):
+            monkeypatch.delitem(sys.modules, name)
+
     import numpy as np
     pytest.importorskip("mink")
     from unified_teleop.normalizer import XRobotFrameNormalizer
@@ -304,20 +314,19 @@ def test_ufo_rp1_matches_legacy_rp1_reference_and_keeps_viewer():
         payload = build_sim2real_motion_payload(ref)
         assert len(payload["joint_pos"]) == 24
         assert len(payload["body_pos_w"]) == 27
-    backend = processor._backend._retargeter
+    backend = processor._backend
     baseline = backend._baseline_z
     processor.on_tracking_lost()
     assert backend._baseline_z == baseline
 
 
 @pytest.mark.parametrize("field,value", [("actual_human_height", float("nan")),
-    ("actual_human_height", 0), ("target_robot", "rp1_3_28dof")])
+    ("actual_human_height", 0), ("velocity_limit", -1), ("max_iter", -1)])
 def test_ufo_rp1_rejects_invalid_robot_or_height(field, value):
     pytest.importorskip("mink")
-    from unified_teleop.processors.ufo_rp1 import UFORP1Retargeter
-    options = {k: v for k, v in UFO_RP1_OPTIONS.items() if k != "retargeter"}
+    config = TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {**UFO_RP1_OPTIONS, field: value}})
     with pytest.raises(ValueError):
-        UFORP1Retargeter(**{**options, field: value})
+        build_processors(config)[0]._backend.start()
 
 
 # Frozen outputs from the original UFO XRobotRetargetWorkerRuntime, 1.75 m neutral input.
@@ -355,18 +364,19 @@ def test_ufo_rp1_rejects_corrupt_input_before_updating_height():
     pytest.importorskip("mink")
     from unified_teleop.normalizer import XRobotFrameNormalizer
     from unified_teleop.sources import SourceFrame
-    from unified_teleop.processors.ufo_rp1 import UFORP1Retargeter
-    options = {k: v for k, v in UFO_RP1_OPTIONS.items() if k != "retargeter"}
-    backend = UFORP1Retargeter(**options)
+    from unified_teleop.processors.body_alignment import LiveBodyAligner
+    config = TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": UFO_RP1_OPTIONS})
+    backend = build_processors(config)[0]._backend
+    aligner = LiveBodyAligner(align_pelvis_xy_yaw=False, height_strategy="none")
     poses = XRobotFrameNormalizer().normalize(SourceFrame(timestamp_ns=1,
         body=_ufo_rp1_poses())).body.to_named_pose_dict()
     for bad in ([np.nan, 0, 0], [0, 0], [0, float("inf"), 0]):
         data = copy.deepcopy(poses)
         data["Pelvis"] = (bad, poses["Pelvis"][1])
         with pytest.raises(ValueError):
-            backend.retarget(data)
+            backend.retarget(aligner.process(data).poses)
     data = copy.deepcopy(poses)
     data["Pelvis"] = (poses["Pelvis"][0], [0, 0, 0, 0])
     with pytest.raises(ValueError):
-        backend.retarget(data)
-    assert backend._baseline_z is None and backend.scaled_human_data is None
+        backend.retarget(aligner.process(data).poses)
+    assert backend._baseline_z is None and backend._retargeter is None

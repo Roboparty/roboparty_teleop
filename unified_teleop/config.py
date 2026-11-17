@@ -16,8 +16,8 @@ from .pico_topics_names import resolve_topic_names
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
 VALID_PROCESSORS = RP1_BODY_PROCESSORS | {"roboparty_arm_ik"}
-VALID_RETARGETERS = frozenset({"gmr", "soma", "ufo_rp1"})
-RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array"})
+VALID_RETARGETERS = frozenset({"gmr", "soma"})
+RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array", "ros2_ufo_latent"})
 DEFAULT_PICO_VISUALIZATION_LAYERS = {
     "pico_body": True,
     "pico_hands": True,
@@ -45,13 +45,13 @@ def _config_bool(value: Any, name: str) -> bool:
 
 
 def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = None) -> str:
-    """Resolve the configured body retargeting backend."""
+    """Return ``gmr`` or ``soma`` for one configured body processor."""
 
     options = dict(options or {})
     explicit = options.get("retargeter")
     kind = None if explicit is None else str(explicit).strip().lower()
     if kind is not None and kind not in VALID_RETARGETERS:
-        raise TeleopValidationError(f"retargeter must be gmr or soma or ufo_rp1, got {explicit!r}")
+        raise TeleopValidationError(f"retargeter must be gmr or soma, got {explicit!r}")
     if processor_name == "rp1_soma":
         if kind is not None and kind != "soma":
             raise TeleopValidationError("rp1_soma requires retargeter: soma")
@@ -61,7 +61,7 @@ def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = 
     return kind
 
 
-def validate_gmr_options(options: Mapping[str, Any] | None, kind: str = "gmr") -> None:
+def validate_gmr_options(options: Mapping[str, Any] | None) -> None:
     options = dict(options or {})
     missing = [
         key
@@ -70,9 +70,9 @@ def validate_gmr_options(options: Mapping[str, Any] | None, kind: str = "gmr") -
     ]
     if missing:
         raise TeleopValidationError(
-            f"{kind} retargeter requires "
+            "gmr retargeter requires "
             + ", ".join(sorted(missing))
-            + ("; official GMR does not register RP1" if kind == "gmr" else "")
+            + "; official GMR does not register RP1"
         )
 
 
@@ -167,11 +167,11 @@ def _validate_configured_retargeter(
         kind = resolve_retargeter(name, options)
         if kind == "soma":
             validate_soma_options(options)
-        elif kind in {"gmr", "ufo_rp1"}:
-            validate_gmr_options(options, kind)
-            if kind == "ufo_rp1" and (options.get("align_pelvis_xy_yaw", False)
+        elif kind == "gmr":
+            validate_gmr_options(options)
+            if options.get("robot_height_target") is not None and (options.get("align_pelvis_xy_yaw", False)
                     or options.get("height_strategy", "none") != "none"):
-                raise TeleopValidationError("ufo_rp1 owns height alignment; use align_pelvis_xy_yaw: false and height_strategy: none")
+                raise TeleopValidationError("robot_height_target owns height alignment; use align_pelvis_xy_yaw: false and height_strategy: none")
 
 
 def parse_teleop_visualization_layers(raw: Any) -> dict[str, bool] | None:

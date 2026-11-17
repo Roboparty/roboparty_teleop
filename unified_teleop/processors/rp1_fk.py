@@ -210,7 +210,7 @@ class MuJoCoFKReferenceBuilder:
             ids.append(int(body_id))
         return tuple(ids)
 
-    def __call__(self, qpos: Any, _frame: Any = None) -> dict[str, Any]:
+    def __call__(self, qpos: Any, _frame: Any = None, *, dtype: Any = np.float32) -> dict[str, Any]:
         qpos_array = np.asarray(qpos, dtype=np.float64).reshape(-1)
         expected_qpos = 7 + len(self.joint_names)
         if qpos_array.shape != (expected_qpos,):
@@ -221,8 +221,8 @@ class MuJoCoFKReferenceBuilder:
         data = self.mujoco.MjData(self.model)
         data.qpos[:] = qpos_array
         self.mujoco.mj_forward(self.model, data)
-        body_pos_w = np.asarray(data.xpos[list(self._body_ids)], dtype=np.float32).copy()
-        body_quat_w = np.asarray(data.xquat[list(self._body_ids)], dtype=np.float32).copy()
+        body_pos_w = np.asarray(data.xpos[list(self._body_ids)], dtype=dtype).copy()
+        body_quat_w = np.asarray(data.xquat[list(self._body_ids)], dtype=dtype).copy()
         return {
             "body_position": body_pos_w,
             "body_orientation": body_quat_w,

@@ -112,3 +112,44 @@ def test_native_callback_rejects_official_polling_only_sdk():
         assert "register_frame_callback" in str(exc)
     else:
         raise AssertionError("missing callback API was accepted")
+
+
+def test_ufo_snapshot_preserves_buttons_and_zero_clock_body(monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unified_teleop.config import load_config
+    from unified_teleop.sinks.ros2 import Ros2UFOLatentSink
+
+    monkeypatch.setenv("XR_SOURCE_MODE", "polling")
+    monkeypatch.setenv("RP1_HUMAN_HEIGHT", "1.75")
+    monkeypatch.setenv("UFO_BACKWARD_ONNX", "/tmp/unused.onnx")
+    config = load_config(Path(__file__).resolve().parents[1] / "configs/teleop_ufo.yaml")
+    assert config.source_mode == "callback"
+    sdk, frames, messages = FakeCallbackSdk(), [], []
+    sink = Ros2UFOLatentSink('/z', control_topic='/buttons', model='m', robot_xml='r', checkpoint_id='05')
+    sink._controls = SimpleNamespace(publish=messages.append)
+    sink._control_type = lambda: SimpleNamespace(layout=SimpleNamespace(dim=[]))
+    sink._dimension_type = SimpleNamespace
+
+    def receive(frame):
+        frames.append(frame)
+        sink.on_source_sample(frame)
+
+    source = XRobotNativeCallbackSource(receive, sdk, acquisition_plan=config.acquisition_plan)
+    source.start()
+    try:
+        for generation, (a, b) in enumerate([(True, False), (False, True), (True, True)], 1):
+            sdk.callback({
+                'timestamp_ns': generation * 20_000_000,
+                'controllers': {'right': {'primary_button': a, 'secondary_button': b},
+                                'left': {'primary_button': False, 'secondary_button': False}},
+                'body': {'available': True, 'timestamp_ns': 0,
+                         'imu_timestamps': [generation * 20_000_000] * 24,
+                         'poses': [[generation, 0, 0, 0, 0, 0, 1]] * 24},
+            })
+        source.raise_if_failed()
+        assert [message.data[1] for message in messages] == [1, 2, 3]
+        assert [(frame.body[0][0], frame.component_timestamps['body']) for frame in frames] == [
+            (1, 20_000_000), (2, 40_000_000), (3, 60_000_000)]
+    finally:
+        source.close()

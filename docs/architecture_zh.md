@@ -52,7 +52,7 @@ owner。通用 profile 由 Supervisor `tick()` 决定发不发；`deploy` profil
 `rate_hz` 主动读取 SDK 当前缓存。因此 polling/polling-callback 模式的字段
 `false` 表示该 getter 调用次数为零，而不只是稍后从 `TeleopFrame` 删除。
 
-全身 body 不是简单连续调用 getter：它会先读 body 时间戳，按 `input.body` 开关读取 pose、velocity、acceleration，并读取用于新鲜度判断的 IMU timestamp，最后重新读 body 时间戳。前后时间戳不一致时重试，避免把两个 body 帧拼成一个样本。关闭的字段不会调用对应 polling getter。
+全身 body 读取前后会检查 body 时间戳；前后不一致时重试。Body 时间戳为 0 时，该检查无法证明 pose 和 IMU timestamp 来自同一帧，逐个读取的手柄按键也不具备组内一致性。UFO 因此要求原生 callback 快照，不使用这些 polling getter。其他 polling 配置中，关闭的字段不会调用对应 getter。
 
 ```yaml
 input:
@@ -192,10 +192,14 @@ sequence（或加入明确的 tracking-valid heartbeat），再给 processor 做
 ## 5. RP1 全身链路
 
 `RP1BodyProcessor` 将 24 点 `BodyState` 对齐后交给可切换的 retarget backend，再拆成
-31 维 RP1 合同。YAML 用 `retargeter: gmr | ufo_rp1 | soma` 选择算法，路由名可用
+31 维 RP1 合同。YAML 用 `retargeter: gmr | soma` 选择算法，路由名可用
 `rp1_body`、`rp1_gmr`（默认）或别名 `rp1_soma`。`outputs.processor` 必须与 `processors` 里的名字一致。
 
-`ufo_rp1` 复用 RP1 模型、FK 和输出接口，自行处理高度，须关闭共享的 pelvis XY/yaw 对齐和高度修正。原 UFO 重定向参数及外部消费端要求见 [README](../README.md#连接外部-ufo-rp1-teleop)。
+UFO 配置复用 GMR、RP1 模型和 FK，启用 `robot_height_target` 做 IK 后高度修正，须关闭共享的 pelvis XY/yaw 对齐和高度修正。原 UFO 重定向参数及外部消费端要求见 [README](../README.md#连接外部-ufo-rp1-teleop)。
+
+UFO 输出沿用前端计算的 27-body FK：qpos 按 encoder 的 float32 约定取值，FK 结果保留 float64。
+预览使用这份结果，encoder 按模型的 25-body 顺序选取并计算速度，不重复调用 FK。
+encoder 校验 body 名称、形状、有限值、四元数以及 FK 对应的 qpos；仅提供 qpos 的离线调用仍自行计算 FK。
 
 默认 `gmr` 使用官方 [YanjieZe/GMR](https://github.com/YanjieZe/GMR)（`pyproject.toml`
 的 `gmr` extra，pin `bb1bbe40774794fceb2a7c579a3464a28e68c844`）只作为求解器。
@@ -472,7 +476,7 @@ unknown，不会伪造一次 A release。
 并继续发布；只有其 `stop_publish` 行为才与这里的传输阻断一致。未来实现
 `return_default` 时应作为另一种显式策略，不能与 `MANUAL_STOP` 混在一起。
 
-`teleop_ufo.yaml` 使用 `supervision.controller_stop: false`，将 PICO 按键交给外部消费端。参考暂停时独立按键通道继续工作，网页/终端门控仍有效；按键区别见本节开头的说明，消息与时效约定见 README。
+`teleop_ufo.yaml` 使用 `supervision.controller_stop: false`，将 PICO 按键交给外部消费端。原生输入回调直接发布按键，随后更新 Supervisor 恢复门，不等待参考编码的输出锁；网页/终端门控仍通过输出锁串行化。退出与按键发送共用控制发布锁，保证停止通知是最后一条控制消息。按键区别见本节开头的说明，消息与时效约定见 README。
 
 框架仍支持 `command_gate: controller`。以后启用双臂或 controller 组件时，可恢复右 A armed、右 B disarmed 的发送门控。
 
@@ -488,7 +492,7 @@ unknown，不会伪造一次 A release。
 Body 新鲜度只使用 Body 自身时间戳、24 个 IMU 时间戳和 24 点内容，绝不使用仍可能由头显或控制器推进的设备级全局时间戳。pipeline 按处理器声明的依赖组件调度：body retargeter 只响应 body；双臂响应配置指定的 wrist source，并在启用 head recenter 时响应 Head。配置加载还会验证这些输入已被 YAML 选中。控制器或 Hand 仍更新但 Body 冻结时，对应原始 topic/processor 可以继续更新，GMR 与 Supervisor 仍会 fail closed。
 
 输入 Body 过时后，retarget producer 暂停求解，并通知处理器重置连续状态；Supervisor
-线程仍按固定频率独立运行。启用了 pelvis 连续对齐的配置在恢复时重新锚定；backend 的重置按各自实现处理。`ufo_rp1` 保留 IK 状态及高度标定值，重启前端才重新标定。当前 `stop` 策略会停止最终参考发送，但不会销毁 SDK、Viewer 或 ROS/ZMQ transport。新的 Body 数据返回后，retargeter 生成新的 raw reference 并更新 viewer；这不等于最终参考输出已经恢复。
+线程仍按固定频率独立运行。启用了 pelvis 连续对齐的配置在恢复时重新锚定；backend 的重置按各自实现处理。UFO 的 GMR 配置保留 IK 状态及高度标定值，重启前端才重新标定。当前 `stop` 策略会停止最终参考发送，但不会销毁 SDK、Viewer 或 ROS/ZMQ transport。新的 Body 数据返回后，retargeter 生成新的 raw reference 并更新 viewer；这不等于最终参考输出已经恢复。
 
 Supervisor 在第一次发生 stale 后保持 `WAIT_REARM`。它必须观察到 PICO 右手 A
 在断流后松开，再接受新的 A 上升沿；该请求可以在 Body 恢复之前或之后锁存。

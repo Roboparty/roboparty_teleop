@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import asdict, is_dataclass
-from collections import deque
 import json
 import math
-import threading
 import time
 from typing import Any, Mapping
 
 from .zmq import ZmqSink
-from ..sources.xrobot import _button_error
 
 
 DEFAULT_SIM2REAL_MOTION_ENDPOINT = "tcp://*:28701"
@@ -165,15 +162,7 @@ class Sim2RealMotionZmqSink(ZmqSink[Any]):
         socket_type: int | None = None,
         bind: bool = True,
         latest_only: bool = True,
-        control_endpoint: str | None = None,
     ) -> None:
-        if control_endpoint == endpoint:
-            raise ValueError("motion and control endpoints must differ")
-        self.controls = (ZmqSink(control_endpoint, context=context, socket_type=socket_type,
-                                 bind=bind, latest_only=False) if control_endpoint else None)
-        self._buttons = deque(maxlen=64)
-        self._button_lock = threading.Lock()
-        self._last_buttons = None
         super().__init__(
             endpoint,
             topic="",
@@ -184,67 +173,7 @@ class Sim2RealMotionZmqSink(ZmqSink[Any]):
             latest_only=latest_only,
         )
 
-    def _encode_reference(self, reference: Any) -> str:
+    @staticmethod
+    def _encode_reference(reference: Any) -> str:
         payload = build_sim2real_motion_payload(reference)
-        if self.controls is not None:
-            stamp = _nonnegative_int(_metadata(_as_mapping(reference)).get(
-                "input_observed_monotonic_ns"), "input_observed_monotonic_ns")
-            now = time.monotonic_ns()
-            if not 0 < stamp <= now:
-                raise ValueError("invalid input observation timestamp")
-            payload["source_age_ms"] = (now - stamp) / 1e6
-            payload["publish_t_ns"] = time.time_ns()
         return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-
-    def _open(self):
-        with self._button_lock:
-            self._buttons.clear()
-            self._last_buttons = None
-        super()._open()
-        try:
-            if self.controls is not None:
-                self.controls.open()
-        except BaseException:
-            super()._close()
-            raise
-
-    def on_source_sample(self, frame):
-        if self.controls is None:
-            return
-        stamp = frame.received_monotonic_ns
-        if not 0 <= time.monotonic_ns() - stamp < 200_000_000 or stamp <= 0:
-            return
-        buttons = {}
-        for side in ("right", "left"):
-            controller = frame.controllers.get(side)
-            for field, key in (("primary", "key_one"), ("secondary", "key_two")):
-                value = (controller.get(f"{field}_button", controller.get(field))
-                         if isinstance(controller, Mapping) else getattr(controller, field, None))
-                if _button_error(value) is not None:
-                    return
-                buttons[f"{side}_{key}"] = bool(value)
-        identity = (frame.component_timestamps.get("controllers", frame.timestamp_ns),
-                    tuple(buttons.values()))
-        with self._button_lock:
-            if identity != self._last_buttons:
-                self._last_buttons = identity
-                self._buttons.append((stamp, buttons))
-
-    def tick(self):
-        if self.controls is None:
-            return
-        with self._button_lock:
-            buttons = list(self._buttons)
-            self._buttons.clear()
-        for stamp, levels in buttons:
-            age = (time.monotonic_ns() - stamp) / 1e6
-            if 0 <= age < 200:
-                self.controls.publish({"t_ms": time.time() * 1000,
-                                       "controller_age_ms": age, "controller_buttons": levels})
-
-    def _close(self):
-        try:
-            if self.controls is not None:
-                self.controls.close()
-        finally:
-            super()._close()

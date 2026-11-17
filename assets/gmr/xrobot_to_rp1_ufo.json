@@ -182,7 +182,7 @@
         2.927447060557808e-05
       ]
     ],
-    "left_wrist_link": [
+    "left_wrist_roll_link": [
       "Left_Wrist",
       0,
       10,
@@ -230,7 +230,7 @@
         -2.7471645031675417e-05
       ]
     ],
-    "right_wrist_link": [
+    "right_wrist_roll_link": [
       "Right_Wrist",
       0,
       10,
@@ -408,7 +408,7 @@
         2.927447060557808e-05
       ]
     ],
-    "left_wrist_link": [
+    "left_wrist_roll_link": [
       "Left_Wrist",
       0,
       10,
@@ -456,7 +456,7 @@
         -2.7471645031675417e-05
       ]
     ],
-    "right_wrist_link": [
+    "right_wrist_roll_link": [
       "Right_Wrist",
       0,
       10,

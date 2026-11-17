@@ -12,7 +12,7 @@ T = TypeVar("T")
 
 
 def restore_default_signals() -> None:
-    """Let a later Ctrl-C kill the process instead of entering another finally."""
+    """Let a later termination signal kill the process without reentering cleanup."""
 
     # Python only permits signal handler changes on the main thread. Runner
     # integration tests and embedders may own the lifecycle on a worker thread.
@@ -21,6 +21,8 @@ def restore_default_signals() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
 def run_with_timeout(

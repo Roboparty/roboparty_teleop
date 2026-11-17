@@ -59,6 +59,12 @@ def main() -> int:
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if args.run:
         from .runner import UnifiedTeleopRunner
+
+        # Use the same cleanup path as Ctrl-C for process and terminal shutdown.
+        for name in ("SIGTERM", "SIGHUP"):
+            signum = getattr(signal, name, None)
+            if signum is not None:
+                signal.signal(signum, signal.default_int_handler)
         UnifiedTeleopRunner(config).run()
     return 0
 

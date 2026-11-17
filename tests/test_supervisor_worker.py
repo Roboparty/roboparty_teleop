@@ -55,10 +55,6 @@ def test_supervisor_worker_owns_output_and_stops_stale_publication():
             self.opened = False
             self.lifecycle_threads.append(("close", threading.get_ident()))
 
-        def tick(self):
-            assert self.opened
-            self.lifecycle_threads.append(("tick", threading.get_ident()))
-
     class Observer:
         def __init__(self) -> None:
             self.statuses: list[str] = []
@@ -87,10 +83,8 @@ def test_supervisor_worker_owns_output_and_stops_stale_publication():
         _wait_until(lambda: supervisor.state is ReferenceState.STALE)
         time.sleep(0.02)
         stale_count = len(sink.payloads)
-        stale_ticks = sum(name == "tick" for name, _ in sink.lifecycle_threads)
         time.sleep(0.03)
         assert len(sink.payloads) == stale_count
-        assert sum(name == "tick" for name, _ in sink.lifecycle_threads) > stale_ticks
 
         # A can be requested while stale; a genuinely new raw reference is
         # still required before final output resumes.
@@ -148,33 +142,44 @@ def test_supervised_runner_removes_final_sinks_from_gmr_pipeline():
     assert len(runner._supervisor_worker.routes["rp1_gmr"]) == 1
 
 
-@pytest.mark.parametrize("output_type, controls", [
-    ("zmq", False), ("sim2real_zmq", False), ("sim2real_zmq", True),
-])
-def test_source_age_metadata_is_opt_in(output_type, controls, monkeypatch):
+@pytest.mark.parametrize("mode", ["polling", "polling_callback"])
+def test_ufo_rejects_split_getter_sampling(mode):
     from dataclasses import replace
-    import json
-    from unified_teleop.sinks import sim2real
+
+    output = dict(type="ros2_ufo_latent", processor="rp1_gmr", topic="/z",
+                  control_topic="/buttons", model="m", robot_xml="r", checkpoint_id="05")
+    with pytest.raises(ValueError, match="input.mode: callback"):
+        UnifiedTeleopRunner(replace(_supervised_config(), source_mode=mode, outputs=(output,)))
+
+
+@pytest.mark.parametrize("output_type, ufo", [
+    ("zmq", False), ("sim2real_zmq", False), ("ros2_ufo_latent", True),
+])
+def test_source_age_metadata_is_opt_in(output_type, ufo, monkeypatch):
+    from dataclasses import replace
+    import time
 
     output = {**_supervised_config().outputs[0], "type": output_type}
-    if controls:
-        output["control_endpoint"] = "tcp://127.0.0.1:28703"
-    runner = UnifiedTeleopRunner(replace(_supervised_config(), outputs=(output,)))
+    if ufo:
+        output.pop("endpoint")
+        output.update(topic="/z", control_topic="/buttons", model="m", robot_xml="r", checkpoint_id="05")
+    runner = UnifiedTeleopRunner(replace(_supervised_config(), outputs=(output,),
+                                        source_mode="callback" if ufo else "polling"))
+    assert runner._keyboard.reference_only == ufo
     reference = replace(_reference(1), body_position=[[0, 0, 0.8]],
         body_orientation=[[1, 0, 0, 0]], metadata={"joint_names": ["joint_a"],
             "body_names": ["base_link"], "publish_t_ns": 175, "custom": "keep"})
     original = runner.pipeline.encoder(reference)
     monkeypatch.setattr(runner.pipeline, "handle_source_frame", lambda *args, **kwargs: [reference])
     monkeypatch.setattr(runner._supervisor_worker.supervisor, "_clock_ns", lambda: 1_075_000_000)
-    monkeypatch.setattr(sim2real.time, "monotonic_ns", lambda: 1_075_000_000)
+    monkeypatch.setattr(time, "monotonic_ns", lambda: 1_075_000_000)
     runner._produce_supervised_references(
         SourceFrame(timestamp_ns=10, received_monotonic_ns=1_000_000_000),
         changed_components=frozenset({"body"}))
     observed = runner._supervisor_worker.supervisor.latest_reference()
     payload = runner.pipeline.encoder(observed)
-    if controls:
+    if ufo:
         assert payload["metadata"]["input_observed_monotonic_ns"] == 1_000_000_000
-        assert json.loads(runner._sinks[0]._encoder(payload))["source_age_ms"] == 75
     else:
         assert payload == original
         assert runner._sinks[0]._encoder(payload) == runner._sinks[0]._encoder(original)

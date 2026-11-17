@@ -1,7 +1,7 @@
-# PICO/ufo_rp1 producer for the separate UFO RP1 encoder + policy runtime.
+# PICO -> GMR with the original RP1 parameters -> UFO reference encoder.
 input:
   source: xrobot
-  mode: "${XR_SOURCE_MODE}"
+  mode: callback # SDK snapshots keep A/B and Body pose/IMU timestamps in the same frame.
   rate_hz: 50
   components: [body, controllers]
   head:
@@ -30,7 +30,11 @@ processing:
   processors: [rp1_body]
   options:
     rp1_body:
-      retargeter: ufo_rp1
+      retargeter: gmr
+      max_iter: 5
+      velocity_limit: 9.42477796076938
+      robot_height_target: 0.04
+      robot_height_bootstrap_frames: 10
       target_robot: rp1_3_24dof
       actual_human_height: "${RP1_HUMAN_HEIGHT}"
       build_fk_reference: true
@@ -40,10 +44,13 @@ processing:
       ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_ufo.json"
 
 outputs:
-  - type: sim2real_zmq
+  - type: ros2_ufo_latent
     processor: rp1_body
-    endpoint: tcp://127.0.0.1:28701
-    control_endpoint: tcp://127.0.0.1:28703
+    topic: /ufo/live_z
+    control_topic: /ufo/pico_control
+    model: "${UFO_BACKWARD_ONNX}"
+    robot_xml: "${RP1_ROBOT_XML}"
+    checkpoint_id: abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
 
 safety:
   startup_timeout_ms: 60000

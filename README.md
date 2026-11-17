@@ -2,7 +2,7 @@
 
 将 PICO / XRoboToolkit 的人体、手部和手柄数据接入机器人遥操作：
 
-- **RP1 全身参考**：24 点人体跟踪 → GMR、UFO RP1 或 SOMA/HHTools 重定向 → ROS 2 / ZeroMQ。
+- **RP1 全身参考**：24 点人体跟踪 → GMR 或 SOMA/HHTools 重定向 → ROS 2 / ZeroMQ。
 - **Roboparty 双臂 IK**：手柄、手部或人体腕部目标 → 已标定的机器人腰部坐标 → ROS 2 JointState。
 - **采集与调试**：PICO ROS 话题、浏览器可视化、HHTools 标定用 NPZ 录制。
 
@@ -10,56 +10,107 @@
 
 ## 连接外部 UFO RP1 teleop
 
-本仓库负责 `PICO → 重定向 → reference motion / 手柄按键 → ZMQ`。`teleop_ufo.yaml` 使用从原 UFO RP1 流程移植的 `ufo_rp1` 重定向后端；普通 `teleop_zmq.yaml` 继续使用官方 GMR。外部 UFO 部署端负责参考观测、backward encoder 编码 `z`、policy、仿真及电机控制。
+本仓库负责 `PICO → GMR → reference motion → backward encoder → ROS 2 latent z`，同时独立发布 PICO 按键。`roboparty_deploy` 负责 actor、机器人观测、复位和电机控制。无需再启动外部 `realtime_z_server.py`。
 
-完成下文环境安装并启动 PICO 服务后，在本仓库执行：
+`teleop_ufo.yaml` 复用官方 GMR 的人体缩放和两阶段 IK，配置为每阶段首次求解后最多迭代 5 次、关节速度限制 3π rad/s；保留 RP1 映射和前 10 帧踝部最低高度标定（目标 4 cm）。保持 `align_pelvis_xy_yaw: false`、`height_strategy: none`，避免重复修正。映射见 [`xrobot_to_rp1_ufo.json`](assets/gmr/xrobot_to_rp1_ufo.json)，高度适配来源见 [`gmr.py`](unified_teleop/processors/gmr.py)。普通 GMR/SOMA 配置保留原入口。
+
+UFO 固定使用现有原生 `callback` 输入，从 SDK 快照读取整组按键及 Body 姿态/IMU 时间，避免逐个 getter 混读不同帧；`XR_SOURCE_MODE` 不覆盖此配置。自定义 UFO YAML 也必须设置 `input.mode: callback`，需要下文安装的支持帧回调并已修复退出死锁的 SDK。
+
+设备时间回退时先按断流处理；超过新鲜度期限后，连续两帧设备时间向前推进才建立新基准。相同缓存和正常跟踪中的乱序帧仍被丢弃，恢复参考发布仍需要释放并重新按 A。
+
+### 模型和启动
+
+当前配置对应 **05 resetfix / 24 DoF / 256 维 latent**，checkpoint ID：
+
+```text
+abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
+```
+
+需要同次导出的 `backward_encoder.onnx`、同目录的 `backward_encoder.meta.json`，以及部署端匹配的 actor 和 standby latent。模型尚无本仓库提供的公开下载地址，需要从模型提供方取得；不能混用 06 QV、45989 等其他模型。加载时检查 encoder 文件 SHA256、checkpoint ID、关节顺序和参考观测合同。参考观测数学代码的来源与 CC BY-NC 4.0 许可见 [`ufo_encoder.py`](unified_teleop/processors/ufo_encoder.py)。
+
+完成下文 ROS 2 / SDK 安装后，补装 encoder 依赖：
+
+```bash
+uv sync --extra gmr --extra viewer --extra ufo
+```
+
+首次安装时，将本机模型路径和实际身高保存到 `~/.config/roboparty/ufo.env`
+（设置了 `XDG_CONFIG_HOME` 时使用该目录下的 `roboparty/ufo.env`）：
 
 ```bash
 export RP1_HUMAN_HEIGHT=1.75
-TELEOP_CONFIG=configs/teleop_ufo.yaml bash scripts/run_zmq.sh
+export UFO_BACKWARD_ONNX=/绝对路径/05_resetfix/exported/backward_encoder.onnx
+export ROS_DOMAIN_ID=42
+export UFO_PICO_SERVICE=/opt/apps/roboticsservice/runService.sh
 ```
 
-通过 `TELEOP_CONFIG` 选择配置，并将 `RP1_HUMAN_HEIGHT` 设为实际身高（米）。完成头显全身校准后，双脚踩地、直立开始发送，供首次高度标定使用。
+非默认安装可在同一文件设置 `UNIFIED_TELEOP_PYTHON` 和 `ROS_SETUP`，分别指定 Python
+和 ROS 环境脚本。若使用电脑上的用户级校时服务，可设置 `UFO_CLOCK_SERVICE` 为已经安装的
+systemd user service 名称；启动器会启动并检查该服务。服务的安装及机器人 chrony 时间源
+配置属于首次环境准备。已有系统校时服务时无需设置此项。
 
-后端复用已有处理器、RP1 模型和 FK，保留原方案的人体缩放、两阶段 Mink/DAQP IK（5 ms 步长、关节速度限制）及前 10 帧踝部最低高度标定（目标 4 cm）。保持 `align_pelvis_xy_yaw: false`、`height_strategy: none`，避免重复对齐。
-映射见 [`xrobot_to_rp1_ufo.json`](assets/gmr/xrobot_to_rp1_ufo.json)，[来源与许可证](unified_teleop/processors/ufo_rp1.py)；依赖复用 `--extra gmr`。
-
-预览仍使用原有页面 `http://127.0.0.1:8080`，协议仍为 `sim2real_zmq`：
-
-- `tcp://127.0.0.1:28701`：原有 `joint_names/joint_pos/body_names/body_pos_w/body_quat_w` 参考动作，四元数为 `wxyz`。此配置额外输出 `source_age_ms`，总年龄为 `source_age_ms + (now_ns - publish_t_ns) / 1e6`；达到 200 ms 时拒绝使用。
-- `tcp://127.0.0.1:28703`：独立按键 PUB，包含 `t_ms`（发布时刻，Unix 毫秒）、`controller_age_ms`（源数据年龄）和 `controller_buttons`。四个键为 `right_key_one/right_key_two/left_key_one/left_key_two`，对应 A/B/X/Y；保留按下和释放边沿，参考动作停止时仍发送新鲜按键。
-
-UFO 消费端使用 SUB 订阅，校验关节名并将 `wrist_roll_joint` 映射到训练侧 `wrist_joint`；从 `base_link` 提取根姿态，使用训练侧 FK/速度构造参考观测。
-按键总年龄为 `controller_age_ms + (now_ms - t_ms)`。消费端也须检查按键时效、拒绝异常时间戳，并在断流后要求手动重新启动。
-
-端口直接配置在 `configs/teleop_ufo.yaml`，不读取 `RP1_ZMQ_ENDPOINT`。更换端口时须同时修改消费端连接地址，保持 localhost 连接。不要同时启动另一个 PICO/GMR 前端争用 SDK、viewer 或端口。
-
-PICO X 由外部消费端解释，网页/终端 X 暂停前端参考输出。断流或暂停后，需要释放并重新按 A，且存在新鲜 Body 参考，才能恢复。停止参考发布不等于电机急停，详见 [按键说明](docs/pico_buttons_zh.md)。
-
-### 配套 UFO 消费端状态
-
-配套 UFO 消费端目前仅在本地工作区，尚未发布。本仓库可独立预览和发布 reference；编码 z、运行 policy 需要另行取得配套消费端、模型和部署环境。
-
-确认消费端 `scripts/realtime/realtime_z_server.py` 支持 `--roboparty-reference`，并按其说明准备模型和环境后，在 UFO 工作区的两个终端分别执行：
+以后在本仓库根目录只需：
 
 ```bash
-# UFO 工作区：终端一
-bash tools/start_rp1_teleop.sh encoder_sim_reference
-# UFO 工作区：终端二
-bash tools/start_rp1_teleop.sh sim_reference
+bash scripts/run_ros2.sh ufo
 ```
 
-这些入口需要配套适配版本；实机初始化、按键和校准见部署端说明。
+该入口自动加载本机配置，默认 domain 42、允许跨机通信；按配置启动后台校时服务，
+并在 PICO 服务未运行时启动它。其他 profile 仍使用原来的无参数入口。
+头显连接电脑 Wi-Fi 地址，完成全身校准后双脚踩地、直立开始发送。
+预览页面仍为 `http://127.0.0.1:8080`。
+
+电脑 Python 必须能同时导入 `rclpy`、SDK、GMR 和 ONNX Runtime，Python 主/次版本须匹配系统 ROS 2。两端设置相同的 `ROS_DOMAIN_ID`，允许 DDS 网络通信，并同步系统时间。接收端允许时间戳最多领先本机 5 ms，将这部分年龄按零计算；领先更多或年龄超过 200 ms 的消息会丢弃并提示检查对时，不刷新 watchdog。该容差不能代替系统对时。
+
+### deploy 接口
+
+| 话题 | 消息 | 内容 |
+|---|---|---|
+| `/ufo/live_z` | `std_msgs/Float32MultiArray` | `data` 恰为 256 个有限浮点数；`layout.dim` 一项，`label=ufo/<checkpoint_id>/<source_unix_ns>`，size/stride 均为 256 |
+| `/ufo/pico_control` | `std_msgs/UInt64MultiArray` | `data=[source_unix_ns, button_mask]`；`layout.dim` 一项，`label=ufo/<checkpoint_id>`，size/stride 均为 2；mask 位 0–3 对应 A/B/X/Y |
+
+两种消息的 `data_offset=0`、durability 为 volatile；z 使用 best effort、队列深度 1，按键使用 reliable、队列深度 10，配套 deploy 的按键订阅也须使用 reliable。时间戳表示电脑接收到源数据的 Unix 纳秒时刻，包含编码和传输耗时，不能在转发时改为当前时间。相同人体时间戳只编码一次；按电脑单调时钟计，超过 200 ms 没有参考帧被 encoder 接受时，下一新鲜帧重新建立差分历史，第二帧才产生 z。这同时处理暂停和快速重连后的时间戳回退，短暂乱序帧仍丢弃。按键由原生输入回调直接发布，不等待参考编码，并保留按下、释放边沿；退出时与按键发送串行化，停止通知始终是最后一条控制消息。
+
+前端退出（Ctrl-C、SIGTERM 或 SIGHUP）或编码异常时，在按键话题发送停止通知：`data=[]`，`layout.dim` 一项，`label=ufo/<checkpoint_id>/stop`，size/stride 均为 0。退出入口先发送停止通知并关闭按键通道，再等待编码线程，编码卡住也不会推迟此通知；编码器和其余 ROS 资源仍由输出线程清理。清理期间再次收到退出信号会立即终止进程。销毁按键发布器前最多等待 200 ms 的 DDS 确认；deploy 收到后进入停止状态，重新启动需要 Y 复位。DDS 确认不代表电机已停止；断网或进程被强制杀死时通知可能无法送达，接收端仍按断流逻辑处理。
+
+deploy 丢弃过期、重复和乱序包，由原 watchdog 处理断流并切回站姿；错误 checkpoint、损坏的消息结构、非法按键和数值故障仍会触发停止，需要重新复位。
+
+deploy 需要现有 live-latent 订阅/观测 getter 和 PICO 状态机，再启用直接 ROS 消息的时间戳、checkpoint 校验。配套 `ufo_teleop.yaml` 选择 05 actor、05 standby，并配置：
+
+```yaml
+live_latent_topic: /ufo/live_z
+live_latent_checkpoint: abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
+pico_teleop: true
+window_size: 3
+gamma: 0.8
+```
+
+actor 观测、关节映射、默认角、KP/KD 和 action scale 使用该模型对应的完整部署配置。z 在 deploy 端做 3 帧加权（1、0.8、0.64）并归一化到半径 16，电脑端不重复平滑。该适配目前在本地部署工作区，尚未合入上游 `roboparty_deploy`；上游原版不能只复制上述 YAML 就直接使用全部功能。
+
+在已安装配套适配、模型和本机标定的机器人部署目录中运行：
+
+```bash
+./tools/start_robot.sh rp1_24dof ufo_teleop
+```
+
+新版配套启动器会加载机器人本机的 `~/.config/roboparty/ufo.env`，默认使用 domain 42，
+并检查 chrony 已选中近期有效时间源且剩余修正量不超过 1 ms。可在该文件设置
+`UFO_TIME_SERVER`，限定必须选中已配置的电脑时间源。校时失败会在启动硬件前退出；
+先启动电脑端，再启动机器人端。无需每次手工执行 `export` 或 `chronyc add server`。
+电脑网口应使用固定 IP，电脑 chrony 的监听地址、机器人时间源及 `UFO_TIME_SERVER` 必须对应；校时服务显示运行不代表机器人已经同步。
+
+PICO 按键见 [按键说明](docs/pico_buttons_zh.md)：Y 缓慢复位；复位完成后 A+B 启动 policy；释放后再按 A 跟随；X 回默认站姿；B 停止。网页/终端 X 暂停参考发布，不代替机器人停止按键。
 
 ### 本地验证范围
 
-已完成合成输入下的旧实现对照和外部 MuJoCo 联调，尚未验证真人 PICO 与实机。安装 `test`、`gmr`、`viewer`、`zmq` extras 后，运行仓库回归：
+新 GMR 路径与旧 RP1 输出完成数值对照，05 encoder 的 180 帧观测和 z 与旧实现逐值一致。按键/超时状态机和话题序列化已有自动测试；真实 ROS 跨机收发已验证 599 帧 z 和 600 帧按键，全部收到且内容一致。真人 PICO 完整链路和实机运动尚未验证。
 
 ```bash
-.venv/bin/python -m pytest tests/test_retargeter_config.py tests/test_sinks.py tests/test_supervisor_worker.py tests/test_visualization.py -q
+uv sync --extra gmr --extra viewer --extra zmq --extra ufo --extra test
+.venv/bin/python -m pytest tests/test_retargeter_config.py tests/test_ufo_encoder.py tests/test_sinks.py -q
 ```
 
-全仓检查：`.venv/bin/python -m pytest -q`。上述命令不包含外部 UFO 仿真联调。
+全仓检查：`.venv/bin/python -m pytest -q`。
 
 ## 环境与构建：RP1 GMR + ROS 2
 
@@ -147,7 +198,7 @@ source .venv/bin/activate
 后续命令依赖前面定义的路径变量；新终端不会自动继承这些变量。
 所有命令从本仓库根目录执行，源码使用绝对路径，无需进入 SDK 源码目录。
 
-当前项目已按本节完成 SDK 构建时，可以跳到第 4 步。
+当前项目已按本节完成 SDK 构建（含 3.3 的退出死锁修复）时，可以跳到第 4 步。旧版扩展需补做 3.3 并重启 teleop，无需重装 PICO 服务。
 
 下面使用已验证的两个固定 Git 提交，不跟随上游 `main`：
 
@@ -214,7 +265,32 @@ cp -r "$XROBOT_NATIVE/nlohmann/." "$XROBOT_PYBIND/include/nlohmann/"
 
 **3.3 编译 Python 扩展到当前项目环境**
 
+固定版本的绑定在退出时持有 Python GIL 等待接收线程，而接收线程的回调也需要 GIL。先应用下面的最小修复，再编译；重复执行不会重复修改，源码不匹配时会中止。
+
 ```bash
+"$TELEOP_ROOT/.venv/bin/python" - <<'PY'
+import os
+from pathlib import Path
+
+path = Path(os.environ["XROBOT_PYBIND"]) / "bindings/py_bindings.cpp"
+original = """void deinit() {
+    py::gil_scoped_acquire gil;
+    {
+        std::lock_guard<std::mutex> lock(callbackMutex);
+        FrameCallback = py::function();
+    }
+    PXREADeinit();
+}"""
+fixed = original.replace("    PXREADeinit();",
+    "    // The SDK joins its receiver, which may be waiting for the GIL in notifyFrameCallback.\n"
+    "    py::gil_scoped_release release;\n    PXREADeinit();")
+source = path.read_text()
+if source.count(original) == 1:
+    path.write_text(source.replace(original, fixed))
+elif source.count(fixed) != 1:
+    raise SystemExit("Unexpected SDK deinit implementation; check the pinned binding revision")
+PY
+
 mkdir -p "$TELEOP_ROOT/.venv/vendor/xrobot"
 # 构建工具放在独立目录，供 CMake 使用，不改动项目锁文件。
 uv pip install --python "$TELEOP_ROOT/.venv/bin/python" \
@@ -315,7 +391,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 28 DoF GMR + ROS 2    | `scripts/run_ros2_28dof.sh`            | 35-D，普通 Supervisor 门控                    |
 | RP1 28 DoF SOMA + ROS 2   | `scripts/run_ros2_soma_28dof.sh`       | 35-D，需要独立 HHTools 环境                   |
 | RP1 24 DoF GMR + ZMQ      | `scripts/run_zmq.sh`                   | sim2real JSON                                 |
-| UFO RP1 24 DoF + ZMQ     | `TELEOP_CONFIG=configs/teleop_ufo.yaml bash scripts/run_zmq.sh` | 原 UFO RP1 重定向；reference + 独立按键，policy 在外部 |
+| UFO RP1 24 DoF + ROS 2 | `bash scripts/run_ros2.sh ufo` | 自动加载本机配置；GMR + encoder；z 与按键两个话题，actor 在 deploy |
 | RP1 28 DoF GMR + ZMQ      | `scripts/run_zmq_28dof.sh`             | sim2real JSON，可选 PICO ROS 话题             |
 | RP1 28 DoF GMR + 手部显示 | `scripts/run_zmq_gmr_hands.sh`         | ZMQ 全身参考和手部叠加显示；不做双臂 IK       |
 | RP1 24 DoF SOMA + ZMQ     | `scripts/run_zmq_soma.sh`              | 需要独立 HHTools 环境                         |
@@ -332,7 +408,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | 基础配置、数据结构 | 默认 `numpy`、`PyYAML` | 无                                                                      |
 | 测试               | `--extra test`           | 默认测试不要求连接头显                                                  |
 | GMR 重定向         | `--extra gmr`            | 本仓库 RP1 MJCF 与 IK JSON                                              |
-| UFO RP1 重定向 | 复用 `--extra gmr` 的 MuJoCo/Mink/DAQP | 本仓库原 RP1 映射，不需要 UFO 模型即可预览与发布 |
+| UFO latent 接口 | `--extra gmr --extra ufo` | GMR 的 RP1 参数 + 配套 backward encoder；actor 在 deploy |
 | RP1 浏览器 viewer  | `--extra viewer`         | 本仓库模型资源；检查可用图形运行库                                      |
 | ZeroMQ 输出        | `--extra zmq`            | 与下游约定 endpoint                                                     |
 | ROS 2 / PICO 话题  | 系统 ROS 包                | `ros2` extra 是空列表，不安装 ROS                                     |
@@ -403,11 +479,14 @@ ROS 两端需使用相同 `ROS_DOMAIN_ID`。本机调试可设 `ROS_LOCALHOST_ON
 | `XR_SOURCE_MODE`                                                                         | 默认 `polling`；原生 `callback` 要求 SDK 支持回调接口                   |
 | `TELEOP_PYTHON_SITE`                                                                     | 启动时加入 `PYTHONPATH` 的 SDK 所在目录；引入整个其他环境可能造成依赖冲突 |
 | `TELEOP_ASSETS`                                                                          | 启动脚本使用的资源根目录，默认仓库 `assets/`                              |
-| `TELEOP_CONFIG`                                                                          | `scripts/run_zmq.sh` 选择的 YAML，默认 `configs/teleop_zmq.yaml`；相对路径从当前目录解析 |
-| `RP1_HUMAN_HEIGHT`                                                                       | UFO profile 的实际人体身高，单位米；启动前显式设置，例如 `1.75` |
+| `TELEOP_CONFIG`                                                                          | ROS 启动脚本选择的 YAML；`run_ros2.sh ufo` 固定选择 UFO 配置；相对路径从当前目录解析 |
+| `ROS_SETUP` | 非默认 ROS 安装的环境脚本路径，默认 `/opt/ros/${ROS_DISTRO:-humble}/setup.bash` |
+| `UFO_CLOCK_SERVICE` / `UFO_PICO_SERVICE` | UFO 入口启动的本机 systemd 用户校时服务名、PICO 服务脚本路径；可在 `ufo.env` 保存 |
+| `UFO_BACKWARD_ONNX` | UFO profile 的配套 backward encoder ONNX 绝对路径，同目录必须有 `.meta.json` |
+| `RP1_HUMAN_HEIGHT`                                                                       | UFO profile 的实际人体身高，单位米；在 `ufo.env` 保存，例如 `1.75` |
 | `RP1_ROBOT_XML` / `RP1_GMR_IK_CONFIG` / `RP1_VISUALIZATION_CONFIG`                   | 24 DoF 模型、GMR IK 表、viewer 配置；UFO 的 IK 表直接写在所选 YAML 中 |
 | `RP1_28DOF_ROBOT_XML` / `RP1_28DOF_GMR_IK_CONFIG` / `RP1_28DOF_VISUALIZATION_CONFIG` | 28 DoF 对应资源；不要与 24 DoF 混用                                         |
-| `RP1_ZMQ_ENDPOINT`                                                                       | 普通 ZMQ profile 的绑定地址，默认 `tcp://*:28701`；UFO profile 的地址直接写在 YAML 中 |
+| `RP1_ZMQ_ENDPOINT`                                                                       | 普通 ZMQ profile 的绑定地址，默认 `tcp://*:28701`；UFO profile 使用 ROS 2 话题 |
 | `HHTOOLS_PYTHON` / `RP1_SOMA_CALIBRATION`                                              | SOMA 独立解释器及标定文件                                                   |
 | `RP1_DEPLOY_CONFIG`                                                                      | 覆盖 deploy 启动脚本的 YAML                                                 |
 | `PICO_TOPICS_CONFIG`                                                                     | 覆盖 PICO-only 启动脚本的 YAML                                              |
@@ -439,7 +518,7 @@ has_frame_callback
 ```text
 YAML 字段配置 → AcquisitionPlan → XRobot polling / callback
   → 组件变化检测 → 标准化（米、wxyz）→ 按依赖分发
-  → Body 重定向（GMR / UFO RP1 / SOMA）→ 内存参考 → 独立 Supervisor
+  → Body 重定向（GMR / SOMA）→ 内存参考 → 独立 Supervisor
       ├─ ROS 2 / ZMQ 最终输出
       └─ deploy 站姿 / 实时参考混合 → ROS 2
   → 异步 viewer / 可选 PICO 话题
@@ -463,7 +542,7 @@ Body 参考的新鲜度只由 Body 更新决定，手柄或手部更新不会延
 | viewer 正常但无最终参考输出                        | 查看 Supervisor 是否 MANUAL_STOP/STALE；确认新 Body 数据恢复，再释放并按右 A；deploy 的站姿行为另见上文                      |
 | ROS 话题存在但收不到消息                           | `ros2 topic info ... --verbose` 检查 QoS；订阅普通 profile 时使用 best_effort；核对 domain、网络发现、门控及 Body 是否更新 |
 | PICO 手部话题不更新                                | 检查手部跟踪状态；持握手柄时手部可能 inactive；静止组件不会反复发心跳                                                        |
-| 8080 / 28701 / 28703 端口占用                      | 关闭重复入口；普通 ZMQ 修改 `RP1_ZMQ_ENDPOINT`，UFO 修改所选 YAML 的输出地址并同步消费端；viewer 端口在所选 YAML 的 `visualization.port` 中设置 |
+| 8080 / 28701 端口占用                      | 关闭重复入口；普通 ZMQ 修改 `RP1_ZMQ_ENDPOINT`，UFO 使用 ROS 2 话题，不占用 ZMQ 端口；viewer 端口在所选 YAML 的 `visualization.port` 中设置 |
 | 无显示器时 viewer 报错                             | 先读取具体图形库异常；可在自定义 YAML 中关闭 visualization，但现有启动脚本仍检查 viewer 模块导入                             |
 | GMR 下载中断 / 同步后缺少 viewer                   | 重试完整的 `uv sync --locked --extra test --extra zmq --extra viewer --extra gmr`，不要只同步单一 extra                    |
 | `HHTOOLS_PYTHON is not set`                      | 指定能导入 `hhtools` 与 RP1 preset 的独立 Python 3.12 解释器，不依赖脚本中的机器特定候选目录                      |

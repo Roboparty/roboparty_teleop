@@ -18,9 +18,10 @@ class KeyboardButtons:
     """
 
     def __init__(
-        self, on_change: Callable[[], None] | None = None
+        self, on_change: Callable[[], None] | None = None, *, reference_only: bool = False
     ) -> None:
         self.on_change = on_change
+        self.reference_only = reference_only
         self._lock = threading.Lock()
         self._right = False
         self._left = False
@@ -98,7 +99,10 @@ class KeyboardButtons:
         )
         self._thread.start()
         print(
-            "Keyboard: A start, X stop (same as PICO right/left primary)",
+            ("Keyboard: A resume reference output, X pause reference output; "
+             "robot policy is controlled by PICO Y / A+B / A / X / B"
+             if self.reference_only else
+             "Keyboard: A start, X stop (same as PICO right/left primary)"),
             file=sys.stderr,
         )
 

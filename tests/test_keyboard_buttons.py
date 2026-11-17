@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from unified_teleop.config import TeleopConfig
 from unified_teleop.deploy import DeployReferencePolicy
 from unified_teleop.runner import UnifiedTeleopRunner
@@ -148,7 +150,8 @@ def test_keyboard_or_does_not_clear_a_held_controller_button():
     assert runner._raw_button(merged, "right", "primary") is True
 
 
-def test_attach_keyboard_gui_wires_a_and_x_buttons():
+@pytest.mark.parametrize("reference_only", [False, True])
+def test_attach_keyboard_gui_wires_a_and_x_buttons(reference_only):
     clicks: list[object] = []
 
     class Button:
@@ -174,11 +177,13 @@ def test_attach_keyboard_gui_wires_a_and_x_buttons():
             self.buttons.append(button)
             return button
 
-    keyboard = KeyboardButtons(on_change=lambda: clicks.append(keyboard.right_primary))
+    keyboard = KeyboardButtons(
+        on_change=lambda: clicks.append(keyboard.right_primary), reference_only=reference_only)
     gui = Gui()
     attach_keyboard_gui(gui, keyboard)
-    assert gui.buttons[0].label == "Start (A)"
-    assert gui.buttons[1].label == "Stop (X)"
+    assert gui.buttons[0].label == ("Resume reference (A)" if reference_only else "Start (A)")
+    assert gui.buttons[1].label == ("Pause reference (X)" if reference_only else "Stop (X)")
+    assert ("Use PICO for robot control" in gui.markdown[0]) == reference_only
     gui.buttons[0].handler(None)
     assert True in clicks
     gui.buttons[1].handler(None)

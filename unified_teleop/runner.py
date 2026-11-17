@@ -11,7 +11,7 @@ from typing import Any
 
 from .arm_targets import CalibratedArmTargetMapper
 from .config import RP1_BODY_PROCESSORS, TeleopConfig, body_processor_names, resolve_retargeter
-from .integrations import create_roboparty_arm_ik, create_rp1_gmr, create_rp1_ufo
+from .integrations import create_roboparty_arm_ik, create_rp1_gmr
 from .normalizer import XRobotFrameNormalizer
 from .processors import (
     GMRBodyRetargeter,
@@ -81,12 +81,11 @@ def _build_body_backend(
     options.pop("retargeter", None)
     soma_options = dict(options.pop("soma", {}) or {})
     joint_names = options.pop("joint_names", None)
-    if kind in {"gmr", "ufo_rp1"}:
+    if kind == "gmr":
         factory_kwargs = _pop_known(options, _GMR_FACTORY_OPTION_KEYS)
         factory_kwargs.update(options)
         options.clear()
-        factory = create_rp1_gmr if kind == "gmr" else create_rp1_ufo
-        return GMRBodyRetargeter(factory=factory, **factory_kwargs)
+        return GMRBodyRetargeter(factory=create_rp1_gmr, **factory_kwargs)
     options.pop("target_robot", None)
     options.pop("ik_config", None)
     options.pop("verbose", None)
@@ -153,7 +152,13 @@ def build_processors(
                     expected_joint_names=expected_joint_names,
                     expected_body_names=expected_body_names,
                 )
-            if resolve_retargeter(name, options) == "ufo_rp1":
+                if any(output["type"] == "ros2_ufo_latent" and output["processor"] == name
+                       for output in config.outputs):
+                    # Match the encoder's float32 qpos while retaining float64 FK for derivatives.
+                    def ufo_reference(qpos, frame, fk=reference_builder):
+                        return fk(qpos.astype("float32"), frame, dtype="float64")
+                    reference_builder = ufo_reference
+            if options.get("robot_height_target") is not None:
                 options.setdefault("align_pelvis_xy_yaw", False)
                 options.setdefault("height_strategy", "none")
             shared = _pop_known(options, _BODY_PROCESSOR_OPTION_KEYS)
@@ -193,9 +198,14 @@ def build_sinks(config: TeleopConfig) -> tuple[dict[str, list[Any]], list[Any]]:
         if kind == "zmq":
             sink = ZmqSink(**values)
         elif kind in {"sim2real_zmq", "sim2real_motion_zmq"}:
-            if values.get("control_endpoint") and not config.supervision.get("enabled"):
-                raise ValueError("control_endpoint requires supervision for independent controls")
             sink = Sim2RealMotionZmqSink(**values)
+        elif kind == "ros2_ufo_latent":
+            if not config.supervision.get("enabled"):
+                raise ValueError("ros2_ufo_latent requires supervision for independent controls")
+            if config.source_mode != "callback":
+                raise ValueError("ros2_ufo_latent requires input.mode: callback for coherent PICO snapshots")
+            from .sinks.ros2 import Ros2UFOLatentSink
+            sink = Ros2UFOLatentSink(**values)
         elif kind == "ros2_float_array":
             sink = Ros2FloatArraySink(**values)
         elif kind in {"ros2", "ros2_joint_state"}:
@@ -226,8 +236,12 @@ class UnifiedTeleopRunner:
         self._observers: list[Any] = []
         self._supervision_enabled = bool(config.supervision.get("enabled", False))
         self._supervisor_worker: SupervisedOutputWorker | None = None
-        self._keyboard = KeyboardButtons(on_change=self._on_keyboard_buttons)
+        self._keyboard = KeyboardButtons(
+            on_change=self._on_keyboard_buttons,
+            reference_only=any(output["type"] == "ros2_ufo_latent" for output in config.outputs),
+        )
         self._last_button_frame: Any | None = None
+        self._body_restart_clock = 0
         robot_visualization_config = None
         capture_visualization = False
         frame_snapshot_factory = None
@@ -438,15 +452,15 @@ class UnifiedTeleopRunner:
     def _close(self, *, source_close_timeout_s: float = 2.0) -> None:
         restore_default_signals()
         errors: list[BaseException] = []
-        try:
-            self._keyboard.close()
-        except BaseException as exc:
-            errors.append(exc)
         if self._supervisor_worker is not None:
             try:
                 self._supervisor_worker.stop()
             except BaseException as exc:
                 errors.append(exc)
+        try:
+            self._keyboard.close()
+        except BaseException as exc:
+            errors.append(exc)
         if self._source is not None:
             close = getattr(self._source, "stop", getattr(self._source, "close", None))
             if close is not None:
@@ -479,6 +493,8 @@ class UnifiedTeleopRunner:
             except BaseException as exc:
                 errors.append(exc)
         self._close_errors = errors
+        for error in errors:
+            print(f"Shutdown cleanup failed: {type(error).__name__}: {error}", file=sys.stderr)
 
     def run(self) -> None:
         self._open()
@@ -531,10 +547,14 @@ class UnifiedTeleopRunner:
             controllers["left"] = state
         return replace(frame, controllers=controllers)
 
-    def _observe_button_levels(self, frame: Any | None) -> None:
+    def _observe_button_levels(self, frame: Any | None, *, from_source: bool = False) -> None:
         merged = self._overlay_keyboard_buttons(frame)
         if self._supervisor_worker is not None:
-            self._supervisor_worker.observe_buttons(
+            gate = self._supervisor_worker
+            if from_source and any(output["type"] == "ros2_ufo_latent" for output in self.config.outputs):
+                # UFO controls already reached the consumer; re-arm must not block SDK ingress on encoding.
+                gate = gate.supervisor
+            gate.observe_buttons(
                 right_primary=self._raw_button(merged, "right", "primary"),
                 right_secondary=self._raw_button(merged, "right", "secondary"),
                 # The consumer may own controller actions; keyboard stop stays local.
@@ -549,7 +569,7 @@ class UnifiedTeleopRunner:
         self._last_button_frame = frame
         if self._supervisor_worker is None:
             return
-        self._observe_button_levels(frame)
+        self._observe_button_levels(frame, from_source=True)
 
     def _observe_source_sample(self, frame: Any) -> None:
         if frame is not None:
@@ -591,7 +611,8 @@ class UnifiedTeleopRunner:
                     setter(str(exc))
             raise
         for reference in references:
-            if any(output.get("control_endpoint") and output["processor"] == reference.processor
+            if any(output["type"] == "ros2_ufo_latent"
+                   and output["processor"] == reference.processor
                    for output in self.config.outputs):
                 reference = replace(reference, metadata={
                     **reference.metadata,
@@ -613,6 +634,8 @@ class UnifiedTeleopRunner:
         frame: Any,
         changed_components: frozenset[str],
         previous_key: Any,
+        *,
+        allow_clock_reset: bool = False,
     ) -> tuple[bool, Any]:
         key = self._freshness_key(frame)
         if "body" in self.config.components:
@@ -623,6 +646,15 @@ class UnifiedTeleopRunner:
                 and previous_clock > 0
                 and current_clock < previous_clock
             )
+            if clock_rolled_back and allow_clock_reset:
+                previous_candidate = self._body_restart_clock
+                self._body_restart_clock = current_clock
+                # After a confirmed gap, require advancing samples, not one old cached frame.
+                if 0 < previous_candidate < current_clock:
+                    clock_rolled_back = False
+                    self._body_restart_clock = 0
+            else:
+                self._body_restart_clock = 0
             return (
                 key is not None
                 and "body" in changed_components
@@ -636,9 +668,12 @@ class UnifiedTeleopRunner:
         frame: Any,
         changed_components: frozenset[str],
         previous_primary_key: Any,
+        *,
+        allow_clock_reset: bool = False,
     ) -> tuple[frozenset[str], bool, Any]:
         primary_changed, primary_key = self._primary_freshness_changed(
-            frame, changed_components, previous_primary_key
+            frame, changed_components, previous_primary_key,
+            allow_clock_reset=allow_clock_reset,
         )
         routed = changed_components
         if (
@@ -703,7 +738,9 @@ class UnifiedTeleopRunner:
                     freshness_changed,
                     freshness_key,
                 ) = self._classify_component_changes(
-                    frame, changed_components, last_freshness_key
+                    frame, changed_components, last_freshness_key,
+                    allow_clock_reset=(ever_received and (now - last_new_frame) * 1000
+                                       > self.config.freshness_timeout_ms),
                 )
                 if freshness_changed:
                     last_freshness_key = freshness_key
@@ -818,7 +855,9 @@ class UnifiedTeleopRunner:
                     freshness_changed,
                     freshness_key,
                 ) = self._classify_component_changes(
-                    frame, changed_components, last_freshness_key
+                    frame, changed_components, last_freshness_key,
+                    allow_clock_reset=(ever_received and (now - last_new_frame) * 1000
+                                       > self.config.freshness_timeout_ms),
                 )
                 if freshness_changed:
                     last_freshness_key = freshness_key
@@ -946,7 +985,9 @@ class UnifiedTeleopRunner:
                     freshness_changed,
                     freshness_key,
                 ) = self._classify_component_changes(
-                    frame, changed_components, last_freshness_key
+                    frame, changed_components, last_freshness_key,
+                    allow_clock_reset=(ever_received and (now - last_new_frame) * 1000
+                                       > self.config.freshness_timeout_ms),
                 )
                 if freshness_changed:
                     last_freshness_key = freshness_key

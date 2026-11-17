@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
+import signal
+import subprocess
+import sys
 import threading
 import time
 from types import MappingProxyType
@@ -78,6 +82,66 @@ def test_close_attempts_every_sink_after_source_and_sink_failures():
     runner._close()
     assert first.close_calls == second.close_calls == 1
     assert len(runner._close_errors) == 2
+
+
+def test_runner_stops_output_before_waiting_for_keyboard(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    events = []
+    runner = UnifiedTeleopRunner(empty_config())
+    def stop():
+        events.append('stop')
+        raise TimeoutError('reference supervisor worker did not stop')
+    runner._supervisor_worker = SimpleNamespace(stop=stop)
+    runner._keyboard = SimpleNamespace(close=lambda: events.append('keyboard'))
+    monkeypatch.setattr('unified_teleop.runner.restore_default_signals', lambda: None)
+    runner._close()
+    assert events == ['stop', 'keyboard']
+    assert len(runner._close_errors) == 1
+    assert 'worker did not stop' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("signal_name", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_cli_signal_runs_cleanup_and_restores_force_exit(signal_name):
+    if not hasattr(signal, signal_name):
+        pytest.skip(f"{signal_name} is unavailable")
+    result = subprocess.run(
+        [sys.executable, "-c", """
+import signal
+import sys
+from unified_teleop import __main__ as cli
+from unified_teleop.config import TeleopConfig
+from unified_teleop.runner import UnifiedTeleopRunner
+
+signum = getattr(signal, sys.argv[1])
+sys.argv = ["unified_teleop", "--run"]
+cli.load_config = lambda _: TeleopConfig(processors=(), outputs=(), components=("body",))
+original_close = UnifiedTeleopRunner._close
+
+def receive_signal(self):
+    signal.raise_signal(signum)
+    raise AssertionError("termination signal ignored")
+
+def close(self):
+    original_close(self)
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            assert signal.getsignal(getattr(signal, name)) == signal.SIG_DFL
+    print("shutdown complete", flush=True)
+
+UnifiedTeleopRunner._run_polling = receive_signal
+UnifiedTeleopRunner._close = close
+cli.main()
+""", signal_name],
+        cwd=Path(__file__).resolve().parents[1],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert "shutdown complete" in result.stdout, result.stderr
+    assert "KeyboardInterrupt" in result.stderr
 
 
 def test_output_route_must_name_a_configured_processor():
