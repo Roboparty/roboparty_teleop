@@ -113,3 +113,44 @@ def test_shutdown_marks_pending_task_interrupted():
         await jobs.shutdown()
         assert jobs.records[ident]["status"] == "interrupted"
     asyncio.run(scenario())
+
+
+def test_interactive_command_answers_prompt_and_masks_echo(tmp_path, monkeypatch):
+    # The child echoes what it reads, like a remote terminal with echo on: the secret must
+    # still never reach the in-memory output or the log file.
+    monkeypatch.setattr(modes, "LOG_DIR", tmp_path)
+    child = ("import sys; print('[sudo] password for robo: ', flush=True); "
+             "line = sys.stdin.readline().strip(); print('echo:' + line, flush=True); "
+             "print('ok' if line == 's3cret' else 'Sorry, try again.', flush=True)")
+
+    async def scenario():
+        jobs = JobManager(lambda *_: None)
+        sent = []
+        def respond(text):
+            if not sent and "password for" in text:
+                sent.append(True)
+                return b"s3cret\n"
+        result = await jobs.run_interactive([sys.executable, "-u", "-c", child], responder=respond,
+                                            timeout=10, redact=("s3cret",))
+        assert result.returncode == 0 and "ok" in result.stdout and sent == [True]
+        assert "s3cret" not in result.stdout and "echo:******" in result.stdout
+        assert "s3cret" not in "".join(p.read_text() for p in tmp_path.glob("*.log*"))
+        assert not jobs._processes
+        await jobs.shutdown()
+    asyncio.run(scenario())
+
+
+def test_redaction_does_not_mangle_words_containing_the_secret(tmp_path, monkeypatch):
+    # Field case: a password equal to a common word must not be masked inside paths/commands.
+    monkeypatch.setattr(modes, "LOG_DIR", tmp_path)
+    child = ("print('/home/robo/rp1 --robot-only [sudo] password for robo: '); "
+             "print('robo'); print('prompt: robo')")
+
+    async def scenario():
+        jobs = JobManager(lambda *_: None)
+        result = await jobs.run_interactive([sys.executable, "-u", "-c", child], responder=lambda _t: None,
+                                            timeout=10, redact=("robo",))
+        assert "/home/robo/rp1 --robot-only [sudo] password for robo:" in result.stdout
+        assert result.stdout.splitlines()[1:] == ["******", "prompt: ******"]
+        await jobs.shutdown()
+    asyncio.run(scenario())

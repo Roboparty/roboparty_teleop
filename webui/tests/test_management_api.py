@@ -76,9 +76,14 @@ def test_api_delete_preview_confirmation_and_side_isolation(console):
     name = "20260101_120000_demo"
     downloaded = wait_job(client, hub, client.post("/api/data/download", json={"name": name}, headers=HEADERS))
     assert downloaded["status"] == "done", downloaded
+    cache = wait_job(client, hub, client.post("/api/data/delete/preview",
+        json={"name": name, "location": "local", "cache_only": True}, headers=HEADERS))
+    assert cache["kind"] == "预览清理缓存范围" and "尚未删除" in cache["message"], cache
     preview = wait_job(client, hub, client.post("/api/data/delete/preview",
         json={"name": name, "location": "local"}, headers=HEADERS))
     assert preview["status"] == "done", preview
+    # The job card must describe the scope instead of a bare "操作完成".
+    assert preview["kind"] == "预览删除范围" and preview["message"].startswith("已列出本机录制的删除范围"), preview
     token = preview["result"]["token"]
     deleted = wait_job(client, hub, client.post("/api/data/delete/confirm", json={"token": token}, headers=HEADERS))
     assert deleted["status"] == "done", deleted
@@ -86,6 +91,7 @@ def test_api_delete_preview_confirmation_and_side_isolation(console):
     assert replayed["status"] == "failed"
     remote = wait_job(client, hub, client.post("/api/data/refresh", json={"location": "remote"}, headers=HEADERS))
     assert any(row["name"] == name for row in remote["result"]["robot"]["rows"])
+    assert remote["message"] == "已刷新机器人录制列表：共 1 条", remote
 
 
 def test_replay_blocks_data_mutations(console):

@@ -22,7 +22,10 @@ def client():
 
 def test_page_and_assets(client):
     assert "RP1 遥操控制台" in client.get("/").text
-    assert client.get("/static/app.js").status_code == 200
+    asset = client.get("/static/app.js")
+    assert asset.status_code == 200
+    # Browsers must revalidate, otherwise a restarted console can keep running stale UI code.
+    assert asset.headers["cache-control"] == "no-cache"
 
 
 def test_foreign_host_rejected(client):

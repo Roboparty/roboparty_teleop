@@ -7,10 +7,11 @@ set -euo pipefail
 WEBUI_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # ROS settings from the SOP; values already exported in this terminal take precedence.
+# FASTRTPS_DEFAULT_PROFILES_FILE is deliberately not defaulted: the console generates a
+# copy under webui/runtime from the checked robot route. Export it only to force a file.
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
 export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
-export FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-$WEBUI_DIR/../rp_teleop/configs/ros/fastdds_robot_link.xml}"
 
 cd -- "$WEBUI_DIR"
 exec uv run --project "$WEBUI_DIR" --locked --no-dev python -m rp_webui "$@"

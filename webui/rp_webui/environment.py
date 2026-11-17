@@ -8,7 +8,7 @@ from . import modes
 
 
 def basic_environment(mode, *, mock=False, environ=None, which=None,
-                      platform=None, ros_setup=None):
+                      platform=None, ros_setup=None, capture_setup=None):
     selected = modes.MODES_BY_ID[mode]
     if mock:
         return {"status": "unknown", "message": "模拟模式：不检测本机真实 ROS/SDK 环境", "items": []}
@@ -35,7 +35,8 @@ def basic_environment(mode, *, mock=False, environ=None, which=None,
     add("launcher", "原 ROS 环境脚本", (modes.TELEOP_DIR / "scripts/ros_environment.sh").is_file())
     add("python", "原遥操虚拟环境 Python", (modes.TELEOP_DIR / ".venv/bin/python").is_file())
     add("ros_setup", "ROS Jazzy setup", Path(ros_setup or "/opt/ros/jazzy/setup.bash").is_file())
-    capture = env.get("CAPTURE_SETUP")
+    # Same precedence as launch: terminal CAPTURE_SETUP, then devices.json runtime.capture_setup.
+    capture = env.get("CAPTURE_SETUP") or capture_setup
     capture_path = Path(capture).expanduser() if capture else (
         modes.TELEOP_DIR / "../../roboparty_capture/install/teleop_interfaces/setup.bash")
     add("capture", "本机录制接口 setup（录制时需要）", capture_path.is_file(), bool(capture))

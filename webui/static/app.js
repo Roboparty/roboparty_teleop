@@ -643,7 +643,9 @@ function previewSummary(result) {
   const plan = result.plan;
   if (plan) {
     const place = result.location === 'robot' || result.location === 'remote' ? '机器人' : '本机';
-    return `<p><b>位置：</b>${place}<br><b>录制：</b>${esc(plan.name)}<br><b>范围：</b>${plan.cache_only ? '仅回放缓存' : '列出的录制及关联文件'}</p><ul>${(plan.entries || []).map((entry) => `<li>${esc(entry.path)}（${(Number(entry.bytes || 0) / 1048576).toFixed(2)} MiB）</li>`).join('')}</ul>`;
+    // Like ./record, a robot deletion shows the local copy's state (not re-verified now).
+    const copy = result.local_copy ? `<br><b>本机副本：</b>${esc(result.local_copy)}（本次未重新校验）` : '';
+    return `<p><b>位置：</b>${place}<br><b>录制：</b>${esc(plan.name)}<br><b>范围：</b>${plan.cache_only ? '仅回放缓存' : '列出的录制及关联文件'}${copy}</p><ul>${(plan.entries || []).map((entry) => `<li>${esc(entry.path)}（${(Number(entry.bytes || 0) / 1048576).toFixed(2)} MiB）</li>`).join('')}</ul>`;
   }
   return `<p><b>录制编号：</b>${esc(result.session_id)}<br><b>状态：</b>${esc(result.recording_state)}<br>${esc(result.message || '')}</p>`;
 }
@@ -677,11 +679,23 @@ function bindManagement() {
   });
   action('deviceCheck', () => submitManagement('/api/devices/check', { mode: setup.mode }));
   action('robotStart', async () => {
-    if (await confirmDialog('启动机器人程序？', '<p>请确认急停有人看守、机器人支撑到位。此操作启动板端程序，不替代手柄使能、复位和推理。</p>', '确认启动'))
-      await submitManagement('/api/devices/robot/start', { confirmed: true, ego: $('deviceEgo').checked });
+    // Real starts need the robot user's password for the inference realtime manager's sudo.
+    const passwordField = hello?.mock ? '' : '<label class="modal-field">机器人 robo 用户密码<input type="password" id="robotPassword" autocomplete="off" spellcheck="false"><small>推理的实时隔离程序需要 sudo 验证。密码只用于本次启动，不保存、不写入日志。</small></label>';
+    const pending = confirmDialog('启动机器人程序？', `<p>请确认急停有人看守、机器人支撑到位。此操作启动板端程序，不替代手柄使能、复位和推理。</p><p>机器人端脚本会先编译灵巧手程序，再依次启动推理、手柄、灵巧手和采集，<b>可能需要几分钟</b>；期间显示“处理中”，不要关闭控制台或重复点击。</p>${passwordField}`, '确认启动');
+    const input = $('robotPassword');
+    if (input) {
+      input.focus();
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('modalOk').click(); });
+    }
+    const confirmed = await pending;
+    const password = input ? input.value : '';
+    if (input) input.value = '';
+    if (!confirmed) return;
+    if (!hello?.mock && !password) { toast('error', '请输入机器人密码后再启动'); return; }
+    await submitManagement('/api/devices/robot/start', { confirmed: true, ego: $('deviceEgo').checked, ...(password ? { password } : {}) });
   });
   action('robotStop', async () => {
-    if (await confirmDialog('停止机器人程序？', '<p>请先确认录制已正常收尾。停止脚本会保留采集会话，<b>不代表所有程序已退出，也不是急停。</b></p>', '确认停止'))
+    if (await confirmDialog('停止机器人程序？', '<p>机器人端停止脚本会关闭遥操和采集（capture_session）会话。<b>如果正在录制，请先停止录制并等待保存完成</b>，否则这段录制可能无法正常保存。</p><p>停止后会重新检查并显示仍在运行的会话。<b>这不是急停。</b></p>', '确认停止'))
       await submitManagement('/api/devices/robot/stop', { confirmed: true });
   });
   action('recoveryPreview', async () => {
@@ -693,7 +707,11 @@ function bindManagement() {
   $('dataRemote').onclick = () => location('remote');
   $('dataLocal').onclick = () => location('local');
   action('dataRefresh', () => submitManagement('/api/data/refresh', { location: dataLocation }));
-  action('replayStop', () => submitManagement('/api/data/replay/stop'));
+  action('replayStop', async () => {
+    await submitManagement('/api/data/replay/stop', {}, true);
+    // Replay creates a cache; refresh so "清缓存" reflects it.
+    await submitManagement('/api/data/refresh', { location: 'local' });
+  });
   $('dataList').addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-operation]');
     if (!button || button.disabled) return;
@@ -721,20 +739,27 @@ function bindManagement() {
   });
 }
 
+// Colour by meaning: green passed, red failed, orange needs attention, grey not applicable.
+const checkTone = (status) => ({ ok: 'ok', done: 'ok', failed: 'bad', unknown: 'warn', interrupted: 'warn', running: 'info' }[status] || 'muted');
+
 function renderDeviceResults(devices) {
   const labels = { pnlink: 'PN-Link 连接', robot: '机器人连接', runtime_route: '机器人网口', ros: 'ROS 环境', pc_service: 'PICO PC Service' };
-  const states = { ok: '检查通过', failed: '检查失败', unknown: '待确认', unsupported: '暂不支持', disabled: '未启用' };
+  const states = { ok: '检查通过', failed: '检查失败', unknown: '待确认', unsupported: '暂不支持', disabled: '未启用', not_applicable: '不适用' };
+  const itemStates = { ok: '已找到', failed: '缺失', unknown: '待准备' };
   const rows = Object.entries(devices.checks || {}).map(([name, item]) => {
-    const sessions = item.sessions ? Object.entries(item.sessions).map(([key, value]) => `${key}：${value ? '存在' : '未发现'}`).join('；') : '';
+    // Session chips: green while the screen session exists, grey when it was not found.
+    const sessions = item.sessions ? Object.entries(item.sessions).map(([key, value]) => `<span class="check-item tone-${value ? 'ok' : 'muted'}">${esc(key)}：${value ? '存在' : '未发现'}</span>`).join('') : '';
     const disk = item.disk?.available_kb ? `可用空间 ${(Number(item.disk.available_kb) / 1048576).toFixed(1)} GiB` : '';
-    return `<div class="management-row"><div class="management-description"><b>${esc(labels[name] || name)} · ${esc(states[item.status] || item.status)}</b><small>${esc([item.message, item.source_ip, disk, sessions].filter(Boolean).join(' · '))}</small>${item.log_path ? `<small>日志：${esc(item.log_path)}</small>` : ''}</div></div>`;
+    const items = (item.items || []).map((i) => `<span class="check-item tone-${checkTone(i.status)}">${esc(i.label)}：${esc(itemStates[i.status] || i.status)}</span>`).join('');
+    return `<div class="management-row check-row tone-${checkTone(item.status)}"><div class="management-description"><b>${esc(labels[name] || name)} <span class="status-pill tone-${checkTone(item.status)}">${esc(states[item.status] || item.status)}</span></b><small>${esc([item.message, disk].filter(Boolean).join(' · '))}</small>${sessions ? `<div class="check-items">${sessions}</div>` : ''}${items ? `<div class="check-items">${items}</div>` : ''}${item.log_path ? `<small>日志：${esc(item.log_path)}</small>` : ''}</div></div>`;
   }).join('');
   setHTML($('deviceResults'), `${rows || '<p class="note">尚未检查，请先点击“检查连接与环境”。</p>'}<p class="note">${esc(devices.robot?.message || '')}</p>`);
   const caps = devices.capabilities || {};
   $('recoveryPreview').disabled ||= !devices.mock && !caps.recovery_stop?.enabled;
   $('recoveryPreview').title = devices.mock ? '仅模拟异常恢复' : caps.recovery_stop?.message || '待现场核实接口后启用';
-  $('robotStart').disabled ||= !devices.robot?.updated_at || devices.robot?.status === 'running';
-  $('robotStop').disabled ||= !devices.robot?.updated_at;
+  // Only a fresh, successful SSH/screen check allows start/stop; the server re-checks before acting.
+  $('robotStart').disabled ||= !['ready_to_start', 'stopped'].includes(devices.robot?.status);
+  $('robotStop').disabled ||= devices.robot?.status !== 'running';
   if (!devices.mock && setup.mode === 'pn_demo') {
     $('robotStart').disabled = true;
     $('robotStop').disabled = true;
@@ -756,16 +781,38 @@ function renderDataResults(data, busy) {
   show($('replayOpen'), replay.status === 'ready' && !!replayURL);
   if (replayURL) $('replayOpen').href = replayURL; else $('replayOpen').removeAttribute('href');
   const statuses = { saved: '已保存', incomplete: '数据不完整', failed: '失败', recording: '录制中', saving: '保存中', partial: '下载未完成', 'cache-only': '仅有缓存或报告' };
+  // ./record's "本机副本" labels: green verified, orange partial or unconfirmed, red unreadable, grey not downloaded.
+  const copyTones = { '下载时已校验': 'ok', '本机存在，未确认': 'warn', '下载未完成': 'warn', '不可读取': 'bad' };
+  // An empty list after a successful refresh means "no recordings", not "not refreshed yet".
+  const emptyText = list.updated_at && !list.stale
+    ? `${dataLocation === 'remote' ? '机器人上' : '本机'}没有录制。`
+    : '暂无列表。请点击“刷新列表”。';
   const rows = (list.rows || []).map((row) => {
     const name = row.name;
     const saved = row.status === 'saved' && !row.error;
     const unavailable = busy || !isController || !!list.stale;
     const buttons = dataLocation === 'remote'
       ? `<button class="btn small" data-operation="download" data-name="${esc(name)}" ${!saved || unavailable ? 'disabled' : ''}>下载</button>`
-      : `<button class="btn small" data-operation="replay" data-name="${esc(name)}" ${!saved || unavailable ? 'disabled' : ''}>回放</button><button class="btn small" data-operation="cache" data-name="${esc(name)}" ${unavailable ? 'disabled' : ''}>清缓存</button>`;
-    return `<div class="management-row"><div class="management-description"><b>${esc(name)}</b><small>${esc(statuses[row.status] || row.status)} · ${row.bytes == null ? '大小未知' : `${(row.bytes / 1048576).toFixed(1)} MiB`}${row.duration_s == null ? '' : ` · ${duration(row.duration_s)}`}${row.error ? ` · ${esc(row.error)}` : ''}</small></div><div class="management-buttons">${buttons}<button class="btn small danger-outline" data-operation="delete" data-name="${esc(name)}" ${unavailable || ['recording', 'saving'].includes(row.status) ? 'disabled' : ''}>删除</button></div></div>`;
+      : `<button class="btn small" data-operation="replay" data-name="${esc(name)}" ${!saved || unavailable ? 'disabled' : ''}>回放</button><button class="btn small" data-operation="cache" data-name="${esc(name)}" ${unavailable || row.has_cache === false ? 'disabled' : ''} ${row.has_cache === false ? 'title="没有回放缓存"' : ''}>清缓存</button>`;
+    return `<div class="management-row"><div class="management-description"><b>${esc(name)}</b><small>${esc(statuses[row.status] || row.status)} · ${row.bytes == null ? '大小未知' : `${(row.bytes / 1048576).toFixed(1)} MiB`}${row.duration_s == null ? '' : ` · ${duration(row.duration_s)}`}${row.local_copy ? `<span class="check-item copy-state tone-${copyTones[row.local_copy] || 'muted'}">本机副本：${esc(row.local_copy)}</span>` : ''}${row.error ? ` · ${esc(row.error)}` : ''}</small></div><div class="management-buttons">${buttons}<button class="btn small danger-outline" data-operation="delete" data-name="${esc(name)}" ${unavailable || ['recording', 'saving'].includes(row.status) ? 'disabled' : ''}>删除</button></div></div>`;
   }).join('');
-  setHTML($('dataList'), `${list.error ? `<p class="note">${esc(list.error)}${list.stale ? '（当前为上次结果）' : ''}</p>` : ''}${list.updated_at ? `<p class="muted">上次刷新 ${clock(list.updated_at)}</p>` : ''}${rows || '<p class="note">暂无列表。请点击“刷新列表”。</p>'}${replay.status && replay.status !== 'stopped' ? `<p class="note">回放：${esc({ starting: '准备中', ready: '已就绪', error: '失败' }[replay.status] || replay.status)} ${esc(replay.name || '')}</p>` : ''}`);
+  setHTML($('dataList'), `${list.error ? `<p class="note">${esc(list.error)}${list.stale ? '（当前为上次结果）' : ''}</p>` : ''}${list.updated_at ? `<p class="muted">上次刷新 ${clock(list.updated_at)}</p>` : ''}${rows || `<p class="note">${emptyText}</p>`}${replay.status && replay.status !== 'stopped' ? `<p class="note">回放：${esc({ starting: '准备中', ready: '已就绪', error: '失败' }[replay.status] || replay.status)} ${esc(replay.name || '')}</p>` : ''}`);
+}
+
+// Device operations, list refreshes and replay stops name no recording, so a newer run of the same
+// kind supersedes older results. Download/delete/replay jobs keep their recent history.
+function recentJobs(jobs, deviceView) {
+  const seenKinds = new Set();
+  const targetless = (j) => deviceView || j.group.startsWith('listing-') || j.group === 'replay-stop';
+  return (jobs || []).filter((j) => deviceView ? j.group === 'device' : j.group !== 'device').reverse()
+    .filter((j) => !targetless(j) || (!seenKinds.has(j.kind) && seenKinds.add(j.kind))).slice(0, 3);
+}
+
+function jobCard(j) {
+  const labels = { running: '处理中', done: '完成', failed: '失败', unknown: '结果待确认', interrupted: '已中断' };
+  // Many messages already end with "；日志：<path>"; never print the same path twice.
+  const log = j.log_path && !String(j.message || '').includes(j.log_path) ? `<small>日志：${esc(j.log_path)}</small>` : '';
+  return `<div class="management-job ${esc(j.status)}"><b>${esc(j.kind)} · ${labels[j.status] || esc(j.status)}</b><div>${esc(j.message)}</div>${log}</div>`;
 }
 
 function renderManagement() {
@@ -787,9 +834,7 @@ function renderManagement() {
   $('dataRefresh').disabled = !isController || S.jobs?.some((j) => j.group === `listing-${dataLocation}` && j.status === 'running');
   renderDeviceResults(S.devices || {});
   renderDataResults(S.data || {}, !!dataBusy);
-  const jobs = (S.jobs || []).filter((j) => deviceView ? j.group === 'device' : j.group !== 'device').slice(-3).reverse();
-  const labels = { running: '处理中', done: '完成', failed: '失败', unknown: '结果待确认', interrupted: '已中断' };
-  setHTML($('managementJobs'), jobs.map((j) => `<div class="management-job ${esc(j.status)}"><b>${esc(j.kind)} · ${labels[j.status] || esc(j.status)}</b><div>${esc(j.message)}</div>${j.log_path ? `<small>日志：${esc(j.log_path)}</small>` : ''}</div>`).join(''));
+  setHTML($('managementJobs'), recentJobs(S.jobs, deviceView).map(jobCard).join(''));
 }
 
 /* ------------------------------------------------------------------ 启动 */

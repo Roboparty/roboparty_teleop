@@ -76,6 +76,64 @@ def _valid_remote_path(path):
     return path.rstrip("/") or "/"
 
 
+# sudo prompts in English or Chinese locales, e.g. "[sudo] password for robo:" / "[sudo] robo 的密码：".
+SUDO_PROMPT = re.compile(r"\[sudo\][^\r\n]*(?:password|密码)")
+SUDO_REJECTED = re.compile(r"Sorry, try again|抱歉，请重试|incorrect password")
+
+# stop_rp1_teleop.sh waits ~5 s for sessions plus up to 30 s for the realtime lock.
+ROBOT_START_TIMEOUT = 300
+ROBOT_STOP_TIMEOUT = 90
+
+# Common OpenSSH failures mapped to field guidance; the raw line is kept for engineers.
+_SSH_HINTS = (
+    (r"REMOTE HOST IDENTIFICATION HAS CHANGED",
+     "机器人主机指纹与已登记的不一致（可能换了机器人或重装了系统）：请工程师与机器人团队核对后再处理，不要直接删除记录"),
+    (r"No \S+ host key is known|Host key verification failed",
+     "机器人主机指纹尚未登记：请工程师先在终端执行 ssh {target}，与机器人团队核对指纹后输入 yes，再重新检查"),
+    (r"Permission denied",
+     "SSH 免密登录未配置或密钥不匹配：请工程师把采集电脑公钥加入机器人（ssh-copy-id {target}）"),
+    (r"Connection timed out|No route to host|Network is unreachable",
+     "连不上机器人：检查机器人是否开机、网线是否接好、机器人网口地址是否正确"),
+    (r"Connection refused", "机器人拒绝 SSH 连接：机器人 SSH 服务可能未启动"),
+    (r"Could not resolve hostname", "无法解析机器人主机名：检查 devices.json 中的机器人地址"),
+)
+
+
+_CHECK_STATES = (("ok", "通过"), ("failed", "失败"), ("unknown", "待确认"),
+                 ("unsupported", "暂不支持"), ("disabled", "未启用"), ("not_applicable", "不适用"))
+
+
+def _check_summary(checks):
+    """Job-card text for a device check: how many items ended in each state."""
+    counts = [f"{label} {count} 项" for state, label in _CHECK_STATES
+              if (count := sum(1 for item in checks.values() if item.get("status") == state))]
+    return "检查完成：" + ("、".join(counts) or "没有检查项")
+
+
+def _robot_start_failure(result):
+    """Surface the robot script's own failure line, its log and known causes."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout or "")
+    failures = [line.strip() for line in text.splitlines()
+                if re.search(r"失败|未就绪|错误|ERROR|Error", line)]
+    parts = ["机器人启动失败" + (f"：{failures[-1]}" if failures else f"（返回码 {result.returncode}）")]
+    if "sudo 非交互授权" in text and "inference_session" in (failures[-1] if failures else ""):
+        parts.append("推理的实时隔离程序需要 sudo；无终端启动时机器人端必须配置免密 sudo，"
+                     "否则请按 SOP 在终端启动机器人程序")
+    if result.log_path:
+        parts.append(f"日志：{result.log_path}")
+    parts.append("不要自动重试")
+    return "；".join(parts)
+
+
+def _ssh_failure_message(text, returncode, target):
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    raw = lines[-1] if lines else f"返回码 {returncode}"
+    for pattern, hint in _SSH_HINTS:
+        if re.search(pattern, text or ""):
+            return f"{hint.format(target=target)}（{raw}）"
+    return f"SSH 检查失败：{raw}"
+
+
 class DeviceService:
     def __init__(self, jobs, emit, *, mock=False):
         self.jobs = jobs
@@ -91,7 +149,7 @@ class DeviceService:
         self._mock_recording = {"session_id": "mock-session-1", "state": "recording"}
         self._started_by_service = False
         self._robot = {"status": "unknown", "message": "尚未检查", "updated_at": None,
-                       "sessions": {}, "disk": None, "capture_preserved_on_stop": True}
+                       "sessions": {}, "disk": None}
         self._capabilities = {
             "check": True, "robot_start": True, "robot_stop": True,
             "pc_service": {"status": "unsupported", "start": False},
@@ -151,12 +209,13 @@ class DeviceService:
     def _ssh_target(robot):
         return f"{_valid_user(robot['user'])}@{_valid_host(robot['host'])}"
 
-    def _ssh_argv(self, remote_command):
+    def _ssh_argv(self, remote_command, *, tty=False):
         robot = self.config["robot"]
         port = robot.get("port", 22)
         if not isinstance(port, int) or not 1 <= port <= 65535:
             raise ValueError("SSH 端口配置不合法")
-        return ["ssh", "-p", str(port), "-o", "BatchMode=yes", "-o",
+        # -tt only when the robot script must see a terminal (interactive sudo path).
+        return ["ssh", "-p", str(port), *(["-tt"] if tty else []), "-o", "BatchMode=yes", "-o",
                 "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8", "--",
                 self._ssh_target(robot), remote_command]
 
@@ -186,8 +245,14 @@ class DeviceService:
                   "returncode": result.returncode,
                   "log_path": str(result.log_path) if result.log_path else None}
         screen_text = text.split("__WEBUI_SCREEN__", 1)[-1] if "__WEBUI_SCREEN__" in text else ""
-        for session in sessions:
-            parsed["sessions"][session] = bool(re.search(rf"\b{re.escape(session)}\b", screen_text))
+        if result.returncode == 0:
+            # Only a successful check may claim a session is absent; failures leave sessions unknown.
+            for session in sessions:
+                parsed["sessions"][session] = bool(re.search(rf"\b{re.escape(session)}\b", screen_text))
+        else:
+            port = robot.get("port", 22)
+            target = self._ssh_target(robot) if port == 22 else f"-p {port} {self._ssh_target(robot)}"
+            parsed["message"] = _ssh_failure_message(text, result.returncode, target)
         disk_text = text.split("__WEBUI_DISK__", 1)[-1].split("__WEBUI_SCREEN__", 1)[0]
         for line in disk_text.splitlines():
             fields = line.split()
@@ -234,34 +299,62 @@ class DeviceService:
             # All real ROS modes require a fresh route for isolated DDS config.
             route = {"status": "unknown", "source_ip": None, "checked_at": checked_at}
             self._route_checked_monotonic = None
-            if not modes.MODES_BY_ID[mode].demo:
+            if modes.MODES_BY_ID[mode].demo:
+                route = {"status": "not_applicable", "source_ip": None, "checked_at": checked_at,
+                         "message": "演示模式不连接机器人"}
+            else:
+                robot_host = self.config["robot"]["host"]
                 try:
                     route_result = await self._command(
-                        ["ip", "-4", "route", "get", self.config["robot"]["host"]],
+                        ["ip", "-4", "route", "get", robot_host],
                         timeout=10, log_name="device-route")
-                    match = re.search(r"(?:^|\s)src\s+(\d{1,3}(?:\.\d{1,3}){3})(?:\s|$)",
-                                      route_result.stdout or "")
-                    if route_result.returncode == 0 and match:
+                    output = route_result.stdout or ""
+                    match = re.search(r"(?:^|\s)src\s+(\d{1,3}(?:\.\d{1,3}){3})(?:\s|$)", output)
+                    dev = re.search(r"(?:^|\s)dev\s+(\S+)", output)
+                    gateway = re.search(r"(?:^|\s)via\s+(\S+)", output)
+                    route["dev"] = dev.group(1) if dev else None
+                    if route_result.returncode == 0 and match and gateway:
+                        # A gateway route means the robot subnet is not on any local NIC;
+                        # generating DDS for that source address would silently lose traffic.
+                        route["status"] = "failed"
+                        route["message"] = (f"去机器人 {robot_host} 的路由经过网关 {gateway.group(1)}"
+                                            f"（网卡 {route['dev']}），采集电脑未直连机器人网段；"
+                                            "请接好机器人网线并配置该网段地址")
+                    elif route_result.returncode == 0 and match:
                         route["source_ip"] = str(ipaddress.IPv4Address(match.group(1)))
                         route["status"] = "ok"
                         route["explicit_ip"] = None
-                        route["checked_at"] = checked_at
+                        route["message"] = f"网卡 {route['dev']}，本机地址 {route['source_ip']}"
                         self._route_checked_monotonic = time.monotonic()
                     else:
                         route["status"] = "failed"
-                except Exception:
+                        route["message"] = f"找不到去机器人 {robot_host} 的路由"
+                except Exception as exc:
                     route["status"] = "failed"
-            if not modes.MODES_BY_ID[mode].demo:
+                    route["message"] = f"路由检查出错：{exc}"
                 explicit_path = os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")
                 if explicit_path:
-                    explicit_file = Path(explicit_path).expanduser().resolve()
                     # Explicit engineer configuration is a read-only input, not an output.
-                    if not explicit_file.is_file():
-                        raise ValueError("显式 DDS 配置不存在")
+                    # Report problems as this item's result so other checks stay visible;
+                    # prepare_environment re-validates before any launch.
+                    explicit_file = Path(explicit_path).expanduser().resolve()
                     route["explicit_path"] = str(explicit_file)
-                    route["explicit_ip"] = self._explicit_dds_ip(route["explicit_path"])
-                    if route.get("source_ip") and route["explicit_ip"] != route["source_ip"]:
-                        raise ValueError("显式 DDS 网卡地址与新鲜路由源地址冲突")
+                    problem = None
+                    if not explicit_file.is_file():
+                        problem = f"显式 DDS 配置不存在：{explicit_file}"
+                    else:
+                        try:
+                            route["explicit_ip"] = self._explicit_dds_ip(route["explicit_path"])
+                        except ValueError as exc:
+                            problem = str(exc)
+                        else:
+                            if route.get("source_ip") and route["explicit_ip"] != route["source_ip"]:
+                                problem = (f"显式 DDS 网卡地址 {route['explicit_ip']} 与路由源地址 "
+                                           f"{route['source_ip']} 冲突")
+                    if problem:
+                        route["status"] = "failed"
+                        route["message"] = problem
+                        self._route_checked_monotonic = None
             self._checks["runtime_route"] = route
             if modes.MODES_BY_ID[mode].demo:
                 robot = {"ssh": "not_applicable", "sessions": {}, "disk": None,
@@ -277,8 +370,11 @@ class DeviceService:
         checks = {"runtime_route": route_check,
                   "pnlink": pn, "robot": {"status": robot["ssh"], "checked_at": checked_at,
                                                "sessions": robot["sessions"], "disk": robot["disk"],
+                                               "message": robot.get("message"),
                                                "log_path": robot.get("log_path")}}
-        checks["ros"] = {**basic_environment(mode, mock=self.mock), "checked_at": checked_at}
+        checks["ros"] = {**basic_environment(mode, mock=self.mock,
+                                             capture_setup=self.config["runtime"].get("capture_setup")),
+                         "checked_at": checked_at}
         checks["pc_service"] = {"status": "unsupported", "checked_at": checked_at,
                                 "message": "暂不支持自动检测或启动 PC Service"}
         self._checks = checks
@@ -286,23 +382,37 @@ class DeviceService:
         has_screen = any(robot["sessions"].values())
         self._robot = {"status": ("running" if previous_running or has_screen else
                                   "ready_to_start" if robot["ssh"] == "ok" and robot.get("sessions_known") else "unknown"),
-                       "message": "SSH 可用；screen 会话仅作重复启动保护，不代表健康" if robot.get("sessions_known") else "SSH/screen 状态未知，禁止启停",
+                       "message": ("SSH 可用；screen 会话仅作重复启动保护，不代表健康" if robot.get("sessions_known")
+                                   else "演示模式不连接机器人" if robot["ssh"] == "not_applicable"
+                                   else "SSH/screen 状态未知，禁止启停"),
                        "updated_at": checked_at, "sessions": robot["sessions"],
-                       "disk": robot["disk"], "capture_preserved_on_stop": True,
+                       "disk": robot["disk"],
                        "ssh_log_path": robot.get("log_path")}
         self._capabilities["recovery_stop"] = {
             "status": "disabled", "enabled": False,
             "message": "等待现场验证状态新鲜度、服务接口和最终状态"}
         self._last_mode = mode
         response = {"mode": mode, "checked_at": checked_at, "checks": checks,
-                    "robot": self._robot, "capabilities": self._capabilities}
+                    "robot": self._robot, "capabilities": self._capabilities,
+                    "message": _check_summary(checks)}
         self._results["check"] = response
         self._emit()
         return response
 
-    async def robot_start(self, ego=False):
+    def _apply_robot_check(self, fresh):
+        """Keep the "机器人连接" result row in step with the latest SSH/screen check."""
+        if "robot" not in self._checks:
+            return
+        self._checks["robot"] = {"status": fresh["ssh"], "checked_at": _now(),
+                                 "sessions": fresh["sessions"], "disk": fresh["disk"],
+                                 "message": fresh.get("message"), "log_path": fresh.get("log_path")}
+
+    async def robot_start(self, ego=False, password=None):
         if not isinstance(ego, bool):
             raise ValueError("ego 必须是布尔值")
+        if password is not None and (not isinstance(password, str) or not password
+                                     or len(password) > 256 or any(c in password for c in "\r\n\x00")):
+            raise ValueError("机器人密码格式无效")
         if not self.mock and getattr(self, "_last_mode", None) == "pn_demo":
             raise RuntimeError("演示模式禁止真实机器人启停")
         if self._robot.get("updated_at") is None:
@@ -334,9 +444,30 @@ class DeviceService:
                   "export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 "
                   "RMW_IMPLEMENTATION=rmw_fastrtps_cpp && "
                   "./tools/start_rp1_teleop.sh --capture" + (" --ego" if ego else ""))
+        sudo_state = {"sent": False, "rejected": False}
         try:
-            result = await self._command(self._ssh_argv("bash -lc " + shlex.quote(script)),
-                                         timeout=45, log_name="robot-start")
+            if password:
+                # With a terminal the robot's start_robot.sh opens inference_session attached and
+                # runs `sudo -v` inside it, then detaches - the same path as a manual start. The
+                # password is answered once to that prompt, never stored, and masked in logs.
+                def respond(text):
+                    if sudo_state["sent"] and not sudo_state["rejected"] and SUDO_REJECTED.search(text):
+                        sudo_state["rejected"] = True
+                        return b"\x03"
+                    if not sudo_state["sent"] and SUDO_PROMPT.search(text):
+                        sudo_state["sent"] = True
+                        return password.encode() + b"\n"
+                    return None
+                result = await self.jobs.run_interactive(
+                    self._ssh_argv("bash -lc " + shlex.quote("export TERM=xterm; " + script), tty=True),
+                    responder=respond, timeout=ROBOT_START_TIMEOUT, log_name="robot-start",
+                    redact=(password,))
+            else:
+                result = await self._command(self._ssh_argv("bash -lc " + shlex.quote(script)),
+                                             # The robot script builds rphand_ros, waits for the realtime
+                                             # lock and polls dexhand/capture readiness (minutes worst case).
+                                             # Killing ssh early can SIGPIPE it half-way, so allow the full run.
+                                             timeout=ROBOT_START_TIMEOUT, log_name="robot-start")
         except Exception as exc:
             # Do not retry remote side effects: timeout may mean it started remotely.
             from .jobs import CommandTimeout
@@ -346,16 +477,30 @@ class DeviceService:
                 self._emit()
             raise
         ok = result.returncode == 0
+        if sudo_state["rejected"]:
+            self._robot.update(status="unknown", message="机器人密码错误，推理未启动",
+                               updated_at=_now(), start_log_path=str(result.log_path) if result.log_path else None)
+            self._emit()
+            raise RuntimeError("机器人密码错误，sudo 验证未通过，推理没有启动；机器人脚本会清理已启动的会话。"
+                               "请核对密码后重新检查再启动")
         if not ok:
             self._robot.update(status="unknown", message="机器人启动脚本失败",
                                updated_at=_now(), start_log_path=str(result.log_path) if result.log_path else None)
             self._results["robot_start"] = {"status": "failed", "returncode": result.returncode,
                                              "log_path": str(result.log_path) if result.log_path else None}
-            raise RuntimeError("机器人启动失败；请查看任务日志，不要自动重试")
+            raise RuntimeError(_robot_start_failure(result))
         self._started_by_service = ok
-        self._robot.update(status="running" if ok else "unknown",
-                           message="启动脚本已返回；screen 不代表组件健康" if ok else "机器人启动失败",
-                           updated_at=_now(), start_log_path=str(result.log_path) if result.log_path else None)
+        # Re-check so the page shows which sessions really came up, not an assumed "running".
+        after = await self._ssh_check()
+        self._apply_robot_check(after)
+        if after["ssh"] == "ok" and after.get("sessions_known"):
+            missing = [name for name, alive in after["sessions"].items() if not alive]
+            message = ("启动脚本已返回，但未发现会话：" + "、".join(missing) if missing
+                       else "启动脚本已返回；四个会话均在运行（screen 不代表组件健康）")
+        else:
+            message = "启动脚本已返回，但复核会话失败；请重新检查"
+        self._robot.update(status="running", message=message, updated_at=_now(),
+                           start_log_path=str(result.log_path) if result.log_path else None)
         self._emit()
         response = {"status": "succeeded" if ok else "failed", "mock": False,
                     "returncode": result.returncode, "log_path": str(result.log_path) if result.log_path else None,
@@ -368,10 +513,13 @@ class DeviceService:
             raise RuntimeError("演示模式禁止真实机器人启停")
         if self.mock:
             self._started_by_service = False
-            self._robot.update(status="stopped", message="模拟停止已受理；capture 会话保留",
+            # Mirrors the robot script default: teleop and capture sessions are all closed.
+            self._robot.update(status="stopped", message="模拟停止已受理（未连接机器人）",
+                               sessions={s: False for s in self.config["robot"]["sessions"]},
                                updated_at=_now())
             self._emit()
-            response = {"status": "succeeded", "mock": True, "capture_preserved": True}
+            response = {"status": "succeeded", "mock": True, "capture_preserved": False,
+                        "remaining_sessions": []}
             self._results["robot_stop"] = response
             return response
         if self._robot.get("updated_at") is None:
@@ -389,11 +537,11 @@ class DeviceService:
         script = f"cd {shlex.quote(deploy)} && ./tools/stop_rp1_teleop.sh"
         try:
             result = await self._command(self._ssh_argv("bash -lc " + shlex.quote(script)),
-                                         timeout=45, log_name="robot-stop")
+                                         timeout=ROBOT_STOP_TIMEOUT, log_name="robot-stop")
         except Exception as exc:
             from .jobs import CommandTimeout
             if isinstance(exc, CommandTimeout):
-                self._robot.update(status="unknown", message="停止超时，远端结果未知；capture_session 保留",
+                self._robot.update(status="unknown", message="停止超时，远端结果未知；请重新检查会话状态",
                                    updated_at=_now())
                 self._emit()
             raise
@@ -403,14 +551,28 @@ class DeviceService:
                                updated_at=_now(), stop_log_path=str(result.log_path) if result.log_path else None)
             self._results["robot_stop"] = {"status": "failed", "returncode": result.returncode,
                                             "log_path": str(result.log_path) if result.log_path else None}
-            raise RuntimeError("机器人停止失败；capture_session 保留，请查看任务日志")
-        self._started_by_service = False if ok else self._started_by_service
-        self._robot.update(status="stopped" if ok else "unknown",
-                           message="停止脚本完成；capture_session 仍保留" if ok else "停止脚本失败",
-                           updated_at=_now())
+            raise RuntimeError("机器人停止失败；会话状态以重新检查为准，请查看任务日志")
+        self._started_by_service = False
+        # Which sessions survive depends on the robot-side script version, so report what a
+        # fresh check actually sees instead of assuming capture_session is kept.
+        after = await self._ssh_check()
+        self._apply_robot_check(after)
+        if after["ssh"] == "ok" and after.get("sessions_known"):
+            remaining = [name for name, alive in after["sessions"].items() if alive]
+            message = ("停止脚本完成；仍在运行的会话：" + "、".join(remaining) if remaining
+                       else "停止脚本完成；遥操和采集会话均已退出")
+            self._robot.update(status="running" if remaining else "stopped", message=message,
+                               sessions=after["sessions"], disk=after["disk"], updated_at=_now())
+            capture_preserved = bool(after["sessions"].get(self.config["robot"]["capture_session"]))
+        else:
+            remaining = None
+            capture_preserved = None
+            self._robot.update(status="unknown", message="停止脚本完成，但复核会话失败；请重新检查",
+                               updated_at=_now())
         self._emit()
-        response = {"status": "succeeded" if ok else "failed", "returncode": result.returncode,
-                    "capture_preserved": True, "log_path": str(result.log_path) if result.log_path else None}
+        response = {"status": "succeeded", "returncode": result.returncode, "message": self._robot["message"],
+                    "capture_preserved": capture_preserved, "remaining_sessions": remaining,
+                    "log_path": str(result.log_path) if result.log_path else None}
         self._results["robot_stop"] = response
         return response
 
@@ -519,9 +681,16 @@ class DeviceService:
             current_ip = str(ipaddress.IPv4Address((addresses[0].text or "").strip()))
         except ipaddress.AddressValueError as exc:
             raise ValueError("模板 DDS 地址无效") from exc
-        addresses[0].text = source_ip
+        # Copy the template text and swap only the address. ElementTree would re-serialise the
+        # default namespace as "ns0:" prefixes, which Fast DDS rejects ("Not found root tag")
+        # before silently falling back to its default profile.
+        text = template.read_text(encoding="utf-8")
+        pattern = re.compile(r"(<(?:[\w.-]+:)?address>\s*)" + re.escape(current_ip) + r"(\s*</(?:[\w.-]+:)?address>)")
+        generated, count = pattern.subn(lambda m: m.group(1) + source_ip + m.group(2), text)
+        if count != 1:
+            raise ValueError("Fast DDS 模板网卡地址无法唯一替换，拒绝生成配置")
         target.parent.mkdir(parents=True, exist_ok=True)
-        tree.write(target, encoding="UTF-8", xml_declaration=True)
+        target.write_text(generated, encoding="utf-8")
         env.update({"ROS_DOMAIN_ID": str((inherited_env or {}).get("ROS_DOMAIN_ID") or self.config["runtime"]["domain_id"]),
                     "ROS_LOCALHOST_ONLY": str((inherited_env or {}).get("ROS_LOCALHOST_ONLY", "0")),
                     "RMW_IMPLEMENTATION": str((inherited_env or {}).get("RMW_IMPLEMENTATION") or

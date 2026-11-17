@@ -63,3 +63,15 @@ def test_external_dds_is_read_only_and_missing_file_reported(installation, tmp_p
     assert explicit.read_text() == "unchanged"
     explicit.unlink()
     assert basic_environment("pnlink", **args)["status"] == "failed"
+
+
+def test_configured_capture_setup_counts_like_launch(installation, tmp_path):
+    _, ros = installation
+    configured = tmp_path / "capture/setup.bash"
+    configured.parent.mkdir()
+    configured.touch()
+    args = dict(platform="linux", environ={}, which=lambda _: "/bin/tool", ros_setup=ros)
+    item = lambda r: next(i for i in r["items"] if i["id"] == "capture")
+    assert item(basic_environment("pnlink", capture_setup=str(configured), **args))["status"] == "ok"
+    missing = basic_environment("pnlink", capture_setup=str(tmp_path / "missing"), **args)
+    assert item(missing)["status"] == "failed" and missing["status"] == "failed"

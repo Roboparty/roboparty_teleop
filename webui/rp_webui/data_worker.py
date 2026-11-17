@@ -56,8 +56,13 @@ def main(argv=None):
     if op == "refresh":
         if remote:
             rows = remote.query("list")
+            for row in rows:
+                row["local_copy"] = local_copy(cli, root, row, remote)
         else:
             rows = cli.managed_local_rows(root)
+            # Lets the page disable "清缓存" when there is nothing to clean.
+            for row in rows:
+                row["has_cache"] = transfer.checked_path(root, "replay", row["name"]).exists()
         result = {"rows": rows, "root": str(root), "location": location}
     elif op == "download":
         if remote is None:
@@ -73,9 +78,13 @@ def main(argv=None):
         with transfer.transfer_lock(root):
             if remote:
                 plan = remote.query("delete-plan", name)
+                # ./record lists the local copy before confirming a robot deletion.
+                copy = local_copy(cli, root, {"name": name}, remote)
             else:
                 plan = transfer.deletion_plan(root, name, cache_only=bool(request.get("cache_only")))
         result = {"plan": plan, "root": str(root), "config_id": config_identity_value}
+        if remote:
+            result["local_copy"] = copy
     elif op == "delete":
         expected = request["plan"]
         if config_identity_value != request.get("config_id"):
@@ -218,6 +227,14 @@ def run_logged(command, deadline):
         if not reader.is_alive():
             proc.stdout.close()
     return code, tail[0]
+
+
+def local_copy(cli, root, row, remote):
+    """The "本机副本" column of ./record's robot menu, from the CLI's own check."""
+    try:
+        return cli.backup_label(root, row, remote)
+    except (OSError, ValueError):
+        return "不可读取"
 
 
 def config_identity(config, root):

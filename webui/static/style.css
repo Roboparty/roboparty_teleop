@@ -31,7 +31,25 @@ body { margin: 0; min-height: 100vh; }
 .management-row .management-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 .management-recovery { margin-top: 20px; }
 .management-job { margin-top: 16px; padding: 12px; background: var(--soft); border-radius: 8px; overflow-wrap: anywhere; }
-.management-job.failed, .management-job.unknown { border-left: 3px solid var(--warn); }
+.management-job.failed { border-left: 3px solid var(--danger); background: var(--danger-soft); }
+.management-job.unknown, .management-job.interrupted { border-left: 3px solid var(--warn); background: var(--warn-soft); }
+.management-job.done { border-left: 3px solid var(--ok); }
+/* Device check results: coloured status pill, left accent and per-item chips. */
+.check-row { padding-left: 12px; border-left: 4px solid transparent; }
+.check-row.tone-ok { border-left-color: var(--ok); }
+.check-row.tone-bad { border-left-color: var(--danger); background: var(--danger-soft); }
+.check-row.tone-warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.check-row.tone-muted { border-left-color: var(--line); }
+.status-pill { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.status-pill.tone-ok, .check-item.tone-ok { color: var(--ok); background: var(--ok-soft); }
+.status-pill.tone-bad, .check-item.tone-bad { color: var(--danger); background: var(--danger-soft); }
+.status-pill.tone-warn, .check-item.tone-warn { color: var(--warn); background: var(--warn-soft); }
+.status-pill.tone-info, .check-item.tone-info { color: var(--info); background: var(--info-soft); }
+.status-pill.tone-muted, .check-item.tone-muted { color: var(--muted); background: var(--soft); }
+.check-row.tone-bad .check-item.tone-ok, .check-row.tone-warn .check-item.tone-ok { background: var(--card); }
+.check-items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.check-item { padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+.copy-state { display: inline-block; margin-left: 8px; }
 .management-job small { display: block; color: var(--muted); margin-top: 5px; }
 #managementView .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #setupView, #runView { display: flex; flex-direction: column; gap: 18px; }
@@ -415,3 +433,7 @@ details.tools .btn-row { margin-top: 10px; }
   .topbar { gap: 10px; padding: 0 14px; }
   .run-pill span, .conn span { display: none; }
 }
+
+.modal-field { display: block; margin-top: 12px; font-weight: 600; }
+.modal-field input { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.modal-field small { display: block; margin-top: 4px; font-weight: 400; color: var(--muted); }

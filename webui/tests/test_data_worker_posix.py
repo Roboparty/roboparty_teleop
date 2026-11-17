@@ -101,13 +101,85 @@ def test_real_worker_full_delete_is_scoped(worker):
     assert (sibling / "sentinel").read_bytes() == b"keep"
 
 
-def test_real_worker_honors_existing_transfer_lock(worker):
-    root, session, _, invoke = worker
+def load_transfer():
     spec = importlib.util.spec_from_file_location(
         "linux_test_transfer", modes.TELEOP_DIR / "src/rp_teleop/recording/transfer.py")
     transfer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(transfer)
+    return transfer
+
+
+def test_real_worker_honors_existing_transfer_lock(worker):
+    root, session, _, invoke = worker
+    transfer = load_transfer()
     with transfer.transfer_lock(root):
         error = invoke("preview", success=False)
         assert "Another transfer" in error
     assert invoke("preview")["plan"]["name"] == session.name
+
+
+def test_robot_rows_get_record_cli_local_copy_labels(tmp_path):
+    """The worker reuses ./record's backup_label for the robot list's "本机副本"."""
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("webui_data_worker_under_test", WORKER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    cli = module.load(modes.TELEOP_DIR / "src/rp_teleop/recording/cli.py", "rp_recording_cli_under_test")
+    root = tmp_path / "recordings"
+    remote = SimpleNamespace(host="robo@robot.test", root="/robot/recordings/raw")
+    name = "20261105_112156_608a1b15"
+
+    def label(session=name):
+        return module.local_copy(cli, root, {"name": session}, remote)
+
+    assert label() == "未下载"
+    (root / ".incoming" / name).mkdir(parents=True)
+    assert label() == "下载未完成"
+    (root / "raw" / name).mkdir(parents=True)
+    assert label() == "本机存在，未确认"
+    report = root / "transfers" / f"{name}.json"
+    report.parent.mkdir()
+    report.write_text(json.dumps({"status": "complete", "host": remote.host, "remote_root": remote.root}))
+    assert label() == "下载时已校验"
+    report.write_text(json.dumps({"status": "complete", "host": "robo@other.test", "remote_root": remote.root}))
+    assert label() == "本机存在，未确认"
+    assert label("../../outside") == "不可读取"
+
+
+def test_service_explains_terminal_lock_for_preview_and_replay(worker, tmp_path, monkeypatch):
+    """Real DataService -> JobManager -> worker while e.g. a terminal ./record holds the lock."""
+    import asyncio
+    from rp_webui.data import DataService
+    from rp_webui.jobs import JobManager
+
+    root, session, cache, _ = worker
+    runtime = tmp_path / "service-runtime"
+    monkeypatch.setattr(modes, "RUNTIME_DIR", runtime)
+    monkeypatch.setattr(modes, "LOG_DIR", tmp_path / "logs")
+    real_request = DataService._request
+    # Only the recording root is redirected to the disposable fixture.
+    monkeypatch.setattr(DataService, "_request",
+                        lambda self, path, payload: real_request(self, path, {**payload, "local_root": str(root)}))
+    transfer = load_transfer()
+
+    async def check():
+        jobs = JobManager(lambda *_: None)
+        service = DataService(jobs, lambda *_: None)
+        try:
+            await service.refresh("local")  # listing takes no transfer lock
+            with transfer.transfer_lock(root):
+                with pytest.raises(RuntimeError, match="^数据正在操作：另一个程序（例如终端里的 ./record）"):
+                    await service.delete_preview("page", "local", session.name)
+                with pytest.raises(RuntimeError, match="^数据正在操作：另一个程序（例如终端里的 ./record）"):
+                    await service.replay_start(session.name)
+            state = service.snapshot()
+            assert not state["busy"] and state["replay"] == {"status": "stopped", "url": None, "name": None}
+            assert not list(runtime.iterdir()), "worker request/results must be cleaned"
+            # Once the other program finishes, the same operation works again.
+            assert (await service.delete_preview("page", "local", session.name))["plan"]["name"] == session.name
+        finally:
+            await service.shutdown()
+            await jobs.shutdown()
+
+    asyncio.run(check())
+    assert session.is_dir() and cache.is_dir()

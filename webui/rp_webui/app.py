@@ -18,6 +18,15 @@ from .devices import DeviceService
 from .data import DataService
 
 STATIC_DIR = modes.WEBUI_DIR / "static"
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    """Make browsers revalidate app.js/style.css so a restarted console never runs stale UI code."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 POSE_IMAGES = modes.TELEOP_DIR / "docs" / "assets" / "pnlink_sop"
 RELEASE_GRACE_S = 3.0
 
@@ -161,7 +170,7 @@ def create_app(*, port=8090, mock=False):
 
     app = FastAPI(title="RP1 遥操控制台", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hub = hub
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
     if POSE_IMAGES.is_dir():
         app.mount("/pose-images", StaticFiles(directory=POSE_IMAGES), name="pose-images")
 
@@ -279,7 +288,11 @@ def create_app(*, port=8090, mock=False):
             ego = payload.get("ego", False)
             if not isinstance(ego, bool):
                 raise HTTPException(400, "EGO 选项必须为布尔值")
-            return submit("device", "启动机器人程序", lambda: hub.devices.robot_start(ego=ego))
+            password = payload.get("password") or None
+            if password is not None and not isinstance(password, str):
+                raise HTTPException(400, "机器人密码格式无效")
+            # The password lives only in this closure; it is never stored in job records or logs.
+            return submit("device", "启动机器人程序", lambda: hub.devices.robot_start(ego=ego, password=password))
         if action == "stop":
             return submit("device", "停止机器人程序", hub.devices.robot_stop)
         raise HTTPException(404, "未知设备操作")
@@ -307,7 +320,8 @@ def create_app(*, port=8090, mock=False):
         location = payload.get("location", "local")
         if location not in ("local", "remote"):
             raise HTTPException(400, "请选择本机或机器人")
-        return submit("listing-" + location, "刷新录制列表", lambda: hub.data.refresh(location))
+        label = "刷新机器人录制列表" if location == "remote" else "刷新本机录制列表"
+        return submit("listing-" + location, label, lambda: hub.data.refresh(location))
 
     @app.post("/api/data/download")
     async def data_download(request: Request):
@@ -333,7 +347,8 @@ def create_app(*, port=8090, mock=False):
         location, cache_only = payload.get("location"), payload.get("cache_only", False)
         if location not in ("local", "remote") or not isinstance(cache_only, bool) or (location == "remote" and cache_only):
             raise HTTPException(400, "删除范围无效")
-        return submit("data", "预览删除范围", lambda: hub.data.delete_preview(client, location, name, cache_only))
+        kind = "预览清理缓存范围" if cache_only else "预览删除范围"
+        return submit("data", kind, lambda: hub.data.delete_preview(client, location, name, cache_only))
 
     @app.post("/api/data/delete/confirm")
     async def deletion_confirm(request: Request):
@@ -343,7 +358,7 @@ def create_app(*, port=8090, mock=False):
         token = payload.get("token")
         if not isinstance(token, str):
             raise HTTPException(400, "缺少确认凭证")
-        return submit("data", "删除录制", lambda: hub.data.delete_confirm(client, token))
+        return submit("data", hub.data.deletion_kind(token), lambda: hub.data.delete_confirm(client, token))
 
     @app.post("/api/data/replay/start")
     async def replay_start(request: Request):
