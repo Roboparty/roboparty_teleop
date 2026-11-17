@@ -248,6 +248,24 @@ def test_ros2_launcher_checks_selected_assets(tmp_path, profile, missing_selecte
             "-m", "unified_teleop", "--config", str(config), "--check-sdk", "--run"]
 
 
+@pytest.mark.parametrize("present", [True, False])
+def test_shared_ros_setup_supports_custom_installation(tmp_path, present):
+    setup = tmp_path / "custom_ros.bash"
+    if present:
+        setup.write_text("export TELEOP_TEST_ROS=ready\n")
+    result = subprocess.run(
+        ["bash", "-uc", 'source "$1" required || exit $?; [[ "$TELEOP_TEST_ROS" == ready && "$-" == *u* ]]',
+         "test", str(PROJECT_ROOT / "scripts/lib/source_ros.sh")],
+        env={**os.environ, "ROS_SETUP": str(setup), "ROS_DISTRO": "unavailable"},
+        capture_output=True, text=True, timeout=5,
+    )
+    if present:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert f"ROS 2 setup not found: {setup}" in result.stderr
+
+
 def _ufo_rp1_poses():
     import numpy as np
     from unified_teleop.contract import BODY_JOINT_NAMES as XR_BODY_JOINT_NAMES

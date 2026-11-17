@@ -2,21 +2,14 @@
 set -euo pipefail
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+if (( $# > 1 )) || [[ $# -eq 1 && "$1" != --check ]]; then
+  echo "Usage: $0 [--check]" >&2
+  exit 2
+fi
 config_path="${RP1_DEPLOY_CONFIG:-${project_root}/configs/rp1_deploy/teleop_ros2_soma_28dof.yaml}"
 fastdds_profile="${FASTRTPS_DEFAULT_PROFILES_FILE:-${project_root}/configs/rp1_deploy/fastdds_profile.xml}"
-ros_distro="${ROS_DISTRO:-humble}"
-ros_setup="/opt/ros/${ros_distro}/setup.bash"
-
-if [[ ! -f "${ros_setup}" ]]; then
-  echo "ROS 2 setup not found: ${ros_setup}" >&2
-  echo "RP1 deploy output requires Humble rclpy, std_msgs, and std_srvs." >&2
-  exit 1
-fi
-unset AMENT_CURRENT_PREFIX COLCON_CURRENT_PREFIX
-# shellcheck disable=SC1090
-set +u
-source "${ros_setup}"
-set -u
+# shellcheck disable=SC1091
+source "${project_root}/scripts/lib/source_ros.sh" required
 
 export XR_SOURCE_MODE="${XR_SOURCE_MODE:-polling}"
 export TELEOP_ASSETS="${TELEOP_ASSETS:-${project_root}/assets}"
@@ -28,7 +21,9 @@ export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
 export RMW_FASTRTPS_USE_QOS_FROM_XML="${RMW_FASTRTPS_USE_QOS_FROM_XML:-1}"
 export FASTRTPS_DEFAULT_PROFILES_FILE="${fastdds_profile}"
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
-export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
+if [[ "${ROS_DISTRO}" != jazzy ]]; then
+  export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
+fi
 
 # shellcheck disable=SC1091
 source "${project_root}/scripts/lib/resolve_teleop_python.sh"
@@ -81,10 +76,8 @@ for module in "${required_modules[@]}"; do
   if ! "${teleop_python}" -c "import ${module}" >/dev/null 2>&1; then
     echo "Missing Python module '${module}' in ${teleop_python}" >&2
     if [[ "${module}" == "xrobotoolkit_sdk" ]]; then
-      echo "xrobotoolkit_sdk is the Pico Pybind, not an uv package." >&2
-      echo "Point TELEOP_PYTHON_SITE at the env that contains it, for example:" >&2
-      echo "  TELEOP_PYTHON_SITE=\$HOME/miniconda3/envs/gmr/lib/python3.10/site-packages \\" >&2
-      echo "    ./scripts/rp1_deploy/run_local_soma.sh" >&2
+      echo "Build the XRoboToolkit SDK for ${teleop_python} as described in README.md," >&2
+      echo "or point TELEOP_PYTHON_SITE to SDK site-packages built for that interpreter." >&2
     fi
     exit 1
   fi
@@ -94,12 +87,17 @@ done
   --config "${config_path}" \
   --teleop-python "${teleop_python}"
 
+if [[ "${1:-}" == --check ]]; then
+  echo "RP1 deploy SOMA preflight passed with ROS 2 ${ROS_DISTRO}." >&2
+  exec "${teleop_python}" -m unified_teleop --config "${config_path}" --check-sdk
+fi
+
 echo "Starting RP1 28-DoF SOMA deploy teleop for rp1_deploy_new inference."
 echo "Config: ${config_path}"
 echo "HHTools python: ${HHTOOLS_PYTHON}"
 echo "Calibration: ${RP1_SOMA_CALIBRATION}"
 echo "Topic: /tracking/current_reference  (35-D, RELIABLE KEEP_LAST 21, 50 Hz)"
-echo "ROS_DOMAIN_ID=${ROS_DOMAIN_ID}  ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY}"
+echo "ROS_DISTRO=${ROS_DISTRO}  ROS_DOMAIN_ID=${ROS_DOMAIN_ID}"
 echo "Do not also run start_rp1_motion_tracking_teleop_local.sh on this PC."
 echo "Do not also run ./scripts/rp1_deploy/run_local.sh on this PC."
 echo "Start: ros2 service call /start_teleop std_srvs/srv/Trigger '{}'"

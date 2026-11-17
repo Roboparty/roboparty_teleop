@@ -351,8 +351,9 @@ idle 或正在过渡的参考。ZMQ 配置不会进这条推理合同。
 本机不要同时再跑 `rp1_deploy_new/tools/start_rp1_motion_tracking_teleop_local.sh`，
 否则会有两个 publisher 抢同一个话题。机器人上的
 `start_rp1_motion_tracking_teleop.sh` 仍由 `rp1_deploy_new` 启动。
-`ROS_DOMAIN_ID` 必须和机器人一致；脚本默认 `ROS_LOCALHOST_ONLY=0` 并加载
-`configs/rp1_deploy/fastdds_profile.xml`。
+`ROS_DOMAIN_ID` 必须和机器人一致。脚本自动加载 Humble 或 Jazzy，并使用
+`configs/rp1_deploy/fastdds_profile.xml`。在启动命令后加 `--check` 可检查配置、
+依赖和 SDK，无需启动遥操作。
 
 ## 8. ZMQ 模式
 

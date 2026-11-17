@@ -3,19 +3,8 @@ set -euo pipefail
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 config_path="${PICO_TOPICS_CONFIG:-${project_root}/configs/teleop_pico.yaml}"
-ros_distro="${ROS_DISTRO:-humble}"
-ros_setup="/opt/ros/${ros_distro}/setup.bash"
-
-if [[ ! -f "${ros_setup}" ]]; then
-  echo "ROS 2 setup not found: ${ros_setup}" >&2
-  echo "Pico topic publishing requires rclpy plus geometry_msgs/sensor_msgs/std_msgs." >&2
-  exit 1
-fi
-unset AMENT_CURRENT_PREFIX COLCON_CURRENT_PREFIX
-# shellcheck disable=SC1090
-set +u
-source "${ros_setup}"
-set -u
+# shellcheck disable=SC1091
+source "${project_root}/scripts/lib/source_ros.sh" required
 
 export PYTHONPATH="${project_root}${TELEOP_PYTHON_SITE:+:${TELEOP_PYTHON_SITE}}${PYTHONPATH:+:${PYTHONPATH}}"
 

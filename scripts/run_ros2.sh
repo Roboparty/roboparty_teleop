@@ -18,18 +18,8 @@ if [[ "${1:-}" == ufo ]]; then
   export ROS_LOCALHOST_ONLY=0
 fi
 teleop_config="${TELEOP_CONFIG:-${project_root}/configs/teleop_ros2.yaml}"
-ros_distro="${ROS_DISTRO:-humble}"
-ros_setup="${ROS_SETUP:-/opt/ros/${ros_distro}/setup.bash}"
-
-if [[ ! -f "${ros_setup}" ]]; then
-  echo "ROS 2 setup not found: ${ros_setup}" >&2
-  exit 1
-fi
-unset AMENT_CURRENT_PREFIX COLCON_CURRENT_PREFIX
-# shellcheck disable=SC1090
-set +u
-source "${ros_setup}"
-set -u
+# shellcheck disable=SC1091
+source "${project_root}/scripts/lib/source_ros.sh" required
 
 export XR_SOURCE_MODE="${XR_SOURCE_MODE:-polling}"
 export TELEOP_ASSETS="${TELEOP_ASSETS:-${project_root}/assets}"
