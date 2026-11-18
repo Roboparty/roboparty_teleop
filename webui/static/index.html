@@ -17,10 +17,6 @@
   </div>
   <div class="run-pill" id="runPill"><i></i><span>未启动</span></div>
   <div class="spacer"></div>
-  <a class="top-link disabled" id="previewLink" target="_blank" rel="noopener" title="开始遥操后可以打开">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8v8l9 5 9-5V8l-9-5Zm0 2.3L18.7 9 12 12.7 5.3 9 12 5.3ZM5 10.7l6 3.3v4.6l-6-3.3v-4.6Zm8 7.9V14l6-3.3v4.6l-6 3.3Z"/></svg>
-    打开 3D 预览
-  </a>
   <div class="conn" id="conn"><i></i><span>连接中…</span></div>
 </header>
 
@@ -88,6 +84,7 @@
       <div class="card setup-card">
         <h2>开始遥操</h2>
 
+        <div class="setup-fields">
         <div class="step">
           <div class="step-title"><span class="step-no">1</span>选择采集方式</div>
           <div class="mode-grid" id="modeGrid"></div>
@@ -96,13 +93,12 @@
         <div class="step">
           <div class="step-title"><span class="step-no">2</span>控制设备 <small>（键盘按键已由本页面按钮代替）</small></div>
           <div class="chip-row">
-            <label class="toggle-chip"><input type="checkbox" id="optDj06"><span><b>DJ06 指环</b><small>蓝牙触控指环</small></span></label>
             <label class="toggle-chip"><input type="checkbox" id="optGamepad"><span><b>Xbox 手柄</b><small>电脑端蓝牙手柄</small></span></label>
             <div class="fixed-chip hidden" id="picoChip"><b>PICO 手柄</b><small>始终可用</small></div>
           </div>
         </div>
 
-        <div class="step">
+        <div class="step setup-options">
           <div class="step-title"><span class="step-no">3</span>选项</div>
           <label class="switch-row">
             <input type="checkbox" id="optPublish"><span class="switch"></span>
@@ -117,6 +113,7 @@
             <input id="optTask" type="text" maxlength="64" spellcheck="false" placeholder="teleop">
             <small id="taskHint">英文字母、数字、下划线或短横线</small>
           </div>
+        </div>
         </div>
 
         <button class="btn primary huge" id="startBtn">
@@ -152,6 +149,7 @@
 
     <div id="alerts"></div>
 
+    <div class="run-layout" id="runLayout">
     <!-- 第 1 步：启动中（结束中也用这张卡片） -->
     <div class="card starting hidden" id="startingCard">
       <div class="spinner"></div>
@@ -161,6 +159,21 @@
         <small id="startingHint">首次启动或程序更新后，可能需要几十秒。</small>
       </div>
     </div>
+
+    <aside class="card preview-card hidden" id="posePreview" aria-labelledby="previewTitle">
+      <div class="preview-head">
+        <h3 id="previewTitle">3D 预览</h3>
+        <button type="button" class="btn ghost small hidden" id="previewReload" title="仅重新加载画面，不发送遥操命令">重新加载画面</button>
+      </div>
+      <div class="preview-stage">
+        <div class="preview-empty" id="previewEmpty">
+          <svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m24 5 15 8.5v17L24 39l-15-8.5v-17L24 5Z M9 13.5 24 22l15-8.5 M24 22v17"/></svg>
+          <p id="previewMessage" role="status"></p>
+        </div>
+        <iframe class="hidden" id="previewFrame" title="采集姿态与机器人目标的交互式 3D 预览" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
+      </div>
+      <p class="preview-caption">画面显示采集姿态和机器人目标，不代表机器人的实际姿态。</p>
+    </aside>
 
     <!-- 第 2 步：动捕标定（只有 PN-Link） -->
     <div class="card calib-step hidden" id="calibStep">
@@ -183,10 +196,6 @@
         <aside class="calib-side">
           <h4>标定流程</h4>
           <ol class="flow-list" id="calibFlow"></ol>
-          <a class="btn ghost small preview-btn" id="calibPreview" target="_blank" rel="noopener">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5Zm0 2.3L18.6 8 12 11.7 5.4 8 12 4.3ZM5 9.7l6 3.4v6.6l-6-3.3V9.7Zm8 10v-6.6l6-3.4v6.7l-6 3.3Z"/></svg>
-            打开 3D 预览
-          </a>
           <details class="tools">
             <summary>动捕工具（一般不需要）</summary>
             <div class="btn-row secondary">
@@ -262,6 +271,7 @@
         <button class="btn ghost small" data-action="capture_stop" data-pn-tool>停止采集 <kbd>F</kbd></button>
         <button class="btn ghost small" data-action="hand_reset" data-pn-tool>手部复位 <kbd>R</kbd></button>
       </div>
+    </div>
     </div>
   </section>
 

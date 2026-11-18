@@ -30,7 +30,7 @@ const now = () => Date.now() + clockOffset;
 /* ------------------------------------------------------------------ 设置 */
 const SETUP_KEY = 'rp-webui-setup-v1';
 // Match the terminal defaults; persisted, explicitly selected booleans remain valid.
-const setup = { mode: 'pnlink', dj06: true, gamepad: false, publish: false, recording: false, task: '' };
+const setup = { mode: 'pnlink', gamepad: false, publish: false, recording: false, task: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(SETUP_KEY) || '{}');
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
@@ -42,40 +42,63 @@ try {
 const saveSetup = () => {
   try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (_) { /* Session remains usable. */ }
 };
+// 现场只需刷新网页：旧后台可能仍发送已移除的选项和检查项。
+function consoleModes(modes) {
+  return modes.filter((m) => m.id !== 'pico_skeleton').map((m) => ({
+    ...m, checklist: m.checklist.filter((item) => !item.includes('DJ06')),
+  }));
+}
+
+// 浏览器保存的方式已下线时才回退；保留其他有效偏好。
+function ensureSetupMode() {
+  if (!hello?.modes?.length) return;
+  const selected = hello.modes.find((m) => m.id === setup.mode);
+  if (selected && selected.available) return;
+  const fallback = hello.modes.find((m) => m.available);
+  if (!fallback) return;
+  setup.mode = fallback.id;
+  saveSetup();
+}
 const TASK_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const ICONS = {
   pnlink: '<svg viewBox="0 0 24 24"><circle cx="12" cy="4.2" r="2.4"/><path d="M6 7.6c0-.6.5-1 1.1-.9l3.4.6h3l3.4-.6c.6-.1 1.1.3 1.1.9 0 .5-.3.9-.8 1L14.5 9.5V14l1.6 6.6a1.1 1.1 0 0 1-2.1.6L12 15.5l-2 5.7a1.1 1.1 0 0 1-2.1-.6L9.5 14V9.5L6.8 8.6c-.5-.1-.8-.5-.8-1Z"/></svg>',
   pico_controller: '<svg viewBox="0 0 24 24"><path d="M4 7h16a2.5 2.5 0 0 1 2.5 2.5v5A2.5 2.5 0 0 1 20 17h-4.3l-2-2.4h-3.4L8.3 17H4a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 4 7Zm3.2 3.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Zm9.6 0a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Z"/></svg>',
-  pico_skeleton: '<svg viewBox="0 0 24 24"><path d="M11.5 2.5c.8 0 1.5.7 1.5 1.5v6.5h.8V5a1.5 1.5 0 0 1 3 0v6h.7V7.2a1.5 1.5 0 0 1 3 0v7.3c0 4.2-3.3 7.5-7.5 7.5-2.6 0-4.6-1.2-6-3.4L3.6 14a1.5 1.5 0 0 1 2.5-1.6L8 15V5.5a1.5 1.5 0 0 1 3 0v5h.1V4c0-.8-.2-1.5.4-1.5Z"/></svg>',
   pn_demo: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-2 5.8 6.2 4.2-6.2 4.2V7.8Z"/></svg>',
 };
 
-function currentMode() { return hello?.modes.find((m) => m.id === setup.mode) || hello?.modes[0]; }
+function currentMode() {
+  return hello?.modes.find((m) => m.id === setup.mode)
+    || hello?.modes.find((m) => m.available) || hello?.modes[0];
+}
 
 function renderModes() {
   const grid = $('modeGrid');
-  grid.innerHTML = hello.modes.map((m) => `
-    <button type="button" class="mode${m.demo ? ' demo' : ''}" data-mode="${esc(m.id)}" ${m.available ? '' : 'disabled title="找不到对应配置文件"'}>
+  grid.innerHTML = hello.modes.map((m) => {
+    const reason = m.reason || (m.available ? '' : '找不到对应配置文件');
+    const unavailable = m.available ? '' : ' unavailable';
+    const badge = m.available ? '' : `<span class="mode-unavailable">${esc(reason)}</span>`;
+    return `
+    <button type="button" class="mode${m.demo ? ' demo' : ''}${unavailable}" data-mode="${esc(m.id)}" ${m.available ? '' : `disabled title="${esc(reason)}"`}>
       <span class="mode-icon">${ICONS[m.id] || ICONS.pnlink}</span>
-      <span><b>${esc(m.label)}</b><small>${esc(m.description)}</small></span>
-    </button>`).join('');
-  grid.querySelectorAll('.mode').forEach((el) => el.addEventListener('click', () => {
-    const mode = hello.modes.find((m) => m.id === el.dataset.mode);
-    if (setup.mode !== mode.id) {
+      <span><b>${esc(m.label)}</b><small>${esc(m.description)}</small>${badge}</span>
+    </button>`;
+  }).join('');
+  grid.querySelectorAll('.mode').forEach((el) => {
+    el.addEventListener('click', () => {
+      const mode = hello.modes.find((m) => m.id === el.dataset.mode);
+      if (!mode || !mode.available) return;
       setup.mode = mode.id;
-      setup.dj06 = mode.default_dj06;
-    }
-    saveSetup();
-    renderSetupForm();
-  }));
+      saveSetup();
+      renderSetupForm();
+    });
+  });
 }
 
 function renderSetupForm() {
   if (!hello) return;
   const mode = currentMode();
   document.querySelectorAll('.mode').forEach((el) => el.classList.toggle('on', el.dataset.mode === mode.id));
-  $('optDj06').checked = setup.dj06;
   $('optGamepad').checked = setup.gamepad;
   $('optPublish').checked = setup.publish;
   $('optRecording').checked = setup.recording && !mode.demo;
@@ -92,7 +115,8 @@ function renderSetupForm() {
     if (el.classList.contains('mode') && el.title) return;
     el.disabled = !editable;
   });
-  $('startBtn').disabled = !editable || !!S?.jobs?.some((j) => j.group === 'device' && j.status === 'running');
+  $('startBtn').disabled = !editable || !mode?.available
+    || !!S?.jobs?.some((j) => j.group === 'device' && j.status === 'running');
 }
 
 function validateTask() {
@@ -105,7 +129,6 @@ function validateTask() {
 }
 
 function bindSetup() {
-  $('optDj06').addEventListener('change', (e) => { setup.dj06 = e.target.checked; saveSetup(); });
   $('optGamepad').addEventListener('change', (e) => { setup.gamepad = e.target.checked; saveSetup(); });
   $('optPublish').addEventListener('change', (e) => { setup.publish = e.target.checked; saveSetup(); });
   $('optRecording').addEventListener('change', (e) => { setup.recording = e.target.checked; saveSetup(); renderSetupForm(); });
@@ -116,7 +139,8 @@ function bindSetup() {
 async function startTeleop() {
   if (!validateTask()) { toast('warn', '请先改正录制任务名'); $('optTask').focus(); return; }
   const mode = currentMode();
-  const payload = { mode: mode.id, dj06: setup.dj06, gamepad: setup.gamepad, publish: setup.publish,
+  if (!mode?.available) { toast('warn', mode?.reason || '这个采集方式暂时不可用'); return; }
+  const payload = { mode: mode.id, gamepad: setup.gamepad, publish: setup.publish,
     recording: setup.recording && !mode.demo, task: $('optTask').value.trim() || hello.default_task };
   $('startBtn').disabled = true;
   try {
@@ -143,10 +167,11 @@ async function api(path, body) {
 function connect() {
   const source = new EventSource(`/api/events?client=${encodeURIComponent(clientId)}`);
   source.addEventListener('hello', (e) => {
-    const first = !hello;
     hello = JSON.parse(e.data);
+    hello.modes = consoleModes(hello.modes);
+    ensureSetupMode();
     show($('mockBadge'), hello.mock);
-    if (first) renderModes();
+    renderModes();
     renderSetupForm();
   });
   source.addEventListener('state', (e) => {
@@ -162,13 +187,13 @@ function setConn(cls, text) { $('conn').className = `conn ${cls}`; $('conn').que
 
 /* ------------------------------------------------------------------ 渲染 */
 const RUN_TEXT = { idle: '未启动', starting: '启动中', running: '运行中', stopping: '正在结束', exited: '已结束', failed: '异常结束' };
-const SOURCE_TEXT = { keyboard: '网页', dj06: 'DJ06', gamepad: 'Xbox 手柄', pico: 'PICO 手柄' };
+const SOURCE_TEXT = { keyboard: '网页', gamepad: 'Xbox 手柄', pico: 'PICO 手柄' };
 const ACTION_TEXT = { A: '跟随', X: '复原', E: '发布开关', RECORD_START: '开始录制', RECORD_STOP: '停止录制',
   C: '标定', N: '开始采集', F: '停止采集', R: '手部复位', HELP: '帮助', STOP: '退出' };
 
 function render() {
   if (!S) return;
-  const run = S.run, st = run.status, t = run.teleop, opts = run.options;
+  const run = S.run, st = run.status;
   isController = connected && S.controller === clientId;
   if (wasController === true && !isController) toast('warn', '操作权已转到另一个页面，本页现在只能查看');
   wasController = isController;
@@ -178,13 +203,8 @@ function render() {
   $('runPill').querySelector('span').textContent = RUN_TEXT[st] || st;
   show($('viewerBanner'), !isController);
 
-  const mode = opts && hello?.modes.find((m) => m.id === opts.mode);
-  const previewUrl = active ? (t.preview_url || (mode && `http://127.0.0.1:${mode.preview_port}`)) : null;
-  $('previewLink').classList.toggle('disabled', !previewUrl);
-  if (previewUrl) $('previewLink').href = previewUrl; else $('previewLink').removeAttribute('href');
-  $('previewLink').title = previewUrl ? previewUrl : '开始遥操后可以打开';
-  $('calibPreview').classList.toggle('disabled', !previewUrl);
-  if (previewUrl) $('calibPreview').href = previewUrl; else $('calibPreview').removeAttribute('href');
+  // Viser 的实际端口随本次进程而定，不能在就绪前猜默认端口。
+  renderPreview(run);
 
   // Never hide live robot controls behind management views.
   if (active) managementView = null;
@@ -195,6 +215,39 @@ function render() {
   $('navData').disabled = active;
   if (active) renderRun(run); else renderSetup(run);
   renderManagement();
+}
+
+// 只嵌入本机遥操子进程报告的 Viser 服务，不把日志里的任意 URL 载入页面。
+function localPreviewUrl(raw) {
+  try {
+    const url = new URL(raw);
+    if (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+        && !url.username && !url.password && url.port && url.port !== location.port) return url.origin;
+  } catch (_) { /* 尚未收到有效地址。 */ }
+  return null;
+}
+
+function renderPreview(run) {
+  // running 只有标定或遥操两个步骤。二者共享同一个 iframe，状态推送和计时器不刷新画面。
+  const visible = run.status === 'running';
+  const url = visible && connected && !run.mock ? localPreviewUrl(run.teleop.preview_url) : null;
+  $('runLayout').classList.toggle('with-preview', visible);
+  const panel = $('posePreview');
+  panel.classList.toggle('has-scene', !!url);
+  show(panel, visible);
+  const frame = $('previewFrame');
+  if (frame.getAttribute('src') !== url) {
+    if (url) frame.src = url;
+    else frame.removeAttribute('src'); // 退出、离线时断开 Viser，不显示上次的姿态。
+  }
+  show(frame, !!url);
+  show($('previewReload'), !!url);
+  show($('previewEmpty'), !url);
+  const message = !visible || url ? '' : !connected ? '控制台连接已断开。重连后会恢复预览。'
+    : run.mock ? '模拟模式不生成 3D 画面。用非模拟控制台的“演示（不接设备）”可查看样例动作。'
+      : run.teleop.preview_url ? '预览地址不可用。请检查遥操配置中的本机预览地址。'
+        : '正在等待本次遥操的 3D 预览服务…';
+  if ($('previewMessage').textContent !== message) $('previewMessage').textContent = message;
 }
 
 function renderSetup(run) {
@@ -276,7 +329,6 @@ function renderRun(run) {
     const [cls, text] = map[d.status] || ['', d.status];
     tags.push(`<span class="tag ${cls}" title="${esc(d.text)}"><i></i>${name} ${text}</span>`);
   };
-  if (o.dj06) dev('DJ06', t.devices.dj06);
   if (o.gamepad) dev('Xbox 手柄', t.devices.gamepad);
   if (o.source === 'pico') tags.push('<span class="tag ok"><i></i>PICO 手柄</span>');
   tags.push(o.recording ? `<span class="tag"><i></i>录制已启用 · ${esc(o.task)}</span>` : '<span class="tag"><i></i>未启用录制</span>');
@@ -335,7 +387,6 @@ function renderControl(t, o, can) {
   const lc = t.last_control;
   $('lastAction').textContent = lc ? `最近：${SOURCE_TEXT[lc.source] || lc.source} · ${ACTION_TEXT[lc.action] || lc.action} · ${lc.ok ? '已执行' : '未执行'} · ${clock(lc.t)}` : '';
   const hints = [];
-  if (o.dj06) hints.push('<div><b>DJ06</b>实体 A 跟随 · 实体 B 复原 · 下滑 标定 · 右滑 开始录制 · 左滑 停止录制</div>');
   if (o.gamepad) hints.push('<div><b>Xbox</b>A 跟随 · X 复原 · B 开始录制 · Y 停止录制 · 方向键下 标定</div>');
   if (o.source === 'pico') {
     hints.push('<div><b>PICO 手柄</b>右 A 跟随 · 左 X 复原 · 右 B 开始录制 · 左 Y 停止录制</div>');
@@ -370,7 +421,7 @@ function nextAction(run) {
 
   if (rec === 'saving') return ['busy', null, '正在保存本段录制，请等待出现“已保存”。'];
   if (rec === 'starting') return ['busy', null, '正在开始录制，请稍候。'];
-  if (rec === 'error') return ['bad', null, `录制出错：${t.recording.error || '见右侧录制卡片'}`];
+  if (rec === 'error') return ['bad', null, `录制出错：${t.recording.error || '请检查“机器人录制”卡片'}`];
   if (follow && Object.values(t.lanes).some((l) => l.reason === 'waiting for A'))
     return ['', 'follow', '数据中断后已恢复。确认姿态正常后，重新长按“跟随”。'];
   if (!t.publish) return ['', 'publish', '发布已关闭，机器人不会动。准备好后长按“打开发布”。'];
@@ -416,7 +467,7 @@ function poseInfo(name) {
 }
 
 const CALIB_FLOW = ['穿戴者站到标定位置，确认传感器和手套固定好', '点“开始标定”，等待准备倒计时',
-  '按页面提示依次完成每个动作（动作和顺序以设备为准）', '出现“标定成功”后，打开 3D 预览检查姿态'];
+  '按页面提示依次完成每个动作（动作和顺序以设备为准）', '出现“标定成功”后，对照本页 3D 预览检查姿态'];
 
 function renderPn(run, can) {
   const pnMode = hasCalib(run.options);
@@ -455,7 +506,7 @@ function renderPn(run, can) {
   } else if (c.phase === 'done') {
     cls = 'done';
     html = `<div class="calib-big" style="color:#166534">✓ 标定成功</div>
-      <div class="calib-hint">打开 3D 预览，检查站姿、双脚朝向和双手姿态；抬臂、张合手指，确认与实际动作一致。<br>
+      <div class="calib-hint">在本页 3D 预览中检查站姿、双脚朝向和双手姿态；抬臂、张合手指，确认与实际动作一致。<br>
       正常就点“${f.reachedWork ? '继续遥操' : '下一步'}”。出现扭曲或偏转时，检查穿戴后重新标定。</div>`;
   } else if (c.phase === 'failed') {
     cls = 'failed';
@@ -537,11 +588,34 @@ async function sendKey(action) {
   try { await api('/api/teleop/key', { action }); } catch (err) { toast('error', err.message); }
 }
 
+function bindPreviewLayout() {
+  const layout = $('runLayout');
+  let scheduled = false;
+  function measure() {
+    if (scheduled || !$('posePreview').classList.contains('has-scene')) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      const top = `${Math.round(layout.getBoundingClientRect().top)}px`;
+      if (layout.style.getPropertyValue('--run-top') !== top) layout.style.setProperty('--run-top', top);
+    });
+  }
+  new ResizeObserver(measure).observe($('runView'));
+  window.addEventListener('resize', measure);
+  window.addEventListener('scroll', measure, { passive: true });
+}
+
 function bindActions() {
+  bindPreviewLayout();
   document.querySelectorAll('[data-action]').forEach((btn) => btn.addEventListener('click', () => {
     if (!btn.disabled) sendKey(btn.dataset.action);
   }));
   document.querySelectorAll('[data-hold]').forEach((btn) => setupHold(btn, btn.dataset.hold));
+  $('previewReload').addEventListener('click', () => {
+    const frame = $('previewFrame');
+    const src = frame.getAttribute('src');
+    if (src) frame.src = src; // 只重新连接画面，不影响遥操进程或操作权。
+  });
   $('stopBtn').addEventListener('click', stopTeleop);
   $('claimBtn').addEventListener('click', async () => {
     try { await api('/api/control/claim'); toast('ok', '本页面现在可以操作'); } catch (err) { toast('error', err.message); }

@@ -34,7 +34,6 @@ class Mode:
     extras: tuple
     source: str  # "pn" or "pico"
     preview_port: int
-    default_dj06: bool = False
     demo: bool = False
     env: dict = field(default_factory=dict)
     checklist: tuple = ()
@@ -47,18 +46,12 @@ COMMON_CHECKS = (
 
 MODES = (
     Mode("pnlink", "PN-Link 动捕", "动捕服驱动身体和双手骨骼",
-         "configs/teleop/pnlink.yaml", ("pn", "dexpilot"), "pn", 8083, default_dj06=True,
+         "configs/teleop/pnlink.yaml", ("pn", "dexpilot"), "pn", 8083,
          checklist=("动捕主节点已接充电宝和网线，网络已连通",
                     "动捕服已穿好，所有传感器亮灯",
-                    "使用 DJ06 时已在系统蓝牙中连接",
                     *COMMON_CHECKS)),
     Mode("pico_controller", "PICO 手柄", "PICO 驱动身体，手柄扳机控制手部开合",
          "configs/teleop/pico.yaml", ("gmr",), "pico", 8082,
-         checklist=("PC Service 已运行",
-                    "头显内已完成身体校准，客户端显示 WORKING",
-                    *COMMON_CHECKS)),
-    Mode("pico_skeleton", "PICO 骨骼手", "PICO 驱动身体，手势追踪驱动双手",
-         "configs/teleop/pico_skeleton.yaml", ("gmr", "dexpilot"), "pico", 8082,
          checklist=("PC Service 已运行",
                     "头显内已完成身体校准，客户端显示 WORKING",
                     *COMMON_CHECKS)),
@@ -88,12 +81,16 @@ def default_task():
 
 def public_modes():
     """Mode descriptions for the page; availability is checked on this machine."""
-    return [
-        {"id": m.id, "label": m.label, "description": m.description, "source": m.source,
-         "preview_port": m.preview_port, "default_dj06": m.default_dj06, "demo": m.demo,
-         "checklist": list(m.checklist), "available": (TELEOP_DIR / m.config).is_file()}
-        for m in MODES
-    ]
+    rows = []
+    for m in MODES:
+        available = (TELEOP_DIR / m.config).is_file()
+        rows.append({
+            "id": m.id, "label": m.label, "description": m.description, "source": m.source,
+            "preview_port": m.preview_port, "demo": m.demo,
+            "checklist": list(m.checklist), "available": available,
+            "reason": "" if available else "找不到对应配置文件",
+        })
+    return rows
 
 
 def runtime_config(mode, task, *, teleop_dir=None, out_dir=None):

@@ -58,3 +58,13 @@ def test_launch_options():
 
 def test_default_task_from_existing_config():
     assert modes.default_task() == "teleop"
+
+
+def test_console_modes_exclude_retired_choices():
+    rows = modes.public_modes()
+    assert [m["id"] for m in rows] == ["pnlink", "pico_controller", "pn_demo"]
+    assert all("DJ06" not in " ".join(m["checklist"]) for m in rows)
+    for item in rows:
+        assert item["available"] is (modes.TELEOP_DIR / modes.MODES_BY_ID[item["id"]].config).is_file()
+    with pytest.raises(ValueError):
+        modes.LaunchOptions.parse({"mode": "pico_skeleton"})
