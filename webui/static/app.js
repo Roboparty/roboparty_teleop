@@ -422,9 +422,13 @@ function nextAction(run) {
   if (rec === 'saving') return ['busy', null, '正在保存本段录制，请等待出现“已保存”。'];
   if (rec === 'starting') return ['busy', null, '正在开始录制，请稍候。'];
   if (rec === 'error') return ['bad', null, `录制出错：${t.recording.error || '请检查“机器人录制”卡片'}`];
+  const missing = [['body', '身体'], ['left', '左手'], ['right', '右手']]
+    .filter(([key]) => t.lanes[key]?.health !== 'live').map(([, name]) => name);
+  if (missing.length) return ['bad', null,
+    `${missing.join('、')}暂无有效数据。请先检查${o.source === 'pico' ? '头显客户端连接、Send 和身体追踪' : '动捕连接与采集状态'}，恢复后确认预览姿态正常。${t.publish ? '发布仍开启；这不是急停。' : '发布已关闭；这不等于电机失能。'}`];
   if (follow && Object.values(t.lanes).some((l) => l.reason === 'waiting for A'))
     return ['', 'follow', '数据中断后已恢复。确认姿态正常后，重新长按“跟随”。'];
-  if (!t.publish) return ['', 'publish', '发布已关闭，机器人不会动。准备好后长按“打开发布”。'];
+  if (!t.publish) return ['', 'publish', '发布已关闭；这不等于电机失能。确认机器人准备就绪后，再长按“打开发布”。'];
   if (rec === 'recording') {
     if (follow) return ['', 'stand', '录制中。完成任务后点“复原”，再点“停止并保存”。'];
     return session && f.followed[session]

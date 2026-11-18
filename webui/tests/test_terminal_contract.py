@@ -115,6 +115,16 @@ def test_stop_does_not_mask_nonzero_exit(code):
     assert runner.exit_code == code
 
 
+def test_clean_parent_exit_still_reports_forced_worker_shutdown():
+    runner = teleop.TeleopRunner(lambda *_: None)
+    runner.status = "stopping"
+    runner._we_stopped = True
+    runner.parser.feed("rp-pnlink-source: forced shutdown after timeout")
+    runner._on_exit(0)
+    assert runner.status == "exited" and runner.exit_code == 0
+    assert "已被强制结束" in runner.message
+
+
 def test_stop_request_blocks_keys_and_handles_exit_before_task_runs():
     async def scenario():
         runner = teleop.TeleopRunner(lambda *_: None)

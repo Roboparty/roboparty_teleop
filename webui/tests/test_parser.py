@@ -96,6 +96,45 @@ def test_pn_capture_commands():
     assert feed(p, "[pn] press N and wait for capture before calibration/hand reset")
 
 
+@pytest.mark.parametrize("before, key, after", [
+    ("[pn] command=f result=done code=0", "f", "off"),  # pressing F twice: still stopped
+    ("[pn] capture stream detected", "n", "on"),
+])
+def test_refused_capture_command_keeps_the_program_state(before, key, after):
+    # rp_teleop changes its capture state only on success; the page must not stay "正在停止/启动中".
+    state, p = make(source="pn")
+    feed(p, before, f"[pn] command={key} queued generation=3")
+    notices = feed(p, f"[pn] command={key} result=Capture is not running code=7")
+    assert state["pn"]["capture"] == after and "未成功" in notices[-1]["text"]
+    state, p = make(source="pn")  # a refused auto-start: never captured
+    feed(p, "[pn] auto-start capture", "[pn] command=n result=device busy code=3")
+    assert state["pn"]["capture"] == "off"
+
+
+def test_preview_connection_without_request_is_not_an_alert():
+    # Seen on the real machine: a browser preconnected to the 3D preview and closed without a request.
+    state, p = make()
+    block = ["opening handshake failed", "Traceback (most recent call last):",
+             '  File "websockets/streams.py", line 46, in read_line',
+             "EOFError: stream ends after 0 bytes, before end of line", "",
+             "The above exception was the direct cause of the following exception:", "",
+             "Traceback (most recent call last):", '  File "websockets/http11.py", line 140, in parse',
+             "EOFError: connection closed while reading HTTP request line", "",
+             "The above exception was the direct cause of the following exception:", "",
+             "Traceback (most recent call last):", '  File "websockets/asyncio/server.py", line 207, in handshake',
+             "websockets.exceptions.InvalidMessage: did not receive a valid HTTP request"]
+    feed(p, *block, *block)
+    assert state["alerts"] == []
+    feed(p, "EOFError: PN stream closed unexpectedly")  # other errors still alert
+    assert len(state["alerts"]) == 1
+
+
+def test_worker_forced_at_exit_is_reported():
+    state, p = make()
+    feed(p, "rp-pnlink-source: forced shutdown after timeout")
+    assert "已被强制结束" in state["alerts"][-1]["hint"]
+
+
 def test_recording_lifecycle():
     state, p = make(recording=True)
     rec = state["recording"]

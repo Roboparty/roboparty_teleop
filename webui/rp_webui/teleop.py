@@ -224,6 +224,9 @@ class TeleopRunner:
             reason = (last["hint"] or last["text"]) if last else f"退出码 {code}"
             failed = True
             message = ("启动失败：" if self.status == "starting" else "遥操程序异常退出：") + reason
+        if not failed and any("forced shutdown after timeout" in a["text"] for a in alerts):
+            # rp_teleop terminated a worker that ignored the stop; the terminal shows that line too.
+            message += "（有后台进程没有按时退出，已被强制结束，详见日志）"
         self._finish(code, message, failed=failed)
 
     def _finish(self, code, message, *, failed=True):

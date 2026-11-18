@@ -39,12 +39,18 @@ HINTS = (
     (r"\[dj06\] device not found", "未找到 DJ06：确认蓝牙已连接；连接后需重新开始遥操"),
     (r"Recording unavailable|CAPTURE_SETUP not found", "录制接口不可用：检查电脑本机录制接口（CAPTURE_SETUP）和 ROS 环境"),
     (r"startup timed out", "启动超时：检查设备是否连接、是否在发送数据"),
+    (r"forced shutdown after timeout", "有后台进程没有按时退出，已被强制结束：请确认没有残留进程"),
     (r"xrobotoolkit_sdk", "未找到 PICO XRobot SDK：请工程师安装"),
     (r"PICO source error", "PICO 数据源出错：检查 PC Service 是否运行、头显是否连接"),
     (r"uv: (command )?not found", "未找到 uv：请工程师安装项目环境"),
     (r"No module named '?rclpy", "未加载 ROS 环境：请工程师检查 ROS Jazzy 安装"),
     (r"requires gamepad.address", "Xbox 手柄未配置地址：请工程师填写 gamepad.yaml"),
 )
+# A preview client may open a connection and close it without an HTTP request.
+# Ignore only these websocket diagnostics; unrelated source errors must still surface.
+WS_PROBE_NOISE = re.compile(r"^(?:opening handshake failed|EOFError: stream ends after \d+ bytes, before end of line|"
+                            r"EOFError: connection closed while reading HTTP request line|"
+                            r"websockets\.exceptions\.InvalidMessage: did not receive a valid HTTP request)$")
 ERROR = re.compile(r"Traceback|Error\b|Error:|startup failed|startup timed out|source error|"
                    r"calibration failed|not found|\bfailed\b", re.IGNORECASE)
 
@@ -101,6 +107,7 @@ class LogParser:
     def __init__(self, state):
         self.state = state
         self._traceback = False
+        self._capture_before = "off"  # rp_teleop starts without capture until N (or auto-start) succeeds
 
     def feed(self, raw):
         line = ANSI.sub("", raw).rstrip()
@@ -197,10 +204,11 @@ class LogParser:
         elif m := PN_QUEUED.match(line):
             if m["key"] == "c":
                 calib.update(phase="running", countdown=None, pose="", step="dispatched", value=None, message="")
-            elif m["key"] == "n":
-                pn["capture"] = "starting"
-            elif m["key"] == "f":
-                pn["capture"] = "stopping"
+            elif m["key"] in ("n", "f"):
+                # The program changes its capture state only on success; remember it for a refusal.
+                if pn["capture"] not in ("starting", "stopping"):
+                    self._capture_before = pn["capture"]
+                pn["capture"] = "starting" if m["key"] == "n" else "stopping"
         elif m := PN_RESULT.match(line):
             key, detail, success = m["key"], m["detail"], m["code"] == "0"
             lower = detail.lower()
@@ -211,6 +219,8 @@ class LogParser:
             elif key == "r" and success:
                 notices.append({"level": "ok", "text": "手部姿态已复位"})
             elif not success:
+                if key in ("n", "f") and pn["capture"] in ("starting", "stopping"):
+                    pn["capture"] = self._capture_before
                 name = {"n": "开始采集", "f": "停止采集", "r": "手部复位", "c": "标定"}[key]
                 notices.append({"level": "warn", "text": f"{name}未成功：{detail}"})
         elif m := PN_POSE.match(line):
@@ -273,6 +283,8 @@ class LogParser:
             if line.startswith((" ", "\t")):
                 return
             self._traceback = False
+        if WS_PROBE_NOISE.match(line):
+            return
         hint = hint_for(line)
         if not hint:
             # Lanes, recording and calibration panels already show these.
