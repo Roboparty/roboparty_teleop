@@ -5,3 +5,14 @@ __pycache__/
 # Generated at run time
 runtime/
 logs/
+# Machine-specific PC Service installation paths
+config/pc_service.local.json
+
+# Local planning and test evidence; keep the operator guide and other public docs tracked.
+/docs/PLAN.md
+/docs/真机调试计划.md
+/docs/验收清单.md
+/docs/Ubuntu非真机验证记录.md
+/docs/非真机收尾验证.md
+/docs/PCService隔离构建.md
+/docs/local/
