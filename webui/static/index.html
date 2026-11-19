@@ -26,12 +26,13 @@
 </div>
 
 <div class="banner hidden" id="viewerBanner">
-  <span>本页面只能查看：另一个页面正在操作。</span>
+  <span id="viewerText">本页面只能查看：另一个页面正在操作。</span>
   <button class="btn small" id="claimBtn">在本页面操作</button>
 </div>
 <div class="banner danger hidden" id="offlineBanner">
   与控制台后台的连接已断开，正在重新连接…　如果一直断开，请确认启动控制台的终端窗口没有关闭。
 </div>
+<div class="banner danger follow-warning hidden" id="followWarning" role="alert"></div>
 
 <main>
   <nav class="management-nav" aria-label="操作步骤">
@@ -51,6 +52,21 @@
           <button class="btn danger-outline" id="robotStop">停止机器人程序</button>
         </div>
         <div id="deviceResults" aria-live="polite"></div>
+        <div class="pc-service-card hidden" id="pcServiceCard">
+          <div class="pc-service-head">
+            <h3>PICO PC Service</h3>
+            <span class="status-pill tone-muted" id="pcServiceState">未检查</span>
+          </div>
+          <p class="pc-service-message" id="pcServiceMessage" aria-live="polite">尚未检查 PC Service 状态。</p>
+          <p class="note pc-service-meta hidden" id="pcServiceMeta"></p>
+          <p class="note pc-service-log hidden" id="pcServiceLog"></p>
+          <div class="chip-row management-actions">
+            <button class="btn" id="pcServiceCheck">检查状态</button>
+            <button class="btn primary" id="pcServiceStart">启动 PC Service</button>
+            <button class="btn danger-outline" id="pcServiceStop">停止 PC Service</button>
+          </div>
+          <p class="note">服务就绪不等于头显已连接：启动后仍需在头显内完成身体校准，并确认客户端显示 WORKING，再开始遥操。</p>
+        </div>
         <details class="management-recovery"><summary>异常恢复</summary>
           <p class="note">退出遥操不会自动停止机器人录制。仅在确认需要处理遗留录制时使用。</p>
           <button class="btn danger-outline" id="recoveryPreview">检查遗留录制</button>
@@ -125,7 +141,7 @@
       <aside class="card checklist-card">
         <h3>开始前请确认（现场操作）</h3>
         <ul class="checklist" id="checklist"></ul>
-        <div class="note">网页无法替代以上现场操作，只做提醒。</div>
+        <div class="note">以上现场安全条件需逐项人工确认；网页只负责发送命令并显示结果，不能替代现场检查。</div>
       </aside>
     </div>
   </section>
@@ -232,6 +248,15 @@
               <small>回到站姿并张开双手</small>
             </button>
           </div>
+          <div class="follow-settings">
+            <label>跟随延时（秒）<input id="followDelay" type="number" min="0" max="30" step="1" value="0" required inputmode="numeric" aria-describedby="followTimingNote"></label>
+            <label>跟随时长（秒）<input id="followDuration" type="number" min="0" max="600" step="1" value="0" required inputmode="numeric" aria-describedby="followTimingNote"></label>
+          </div>
+          <p class="follow-timing-note" id="followTimingNote">自动复原只在本页面计时：刷新、关闭页面或失去操作权会取消，机器人会继续跟随。</p>
+          <div class="follow-countdown hidden" id="followCountdown">
+            <strong id="followCountdownText" role="status"></strong>
+            <button type="button" class="btn ghost" id="cancelFollow">取消</button>
+          </div>
           <button class="btn act publish hold wide" data-hold="publish" id="btnPublish">
             <span class="hold-fill"></span>
             <span class="act-label"><b id="publishLabel">打开发布</b><kbd>E</kbd></span>
@@ -276,6 +301,41 @@
   </section>
 
 </main>
+
+<div id="robotControlHome" class="hidden">
+  <!-- 单一共享卡片：由 app.js 在“设备准备”与遥操运行期间移动到对应区域。 -->
+  <section class="card robot-control-card" id="robotControlCard" aria-labelledby="robotControlTitle">
+    <div class="card-head">
+      <h3 id="robotControlTitle">机器人电机与推理</h3>
+      <span class="control-badge">不是急停</span>
+    </div>
+    <p class="control-callout">这里控制机器人电机和推理，<b>不是遥操页面的“复原”</b>，也<b>不是动捕工具的“手部复位”</b>。每次操作前确认机器人已有支撑、周围留有动作空间、急停有人看守。</p>
+    <div class="control-actions" role="group" aria-label="机器人电机与推理操作">
+      <button class="btn primary" data-robot-action="enable">使能并回零双手</button>
+      <button class="btn" data-robot-action="reset">身体复位</button>
+      <button class="btn" data-robot-action="start_inference">开始推理</button>
+      <button class="btn danger-outline" data-robot-action="stop_inference">停止推理</button>
+      <button class="btn danger-outline" data-robot-action="disable">失能</button>
+    </div>
+    <p class="control-reason hidden" id="robotControlReason"></p>
+    <details class="control-single-hand">
+      <summary>附加：单手回零</summary>
+      <p class="note">只在需要单独处理一只手时使用；双手回零已包含在“使能并回零双手”中。</p>
+      <div class="control-single-actions">
+        <button class="btn small" data-robot-action="reset_left">左手回零</button>
+        <button class="btn small" data-robot-action="reset_right">右手回零</button>
+      </div>
+    </details>
+    <div id="robotControlLast" aria-live="polite"></div>
+    <div id="robotControlJobs" aria-live="polite"></div>
+    <div class="note control-notes">
+      <div>除“停止推理”单击立即执行外，其他操作都需要确认。</div>
+      <div>这里只显示<b>上次操作结果，不是实时状态</b>：机器人没有提供查询“是否已使能 / 是否正在推理”的接口。</div>
+      <div>“回零/复位”返回成功只表示命令已受理，是否完成需<b>现场观察</b>；不要只凭网页判断。</div>
+      <div>结果超时或未知时<b>不要盲目重试</b>，先现场确认机器人状态，必要时由工程师处理。</div>
+    </div>
+  </section>
+</div>
 
 <div id="toasts"></div>
 

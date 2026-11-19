@@ -71,8 +71,11 @@ def main(argv=None):
             raise ValueError("Missing local executable: rsync")
         transfer.session_name(name)
         with transfer.transfer_lock(root):
+            # For an existing copy pull_one only re-verifies hashes (./record prints "Already present").
+            existing = root / "raw" / name
+            present = existing.exists() or existing.is_symlink()
             target = transfer.pull_one(remote, root, name)
-        result = {"downloaded": name, "path": str(target)}
+        result = {"downloaded": name, "path": str(target), "already_present": present}
     elif op == "preview":
         transfer.session_name(name)
         with transfer.transfer_lock(root):

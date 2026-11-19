@@ -2,9 +2,19 @@
   "robot": {
     "deploy_dir": "/home/robo/rp1_deploy_wbc",
     "ros_setup": "/opt/ros/jazzy/setup.bash",
+    "control_dds_profile": "assets/rt_fastdds_profile.xml",
     "capture_session": "capture_session",
     "sessions": ["inference_session", "joy_session", "dexhand_session", "capture_session"],
     "recovery_enabled": false
+  },
+  "pc_service": {
+    "executable": "",
+    "cwd": "",
+    "library_dirs": [],
+    "host": "127.0.0.1",
+    "grpc_port": 60061,
+    "device_port": 63901,
+    "start_timeout_s": 10
   },
   "dds": {
     "template": "../rp_teleop/configs/ros/fastdds_robot_link.xml",

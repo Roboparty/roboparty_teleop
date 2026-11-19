@@ -98,7 +98,10 @@ def list_recordings(root):
                 raise ValueError("session.json must contain an object")
             start = int(metadata.get("start_time_ns", 0))
             end = metadata.get("closed_time_ns")
+            # The recorder stores the operator's task name; the web list shows it, ./record does not.
+            task = metadata.get("task")
             row.update(status=metadata.get("status", "unknown"), start_time_ns=start,
+                       task=task if isinstance(task, str) and task else None,
                        duration_s=(int(end) - start) / 1e9 if start and end else None,
                        bytes=sum(path.stat().st_size for path in files))
         except (OSError, ValueError, TypeError) as exc:

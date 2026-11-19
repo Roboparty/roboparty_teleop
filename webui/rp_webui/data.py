@@ -51,6 +51,26 @@ def _last_error(output):
     return errors[-1].strip() if errors else ""
 
 
+# ssh/rsync messages when the robot link is lost (cable pulled, robot off) or unreachable.
+_LINK_LOST = re.compile(
+    r"Timeout, server \S+ not responding|connection unexpectedly closed|"
+    r"rsync error: (?:timeout|error in rsync protocol data stream|unexplained error)|io timeout after \d+ seconds|"
+    r"No route to host|Network is unreachable|Connection timed out|Connection refused|Broken pipe|"
+    r"Connection (?:closed|reset) by|Could not resolve hostname")
+# Printed by rp_teleop's pull_one just before rsync starts; from then on a partial copy is kept for resuming.
+_DOWNLOAD_STARTED = "] Downloading to "
+
+
+def _link_failure(output, payload):
+    if not _LINK_LOST.search(output or ""):
+        return None
+    if payload.get("op") != "download":
+        return "连接不上机器人：请检查机器人网线和网络后重试"
+    if _DOWNLOAD_STARTED in output:
+        return "与机器人的连接中断，下载未完成：已传输的部分保留在本机，恢复连接后再点“下载”会接着传并重新校验"
+    return "连接不上机器人，下载没有开始：请检查机器人网线和网络后重试"
+
+
 class ReplayError(RuntimeError):
     """Operator-facing diagnostic, with raw subprocess output kept in the log."""
     def __init__(self, code, log_path):
@@ -89,6 +109,10 @@ def _worker_failure(output, payload):
             return ("这条录制没有回放缓存，无需清理" if payload.get("cache_only")
                     else "找不到这条录制的数据，请刷新列表后重试")
         return text.format(*found.groups())
+    # ssh/rsync fail as subprocess.CalledProcessError; the reason is only in their own output.
+    link = _link_failure(output, payload)
+    if link:
+        return link
     return f"数据操作失败：{raw}" if raw else "数据操作失败"
 
 
@@ -105,7 +129,7 @@ class DataService:
             "replay": {"status": "stopped", "url": None, "name": None},
         }
         sample = {"name": "20260101_120000_demo", "status": "saved", "start_time_ns": 1767268800000000000,
-                  "duration_s": 12.5, "bytes": 1024, "mock": True}
+                  "duration_s": 12.5, "bytes": 1024, "task": "demo_task", "mock": True}
         self._mock_local_rows = [dict(sample)]
         self._mock_remote_rows = [dict(sample)]
         self._mock_cache = {sample["name"]: {"bytes": 512, "fingerprint": "mock-cache-v1"}}
@@ -243,7 +267,9 @@ class DataService:
                 result = await self._call_worker({"op": "download", "location": "robot", "name": name}, timeout=3600)
                 # The recording tool only reports success after its SHA256 re-verification.
                 if isinstance(result, dict):
-                    result = {**result, "message": f"已下载到本机并通过 SHA256 校验：{name}"}
+                    message = (f"本机已有这条录制，未重新下载：已重新核对 SHA256，与机器人一致：{name}"
+                               if result.get("already_present") else f"已下载到本机并通过 SHA256 校验：{name}")
+                    result = {**result, "message": message}
                 return result
             finally:
                 self._busy = None

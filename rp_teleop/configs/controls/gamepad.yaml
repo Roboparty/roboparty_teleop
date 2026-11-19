@@ -1,5 +1,5 @@
 enabled: false
-address: "83:28:03:11:85:C8"
+address: "83:2C:03:11:85:C8"
 # A follow, X stand, B start recording, Y stop recording, D-pad Down calibrate.
 # ABS_HAT0Y=1 is normalized to BTN_DPAD_DOWN (545).
 buttons: {304: A, 307: X, 305: RECORD_START, 308: RECORD_STOP, 545: C}

@@ -13,14 +13,14 @@ const duration = (sec) => {
 function setHTML(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; } }
 function show(el, on) { el.classList.toggle('hidden', !on); }
 
-// 每个页面（标签页）一个编号；刷新后重新分配，只剩一个页面时自动获得操作权。
+// 每个页面（标签页）一个编号；刷新后重新分配。操作页面离开后只剩一个页面时，它自动获得操作权；
+// 没有页面在操作时，新打开或刷新的页面直接获得操作权。
 const clientId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/[^\w-]/g, '').slice(0, 40);
 
 let hello = null;          // 服务器基本信息：采集方式、默认任务名
 let S = null;              // 最新状态
 let clockOffset = 0;       // 服务器时间 - 本机时间
 let isController = false;
-let wasController = null;
 let connected = false;
 let managementView = null;
 let dataLocation = 'remote';
@@ -29,16 +29,19 @@ const now = () => Date.now() + clockOffset;
 
 /* ------------------------------------------------------------------ 设置 */
 const SETUP_KEY = 'rp-webui-setup-v1';
-// Match the terminal defaults; persisted, explicitly selected booleans remain valid.
 const setup = { mode: 'pnlink', gamepad: false, publish: false, recording: false, task: '' };
-try {
-  const saved = JSON.parse(localStorage.getItem(SETUP_KEY) || '{}');
-  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-    for (const key of Object.keys(setup)) {
-      if (typeof saved[key] === typeof setup[key]) setup[key] = saved[key];
+// Also applied when another page of this browser saves its settings (see bindStorageSync).
+function loadSetup(text) {
+  try {
+    const saved = JSON.parse(text || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      for (const key of Object.keys(setup)) {
+        if (typeof saved[key] === typeof setup[key]) setup[key] = saved[key];
+      }
     }
-  }
-} catch (_) { /* Corrupt/unavailable browser storage must not prevent startup. */ }
+  } catch (_) { /* Corrupt browser storage must not prevent startup. */ }
+}
+try { loadSetup(localStorage.getItem(SETUP_KEY)); } catch (_) { /* Unavailable browser storage must not prevent startup. */ }
 const saveSetup = () => {
   try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (_) { /* Session remains usable. */ }
 };
@@ -179,7 +182,15 @@ function connect() {
     clockOffset = S.server_time - Date.now();
     render();
   });
-  source.addEventListener('notice', (e) => { const n = JSON.parse(e.data); toast(n.level, n.text); });
+  source.addEventListener('notice', (e) => {
+    const n = JSON.parse(e.data);
+    // 现有后台只在接管时向原操作页面发定向通知；它可能先于下一帧完整状态到达。
+    const takeover = n.target === clientId && n.level === 'warn';
+    if (followPlan && (takeover || (followPlan.phase === 'delay' && n.level === 'error'))) {
+      cancelFollowPlan(takeover ? '本页面失去操作权' : n.text); render();
+    }
+    toast(n.level, n.text);
+  });
   source.onopen = () => { connected = true; setConn('ok', '已连接'); show($('offlineBanner'), false); render(); };
   source.onerror = () => { connected = false; setConn('bad', '已断开'); show($('offlineBanner'), true); render(); };
 }
@@ -191,17 +202,42 @@ const SOURCE_TEXT = { keyboard: '网页', gamepad: 'Xbox 手柄', pico: 'PICO �
 const ACTION_TEXT = { A: '跟随', X: '复原', E: '发布开关', RECORD_START: '开始录制', RECORD_STOP: '停止录制',
   C: '标定', N: '开始采集', F: '停止采集', R: '手部复位', HELP: '帮助', STOP: '退出' };
 
+// 只读横幅说明当前谁在操作。操作页面关闭或刷新后，后台等约 3 秒再交接：
+// 只剩一个页面时自动交给它；还有多个页面时不自动交给任何页面，需要在某个页面点按钮接管。
+function viewerText(state) {
+  if (!state.controller) return '本页面只能查看：目前没有页面在操作。需要操作时请点右侧按钮。';
+  // 旧后台不报告 controller_connected；只连着本页时，操作页面必然已经断开。
+  const departed = state.controller_connected === false || state.pages === 1;
+  if (!departed) return '本页面只能查看：另一个页面正在操作。';
+  return state.pages === 1
+    ? '本页面只能查看：原操作页面刚关闭或刷新，几秒后本页自动获得操作权。'
+    : '本页面只能查看：原操作页面刚关闭或刷新，目前没有页面在操作。需要操作时请点右侧按钮。';
+}
+
+// 断开时只显示断线横幅。操作权被别的页面接管时，由后台只发给原操作页面的通知提示，这里不再重复弹出。
+function renderViewer() {
+  show($('viewerBanner'), connected && !isController);
+  $('viewerText').textContent = viewerText(S);
+}
+
 function render() {
   if (!S) return;
   const run = S.run, st = run.status;
   isController = connected && S.controller === clientId;
-  if (wasController === true && !isController) toast('warn', '操作权已转到另一个页面，本页现在只能查看');
-  wasController = isController;
+  if (followPlan) {
+    const reason = followPlanBlock(followPlan);
+    if (reason) cancelFollowPlan(reason);
+  }
+  if (!isController && pendingDialog) {
+    // 不在只读页面上留着“确认”按钮：点了也不会执行，容易误以为已经执行。
+    pendingDialog(false);
+    toast('warn', connected ? '本页面已不能操作，刚才未确认的操作已取消' : '与控制台的连接已断开，刚才未确认的操作已取消');
+  }
   const active = ['starting', 'running', 'stopping'].includes(st);
 
   $('runPill').className = `run-pill ${st}`;
   $('runPill').querySelector('span').textContent = RUN_TEXT[st] || st;
-  show($('viewerBanner'), !isController);
+  renderViewer();
 
   // Viser 的实际端口随本次进程而定，不能在就绪前猜默认端口。
   renderPreview(run);
@@ -215,6 +251,7 @@ function render() {
   $('navData').disabled = active;
   if (active) renderRun(run); else renderSetup(run);
   renderManagement();
+  renderRobotControl();
 }
 
 // 只嵌入本机遥操子进程报告的 Viser 服务，不把日志里的任意 URL 载入页面。
@@ -269,13 +306,22 @@ function renderSetup(run) {
 
 /* ---- 运行阶段：启动程序 → 动捕标定（仅 PN-Link）→ 遥操与录制 → 结束 ---- */
 // 页面只显示当前这一步需要的内容；“跳过标定 / 标定完成后点下一步”只影响页面显示，不发送任何命令。
+// 同一浏览器的页面共用这份显示进度：新开或重新打开的页面接着本次运行的步骤，不会退回标定。
 const FLOW_KEY = 'rp-console-flow';
-let flow = JSON.parse(sessionStorage.getItem(FLOW_KEY) || '{}');
+function parseFlow(text) {
+  try {
+    const value = JSON.parse(text || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (_) { return {}; }
+}
+let flow = {};
+// Earlier versions kept the flow per tab in sessionStorage.
+try { flow = parseFlow(localStorage.getItem(FLOW_KEY) || sessionStorage.getItem(FLOW_KEY)); } catch (_) { /* Display only. */ }
 function flowFor(run) {
   if (flow.run !== run.started_at) flow = { run: run.started_at, seenCalib: null, skipped: false, reachedWork: false, followed: {} };
   return flow;
 }
-function saveFlow() { sessionStorage.setItem(FLOW_KEY, JSON.stringify(flow)); }
+function saveFlow() { try { localStorage.setItem(FLOW_KEY, JSON.stringify(flow)); } catch (_) { /* Display only. */ } }
 const hasCalib = (o) => o.source === 'pn' && !o.demo;   // 演示数据不接受标定命令
 
 function runStep(run) {
@@ -286,7 +332,7 @@ function runStep(run) {
   const c = t.pn.calib, f = flowFor(run);
   if (c.phase === 'waiting' || c.phase === 'running') return 'calib';
   if (t.mode === 'follow') {
-    // 已经在跟随（例如用 DJ06 按了跟随），说明操作员已进入下一步。
+    // 例如操作员已用实体手柄进入跟随，页面也应进入下一步。
     if (f.seenCalib !== c.at || !f.skipped) { f.seenCalib = c.at; f.skipped = true; saveFlow(); }
     return 'work';
   }
@@ -318,8 +364,7 @@ function renderStepper(run, step) {
 
 function renderRun(run) {
   const st = run.status, t = run.teleop, o = run.options;
-  const running = st === 'running';
-  const can = running && isController;
+  const can = !standBlocked(run);
 
   // 概要
   $('sumMode').textContent = o.mode_label;
@@ -363,15 +408,15 @@ function renderRun(run) {
   }
 
   renderPn(run, can);
-  renderControl(t, o, can);
+  renderControl(t, o, can, followPlan, followPlanText(followPlan), $('followTimingError').textContent);
   renderRecording(t.recording, o, can);
   renderNext(run, can);
 }
 
-function renderControl(t, o, can) {
-  const follow = t.mode === 'follow';
+function renderControl(t, o, can, plan = null, timerText = '', timingError = '') {
+  const follow = t.mode === 'follow' && plan?.phase !== 'delay';
   $('modeHero').className = `mode-hero ${follow ? 'follow' : ''}`;
-  $('modeHero').querySelector('b').textContent = follow ? '跟随中' : '复原站姿';
+  $('modeHero').querySelector('b').textContent = plan?.phase === 'delay' ? '正在倒计时' : follow ? '跟随中' : '复原站姿';
   $('publishHero').className = `publish-hero ${t.publish ? 'on' : ''}`;
   $('publishHero').querySelector('b').textContent = t.publish ? '开' : '关';
   $('publishHero').title = t.publish ? '正在向机器人发送目标' : '没有向机器人发送目标';
@@ -381,7 +426,13 @@ function renderControl(t, o, can) {
   }).join(''));
   $('publishLabel').textContent = t.publish ? '关闭发布' : '打开发布';
   $('btnPublish').classList.toggle('is-on', t.publish);
-  $('btnFollow').disabled = !can;
+  const followReason = timingError || followInputBlock(t);
+  $('btnFollow').disabled = !can || !!followReason || !!plan;
+  $('btnFollow').title = timingError || (plan ? timerText : can ? followReason : '');
+  for (const id of ['followDelay', 'followDuration']) $(id).disabled = !can || !!plan;
+  $('followCountdown').classList.toggle('hidden', !plan);
+  $('cancelFollow').classList.toggle('hidden', plan?.phase !== 'delay');
+  if ($('followCountdownText').textContent !== timerText) $('followCountdownText').textContent = timerText;
   $('btnStand').disabled = !can;
   $('btnPublish').disabled = !can;
   const lc = t.last_control;
@@ -393,6 +444,11 @@ function renderControl(t, o, can) {
     hints.push('<div><b>校准</b>身体校准在头显内完成；重新校准后需要重新连接，再按“跟随”。</div>');
   }
   setHTML($('deviceHints'), hints.join(''));
+}
+
+function followInputBlock(t) {
+  return ['body', 'left', 'right'].every((k) => t.lanes[k]?.health === 'live')
+    ? '' : '身体、左手或右手没有有效数据，恢复后再跟随';
 }
 
 function laneView(l) {
@@ -449,7 +505,9 @@ function nextAction(run) {
 }
 
 function renderNext(run, can) {
-  const [cls, action, text] = nextAction(run);
+  const [cls, action, text] = followPlan
+    ? ['', null, followPlan.phase === 'delay' ? '正在倒计时，尚未发送跟随命令。' : followPlanText(followPlan)]
+    : nextAction(run);
   $('nextHint').className = `next-hint ${cls}`;
   $('nextText').textContent = text;
   Object.entries(SUGGEST_BTN).forEach(([key, id]) => $(id).classList.toggle('suggest', can && key === action));
@@ -588,8 +646,185 @@ function renderRecording(r, o, can) {
 }
 
 /* ------------------------------------------------------------------ 按钮 */
-async function sendKey(action) {
-  try { await api('/api/teleop/key', { action }); } catch (err) { toast('error', err.message); }
+async function sendKey(action, onError = (message) => toast('error', message)) {
+  try { await api('/api/teleop/key', { action }); return true; }
+  catch (err) { onError(err.message); return false; }
+}
+
+/* 网页跟随：只保存输入的秒数；计划、截止时间和请求身份不会跨页面保存。 */
+let followPlan = null; // delay → sending → return；无时长时受理即结束。
+const STAND_ADVICE = '请回到电脑点复原，必要时按急停';
+
+const FOLLOW_FIELDS = ['followDelay', 'followDuration'];
+function validFollowSeconds(input, raw = input.value) {
+  return /^\d+$/.test(raw) && Number.isInteger(Number(raw)) && Number(raw) <= Number(input.max);
+}
+function saveFollowSeconds(input) {
+  if (!validFollowSeconds(input)) return;
+  try { localStorage.setItem(`rp-console-${input.id}`, String(Number(input.value))); } catch (_) { /* 本页仍可使用。 */ }
+}
+function validateFollowTiming() {
+  const errors = [];
+  for (const id of FOLLOW_FIELDS) {
+    const input = $(id), valid = validFollowSeconds(input);
+    input.setAttribute('aria-invalid', String(!valid));
+    input.style.borderColor = valid ? '' : 'var(--danger)';
+    if (!valid) errors.push(`${input.labels[0].textContent}只能填 0–${input.max} 的整数`);
+  }
+  const message = errors.join('；'), hint = $('followTimingError');
+  if (hint.textContent !== message) hint.textContent = message;
+  show(hint, !!message);
+  return message;
+}
+
+// 发送时必须已连接且本页持有操作权。等待自动复原时，短时断线或无人操作不撤销计划。
+function standBlocked(run, { waitForControl = false } = {}) {
+  if (S.controller && S.controller !== clientId) return '本页面失去操作权';
+  if (!waitForControl && !connected) return '与控制台的连接已断开';
+  if (!waitForControl && !S.controller) return '目前没有页面持有操作权';
+  return run.status === 'running' ? '' : `遥操${RUN_TEXT[run.status] || '未运行'}`;
+}
+
+function followPlanBlock(p, atDeadline = false) {
+  const run = S.run, t = run.teleop;
+  const reason = standBlocked(run, { waitForControl: p.phase !== 'delay' && !atDeadline });
+  if (reason) return reason;
+  if (p.run !== run.started_at) return '上一次遥操已结束';
+  if (t.stop_requested_by_teleop) return '遥操正在退出';
+  // 命令受理可能早于 SSE 跟随回报；不能把尚未更新的旧站姿误认为已经复原。
+  const lc = t.last_control;
+  if (t.mode === 'stand' && (p.sawFollow || (lc?.action === 'X' && lc.ok && lc.t !== p.lastStand))) return '机器人已复原';
+  if (p.phase === 'delay') {
+    const alert = t.alerts.at(-1);
+    if (alert?.t !== p.lastAlert?.t || alert?.text !== p.lastAlert?.text || t.pn.capture === 'error' || t.recording.state === 'error') return '遥操报告了错误';
+    if (!t.publish) return '发布已关闭';
+    if (runStep(run) !== 'work') return '已返回标定步骤';
+    if (!p.sawFollow && t.mode === 'follow') return '已通过其他输入进入跟随';
+    return followInputBlock(t);
+  }
+  if (t.mode === 'follow') p.sawFollow = true;
+  return '';
+}
+
+function followWarning(text) {
+  $('followWarning').textContent = text;
+  show($('followWarning'), !!text);
+}
+
+function clearFollowPlan() {
+  if (followPlan) { clearTimeout(followPlan.timer); clearTimeout(followPlan.displayTimer); }
+  followPlan = null;
+}
+
+function cancelFollowPlan(reason) {
+  if (!followPlan) return;
+  const { phase, duration } = followPlan;
+  clearFollowPlan();
+  if (phase === 'delay') toast('warn', `跟随已取消：${reason}`);
+  else if (duration && reason !== '已点复原' && reason !== '机器人已复原') {
+    const lost = reason === '本页面失去操作权' || reason === '与控制台的连接已断开';
+    followWarning(`自动复原已取消：${reason}${lost ? '，机器人会继续跟随' : ''}。${STAND_ADVICE}。`);
+  }
+}
+
+function followPlanText(p) {
+  if (!p) return '';
+  if (p.phase === 'sending') return '跟随命令已发送，等待控制台确认。';
+  const seconds = Math.max(0, Math.ceil((p.deadline - performance.now()) / 1000));
+  return p.phase === 'delay' ? `${seconds} 秒后开始跟随` : `跟随中：${seconds} 秒后自动复原`;
+}
+
+function updateFollowClock(p) {
+  const left = p.deadline - performance.now();
+  if (p !== followPlan || p.phase === 'sending' || left <= 0) return;
+  const text = followPlanText(p);
+  if ($('followCountdownText').textContent !== text) $('followCountdownText').textContent = text;
+  if (p.phase === 'return') $('nextText').textContent = text;
+  p.displayTimer = setTimeout(() => updateFollowClock(p), Math.ceil(left % 1000 || 1000));
+}
+
+// 独立的一次性到期回调，不靠页面每秒渲染来触发。过期回调与异步应答均核对计划身份。
+function checkFollowDeadline(p) {
+  if (!p || p !== followPlan || p.phase === 'sending') return;
+  clearTimeout(p.timer);
+  const left = p.deadline - performance.now();
+  if (left > 0) {
+    clearTimeout(p.displayTimer);
+    updateFollowClock(p);
+    p.timer = setTimeout(() => checkFollowDeadline(p), Math.ceil(left));
+    return;
+  }
+  clearTimeout(p.displayTimer);
+  const reason = followPlanBlock(p, true);
+  if (reason) cancelFollowPlan(reason);
+  else if (p.phase === 'delay') { sendPageFollow(p); return; }
+  else {
+    clearFollowPlan(); // 先解除计时，再走手动复原的发送路径；失败也不重试。
+    sendKey('stand', (message) => followWarning(`自动复原发送失败：${message}。${STAND_ADVICE}。`));
+  }
+  render();
+}
+
+async function sendPageFollow(p) {
+  p.phase = 'sending';
+  const accepted = sendKey('follow');
+  render();
+  if (!await accepted || p !== followPlan || !p.duration) {
+    if (p === followPlan) { clearFollowPlan(); render(); }
+    return;
+  }
+  p.phase = 'return';
+  p.deadline = performance.now() + 1000 * p.duration;
+  checkFollowDeadline(p);
+  render();
+}
+
+function startPageFollow() {
+  if (followPlan) return;
+  const run = S.run, t = run.teleop;
+  const reason = validateFollowTiming() || standBlocked(run) || followInputBlock(t);
+  if (reason) { toast('warn', `未发送跟随：${reason}`); render(); return; }
+  const delay = Number($('followDelay').value), duration = Number($('followDuration').value);
+  if (delay && !t.publish) { toast('warn', '未发送跟随：发布已关闭'); return; }
+  followWarning('');
+  const p = followPlan = { phase: 'delay', duration, run: run.started_at, deadline: performance.now() + delay * 1000,
+    lastAlert: t.alerts.at(-1), sawFollow: t.mode === 'follow', lastStand: t.last_control?.action === 'X' ? t.last_control.t : null };
+  if (!delay) { sendPageFollow(p); return; }
+  checkFollowDeadline(p);
+  render();
+}
+
+function bindFollowTiming() {
+  const hint = document.createElement('p');
+  hint.id = 'followTimingError'; hint.className = 'follow-timing-note hidden';
+  hint.style.color = 'var(--danger)'; hint.setAttribute('role', 'status');
+  $('followTimingNote').before(hint);
+  for (const id of FOLLOW_FIELDS) {
+    const input = $(id);
+    input.setAttribute('aria-describedby', 'followTimingError followTimingNote');
+    try {
+      const saved = localStorage.getItem(`rp-console-${id}`);
+      if (saved !== null) {
+        if (validFollowSeconds(input, saved)) input.value = saved;
+        else {
+          input.value = '0'; saveFollowSeconds(input);
+          toast('warn', `${input.labels[0].textContent}的保存值无效，已恢复为 0。`);
+        }
+      }
+    } catch (_) { /* 无法读取存储时使用页面默认值。 */ }
+    const edited = () => { validateFollowTiming(); saveFollowSeconds(input); render(); };
+    input.addEventListener('input', edited);
+    input.addEventListener('change', edited);
+  }
+  validateFollowTiming();
+  $('cancelFollow').addEventListener('click', () => {
+    if (followPlan?.phase === 'delay') { cancelFollowPlan('已点取消'); render(); }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkFollowDeadline(followPlan);
+  });
+  window.addEventListener('pagehide', clearFollowPlan);
+  window.addEventListener('pageshow', () => render()); // 从往返缓存恢复也不续上旧计时。
 }
 
 function bindPreviewLayout() {
@@ -611,8 +846,14 @@ function bindPreviewLayout() {
 
 function bindActions() {
   bindPreviewLayout();
+  bindFollowTiming();
   document.querySelectorAll('[data-action]').forEach((btn) => btn.addEventListener('click', () => {
-    if (!btn.disabled) sendKey(btn.dataset.action);
+    if (btn.disabled) return;
+    const action = btn.dataset.action;
+    const cancel = followPlan && (action === 'stand' || (action === 'calibrate' && followPlan.phase === 'delay'));
+    if (cancel) cancelFollowPlan(action === 'stand' ? '已点复原' : '已点重新标定');
+    sendKey(action).then((ok) => { if (ok && action === 'stand') followWarning(''); });
+    if (cancel) render();
   }));
   document.querySelectorAll('[data-hold]').forEach((btn) => setupHold(btn, btn.dataset.hold));
   $('previewReload').addEventListener('click', () => {
@@ -633,11 +874,13 @@ function bindActions() {
   $('btnCalibSkip').addEventListener('click', async () => {
     if (!S) return;
     const c = S.run.teleop.pn.calib, f = flowFor(S.run);
-    if (c.phase === 'idle') {
-      const ok = await confirmDialog('跳过标定？',
-        '只有这套动捕<b>本次已经标定过</b>（例如只是重新启动了遥操）才可以跳过。<br>没有标定就跟随，机器人动作可能异常。', '跳过标定');
+    // 没有成功标定就进入遥操都要确认：从未标定，或刚才的标定失败了。
+    if (c.phase === 'idle' || c.phase === 'failed') {
+      const failed = c.phase === 'failed';
+      const ok = await confirmDialog(failed ? '标定失败，仍要跳过？' : '跳过标定？',
+        `${failed ? '<b>刚才的标定没有成功。</b>' : ''}只有这套动捕<b>本次已经标定过</b>（例如只是重新启动了遥操）才可以跳过。<br>没有标定就跟随，机器人动作可能异常。`, '跳过标定');
       if (!ok) return;
-      f.skipped = true;
+      if (failed) f.seenCalib = c.at; else f.skipped = true;
     } else {
       f.seenCalib = c.at;
     }
@@ -655,15 +898,21 @@ function setupHold(btn, action, ms = 1000) {
   let start = 0, raf = 0;
   const reset = () => { cancelAnimationFrame(raf); raf = 0; fill.style.transform = 'scaleX(0)'; };
   const tick = () => {
+    // 按住期间按钮变灰（例如操作权被别的页面接管、连接断开）就取消，不再发送。
+    if (btn.disabled) { reset(); return; }
     const p = Math.min(1, (performance.now() - start) / ms);
     fill.style.transform = `scaleX(${p})`;
     if (p < 1) { raf = requestAnimationFrame(tick); return; }
     reset();
     btn.classList.remove('fired'); void btn.offsetWidth; btn.classList.add('fired');
+    if (action === 'follow') { startPageFollow(); return; }
+    if (action === 'publish' && followPlan?.phase === 'delay') {
+      cancelFollowPlan('正在关闭发布'); render();
+    }
     sendKey(action);
   };
   btn.addEventListener('pointerdown', (e) => {
-    if (btn.disabled || e.button > 0) return;
+    if (btn.disabled || raf || e.button > 0) return;
     e.preventDefault();
     start = performance.now();
     raf = requestAnimationFrame(tick);
@@ -677,15 +926,20 @@ function setupHold(btn, action, ms = 1000) {
 }
 
 async function stopTeleop() {
+  if (followPlan) { cancelFollowPlan('已点结束遥操'); render(); }
   const t = S.run.teleop, st = S.run.status;
   const recBusy = S.run.options?.recording && ['starting', 'recording', 'saving'].includes(t.recording.state);
   let body = st === 'starting' ? '将取消启动，遥操程序会退出。' :
-    '将停止向机器人发送目标。结束前请确认机器人已复原，并已按现场流程做好支撑。';
+    '将停止向机器人发送目标。结束前请确认机器人已复原，并已按现场流程做好支撑。'
+    + '<div class="warn-box"><b>正常收尾顺序：</b>先点“复原”，再“停止并保存”录制并等待出现“已保存”；支撑机器人后，在“机器人电机与推理”中依次点“停止推理”和“失能”，最后结束遥操。本页<b>不会自动停止推理或让机器人失能</b>，请逐项确认。</div>';
   if (recBusy) body += '<div class="warn-box"><b>机器人仍在录制。</b>结束遥操不会停止机器人端录制，建议先点“停止并保存”，等出现“已保存”再结束。</div>';
   const ok = await confirmDialog(st === 'starting' ? '取消启动？' : '结束遥操？', body, recBusy ? '仍然结束' : '结束遥操');
   if (!ok) return;
   try { await api('/api/teleop/stop'); } catch (err) { toast('error', err.message); }
 }
+
+// 在可操作时打开、还没确认的对话框；本页失去操作权时由 render() 取消。
+let pendingDialog = null;
 
 function confirmDialog(title, html, okText) {
   return new Promise((resolve) => {
@@ -695,10 +949,12 @@ function confirmDialog(title, html, okText) {
     show($('modal'), true);
     $('modalCancel').focus();
     const done = (value) => {
+      if (pendingDialog === done) pendingDialog = null;
       show($('modal'), false);
       $('modalOk').onclick = $('modalCancel').onclick = $('modal').onclick = document.onkeydown = null;
       resolve(value);
     };
+    pendingDialog = isController ? done : null;
     $('modalOk').onclick = () => done(true);
     $('modalCancel').onclick = () => done(false);
     $('modal').onclick = (e) => { if (e.target === $('modal')) done(false); };
@@ -728,11 +984,14 @@ function previewSummary(result) {
   return `<p><b>录制编号：</b>${esc(result.session_id)}<br><b>状态：</b>${esc(result.recording_state)}<br>${esc(result.message || '')}</p>`;
 }
 
-async function submitManagement(path, payload, wait = false) {
-  if (!isController || !connected) throw new Error('页面未连接或没有操作权');
+const operating = () => isController && connected;
+
+// limitMs 为 null 时一直等到任务结束（下载可能超过两分钟；后台自己有超时，超时会标成“结果待确认”）。
+async function submitManagement(path, payload, wait = false, limitMs = 120000) {
+  if (!operating()) throw new Error('页面未连接或没有操作权');
   const response = await api(path, payload);
   if (!wait || !response.task_id) return response;
-  const deadline = Date.now() + 120000;
+  const deadline = Date.now() + (limitMs ?? Infinity);
   while (Date.now() < deadline) {
     const job = S?.jobs?.find((j) => j.id === response.task_id);
     if (job && job.status !== 'running') {
@@ -743,6 +1002,440 @@ async function submitManagement(path, payload, wait = false) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error('等待超时，请查看任务结果，不要重复操作。');
+}
+
+/* ---- 机器人电机与推理：替代板端手柄共用的一组服务 ---- */
+const ROBOT_ACTIONS = ['enable', 'reset', 'start_inference', 'stop_inference', 'disable', 'reset_left', 'reset_right'];
+const NORMAL_ROBOT_ACTIONS = ['enable', 'reset', 'start_inference', 'reset_left', 'reset_right'];
+const ROBOT_ACTION_TEXT = {
+  enable: '使能并回零双手', reset: '身体复位', start_inference: '开始推理',
+  stop_inference: '停止推理', disable: '失能', reset_left: '左手回零', reset_right: '右手回零',
+};
+const ROBOT_GROUP_TEXT = { 'robot-control': '电机操作', 'robot-stop': '停止推理', 'robot-disable': '失能' };
+const ROBOT_SERVICE_TEXT = {
+  '/init_motors': '使能电机', '/deinit_motors': '失能电机', '/reset_joints': '身体复位',
+  '/start_inference': '开始推理', '/stop_inference': '停止推理',
+  '/dexhand_left/reset': '左手回零', '/dexhand_right/reset': '右手回零',
+};
+// A request is locked from the click until its job finishes, including before the 202 response.
+const ROBOT_PENDING_MS = 30000;
+const ROBOT_JOB_PENDING_MS = 120000;
+let controlPending = new Map();
+
+const CONTROL_CONFIRM = {
+  enable: {
+    title: '使能机器人电机并回零双手？',
+    body: '<p>请确认：急停有人看守，机器人已做好支撑，周围留有动作空间。</p>'
+      + '<p>使能会让电机上电，成功后再分别请求左手和右手回零。回零返回成功只表示命令已受理，请现场观察双手完成回零。</p>'
+      + '<p><b>这不是急停，也不会开始推理或让机器人跟随。</b></p>',
+    ok: '确认使能',
+  },
+  reset: {
+    title: '让机器人身体复位？',
+    body: '<p>机器人身体会回到复位站姿。请确认已有支撑、周围留有动作空间，并且急停有人看守。</p>'
+      + '<p><b>这不是急停。</b>复位返回成功只表示命令已受理，请现场观察动作完成。</p>',
+    ok: '确认复位',
+  },
+  start_inference: {
+    title: '开始推理？',
+    body: '<p>推理程序会开始运行。它不代表网页已经开始向机器人发布遥操目标，但机器人仍可能按板端程序的动作响应。</p>'
+      + '<p>请确认已有支撑、周围留有动作空间，并且急停有人看守。<b>这不是急停。</b></p>',
+    ok: '确认开始推理',
+  },
+  disable: {
+    title: '让机器人失能？',
+    body: '<p>失能后电机不再保持位置，机器人可能因重力下坠。</p>'
+      + '<p>请确认<b>已有可靠支撑</b>、周围留有动作空间、急停有人看守、周围无人。<b>这不是急停。</b></p>',
+    ok: '确认失能',
+  },
+  reset_left: {
+    title: '让左手回零？',
+    body: '<p>只让左手回零。请确认机器人已有支撑、周围留有动作空间，这只手周围无人、没有卡住，并且急停有人看守。</p>'
+      + '<p>返回成功只表示命令已受理，请现场观察左手完成回零。</p>',
+    ok: '确认左手回零',
+  },
+  reset_right: {
+    title: '让右手回零？',
+    body: '<p>只让右手回零。请确认机器人已有支撑、周围留有动作空间，这只手周围无人、没有卡住，并且急停有人看守。</p>'
+      + '<p>返回成功只表示命令已受理，请现场观察右手完成回零。</p>',
+    ok: '确认右手回零',
+  },
+};
+
+function robotControlConfirmation(action) {
+  // 停止推理是现场常用的立即停止操作，按约定单击直接发送。
+  return action === 'stop_inference' ? null : CONTROL_CONFIRM[action] || null;
+}
+
+function robotControlPath(action) { return `/api/devices/control/${action}`; }
+function robotControlPayload(action, mode) { return { confirmed: true, mode }; }
+
+function controlRequestActive(action, jobs = S?.jobs || [], nowMs = Date.now()) {
+  const pending = controlPending.get(action);
+  if (!pending) return false;
+  if (pending.task_id) {
+    const job = (jobs || []).find((item) => item.id === pending.task_id);
+    if (job && job.status !== 'running') { controlPending.delete(action); return false; }
+    if (nowMs - pending.at > ROBOT_JOB_PENDING_MS) { controlPending.delete(action); return false; }
+    return true;
+  }
+  // No task id yet: the POST may still be on its way to the server.
+  if (nowMs - pending.at > ROBOT_PENDING_MS) { controlPending.delete(action); return false; }
+  return true;
+}
+
+function controlStatusText(status) {
+  return ({ succeeded: '成功', success: '成功', ok: '成功', done: '完成', accepted: '已受理', running: '处理中',
+    partial: '部分完成', failed: '失败', error: '失败', timeout: '超时', unknown: '结果待确认',
+    interrupted: '已中断', skipped: '未执行', not_called: '未调用', pending: '等待中' }[status] || status || '未知');
+}
+
+function controlTone(status) {
+  return ({ succeeded: 'ok', success: 'ok', ok: 'ok', done: 'ok', accepted: 'info', running: 'info',
+    partial: 'warn', timeout: 'warn', unknown: 'warn', interrupted: 'warn', pending: 'warn',
+    skipped: 'muted', not_called: 'muted', failed: 'bad', error: 'bad' }[status] || 'muted');
+}
+
+function robotControlStepsHTML(steps) {
+  if (!Array.isArray(steps) || !steps.length) return '';
+  return `<div class="control-steps">${steps.map((step) => {
+    const tone = controlTone(step?.status);
+    return `<div class="control-step tone-${tone}"><b>${esc(ROBOT_SERVICE_TEXT[step?.service] || step?.service || '服务')}</b>`
+      + `<span>${esc(controlStatusText(step?.status))}</span>`
+      + `${step?.message ? `<small>${esc(step.message)}</small>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+
+// Latest snapshot result (devices.results.control). It is history, never a live "enabled/inferring" state.
+function robotControlResultHTML(result) {
+  if (!result) return '<p class="note">还没有通过网页操作过机器人电机或推理。第一次操作后，这里显示上次操作结果。</p>';
+  const tone = controlTone(result.status);
+  return `<div class="control-result tone-${tone}">`
+    + `<div class="control-result-head"><b>上次操作：${esc(ROBOT_ACTION_TEXT[result.action] || result.action || '未知操作')}</b>`
+    + `<span class="control-result-status">${esc(controlStatusText(result.status))}</span>`
+    + `${result.updated_at ? `<small>${clock(result.updated_at)}</small>` : ''}</div>`
+    + `${result.message ? `<div class="control-result-message">${esc(result.message)}</div>` : ''}`
+    + (result.action === 'stop_inference' && result.status === 'succeeded'
+      ? '<div class="control-result-message">停止推理不会卸力：电机仍使能，机器人保持停止前的姿态。需要卸力时先确认支撑，再点“失能”。</div>' : '')
+    + robotControlStepsHTML(result.steps) + '</div>';
+}
+
+function robotControlJobsHTML(jobs) {
+  const rows = (jobs || [])
+    .filter((job) => job && ['robot-control', 'robot-stop', 'robot-disable'].includes(job.group))
+    .sort((a, b) => (b.ended_at || b.started_at || 0) - (a.ended_at || a.started_at || 0))
+    .slice(0, 6);
+  if (!rows.length) return '';
+  return '<div class="control-jobs-head">最近任务</div>' + rows.map((job) => {
+    const label = ROBOT_ACTION_TEXT[job.kind] || job.kind || ROBOT_GROUP_TEXT[job.group] || job.group;
+    const time = job.ended_at || job.started_at;
+    return `<div class="control-job tone-${controlTone(job.status)}${job.status === 'failed' ? ' failed' : ''}">`
+      + `<div class="control-job-head"><b>${esc(label)}</b>`
+      + `<span>${esc(controlStatusText(job.status))}</span>${time ? `<small>${clock(time)}</small>` : ''}</div>`
+      + `<div class="control-job-message">${esc(job.message || '')}</div>`
+      + robotControlStepsHTML(job.result && job.result.steps) + '</div>';
+  }).join('');
+}
+
+// The robot exposes no live "enabled / inference running" query. Only this console's own
+// successful operations say what we know; null means unknown (never guess a state).
+function robotControlKnown() {
+  const at = (job) => job.ended_at || job.started_at || 0;
+  // Job rows carry the label in kind; the action id and its outcome live in result.
+  const jobs = (S?.jobs || []).filter((job) => job && job.status === 'done' && job.result
+    && job.result.action && job.result.status === 'succeeded'
+    && ['robot-control', 'robot-stop', 'robot-disable'].includes(job.group));
+  const last = (kinds) => jobs.filter((job) => kinds.includes(job.result.action)).sort((a, b) => at(b) - at(a))[0];
+  const state = (on, off) => {
+    const a = last(on), b = last(off);
+    if (!a) return b ? false : null;
+    if (!b) return true;
+    return at(a) >= at(b);
+  };
+  return { motors: state(['enable'], ['disable']), inference: state(['start_inference'], ['stop_inference']) };
+}
+
+function robotActionStateReason(known, action) {
+  if (!known) return '';
+  if (known.motors === false && ['reset', 'start_inference', 'reset_left', 'reset_right'].includes(action))
+    return '按本次控制台记录，电机已失能；请先“使能并回零双手”。';
+  if (action === 'stop_inference' && known.inference === false)
+    return '按本次控制台记录，推理已停止。';
+  if (action === 'disable' && known.motors === false)
+    return '按本次控制台记录，电机已失能。';
+  return '';
+}
+
+function robotControlView() {
+  const run = S.run;
+  const active = ['starting', 'running', 'stopping'].includes(run.status);
+  const modeId = active ? (run.options?.mode || setup.mode) : setup.mode;
+  const mode = hello?.modes?.find((item) => item.id === modeId);
+  // Demo mode never talks to the robot, including a mock console (the server rejects it too).
+  const lastChecked = S.devices?.mode;
+  const lastCheckedMode = hello?.modes?.find((item) => item.id === lastChecked);
+  const demoBlocked = !!(mode && mode.demo);
+  const operated = connected && isController;
+  // Match the server's control_ready(): a completed check in a real (non-demo) mode.
+  const robot = S.devices?.robot || {};
+  // Idle actions are sent with setup.mode, so the check must have been made for that same mode;
+  // while a run is active the server's run mode decides and only a real-mode check is needed.
+  const checked = robot.updated_at != null && !!lastChecked && !lastCheckedMode?.demo
+    && (active || lastChecked === modeId);
+  const jobs = S.jobs || [];
+  const groupBusy = (group) => jobs.some((job) => job.group === group && job.status === 'running');
+  const normalBusy = NORMAL_ROBOT_ACTIONS.some((action) => controlRequestActive(action, jobs));
+  const stopBusy = groupBusy('robot-stop') || controlRequestActive('stop_inference', jobs);
+  const disableBusy = groupBusy('robot-disable') || controlRequestActive('disable', jobs);
+  const normalBlocked = !operated || demoBlocked || !checked
+    || groupBusy('robot-control') || normalBusy || stopBusy || disableBusy;
+  return {
+    active, modeId: modeId || null, demo: !!(mode && mode.demo), demoBlocked, operated, checked,
+    normalBlocked, stopBusy, disableBusy, known: robotControlKnown(),
+    stopBlocked: !operated || demoBlocked || stopBusy,
+    disableBlocked: !operated || demoBlocked || disableBusy,
+    reason: !operated ? '页面未连接或没有操作权，不能操作机器人。'
+      : demoBlocked ? '演示模式不执行真实机器人操作。'
+        : !checked ? '设备尚未检查：请先在“设备准备”点“检查连接与环境”。'
+          : normalBlocked ? '机器人操作进行中，请等待当前任务完成。' : '',
+  };
+}
+
+function renderRobotControl() {
+  if (!S) return;
+  const card = $('robotControlCard');
+  const view = robotControlView();
+  if (view.active) {
+    if (card.parentElement !== $('runLayout')) $('runLayout').insertBefore(card, $('startingCard'));
+  } else if (managementView === 'device') {
+    if (card.parentElement !== $('devicePanel')) $('devicePanel').insertBefore(card, $('deviceResults').nextSibling);
+  } else if (card.parentElement !== $('robotControlHome')) {
+    $('robotControlHome').appendChild(card);
+  }
+  show(card, view.active || managementView === 'device');
+  document.querySelectorAll('[data-robot-action]').forEach((button) => {
+    const action = button.dataset.robotAction;
+    const blocked = botActionBlocked(view, action);
+    button.disabled = !!blocked;
+    button.title = blocked;
+  });
+  show($('robotControlReason'), !!view.reason);
+  $('robotControlReason').textContent = view.reason || '';
+  setHTML($('robotControlLast'), robotControlResultHTML(S.devices?.results?.control));
+  setHTML($('robotControlJobs'), robotControlJobsHTML(S.jobs));
+}
+
+function botActionBlocked(view, action) {
+  if (!['stop_inference', 'disable'].includes(action)) {
+    if (view.normalBlocked) return view.reason || '当前不能执行这个操作';
+  } else {
+    if (view.demoBlocked) return '演示模式不执行真实机器人操作';
+    if (!view.operated) return '页面未连接或没有操作权，不能操作机器人。';
+    if (action === 'stop_inference' ? view.stopBusy : view.disableBusy) return '对应任务进行中，请等待完成';
+  }
+  return view.operated && !view.demoBlocked ? robotActionStateReason(view.known, action) : '';
+}
+
+async function runRobotControl(action) {
+  if (!ROBOT_ACTIONS.includes(action) || !S || pendingDialog) return;
+  const before = robotControlView();
+  const blocked = botActionBlocked(before, action);
+  if (blocked || controlRequestActive(action)) {
+    if (blocked) toast('warn', blocked);
+    return;
+  }
+  const confirmation = robotControlConfirmation(action);
+  if (confirmation) {
+    const confirmed = await confirmDialog(confirmation.title, confirmation.body, confirmation.ok);
+    if (!confirmed) return;
+  }
+  if (!operating() || !S) { toast('warn', '本页面已不能操作，未执行'); return; }
+  // Re-check after the dialog: another page, job or connection may have changed meanwhile.
+  const current = robotControlView();
+  const blockedNow = botActionBlocked(current, action);
+  if (blockedNow || controlRequestActive(action)) {
+    toast('warn', blockedNow || '当前不能执行这个操作');
+    return;
+  }
+  // Lock before the POST so a second click cannot send the same request before the 202 arrives.
+  controlPending.set(action, { task_id: null, at: Date.now() });
+  renderRobotControl();
+  try {
+    const response = await api(robotControlPath(action), robotControlPayload(action, current.modeId));
+    controlPending.set(action, { task_id: response?.task_id || null, at: Date.now() });
+    toast('info', `${ROBOT_ACTION_TEXT[action]}请求已发送，等待机器人处理`);
+  } catch (err) {
+    controlPending.delete(action);
+    toast('error', err.message);
+  } finally {
+    if (S) renderRobotControl();
+  }
+}
+
+function bindRobotControl() {
+  $('robotControlCard').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-robot-action]');
+    if (!button || button.disabled) return;
+    runRobotControl(button.dataset.robotAction);
+  });
+}
+
+/* ---- PICO PC Service：只在“设备准备”且选择 PICO 手柄时显示 ---- */
+const PC_SERVICE_MODE = 'pico_controller';
+const PC_SERVICE_GROUP = 'pc-service';
+const PC_SERVICE_ACTIONS = ['check', 'start', 'stop'];
+const PC_SERVICE_STATUS = {
+  unconfigured: ['muted', '未配置'],
+  stopped: ['muted', '已停止'],
+  starting: ['warn', '启动中'],
+  running: ['ok', '运行中'],
+  external: ['info', '外部占用'],
+  failed: ['bad', '启动失败'],
+  stopping: ['warn', '正在停止'],
+};
+const PC_SERVICE_ACTION_TEXT = { check: '检查 PC Service', start: '启动 PC Service', stop: '停止 PC Service' };
+const PC_SERVICE_MESSAGE = {
+  unconfigured: 'PC Service 尚未配置，无法启动。',
+  stopped: 'PC Service 未运行。',
+  starting: 'PC Service 正在启动，请稍候。',
+  running: 'PC Service 已就绪；这不代表头显已连接。',
+  external: 'PC Service 由其他程序启动，网页只能查看状态。',
+  failed: 'PC Service 启动失败，请查看日志后重试。',
+  stopping: 'PC Service 正在停止，请稍候。',
+};
+const PC_SERVICE_CONFIRM = {
+  start: {
+    title: '启动 PICO PC Service？',
+    body: '<p>启动后 PC Service 会在本机运行，允许局域网内的 PICO 头显连接。'
+      + '<b>它不会向机器人发布动作，也不会开始遥操。</b></p>'
+      + '<p>请确认头显与电脑在同一网络、急停有人看守，并且机器人已有支撑。</p>',
+    ok: '确认启动',
+  },
+  stop: {
+    title: '停止 PICO PC Service？',
+    body: '<p>停止后 PICO 头显会断开，正在使用 PICO 手柄的遥操将无法继续。</p>'
+      + '<p>请确认当前没有进行中的遥操，并已按现场流程收尾。<b>这不是急停。</b></p>',
+    ok: '确认停止',
+  },
+};
+
+function pcServicePath(action) { return `/api/devices/pc-service/${action}`; }
+function pcServicePayload(action) {
+  // 检查只报告状态；启停需要页面确认，服务端也要求 confirmed。
+  return action === 'check' ? { mode: PC_SERVICE_MODE } : { mode: PC_SERVICE_MODE, confirmed: true };
+}
+function pcServiceState(status) { return PC_SERVICE_STATUS[status] || ['muted', '未检查']; }
+
+function pcServiceView() {
+  const pc = S?.devices?.pc_service || {};
+  const status = typeof pc.status === 'string' ? pc.status : 'unknown';
+  const operated = connected && isController;
+  const teleopActive = ['starting', 'running', 'stopping'].includes(S?.run?.status);
+  const jobs = S?.jobs || [];
+  const pending = PC_SERVICE_ACTIONS.some((action) => controlRequestActive(`pc-service-${action}`, jobs));
+  const jobBusy = jobs.some((job) => job?.group === PC_SERVICE_GROUP && job.status === 'running');
+  const busy = pending || jobBusy || ['starting', 'stopping'].includes(status);
+  const external = status === 'external' || (status === 'running' && pc.owned === false);
+  const configured = pc.configured !== false;
+  const checkBlocked = !operated || busy;
+  const startBlocked = !operated || teleopActive || busy || external
+    || pc.owned === true || status === 'running' || status === 'unconfigured' || !configured;
+  const stopBlocked = !operated || teleopActive || busy
+    || !['running', 'failed'].includes(status) || pc.owned !== true;
+  const reason = !operated ? '页面未连接或没有操作权，不能操作 PC Service。'
+    : teleopActive ? '遥操进行中，不能启动或停止 PC Service。'
+      : busy ? 'PC Service 操作进行中，请等待完成。' : '';
+  const checkTitle = !checkBlocked ? ''
+    : !operated ? '页面未连接或没有操作权' : reason;
+  const startTitle = !startBlocked ? ''
+    : !operated || teleopActive || busy ? reason
+      : external ? 'PC Service 由其他程序占用，网页不能启动。'
+        : status === 'running' ? 'PC Service 已在运行，不能重复启动。'
+          : pc.owned === true ? '本控制台的进程仍在，请先停止再启动。'
+          : status === 'unconfigured' || !configured ? 'PC Service 尚未配置，无法启动。' : reason;
+  const stopTitle = !stopBlocked ? ''
+    : !operated || teleopActive || busy ? reason
+      : external || pc.owned === false ? 'PC Service 由其他程序启动，网页不能停止。'
+        : 'PC Service 未在运行。';
+  return {
+    shown: managementView === 'device' && setup.mode === PC_SERVICE_MODE,
+    status, operated, teleopActive, busy, checkBlocked, startBlocked, stopBlocked,
+    checkTitle, startTitle, stopTitle,
+    message: typeof pc.message === 'string' ? pc.message : '',
+    logPath: typeof pc.log_path === 'string' ? pc.log_path : '',
+    owned: pc.owned, configured: pc.configured,
+  };
+}
+
+function renderPcService() {
+  const view = pcServiceView();
+  show($('pcServiceCard'), view.shown);
+  if (!view.shown) return;
+  const [tone, label] = pcServiceState(view.status);
+  $('pcServiceCard').dataset.tone = tone;
+  const pill = $('pcServiceState');
+  pill.className = `status-pill tone-${tone}`;
+  pill.textContent = label;
+  $('pcServiceMessage').textContent = view.message
+    || PC_SERVICE_MESSAGE[view.status] || '尚未检查 PC Service 状态。';
+  const meta = [];
+  if (view.configured === false) meta.push('尚未配置');
+  if (view.owned === true) meta.push('由本控制台启动');
+  else if (view.owned === false && ['running', 'external'].includes(view.status)) meta.push('由其他程序启动');
+  $('pcServiceMeta').textContent = meta.join(' · ');
+  show($('pcServiceMeta'), !!meta.length);
+  // 只显示简明结果和日志路径，不把原始日志堆到页面上。
+  $('pcServiceLog').textContent = view.logPath ? `日志：${view.logPath}` : '';
+  show($('pcServiceLog'), !!view.logPath);
+  $('pcServiceCheck').disabled = view.checkBlocked;
+  $('pcServiceCheck').title = view.checkTitle;
+  $('pcServiceStart').disabled = view.startBlocked;
+  $('pcServiceStart').title = view.startTitle;
+  $('pcServiceStop').disabled = view.stopBlocked;
+  $('pcServiceStop').title = view.stopTitle;
+}
+
+async function runPcService(action) {
+  if (!PC_SERVICE_ACTIONS.includes(action) || !S || pendingDialog) return;
+  const before = pcServiceView();
+  const blocked = action === 'check' ? before.checkBlocked
+    : action === 'start' ? before.startBlocked : before.stopBlocked;
+  if (blocked) {
+    toast('warn', action === 'start' ? before.startTitle
+      : action === 'stop' ? before.stopTitle : before.checkTitle);
+    return;
+  }
+  if (action !== 'check') {
+    const confirmation = PC_SERVICE_CONFIRM[action];
+    if (!(await confirmDialog(confirmation.title, confirmation.body, confirmation.ok))) return;
+    if (!operating()) { toast('warn', '本页面已不能操作，未执行'); return; }
+    // 确认期间状态、任务或操作权可能已经变化，发送前再检查一次。
+    const current = pcServiceView();
+    if (action === 'start' ? current.startBlocked : current.stopBlocked) {
+      toast('warn', action === 'start' ? current.startTitle : current.stopTitle);
+      return;
+    }
+  }
+  // 与机器人电机操作共用同一套“请求已发出但任务号未到”锁定机制。
+  const key = `pc-service-${action}`;
+  controlPending.set(key, { task_id: null, at: Date.now() });
+  renderPcService();
+  try {
+    const response = await submitManagement(pcServicePath(action), pcServicePayload(action));
+    controlPending.set(key, { task_id: response?.task_id || null, at: Date.now() });
+    toast('info', `${PC_SERVICE_ACTION_TEXT[action]}请求已发送`);
+  } catch (err) {
+    controlPending.delete(key);
+    toast('error', err.message);
+  } finally {
+    if (S) renderPcService();
+  }
+}
+
+function bindPcService() {
+  $('pcServiceCheck').addEventListener('click', () => runPcService('check'));
+  $('pcServiceStart').addEventListener('click', () => runPcService('start'));
+  $('pcServiceStop').addEventListener('click', () => runPcService('stop'));
 }
 
 function bindManagement() {
@@ -757,9 +1450,9 @@ function bindManagement() {
   });
   action('deviceCheck', () => submitManagement('/api/devices/check', { mode: setup.mode }));
   action('robotStart', async () => {
-    // Real starts need the robot user's password for the inference realtime manager's sudo.
-    const passwordField = hello?.mock ? '' : '<label class="modal-field">机器人 robo 用户密码<input type="password" id="robotPassword" autocomplete="off" spellcheck="false"><small>推理的实时隔离程序需要 sudo 验证。密码只用于本次启动，不保存、不写入日志。</small></label>';
-    const pending = confirmDialog('启动机器人程序？', `<p>请确认急停有人看守、机器人支撑到位。此操作启动板端程序，不替代手柄使能、复位和推理。</p><p>机器人端脚本会先编译灵巧手程序，再依次启动推理、手柄、灵巧手和采集，<b>可能需要几分钟</b>；期间显示“处理中”，不要关闭控制台或重复点击。</p>${passwordField}`, '确认启动');
+    // Real starts need the configured robot SSH user's password for the inference realtime manager's sudo.
+    const passwordField = hello?.mock ? '' : '<label class="modal-field">机器人 SSH 用户密码<input type="password" id="robotPassword" autocomplete="off" spellcheck="false"><small>推理的实时隔离程序需要 sudo 验证。密码只用于本次启动，不保存、不写入日志。</small></label>';
+    const pending = confirmDialog('启动机器人程序？', `<p>请确认急停有人看守、机器人支撑到位。此操作只启动板端程序，<b>不会自动使能电机、复位或开始推理</b>；启动后在“机器人电机与推理”中单独操作。</p><p>机器人端脚本会先编译灵巧手程序，再依次启动推理、手柄、灵巧手和采集，<b>可能需要几分钟</b>；期间显示“处理中”，不要关闭控制台或重复点击。</p>${passwordField}`, '确认启动');
     const input = $('robotPassword');
     if (input) {
       input.focus();
@@ -778,6 +1471,8 @@ function bindManagement() {
   });
   action('recoveryPreview', async () => {
     const result = await submitManagement('/api/devices/recovery/preview', {}, true);
+    // 等待期间操作权可能已被别的页面接管：只读页面不再弹出确认。
+    if (!operating()) { toast('warn', '本页面已不能操作，没有停止录制'); return; }
     if (await confirmDialog('停止这段遗留录制？', `<p>请核对录制目标，执行前后台会再次检查是否变化。</p>${previewSummary(result)}`, '确认停止这段录制'))
       await submitManagement('/api/devices/recovery/confirm', { token: result.token });
   });
@@ -787,8 +1482,8 @@ function bindManagement() {
   action('dataRefresh', () => submitManagement('/api/data/refresh', { location: dataLocation }));
   action('replayStop', async () => {
     await submitManagement('/api/data/replay/stop', {}, true);
-    // Replay creates a cache; refresh so "清缓存" reflects it.
-    await submitManagement('/api/data/refresh', { location: 'local' });
+    // Replay creates a cache; refresh so "清缓存" reflects it (only while this page still operates).
+    if (operating()) await submitManagement('/api/data/refresh', { location: 'local' });
   });
   $('dataList').addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-operation]');
@@ -797,19 +1492,26 @@ function bindManagement() {
     const { operation, name } = button.dataset;
     try {
       if (operation === 'download') {
-        await submitManagement('/api/data/download', { name }, true);
-        await submitManagement('/api/data/refresh', { location: 'local' });
+        let failure = null;
+        try { await submitManagement('/api/data/download', { name }, true, null); } catch (err) { failure = err; }
+        // 成功或失败都重新列出本机录制（中断后能看到“下载未完成”）；本页已不能操作时不再继续。
+        if (operating()) await submitManagement('/api/data/refresh', { location: 'local' }).catch(() => {});
+        if (failure) throw failure;
+        // 与 ./record 一样，下载后重新列出机器人录制，“本机副本”随之更新。
+        if (operating()) await submitManagement('/api/data/refresh', { location: 'remote' });
       }
       else if (operation === 'replay') await submitManagement('/api/data/replay/start', { name });
       else {
         const result = await submitManagement('/api/data/delete/preview', {
           name, location: dataLocation, cache_only: operation === 'cache',
         }, true);
+        // 预览期间操作权可能已被别的页面接管：只读页面不再弹出删除确认。
+        if (!operating()) { toast('warn', `本页面已不能操作，${operation === 'cache' ? '清理' : '删除'}没有执行`); return; }
         if (await confirmDialog(operation === 'cache' ? '清理回放缓存？' : '删除录制？',
           `<p>删除不可撤销，请核对下面的位置和范围；另一端副本不会自动删除。</p>${previewSummary(result)}`, '确认删除'))
         {
           await submitManagement('/api/data/delete/confirm', { token: result.token }, true);
-          await submitManagement('/api/data/refresh', { location: result.location === 'robot' ? 'remote' : result.location });
+          if (operating()) await submitManagement('/api/data/refresh', { location: result.location === 'robot' ? 'remote' : result.location });
         }
       }
     } catch (err) { toast('error', err.message); }
@@ -829,7 +1531,10 @@ function renderDeviceResults(devices) {
     const sessions = item.sessions ? Object.entries(item.sessions).map(([key, value]) => `<span class="check-item tone-${value ? 'ok' : 'muted'}">${esc(key)}：${value ? '存在' : '未发现'}</span>`).join('') : '';
     const disk = item.disk?.available_kb ? `可用空间 ${(Number(item.disk.available_kb) / 1048576).toFixed(1)} GiB` : '';
     const items = (item.items || []).map((i) => `<span class="check-item tone-${checkTone(i.status)}">${esc(i.label)}：${esc(itemStates[i.status] || i.status)}</span>`).join('');
-    return `<div class="management-row check-row tone-${checkTone(item.status)}"><div class="management-description"><b>${esc(labels[name] || name)} <span class="status-pill tone-${checkTone(item.status)}">${esc(states[item.status] || item.status)}</span></b><small>${esc([item.message, disk].filter(Boolean).join(' · '))}</small>${sessions ? `<div class="check-items">${sessions}</div>` : ''}${items ? `<div class="check-items">${items}</div>` : ''}${item.log_path ? `<small>日志：${esc(item.log_path)}</small>` : ''}</div></div>`;
+    const pcNotNeeded = name === 'pc_service' && setup.mode !== PC_SERVICE_MODE;
+    const status = pcNotNeeded ? 'not_applicable' : item.status;
+    const message = pcNotNeeded ? '当前采集方式不需要 PC Service。' : item.message;
+    return `<div class="management-row check-row tone-${checkTone(status)}"><div class="management-description"><b>${esc(labels[name] || name)} <span class="status-pill tone-${checkTone(status)}">${esc(states[status] || status)}</span></b><small>${esc([message, disk].filter(Boolean).join(' · '))}</small>${sessions ? `<div class="check-items">${sessions}</div>` : ''}${items ? `<div class="check-items">${items}</div>` : ''}${item.log_path ? `<small>日志：${esc(item.log_path)}</small>` : ''}</div></div>`;
   }).join('');
   setHTML($('deviceResults'), `${rows || '<p class="note">尚未检查，请先点击“检查连接与环境”。</p>'}<p class="note">${esc(devices.robot?.message || '')}</p>`);
   const caps = devices.capabilities || {};
@@ -872,7 +1577,7 @@ function renderDataResults(data, busy) {
     const buttons = dataLocation === 'remote'
       ? `<button class="btn small" data-operation="download" data-name="${esc(name)}" ${!saved || unavailable ? 'disabled' : ''}>下载</button>`
       : `<button class="btn small" data-operation="replay" data-name="${esc(name)}" ${!saved || unavailable ? 'disabled' : ''}>回放</button><button class="btn small" data-operation="cache" data-name="${esc(name)}" ${unavailable || row.has_cache === false ? 'disabled' : ''} ${row.has_cache === false ? 'title="没有回放缓存"' : ''}>清缓存</button>`;
-    return `<div class="management-row"><div class="management-description"><b>${esc(name)}</b><small>${esc(statuses[row.status] || row.status)} · ${row.bytes == null ? '大小未知' : `${(row.bytes / 1048576).toFixed(1)} MiB`}${row.duration_s == null ? '' : ` · ${duration(row.duration_s)}`}${row.local_copy ? `<span class="check-item copy-state tone-${copyTones[row.local_copy] || 'muted'}">本机副本：${esc(row.local_copy)}</span>` : ''}${row.error ? ` · ${esc(row.error)}` : ''}</small></div><div class="management-buttons">${buttons}<button class="btn small danger-outline" data-operation="delete" data-name="${esc(name)}" ${unavailable || ['recording', 'saving'].includes(row.status) ? 'disabled' : ''}>删除</button></div></div>`;
+    return `<div class="management-row"><div class="management-description"><b>${esc(name)}</b><small>${esc(statuses[row.status] || row.status)} · ${row.bytes == null ? '大小未知' : `${(row.bytes / 1048576).toFixed(1)} MiB`}${row.duration_s == null ? '' : ` · ${duration(row.duration_s)}`}${row.task ? `<span class="check-item copy-state tone-info">任务：${esc(row.task)}</span>` : ''}${row.local_copy ? `<span class="check-item copy-state tone-${copyTones[row.local_copy] || 'muted'}">本机副本：${esc(row.local_copy)}</span>` : ''}${row.error ? ` · ${esc(row.error)}` : ''}</small></div><div class="management-buttons">${buttons}<button class="btn small danger-outline" data-operation="delete" data-name="${esc(name)}" ${unavailable || ['recording', 'saving'].includes(row.status) ? 'disabled' : ''}>删除</button></div></div>`;
   }).join('');
   setHTML($('dataList'), `${list.error ? `<p class="note">${esc(list.error)}${list.stale ? '（当前为上次结果）' : ''}</p>` : ''}${list.updated_at ? `<p class="muted">上次刷新 ${clock(list.updated_at)}</p>` : ''}${rows || `<p class="note">${emptyText}</p>`}${replay.status && replay.status !== 'stopped' ? `<p class="note">回放：${esc({ starting: '准备中', ready: '已就绪', error: '失败' }[replay.status] || replay.status)} ${esc(replay.name || '')}</p>` : ''}`);
 }
@@ -881,16 +1586,22 @@ function renderDataResults(data, busy) {
 // kind supersedes older results. Download/delete/replay jobs keep their recent history.
 function recentJobs(jobs, deviceView) {
   const seenKinds = new Set();
+  const deviceGroups = ['device', 'pc-service'];
   const targetless = (j) => deviceView || j.group.startsWith('listing-') || j.group === 'replay-stop';
-  return (jobs || []).filter((j) => deviceView ? j.group === 'device' : j.group !== 'device').reverse()
+  return (jobs || []).filter((j) => deviceView ? deviceGroups.includes(j.group)
+    : !deviceGroups.includes(j.group)).reverse()
     .filter((j) => !targetless(j) || (!seenKinds.has(j.kind) && seenKinds.add(j.kind))).slice(0, 3);
 }
 
 function jobCard(j) {
   const labels = { running: '处理中', done: '完成', failed: '失败', unknown: '结果待确认', interrupted: '已中断' };
+  // Self-contained label map: this function is also exercised in isolation by the tests.
+  const label = j.group === 'pc-service'
+    ? ({ check: '检查 PC Service', start: '启动 PC Service', stop: '停止 PC Service' }[j.kind] || j.kind)
+    : j.kind;
   // Many messages already end with "；日志：<path>"; never print the same path twice.
   const log = j.log_path && !String(j.message || '').includes(j.log_path) ? `<small>日志：${esc(j.log_path)}</small>` : '';
-  return `<div class="management-job ${esc(j.status)}"><b>${esc(j.kind)} · ${labels[j.status] || esc(j.status)}</b><div>${esc(j.message)}</div>${log}</div>`;
+  return `<div class="management-job ${esc(j.status)}"><b>${esc(label)} · ${labels[j.status] || esc(j.status)}</b><div>${esc(j.message)}</div>${log}</div>`;
 }
 
 function renderManagement() {
@@ -904,20 +1615,35 @@ function renderManagement() {
   $('navData').classList.toggle('primary', managementView === 'data');
   $('managementHint').textContent = hello?.mock
     ? '模拟模式：不连接真实设备。这里的状态、下载及回放仅用于验证操作流程。'
-    : deviceView ? '先检查连接与环境，再按结果操作；现场穿戴、急停和手柄使能仍需人工确认。'
+    : deviceView ? '先检查连接与环境，再按结果操作；现场穿戴、急停仍需人工确认。电机的使能、复位和推理在下方“机器人电机与推理”中操作。'
       : '选择一段录制进行操作。复制完成后仍需等待校验；回放期间其他数据变更需等待。';
   const deviceBusy = S.jobs?.some((j) => j.group === 'device' && j.status === 'running');
   const dataBusy = S.data?.busy || S.jobs?.some((j) => j.group === 'data' && j.status === 'running');
   for (const id of ['deviceCheck', 'deviceEgo', 'robotStart', 'robotStop', 'recoveryPreview']) $(id).disabled = !isController || deviceBusy;
-  $('dataRefresh').disabled = !isController || S.jobs?.some((j) => j.group === `listing-${dataLocation}` && j.status === 'running');
+  // A refresh waits for the running download/deletion (or fails during replay), so it is unavailable meanwhile.
+  $('dataRefresh').disabled = !isController || !!dataBusy || S.jobs?.some((j) => j.group === `listing-${dataLocation}` && j.status === 'running');
+  $('dataRefresh').title = dataBusy ? '数据操作或回放进行中，结束后再刷新' : '';
   renderDeviceResults(S.devices || {});
+  renderPcService();
   renderDataResults(S.data || {}, !!dataBusy);
   setHTML($('managementJobs'), recentJobs(S.jobs, deviceView).map(jobCard).join(''));
 }
 
 /* ------------------------------------------------------------------ 启动 */
+// 同一浏览器的其他页面保存了启动设置或步骤进度时同步过来（storage 事件只发给其他页面），
+// 接管操作权后看到和使用的就是刚保存的设置。
+function bindStorageSync() {
+  window.addEventListener('storage', (e) => {
+    if (e.key === SETUP_KEY) { loadSetup(e.newValue); ensureSetupMode(); renderSetupForm(); }
+    else if (e.key === FLOW_KEY) { flow = parseFlow(e.newValue); render(); }
+  });
+}
+
 bindManagement();
+bindRobotControl();
+bindPcService();
 bindSetup();
 bindActions();
+bindStorageSync();
 connect();
 setInterval(() => { if (S && ['starting', 'running', 'stopping'].includes(S.run.status)) render(); }, 1000);

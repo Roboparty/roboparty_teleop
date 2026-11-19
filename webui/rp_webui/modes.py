@@ -40,7 +40,7 @@ class Mode:
 
 
 COMMON_CHECKS = (
-    "机器人已上电，板端程序已启动，已用机器人手柄使能、复位并开始推理",
+    "机器人已上电、板端程序已启动；在“机器人电机与推理”中使能并观察双手回零完成，再身体复位、开始推理",
     "急停有人看守，机器人支撑就位，周围留出动作空间",
 )
 
@@ -70,6 +70,42 @@ def _load(path):
     if not isinstance(data, dict):
         raise ValueError(f"配置文件格式不对：{path}")
     return data
+
+
+def capture_setup_path(value):
+    """Configured capture interface setup; relative paths are relative to the webui directory."""
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else WEBUI_DIR / path
+
+
+CAPTURE_SOURCE_TEXT = {
+    "terminal": "终端环境变量 CAPTURE_SETUP",
+    "config": "devices.json 的 runtime.capture_setup",
+    "auto": "自动识别 webui/runtime/capture-interface",
+    "default": "默认安装位置",
+}
+
+
+@dataclass(frozen=True)
+class CaptureSetup:
+    path: Path
+    source: str  # terminal / config / auto / default
+    explicit: bool  # an explicitly configured path must exist
+
+
+def resolve_capture_setup(environ=None, configured=None):
+    """Same precedence as launch: terminal, devices.json, webui/runtime link, then the default install."""
+    explicit = (environ or {}).get("CAPTURE_SETUP")
+    if explicit:
+        return CaptureSetup(capture_setup_path(explicit).resolve(), "terminal", True)
+    if configured:
+        return CaptureSetup(capture_setup_path(configured).resolve(), "config", True)
+    automatic = (RUNTIME_DIR / "capture-interface" / "setup.bash").resolve()
+    if automatic.is_file():
+        return CaptureSetup(automatic, "auto", False)
+    # The launcher finds this relative to rp_teleop; only report it, never require it.
+    return CaptureSetup((TELEOP_DIR / "../../roboparty_capture/install/teleop_interfaces/setup.bash").resolve(),
+                        "default", False)
 
 
 def default_task():

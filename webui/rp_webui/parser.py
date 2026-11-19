@@ -13,6 +13,23 @@ WORKERS = ("source", "body", "left", "right")
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
+# The PICO SDK writes without a trailing newline, so its chatter can be glued
+# in front of (or between) our own status lines: "device find TestDevice[state]
+# left: live; ...". Split those back apart before dispatch.
+MARKERS = ("[control-received] ", "[control] ", "[state] ", "[worker] ", "[pn] ",
+           "[recording] ", "[dj06] ", "[gamepad] ")
+MARKER_RE = re.compile("|".join(re.escape(marker) for marker in MARKERS))
+
+
+def _segments(line):
+    """Yield log-line segments that each start with a known marker."""
+    cuts = [m.start() for m in MARKER_RE.finditer(line)]
+    if not cuts:
+        return (line,)
+    if cuts[0] > 0:
+        cuts.insert(0, 0)  # Keep the glued SDK chatter as its own segment.
+    return tuple(line[start:end] for start, end in zip(cuts, cuts[1:] + [len(line)]))
+
 CONTROL = re.compile(
     r"^\[control\] source=(?P<source>\S+) seq=(?P<seq>\d+) action=(?P<action>\S+) "
     r"result=(?P<result>.*) mode=(?P<m0>\w+) E=(?P<e0>True|False) "
@@ -114,10 +131,11 @@ class LogParser:
         if not line:
             return []
         notices = []
-        try:
-            self._dispatch(line, notices)
-        except Exception as exc:  # Never let a parsing slip break the console.
-            notices.append({"level": "warn", "text": f"无法解析日志行：{exc}"})
+        for segment in _segments(line):
+            try:
+                self._dispatch(segment, notices)
+            except Exception as exc:  # Never let a parsing slip break the console.
+                notices.append({"level": "warn", "text": f"无法解析日志行：{exc}"})
         self._track_errors(line, notices)
         return notices
 

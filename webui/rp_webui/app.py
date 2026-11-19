@@ -15,6 +15,7 @@ from .parser import now_ms
 from .teleop import KEYS, TeleopRunner
 from .jobs import JobManager
 from .devices import DeviceService
+from .control import CONTROL_BY_ID, NORMAL_GROUP
 from .data import DataService
 
 STATIC_DIR = modes.WEBUI_DIR / "static"
@@ -91,7 +92,9 @@ class Hub:
                     pass  # A stalled page catches up from the next full state.
 
     def state(self):
-        return {"server_time": now_ms(), "controller": self.controller, "pages": len(self.queues),
+        # During the release grace the departed page still holds control; pages must not call it "operating".
+        return {"server_time": now_ms(), "controller": self.controller,
+                "controller_connected": self.controller in self.queues, "pages": len(self.queues),
                 "run": self.runner.snapshot(), "devices": self.devices.snapshot(),
                 "data": self.data.snapshot(), "jobs": self.jobs.snapshot()}
 
@@ -164,6 +167,7 @@ def create_app(*, port=8090, mock=False):
             yield
         finally:
             await hub.runner.shutdown()
+            await hub.devices.shutdown()
             await hub.jobs.shutdown()
             await hub.data.shutdown()
             flusher.cancel()
@@ -224,10 +228,20 @@ def create_app(*, port=8090, mock=False):
         try:
             if hub.jobs.busy("device"):
                 raise RuntimeError("设备管理任务仍在进行，请等待完成")
+            # A PC Service start/stop/check holds the local ports and spawns an owned
+            # process.  Letting teleop start concurrently would race that transition.
+            # A merely stopped/unconfigured PC Service does not block the normal flow.
+            if hub.jobs.busy("pc-service"):
+                raise RuntimeError("PC Service 操作仍在进行，请等待完成")
             options = modes.LaunchOptions.parse(await body(request))
             if hub.runner.active:
                 raise RuntimeError("遥操程序已在运行")
+            # The DDS profile needs a fresh robot route; an older device check is refreshed locally.
+            await hub.devices.refresh_route_if_stale(options.mode)
             prepared = hub.devices.prepare_environment(options.mode, dict(os.environ))
+            # Re-check after the await: a PC Service job may have started meanwhile.
+            if hub.jobs.busy("pc-service"):
+                raise RuntimeError("PC Service 操作仍在进行，请等待完成")
             hub.runner.start(options, prepared_env=prepared)
         except (ValueError, RuntimeError, OSError) as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -284,6 +298,11 @@ def create_app(*, port=8090, mock=False):
         payload = await body(request)
         if payload.get("confirmed") is not True:
             raise HTTPException(400, "请先确认机器人操作及现场安全条件")
+        # Starting/stopping the robot programs must not interleave with motor or
+        # inference control.  Those controls themselves still ignore "device" busy.
+        if (hub.jobs.busy("robot-control") or hub.jobs.busy("robot-stop")
+                or hub.jobs.busy("robot-disable")):
+            raise HTTPException(409, "机器人电机或推理操作仍在进行，请等待完成")
         if action == "start":
             ego = payload.get("ego", False)
             if not isinstance(ego, bool):
@@ -296,6 +315,70 @@ def create_app(*, port=8090, mock=False):
         if action == "stop":
             return submit("device", "停止机器人程序", hub.devices.robot_stop)
         raise HTTPException(404, "未知设备操作")
+
+    @app.post("/api/devices/control/{action}")
+    async def robot_control(action: str, request: Request):
+        hub.require_controller(request)
+        spec = CONTROL_BY_ID.get(action)
+        if spec is None:
+            raise HTTPException(404, "未知机器人控制操作")
+        payload = await body(request)
+        if payload.get("confirmed") is not True:
+            raise HTTPException(400, "请先确认机器人操作及现场安全条件")
+        requested = payload.get("mode")
+        if not isinstance(requested, str) or requested not in modes.MODES_BY_ID:
+            raise HTTPException(400, "请选择有效采集方式")
+        # An active teleop's mode is authoritative, so a page-supplied mode cannot
+        # talk its way out of an active demo.  With no teleop running, safety
+        # actions trust the page's current mode: stale check state must not block
+        # stop/disable.  Normal actions still require a completed real check below.
+        run = hub.runner.snapshot()
+        active = run.get("status") in ("starting", "running", "stopping")
+        options = run.get("options") if active else None
+        actual = (options or {}).get("mode") if isinstance(options, dict) else None
+        effective = actual or requested
+        if not isinstance(effective, str) or effective not in modes.MODES_BY_ID:
+            raise HTTPException(409, "当前运行模式未知，请刷新后重试")
+        if modes.MODES_BY_ID[effective].demo:
+            raise HTTPException(409, "演示模式禁止真实机器人操作")
+        if spec.group == NORMAL_GROUP:
+            normal_mode = actual if actual is not None else hub.devices.last_mode()
+            if normal_mode in modes.MODES_BY_ID and modes.MODES_BY_ID[normal_mode].demo:
+                raise HTTPException(409, "演示模式禁止真实机器人操作；请按真实采集方式重新检查设备")
+            if normal_mode is not None and requested != normal_mode:
+                raise HTTPException(
+                    409, f"页面选择与当前模式（{modes.MODES_BY_ID[normal_mode].label}）不一致，请刷新后重试")
+            if not hub.devices.control_ready():
+                raise HTTPException(409, "请先执行设备检查，再操作机器人电机与推理")
+            if hub.jobs.busy("device"):
+                raise HTTPException(409, "机器人程序启停仍在进行，请等待完成")
+            if hub.jobs.busy("robot-stop") or hub.jobs.busy("robot-disable"):
+                raise HTTPException(409, "停止推理或失能仍在进行，请等待完成")
+        if hub.jobs.busy(spec.group):
+            raise HTTPException(409, "上一项操作仍在进行，请等待完成")
+        return submit(spec.group, spec.label, lambda: hub.devices.control(action, effective))
+
+    @app.post("/api/devices/pc-service/{action}")
+    async def pc_service(action: str, request: Request):
+        hub.require_controller(request)
+        if action not in ("check", "start", "stop"):
+            raise HTTPException(404, "未知 PC Service 操作")
+        payload = await body(request)
+        # PC Service belongs to the PICO-controller preparation only.  The browser
+        # may not supply an executable, path or environment; those come solely
+        # from the local service configuration.
+        if payload.get("mode") != "pico_controller":
+            raise HTTPException(400, "PC Service 只用于 PICO 手柄采集方式")
+        if action in ("start", "stop"):
+            if payload.get("confirmed") is not True:
+                raise HTTPException(400, "请先确认 PC Service 操作及现场安全条件")
+            if hub.runner.active:
+                raise HTTPException(409, "遥操运行中不能启动或停止 PC Service")
+        labels = {"check": "检查 PC Service", "start": "启动 PC Service",
+                  "stop": "停止 PC Service"}
+        operation = {"check": hub.devices.pc_check, "start": hub.devices.pc_start,
+                     "stop": hub.devices.pc_stop}[action]
+        return submit("pc-service", labels[action], operation)
 
     @app.post("/api/devices/recovery/preview")
     async def recovery_preview(request: Request):

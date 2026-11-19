@@ -21,7 +21,12 @@ import uuid
 import xml.etree.ElementTree as ET
 
 from . import modes
+from .control import (ACCEPTED_NOTE, ACCEPTED_SERVICES, CONTROL_BY_ID, CONTROL_TIMEOUT_S,
+                      NORMAL_GROUP, PROFILE_RELATIVE, REMOTE_CLIENT, ControlUnknown,
+                      SUCCESS_MESSAGES, parse_reply, service_label)
 from .environment import basic_environment
+from .jobs import CommandTimeout
+from .pc_service import PcService
 
 WEBUI_DIR = Path(__file__).resolve().parents[1]
 CONFIG_PATH = WEBUI_DIR / "config" / "devices.json"
@@ -44,8 +49,11 @@ def _read_config():
     if not isinstance(raw, dict) or not isinstance(transfer, dict) or not isinstance(pn_config, dict):
         raise ValueError("设备配置格式无效")
     pn = pn_config.get("pn", {})
-    raw["pnlink"] = {"host": pn.get("server_ip"), "port": pn.get("server_port"),
-                     "local_ip": pn.get("network", {}).get("local_ip")}
+    # Same keys and defaults as rp_teleop/sources/pnlink.py, which reads only pn.network.
+    network = pn.get("network") or {}
+    raw["pnlink"] = {"host": network.get("server_ip", "10.42.0.202"),
+                     "port": network.get("server_port", 8080),
+                     "local_ip": network.get("local_ip", "10.42.0.101")}
     host = transfer.get("host", "")
     if not isinstance(host, str) or "@" not in host:
         raise ValueError("recording_transfer.json 的 host 必须包含 user@host")
@@ -81,8 +89,15 @@ SUDO_PROMPT = re.compile(r"\[sudo\][^\r\n]*(?:password|密码)")
 SUDO_REJECTED = re.compile(r"Sorry, try again|抱歉，请重试|incorrect password")
 
 # stop_rp1_teleop.sh waits ~5 s for sessions plus up to 30 s for the realtime lock.
+# The PN-Link master node's configuration page (SOP: ping the node or open http://<node>/).
+# Its server_port (8080) is the SDK's UDP command port, so a TCP probe there is always refused.
+PN_WEB_PORT = 80
+# The generated DDS profile binds to the robot route's source address; it must be this recent.
+ROUTE_FRESH_S = 120
 ROBOT_START_TIMEOUT = 300
 ROBOT_STOP_TIMEOUT = 90
+# Only this RMW has been verified with the robot-side programs and DDS profile.
+ROBOT_RMW = "rmw_fastrtps_cpp"
 
 # Common OpenSSH failures mapped to field guidance; the raw line is kept for engineers.
 _SSH_HINTS = (
@@ -101,6 +116,13 @@ _SSH_HINTS = (
 
 _CHECK_STATES = (("ok", "通过"), ("failed", "失败"), ("unknown", "待确认"),
                  ("unsupported", "暂不支持"), ("disabled", "未启用"), ("not_applicable", "不适用"))
+
+# PC Service lifecycle states shown in the device-check list.  "external" is
+# deliberately only "待确认": the ports are occupied, but that is not proof of a
+# verified PC Service or a headset connection.
+_PC_CHECK_STATES = {"running": "ok", "starting": "unknown", "stopping": "unknown",
+                    "external": "unknown", "failed": "failed",
+                    "unconfigured": "disabled", "stopped": "disabled"}
 
 
 def _check_summary(checks):
@@ -144,15 +166,25 @@ class DeviceService:
         self._snapshot_updated_at = _now()
         self._route_checked_monotonic = None
         self._results = {"check": None, "robot_start": None, "robot_stop": None,
-                         "recovery_preview": None, "recovery_stop": None}
+                         "recovery_preview": None, "recovery_stop": None, "control": None}
         self._recovery_tokens = {}
         self._mock_recording = {"session_id": "mock-session-1", "state": "recording"}
         self._started_by_service = False
+        # Incremented when stop/disable starts: an enable already waiting on SSH must
+        # not send its remaining reset calls afterwards.  Already sent calls cannot
+        # be revoked; steps report that explicitly.
+        self._control_epoch = 0
         self._robot = {"status": "unknown", "message": "尚未检查", "updated_at": None,
                        "sessions": {}, "disk": None}
+        # Only the PICO-controller preparation manages PC Service, and only the
+        # process this console started.  External processes stay untouched.
+        self.pc = PcService(self.jobs, self.config.get("pc_service"),
+                            emit=self._emit, mock=self.mock)
         self._capabilities = {
             "check": True, "robot_start": True, "robot_stop": True,
-            "pc_service": {"status": "unsupported", "start": False},
+            "pc_service": {"status": "available", "supported": True, "check": True,
+                           "start": True, "stop": True,
+                           "message": "仅 PICO 手柄；只管理本网页启动的 127.0.0.1 PC Service"},
             "recovery_stop": {"status": "disabled", "enabled": False},
             "mock": self.mock,
         }
@@ -168,8 +200,7 @@ class DeviceService:
             "robot": json.loads(json.dumps(self._robot)),
             "prepare": {"status": "available", "source": "fresh route or explicit environment",
                         "message": "启动前准备 DDS runtime 副本"},
-            "pc_service": {"status": "unknown", "supported": False,
-                           "message": "尚无可靠健康检测与重复启动判据"},
+            "pc_service": self.pc.snapshot(),
         }
 
     def _emit(self):
@@ -194,6 +225,16 @@ class DeviceService:
     def _tcp_check(host, port):
         with socket.create_connection((host, port), timeout=3):
             return True
+
+    @staticmethod
+    def _has_local_address(address):
+        """Binding fails (EADDRNOTAVAIL) unless one of this computer's interfaces has the address."""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.bind((address, 0))
+            return True
+        except OSError:
+            return False
 
     async def _command(self, argv, *, timeout=30, log_name="device"):
         """Use the shared jobs runner in a worker thread, never execute a shell."""
@@ -265,6 +306,85 @@ class DeviceService:
             parsed["ssh"] = "failed"
         return parsed
 
+    async def _check_route(self, mode, checked_at):
+        """Local `ip route get` to the robot (no robot contact) for the isolated DDS profile."""
+        # All real ROS modes require a fresh route for isolated DDS config.
+        route = {"status": "unknown", "source_ip": None, "checked_at": checked_at}
+        self._route_checked_monotonic = None
+        if modes.MODES_BY_ID[mode].demo:
+            route = {"status": "not_applicable", "source_ip": None, "checked_at": checked_at,
+                     "message": "演示模式不连接机器人"}
+        else:
+            robot_host = self.config["robot"]["host"]
+            try:
+                route_result = await self._command(
+                    ["ip", "-4", "route", "get", robot_host],
+                    timeout=10, log_name="device-route")
+                output = route_result.stdout or ""
+                match = re.search(r"(?:^|\s)src\s+(\d{1,3}(?:\.\d{1,3}){3})(?:\s|$)", output)
+                dev = re.search(r"(?:^|\s)dev\s+(\S+)", output)
+                gateway = re.search(r"(?:^|\s)via\s+(\S+)", output)
+                route["dev"] = dev.group(1) if dev else None
+                if route_result.returncode == 0 and match and gateway:
+                    # A gateway route means the robot subnet is not on any local NIC;
+                    # generating DDS for that source address would silently lose traffic.
+                    route["status"] = "failed"
+                    route["message"] = (f"去机器人 {robot_host} 的路由经过网关 {gateway.group(1)}"
+                                        f"（网卡 {route['dev']}），采集电脑未直连机器人网段；"
+                                        "请接好机器人网线并配置该网段地址")
+                elif route_result.returncode == 0 and match:
+                    route["source_ip"] = str(ipaddress.IPv4Address(match.group(1)))
+                    route["status"] = "ok"
+                    route["explicit_ip"] = None
+                    route["message"] = f"网卡 {route['dev']}，本机地址 {route['source_ip']}"
+                    self._route_checked_monotonic = time.monotonic()
+                else:
+                    route["status"] = "failed"
+                    route["message"] = f"找不到去机器人 {robot_host} 的路由"
+            except Exception as exc:
+                route["status"] = "failed"
+                route["message"] = f"路由检查出错：{exc}"
+            explicit_path = os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")
+            if explicit_path:
+                # Explicit engineer configuration is a read-only input, not an output.
+                # Report problems as this item's result so other checks stay visible;
+                # prepare_environment re-validates before any launch.
+                explicit_file = Path(explicit_path).expanduser().resolve()
+                route["explicit_path"] = str(explicit_file)
+                problem = None
+                if not explicit_file.is_file():
+                    problem = f"显式 DDS 配置不存在：{explicit_file}"
+                else:
+                    try:
+                        route["explicit_ip"] = self._explicit_dds_ip(route["explicit_path"])
+                    except ValueError as exc:
+                        problem = str(exc)
+                    else:
+                        if route.get("source_ip") and route["explicit_ip"] != route["source_ip"]:
+                            problem = (f"显式 DDS 网卡地址 {route['explicit_ip']} 与路由源地址 "
+                                       f"{route['source_ip']} 冲突")
+                if problem:
+                    route["status"] = "failed"
+                    route["message"] = problem
+                    self._route_checked_monotonic = None
+        self._checks["runtime_route"] = route
+        return route
+
+    def _route_fresh(self):
+        return (self._route_checked_monotonic is not None
+                and time.monotonic() - self._route_checked_monotonic <= ROUTE_FRESH_S)
+
+    async def refresh_route_if_stale(self, mode):
+        """Starting teleop needs a fresh route; re-check it locally instead of making the operator
+        repeat the whole device check (wearing the suit easily takes longer than the freshness window)."""
+        selected = mode if isinstance(mode, modes.Mode) else modes.MODES_BY_ID.get(str(mode))
+        if self.mock or selected is None or selected.demo or self._route_fresh():
+            return
+        route = await self._check_route(selected.id, _now())
+        self.emit("state", None)
+        if route.get("status") != "ok":
+            raise ValueError(f"启动前重新检查机器人网口未通过：{route.get('message') or '未知原因'}")
+
     async def check(self, mode="pnlink"):
         if mode not in {m.id for m in modes.MODES}:
             raise ValueError("未知设备检查模式")
@@ -282,80 +402,22 @@ class DeviceService:
             if mode == "pnlink":
                 pn_cfg = self.config["pnlink"]
                 host = _valid_host(pn_cfg["host"])
-                port = pn_cfg.get("port", 8080)
-                if not isinstance(port, int) or not 1 <= port <= 65535:
-                    raise ValueError("PN-Link 端口配置不合法")
-                try:
-                    await asyncio.to_thread(self._tcp_check, host, port)
-                    reachable = True
-                except OSError:
-                    reachable = False
-                pn = {"status": "ok" if reachable else "failed", "host": host,
-                      "message": "TCP 可连接；不代表数据流已就绪" if reachable else "PN-Link TCP 连接失败",
-                      "checked_at": checked_at}
+                local_ip = pn_cfg.get("local_ip")
+                local_ip = _valid_host(local_ip) if local_ip is not None else None
+                if local_ip and not await asyncio.to_thread(self._has_local_address, local_ip):
+                    status, message = "failed", f"本机没有动捕网口地址 {local_ip}：检查 USB 网卡、网线和网口 IP"
+                else:
+                    try:
+                        await asyncio.to_thread(self._tcp_check, host, PN_WEB_PORT)
+                        local = f"本机 {local_ip} 已配置，" if local_ip else ""
+                        status, message = "ok", f"{local}动捕主节点 {host} 可访问；不代表动捕数据已就绪"
+                    except OSError:
+                        status, message = "failed", f"连不上动捕主节点 {host}：检查主节点供电、网线和网口 IP"
+                pn = {"status": status, "host": host, "message": message, "checked_at": checked_at}
             else:
                 pn = {"status": "not_applicable", "checked_at": checked_at,
                       "message": "此模式不使用 PN-Link"}
-            # All real ROS modes require a fresh route for isolated DDS config.
-            route = {"status": "unknown", "source_ip": None, "checked_at": checked_at}
-            self._route_checked_monotonic = None
-            if modes.MODES_BY_ID[mode].demo:
-                route = {"status": "not_applicable", "source_ip": None, "checked_at": checked_at,
-                         "message": "演示模式不连接机器人"}
-            else:
-                robot_host = self.config["robot"]["host"]
-                try:
-                    route_result = await self._command(
-                        ["ip", "-4", "route", "get", robot_host],
-                        timeout=10, log_name="device-route")
-                    output = route_result.stdout or ""
-                    match = re.search(r"(?:^|\s)src\s+(\d{1,3}(?:\.\d{1,3}){3})(?:\s|$)", output)
-                    dev = re.search(r"(?:^|\s)dev\s+(\S+)", output)
-                    gateway = re.search(r"(?:^|\s)via\s+(\S+)", output)
-                    route["dev"] = dev.group(1) if dev else None
-                    if route_result.returncode == 0 and match and gateway:
-                        # A gateway route means the robot subnet is not on any local NIC;
-                        # generating DDS for that source address would silently lose traffic.
-                        route["status"] = "failed"
-                        route["message"] = (f"去机器人 {robot_host} 的路由经过网关 {gateway.group(1)}"
-                                            f"（网卡 {route['dev']}），采集电脑未直连机器人网段；"
-                                            "请接好机器人网线并配置该网段地址")
-                    elif route_result.returncode == 0 and match:
-                        route["source_ip"] = str(ipaddress.IPv4Address(match.group(1)))
-                        route["status"] = "ok"
-                        route["explicit_ip"] = None
-                        route["message"] = f"网卡 {route['dev']}，本机地址 {route['source_ip']}"
-                        self._route_checked_monotonic = time.monotonic()
-                    else:
-                        route["status"] = "failed"
-                        route["message"] = f"找不到去机器人 {robot_host} 的路由"
-                except Exception as exc:
-                    route["status"] = "failed"
-                    route["message"] = f"路由检查出错：{exc}"
-                explicit_path = os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")
-                if explicit_path:
-                    # Explicit engineer configuration is a read-only input, not an output.
-                    # Report problems as this item's result so other checks stay visible;
-                    # prepare_environment re-validates before any launch.
-                    explicit_file = Path(explicit_path).expanduser().resolve()
-                    route["explicit_path"] = str(explicit_file)
-                    problem = None
-                    if not explicit_file.is_file():
-                        problem = f"显式 DDS 配置不存在：{explicit_file}"
-                    else:
-                        try:
-                            route["explicit_ip"] = self._explicit_dds_ip(route["explicit_path"])
-                        except ValueError as exc:
-                            problem = str(exc)
-                        else:
-                            if route.get("source_ip") and route["explicit_ip"] != route["source_ip"]:
-                                problem = (f"显式 DDS 网卡地址 {route['explicit_ip']} 与路由源地址 "
-                                           f"{route['source_ip']} 冲突")
-                    if problem:
-                        route["status"] = "failed"
-                        route["message"] = problem
-                        self._route_checked_monotonic = None
-            self._checks["runtime_route"] = route
+            route = await self._check_route(mode, checked_at)
             if modes.MODES_BY_ID[mode].demo:
                 robot = {"ssh": "not_applicable", "sessions": {}, "disk": None,
                          "sessions_known": False, "returncode": None, "log_path": None}
@@ -375,13 +437,19 @@ class DeviceService:
         checks["ros"] = {**basic_environment(mode, mock=self.mock,
                                              capture_setup=self.config["runtime"].get("capture_setup")),
                          "checked_at": checked_at}
-        checks["pc_service"] = {"status": "unsupported", "checked_at": checked_at,
-                                "message": "暂不支持自动检测或启动 PC Service"}
+        # The dedicated PC Service check is the only place that probes ports
+        # outside a PICO-controller preparation, keeping other checks free of
+        # unrelated local connections.
+        pc = await self.pc.check() if mode == "pico_controller" else self.pc.snapshot()
+        checks["pc_service"] = {
+            "status": _PC_CHECK_STATES.get(pc["status"], "unknown"),
+            "checked_at": checked_at, "message": pc["message"],
+            "configured": pc["configured"], "log_path": pc["log_path"]}
         self._checks = checks
-        previous_running = self._robot.get("status") == "running"
+        # A completed check supersedes startup history (the robot may have rebooted).
+        known = robot["ssh"] == "ok" and robot.get("sessions_known")
         has_screen = any(robot["sessions"].values())
-        self._robot = {"status": ("running" if previous_running or has_screen else
-                                  "ready_to_start" if robot["ssh"] == "ok" and robot.get("sessions_known") else "unknown"),
+        self._robot = {"status": (("running" if has_screen else "ready_to_start") if known else "unknown"),
                        "message": ("SSH 可用；screen 会话仅作重复启动保护，不代表健康" if robot.get("sessions_known")
                                    else "演示模式不连接机器人" if robot["ssh"] == "not_applicable"
                                    else "SSH/screen 状态未知，禁止启停"),
@@ -422,6 +490,7 @@ class DeviceService:
                 raise RuntimeError("已有机器人 screen 会话或模拟进程运行，拒绝重复启动")
             self._started_by_service = True
             self._robot.update(status="running", message="模拟启动已受理（未连接机器人）",
+                               sessions={s: True for s in self.config["robot"]["sessions"]},
                                updated_at=_now())
             self._emit()
             response = {"status": "succeeded", "mock": True, "message": self._robot["message"]}
@@ -440,9 +509,12 @@ class DeviceService:
         robot = self.config["robot"]
         deploy = _valid_remote_path(robot["deploy_dir"])
         setup = _valid_remote_path(robot["ros_setup"])
+        # Keep the robot start environment identical to the Trigger control path;
+        # both come from the validated runtime DDS configuration.
+        domain, rmw = self._robot_dds()
         script = (f"cd {shlex.quote(deploy)} && source {shlex.quote(setup)} && "
-                  "export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 "
-                  "RMW_IMPLEMENTATION=rmw_fastrtps_cpp && "
+                  f"export ROS_DOMAIN_ID={shlex.quote(domain)} ROS_LOCALHOST_ONLY=0 "
+                  f"RMW_IMPLEMENTATION={shlex.quote(rmw)} && "
                   "./tools/start_rp1_teleop.sh --capture" + (" --ego" if ego else ""))
         sudo_state = {"sent": False, "rejected": False}
         try:
@@ -576,6 +648,199 @@ class DeviceService:
         self._results["robot_stop"] = response
         return response
 
+    # -- robot motors and inference (board-handle takeover) -----------------------
+    def last_mode(self):
+        return getattr(self, "_last_mode", None)
+
+    def control_ready(self):
+        """Normal motor actions need a completed check in a real (non-demo) mode."""
+        mode = self.last_mode()
+        if self._robot.get("updated_at") is None or mode not in modes.MODES_BY_ID:
+            return False
+        return not modes.MODES_BY_ID[mode].demo
+
+    def _robot_dds(self):
+        """One validated DDS setting for both robot start and Trigger control.
+
+        The deployed robot programs have only been verified with Fast DDS; the
+        profile this console points at belongs to that implementation.  Refusing
+        any other RMW keeps the robot start and control paths consistent instead
+        of silently claiming support that has not been validated.
+        """
+        runtime = self.config.get("runtime") or {}
+        domain = str(runtime.get("domain_id", "0"))
+        rmw = str(runtime.get("rmw_implementation") or ROBOT_RMW)
+        if not re.fullmatch(r"\d{1,3}", domain):
+            raise ValueError("机器人 ROS_DOMAIN_ID 配置不合法")
+        if not 0 <= int(domain) <= 232:
+            raise ValueError("机器人 ROS_DOMAIN_ID 必须在 0 到 232 之间")
+        if rmw != ROBOT_RMW:
+            raise ValueError("机器人端只验证过 Fast DDS（rmw_fastrtps_cpp）；请勿配置其他 RMW")
+        return domain, rmw
+
+    def _control_argv(self, service):
+        robot = self.config["robot"]
+        deploy = _valid_remote_path(robot["deploy_dir"])
+        setup = _valid_remote_path(robot["ros_setup"])
+        domain, rmw = self._robot_dds()
+        # Same isolation as start_rp1_teleop.sh: robot link profile, configured domain.
+        # The profile is deploy-relative by default; an absolute remote path is also allowed.
+        configured_profile = str(robot.get("control_dds_profile") or PROFILE_RELATIVE)
+        if configured_profile.startswith("/"):
+            profile = _valid_remote_path(configured_profile)
+        else:
+            relative = configured_profile.removeprefix("./")
+            if (".." in Path(relative).parts
+                    or not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", relative)):
+                raise ValueError("机器人控制 DDS 配置路径不合法")
+            profile = deploy.rstrip("/") + "/" + relative
+        # deploy/setup/profile/domain/rmw are validated above and the service comes
+        # from a fixed whitelist, so only the embedded Python source needs quoting.
+        command = (
+            f"cd {deploy} && source {setup} && "
+            f"export ROS_DOMAIN_ID={domain} ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION={rmw} && "
+            f"export FASTRTPS_DEFAULT_PROFILES_FILE={profile} && "
+            f"exec python3 -c {shlex.quote(REMOTE_CLIENT)} {service}"
+        )
+        return self._ssh_argv("bash -lc " + shlex.quote(command))
+
+    @staticmethod
+    def _preconnect_failure(text):
+        """SSH errors raised before the remote command could run (so nothing was sent)."""
+        return bool(re.search(
+            r"Connection refused|Could not resolve hostname|No route to host|"
+            r"Network is unreachable|Permission denied|Host key verification failed|"
+            r"REMOTE HOST IDENTIFICATION HAS CHANGED|No \S+ host key is known|"
+            r"Connection timed out", text or ""))
+
+    @staticmethod
+    def _control_reply_outcome(service, reply, log_path):
+        message = str(reply.get("message") or "")
+        if reply.get("ok") is True:
+            if reply.get("success") is True:
+                if service in ACCEPTED_SERVICES:
+                    detail = message or "服务返回成功"
+                    return {"status": "accepted", "message": f"{detail}；{ACCEPTED_NOTE}",
+                            "log_path": log_path}
+                return {"status": "succeeded", "message": message or "服务返回成功",
+                        "log_path": log_path}
+            return {"status": "failed", "message": message or "服务拒绝执行（success=false）",
+                    "log_path": log_path}
+        if str(reply.get("error") or "") in ("service-unavailable", "setup"):
+            return {"status": "failed", "message": message or "服务不可用", "log_path": log_path}
+        # call timeout/error/interrupted: the request may already have been handled.
+        return {"status": "unknown", "message": message or "服务调用没有返回确定结果",
+                "log_path": log_path}
+
+    async def _control_trigger(self, service):
+        log_name = "robot-" + re.sub(r"[^A-Za-z0-9_-]", "-", service.strip("/"))[:32]
+        try:
+            result = await self._command(self._control_argv(service),
+                                         timeout=CONTROL_TIMEOUT_S, log_name=log_name)
+        except CommandTimeout as exc:
+            return {"status": "unknown", "log_path": exc.log_path,
+                    "message": f"{service_label(service)}调用超时，是否已执行未知；不要自动重试"}
+        except Exception as exc:
+            return {"status": "unknown", "log_path": None,
+                    "message": f"{service_label(service)}调用未完成：{exc}；结果未知"}
+        log_path = str(result.log_path) if result.log_path else None
+        reply = parse_reply(result.stdout, service)
+        if reply is not None:
+            return self._control_reply_outcome(service, reply, log_path)
+        if result.returncode in (126, 127):
+            return {"status": "failed", "log_path": log_path,
+                    "message": f"机器人无法执行控制客户端（返回码 {result.returncode}）"}
+        if result.returncode == 255 and self._preconnect_failure(result.stdout):
+            target = self._ssh_target(self.config["robot"])
+            return {"status": "failed", "log_path": log_path,
+                    "message": _ssh_failure_message(result.stdout, result.returncode, target)}
+        return {"status": "unknown", "log_path": log_path,
+                "message": f"{service_label(service)}没有返回可解析的结果；"
+                           "SSH 中断或结果未知，不要自动重试"}
+
+    async def control(self, action, mode):
+        """Run one whitelisted robot Trigger action; never retries and never auto-disables."""
+        spec = CONTROL_BY_ID.get(str(action))
+        if spec is None:
+            raise ValueError("未知机器人控制操作")
+        selected = modes.MODES_BY_ID.get(str(mode))
+        if selected is None:
+            raise ValueError("请选择有效采集方式")
+        if selected.demo:
+            # Demo mode never talks to the robot; a client-supplied mode cannot change that.
+            raise RuntimeError("演示模式禁止真实机器人操作")
+        normal = spec.group == NORMAL_GROUP
+        if normal and not self.control_ready():
+            raise RuntimeError("请先执行设备检查，再操作机器人电机与推理")
+        if not normal:
+            # stop/disable invalidate not-yet-sent enable steps.  Already sent calls
+            # cannot be revoked, and the steps say so.
+            self._control_epoch += 1
+        token = self._control_epoch
+        if self.mock:
+            steps = []
+            for service in spec.services:
+                if service in ACCEPTED_SERVICES:
+                    steps.append({"service": service, "status": "accepted",
+                                  "message": f"模拟受理（未连接机器人）；{ACCEPTED_NOTE}"})
+                else:
+                    steps.append({"service": service, "status": "succeeded",
+                                  "message": "模拟调用（未连接机器人）"})
+            result = {"action": spec.id, "status": "succeeded",
+                      "message": f"{spec.label}已受理（模拟，未连接机器人）",
+                      "steps": steps, "updated_at": _now()}
+            self._results["control"] = result
+            self._emit()
+            return result
+        steps = []
+        log_path = None
+        unknown_log = None
+        safety_cancelled = False
+        for index, service in enumerate(spec.services):
+            if index and token != self._control_epoch:
+                safety_cancelled = True
+                steps.append({"service": service, "status": "skipped",
+                              "message": "未发送：收到停止推理或失能请求；已发送的操作无法撤回"})
+                continue
+            if spec.id == "enable" and index and steps[0]["status"] != "succeeded":
+                reason = "使能未成功" if steps[0]["status"] == "failed" else "使能结果未知"
+                steps.append({"service": service, "status": "skipped",
+                              "message": f"未发送：{reason}"})
+                continue
+            outcome = await self._control_trigger(service)
+            if outcome["status"] == "unknown" and unknown_log is None:
+                unknown_log = outcome.get("log_path")
+            log_path = outcome.get("log_path") or log_path
+            steps.append({"service": service, "status": outcome["status"],
+                          "message": outcome.get("message") or ""})
+        statuses = [step["status"] for step in steps if step["status"] != "skipped"]
+        skipped = any(step["status"] == "skipped" for step in steps)
+        if "unknown" in statuses:
+            status = "unknown"
+        elif "failed" in statuses or skipped:
+            status = "failed"
+        else:
+            status = "succeeded"
+        if status == "succeeded":
+            message = SUCCESS_MESSAGES[spec.id]
+        else:
+            problems = [f"{service_label(step['service'])}：{step['message']}"
+                        for step in steps if step["status"] in ("failed", "unknown")]
+            message = f"{spec.label}未完成"
+            if problems:
+                message += "。" + "；".join(problems)
+            if safety_cancelled:
+                message += "。收到停止推理或失能请求，后续步骤未发送；已发送的操作无法撤回"
+            if status == "unknown":
+                message = "结果待确认。" + message
+        result = {"action": spec.id, "status": status, "message": message,
+                  "steps": steps, "updated_at": _now()}
+        self._results["control"] = result
+        self._emit()
+        if status == "unknown":
+            raise ControlUnknown(message, unknown_log or log_path)
+        return result
+
     async def recovery_preview(self, client):
         # Real status source is not validated; never infer an actionable session.
         if self.mock:
@@ -612,6 +877,20 @@ class DeviceService:
             return response
         raise RuntimeError("真实遗留录制恢复在完成现场验证前保持禁用")
 
+    # -- PC Service (PICO controller only) ---------------------------------------
+    async def pc_check(self):
+        return await self.pc.check()
+
+    async def pc_start(self):
+        return await self.pc.start()
+
+    async def pc_stop(self):
+        return await self.pc.stop()
+
+    async def shutdown(self):
+        """Stop only the PC Service process this console started."""
+        await self.pc.shutdown()
+
     def prepare_environment(self, mode, inherited_env):
         """Build isolated runtime environment without blocking I/O or commands."""
         selected = modes.MODES_BY_ID.get(str(mode))
@@ -630,8 +909,7 @@ class DeviceService:
             return env
         runtime = self._checks.get("runtime_route")
         explicit = (inherited_env or {}).get("FASTRTPS_DEFAULT_PROFILES_FILE")
-        if not runtime or not runtime.get("source_ip") or self._route_checked_monotonic is None or \
-                time.monotonic() - self._route_checked_monotonic > 120:
+        if not runtime or not runtime.get("source_ip") or not self._route_fresh():
             raise ValueError("缺少新鲜机器人路由地址（有效期 120 秒）；请重新检查设备")
         source_ip = str(ipaddress.IPv4Address(runtime["source_ip"]))
         if explicit:
@@ -648,12 +926,7 @@ class DeviceService:
                    "RMW_IMPLEMENTATION": str((inherited_env or {}).get("RMW_IMPLEMENTATION") or
                                               self.config["runtime"]["rmw_implementation"]),
                    "FASTRTPS_DEFAULT_PROFILES_FILE": str(explicit_file)}
-            capture = (inherited_env or {}).get("CAPTURE_SETUP") or self.config["runtime"].get("capture_setup")
-            if capture:
-                capture_path = Path(capture).expanduser().resolve()
-                if not capture_path.is_file():
-                    raise ValueError("配置的 CAPTURE_SETUP 不存在")
-                env["CAPTURE_SETUP"] = str(capture_path)
+            self._apply_capture_setup(env, inherited_env)
             return env
         dds = self.config["dds"]
         template = (WEBUI_DIR / dds["template"]).resolve()
@@ -696,10 +969,13 @@ class DeviceService:
                     "RMW_IMPLEMENTATION": str((inherited_env or {}).get("RMW_IMPLEMENTATION") or
                                                self.config["runtime"]["rmw_implementation"]),
                     "FASTRTPS_DEFAULT_PROFILES_FILE": str(target)})
-        capture = (inherited_env or {}).get("CAPTURE_SETUP") or self.config["runtime"].get("capture_setup")
-        if capture:
-            capture_path = Path(capture).expanduser().resolve()
-            if not capture_path.is_file():
-                raise ValueError("配置的 CAPTURE_SETUP 不存在")
-            env["CAPTURE_SETUP"] = str(capture_path)
+        self._apply_capture_setup(env, inherited_env)
         return env
+
+    def _apply_capture_setup(self, env, inherited_env):
+        """Terminal export, then devices.json, then the stable webui/runtime link; the launcher keeps its default."""
+        capture = modes.resolve_capture_setup(inherited_env, self.config["runtime"].get("capture_setup"))
+        if capture.explicit and not capture.path.is_file():
+            raise ValueError("配置的 CAPTURE_SETUP 不存在")
+        if capture.path.is_file():
+            env["CAPTURE_SETUP"] = str(capture.path)

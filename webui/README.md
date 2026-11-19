@@ -36,9 +36,12 @@ uv sync --locked
 - 机器人部署路径、ROS setup、会话名及 DDS：`config/devices.json`。
 - PN-Link 网络：`../rp_teleop/configs/teleop/pnlink.yaml`。
 - 使用 PICO 手柄，须先安装匹配的 XRobot SDK 与 PC Service；头显校准、`FullBody`、`Send` 和连接状态见 [PICO SOP](../rp_teleop/docs/PICO_SOP_ZH.md)。
+- PICO 手柄的 PC Service：通过设备准备页启停；程序路径和共享库目录在 `config/devices.json` 的 `pc_service` 中配置，本机覆盖可放入不提交的 `config/pc_service.local.json`。首次安装与生命周期边界见[使用说明](docs/使用说明.md#pico-pc-service)。服务就绪不等于头显数据正常。
 - 动捕标定与遥操运行时，控制台内嵌 Viser 3D 预览，可对照采集动作与机器人目标姿态；设备准备与录制数据页不加载实时预览。
-- 自定义核心目录：`RP_TELEOP_DIR`；本机录制接口安装路径：`CAPTURE_SETUP`。
+- 自定义核心目录：`RP_TELEOP_DIR`。录制接口按下列顺序查找：终端 `CAPTURE_SETUP` → `config/devices.json` 的 `runtime.capture_setup` → 自动识别的稳定软链接 `runtime/capture-interface/setup.bash`（装在本机 `webui/runtime/` 下）→ 默认安装位置；建链命令见[使用说明](docs/使用说明.md)的“首次安装”。
+- 目标机器人必须提供兼容 RP1 部署脚本和服务；这不是任意机器人通用控制器。新增电机／推理服务调用使用机器人现有 Python 3、`rclpy`、`std_srvs`，不要求在 WebUI 虚拟环境安装 ROS Python 包。
 - 不分发 SSH 私钥、密码、`.venv`、`runtime` 或日志。新电脑应按说明独立安装和建立 SSH 信任，不依赖开发机临时构建产物。
+- 网页只报告服务返回和历史操作结果，不把它们当成机器人当前实时状态；灵巧手回零“已受理”不等于完成。
 
 ## 开发测试
 

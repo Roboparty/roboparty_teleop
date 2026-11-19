@@ -35,11 +35,11 @@ def basic_environment(mode, *, mock=False, environ=None, which=None,
     add("launcher", "原 ROS 环境脚本", (modes.TELEOP_DIR / "scripts/ros_environment.sh").is_file())
     add("python", "原遥操虚拟环境 Python", (modes.TELEOP_DIR / ".venv/bin/python").is_file())
     add("ros_setup", "ROS Jazzy setup", Path(ros_setup or "/opt/ros/jazzy/setup.bash").is_file())
-    # Same precedence as launch: terminal CAPTURE_SETUP, then devices.json runtime.capture_setup.
-    capture = env.get("CAPTURE_SETUP") or capture_setup
-    capture_path = Path(capture).expanduser() if capture else (
-        modes.TELEOP_DIR / "../../roboparty_capture/install/teleop_interfaces/setup.bash")
-    add("capture", "本机录制接口 setup（录制时需要）", capture_path.is_file(), bool(capture))
+    # Same precedence as launch: terminal CAPTURE_SETUP, devices.json runtime.capture_setup,
+    # the stable webui/runtime/capture-interface link, then the default install location.
+    capture = modes.resolve_capture_setup(env, capture_setup)
+    add("capture", f"本机录制接口 setup（录制时需要；{modes.CAPTURE_SOURCE_TEXT[capture.source]}）",
+        capture.path.is_file(), capture.explicit)
     if not selected.demo:
         explicit = env.get("FASTRTPS_DEFAULT_PROFILES_FILE")
         dds = Path(explicit).expanduser() if explicit else modes.TELEOP_DIR / "configs/ros/fastdds_robot_link.xml"
