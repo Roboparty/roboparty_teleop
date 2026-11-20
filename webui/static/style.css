@@ -60,6 +60,10 @@ body { margin: 0; min-height: 100vh; font-size: var(--font-body); }
 .check-item { padding: 2px 8px; border-radius: 6px; font-size: var(--font-meta); }
 .copy-state { display: inline-block; margin-left: 8px; }
 .management-job small { display: block; color: var(--muted); margin-top: 5px; }
+/* 默认只展示最近一条命令结果；更早的记录收在折叠框里。 */
+.history { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.history > summary { cursor: pointer; font-size: var(--font-small); font-weight: 600; color: var(--muted); }
+.history[open] > summary { margin-bottom: 8px; }
 .pc-service-card { margin-top: 18px; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--soft); }
 .pc-service-card[data-tone="ok"] { border-color: var(--ok); background: var(--ok-soft); }
 .pc-service-card[data-tone="warn"] { border-color: var(--warn); background: var(--warn-soft); }
@@ -536,9 +540,6 @@ details.tools .btn-row { margin-top: 10px; }
   margin: 12px 0 0; padding: 8px 11px; border-radius: 9px; background: var(--info-soft);
   color: #1e3a8a; font-size: var(--font-small);
 }
-.control-single-hand { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
-.control-single-hand summary { cursor: pointer; font-size: var(--font-small); font-weight: 600; color: var(--muted); }
-.control-single-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .control-result { margin-top: 16px; padding: 12px 14px; border-radius: 10px; background: var(--soft); border-left: 4px solid var(--line); }
 .control-result.tone-ok { border-left-color: var(--ok); background: var(--ok-soft); }
 .control-result.tone-bad { border-left-color: var(--danger); background: var(--danger-soft); }

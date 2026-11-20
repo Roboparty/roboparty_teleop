@@ -36,11 +36,22 @@ CONTROL_ACTIONS = (
     ControlAction("start_inference", "开始推理", "robot-control", ("/start_inference",)),
     ControlAction("reset_left", "左手回零", "robot-control", ("/dexhand_left/reset",)),
     ControlAction("reset_right", "右手回零", "robot-control", ("/dexhand_right/reset",)),
+    ControlAction("wave_left", "左手测试", "robot-control", ("wave_left",)),
+    ControlAction("wave_right", "右手测试", "robot-control", ("wave_right",)),
     ControlAction("stop_inference", "停止推理", "robot-stop", ("/stop_inference",)),
     ControlAction("disable", "失能电机", "robot-disable", ("/deinit_motors",)),
 )
 CONTROL_BY_ID = {action.id: action for action in CONTROL_ACTIONS}
 NORMAL_GROUP = "robot-control"
+# Wave is the board handle's direction-key hand test: a 10 s publisher on
+# /dexhand_<side>/cmd (thumb sweep, thumb sweep, four-finger wave).  It is not a
+# Trigger, so the remote run prints begin/end markers and its own exit code.
+WAVE_ACTIONS = {"wave_left": "left", "wave_right": "right"}
+WAVE_SCRIPT = "rphand_ros wave.py"
+WAVE_SECONDS = 10
+WAVE_TIMEOUT_S = 30
+WAVE_BEGIN = "__RP_WEBUI_WAVE_BEGIN__"
+WAVE_END = "__RP_WEBUI_WAVE_END__"
 # A hand reset Trigger only accepts the request; it does not report completion.
 ACCEPTED_SERVICES = frozenset({"/dexhand_left/reset", "/dexhand_right/reset"})
 ACCEPTED_NOTE = "已受理，不代表回零已完成"
@@ -127,6 +138,8 @@ def service_label(service):
         "/deinit_motors": "失能",
         "/dexhand_left/reset": "左手回零",
         "/dexhand_right/reset": "右手回零",
+        "wave_left": "左手测试",
+        "wave_right": "右手测试",
     }.get(service, service)
 
 
@@ -138,6 +151,8 @@ SUCCESS_MESSAGES = {
     "disable": "失能服务已受理",
     "reset_left": "左手回零服务已受理；不代表动作已完成",
     "reset_right": "右手回零服务已受理；不代表动作已完成",
+    "wave_left": "左手测试动作已发送（约 10 秒）；返回成功不代表动作正常，请现场观察",
+    "wave_right": "右手测试动作已发送（约 10 秒）；返回成功不代表动作正常，请现场观察",
 }
 
 

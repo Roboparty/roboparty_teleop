@@ -22,8 +22,9 @@ import xml.etree.ElementTree as ET
 
 from . import modes
 from .control import (ACCEPTED_NOTE, ACCEPTED_SERVICES, CONTROL_BY_ID, CONTROL_TIMEOUT_S,
-                      NORMAL_GROUP, PROFILE_RELATIVE, REMOTE_CLIENT, ControlUnknown,
-                      SUCCESS_MESSAGES, parse_reply, service_label)
+                      NORMAL_GROUP, PROFILE_RELATIVE, REMOTE_CLIENT, WAVE_ACTIONS,
+                      WAVE_BEGIN, WAVE_END, WAVE_SCRIPT, WAVE_SECONDS, WAVE_TIMEOUT_S,
+                      ControlUnknown, SUCCESS_MESSAGES, parse_reply, service_label)
 from .environment import basic_environment
 from .jobs import CommandTimeout
 from .pc_service import PcService
@@ -678,7 +679,8 @@ class DeviceService:
             raise ValueError("机器人端只验证过 Fast DDS（rmw_fastrtps_cpp）；请勿配置其他 RMW")
         return domain, rmw
 
-    def _control_argv(self, service):
+    def _robot_env_prefix(self):
+        """Remote shell prefix shared by Trigger calls and the wave publisher."""
         robot = self.config["robot"]
         deploy = _valid_remote_path(robot["deploy_dir"])
         setup = _valid_remote_path(robot["ros_setup"])
@@ -694,13 +696,32 @@ class DeviceService:
                     or not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", relative)):
                 raise ValueError("机器人控制 DDS 配置路径不合法")
             profile = deploy.rstrip("/") + "/" + relative
-        # deploy/setup/profile/domain/rmw are validated above and the service comes
-        # from a fixed whitelist, so only the embedded Python source needs quoting.
-        command = (
+        return (
             f"cd {deploy} && source {setup} && "
             f"export ROS_DOMAIN_ID={domain} ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION={rmw} && "
-            f"export FASTRTPS_DEFAULT_PROFILES_FILE={profile} && "
-            f"exec python3 -c {shlex.quote(REMOTE_CLIENT)} {service}"
+            f"export FASTRTPS_DEFAULT_PROFILES_FILE={profile}"
+        )
+
+    def _control_argv(self, service):
+        # deploy/setup/profile/domain/rmw are validated above and the service comes
+        # from a fixed whitelist, so only the embedded Python source needs quoting.
+        command = (f"{self._robot_env_prefix()} && "
+                   f"exec python3 -c {shlex.quote(REMOTE_CLIENT)} {service}")
+        return self._ssh_argv("bash -lc " + shlex.quote(command))
+
+    def _wave_argv(self, side):
+        """Run the robot's own wave publisher (the board handle's direction-key test).
+
+        ``wave.py`` only publishes ten seconds of targets on /dexhand_<side>/cmd;
+        it does not enable or home the hand, so it must follow "使能并回零双手".
+        Begin/end markers carry the real exit code so success is never taken from
+        SSH's exit status or from an empty output.
+        """
+        command = (
+            f"printf '{WAVE_BEGIN} {side}\\n'; rc=0; "
+            f"{{ {self._robot_env_prefix()} && source install/setup.bash && "
+            f"ros2 run {WAVE_SCRIPT} --side {side}; }} || rc=$?; "
+            f"printf '{WAVE_END} %s\\n' \"$rc\""
         )
         return self._ssh_argv("bash -lc " + shlex.quote(command))
 
@@ -758,6 +779,44 @@ class DeviceService:
                 "message": f"{service_label(service)}没有返回可解析的结果；"
                            "SSH 中断或结果未知，不要自动重试"}
 
+    async def _control_wave(self, side):
+        """Run one wave round; success means the publisher finished, never that the hand is fine."""
+        action = "wave_" + side
+        label = service_label(action)
+        try:
+            result = await self._command(self._wave_argv(side),
+                                         timeout=WAVE_TIMEOUT_S, log_name="robot-wave-" + side)
+        except CommandTimeout as exc:
+            return {"status": "unknown", "log_path": exc.log_path,
+                    "message": f"{label}超时：机器人端可能仍在动作或已中断，结果未知；不要自动重试"}
+        except Exception as exc:
+            return {"status": "unknown", "log_path": None,
+                    "message": f"{label}未完成：{exc}；结果未知"}
+        text = result.stdout or ""
+        log_path = str(result.log_path) if result.log_path else None
+        end = re.search(re.escape(WAVE_END) + r"\s+(\d+)", text)
+        if end is None:
+            if result.returncode == 255 and self._preconnect_failure(text):
+                target = self._ssh_target(self.config["robot"])
+                return {"status": "failed", "log_path": log_path,
+                        "message": _ssh_failure_message(text, result.returncode, target)}
+            return {"status": "unknown", "log_path": log_path,
+                    "message": f"{label}没有返回完成标记；SSH 中断或结果未知，不要自动重试"}
+        code = int(end.group(1))
+        if code == 0:
+            return {"status": "succeeded", "log_path": log_path,
+                    "message": f"{label}动作已发送（约 {WAVE_SECONDS} 秒）；"
+                               "是否正常需现场观察拇指侧摆、拇指屈伸和四指运动"}
+        body = text[:end.start()]
+        body = body.split(WAVE_BEGIN, 1)[-1]
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        detail = lines[-1][:200] if lines else ""
+        message = f"{label}未完成（退出码 {code}）"
+        if detail:
+            message += f"：{detail}"
+        message += "。请确认机器人程序已启动、灵巧手会话在运行，并已完成“使能并回零双手”"
+        return {"status": "failed", "log_path": log_path, "message": message}
+
     async def control(self, action, mode):
         """Run one whitelisted robot Trigger action; never retries and never auto-disables."""
         spec = CONTROL_BY_ID.get(str(action))
@@ -807,7 +866,10 @@ class DeviceService:
                 steps.append({"service": service, "status": "skipped",
                               "message": f"未发送：{reason}"})
                 continue
-            outcome = await self._control_trigger(service)
+            if service in WAVE_ACTIONS:
+                outcome = await self._control_wave(WAVE_ACTIONS[service])
+            else:
+                outcome = await self._control_trigger(service)
             if outcome["status"] == "unknown" and unknown_log is None:
                 unknown_log = outcome.get("log_path")
             log_path = outcome.get("log_path") or log_path

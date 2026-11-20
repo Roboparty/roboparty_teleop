@@ -82,7 +82,11 @@
         </div>
         <div id="dataList" aria-live="polite"></div>
       </div>
-      <div id="managementJobs" aria-live="polite"></div>
+      <div id="managementLatest" aria-live="polite"></div>
+      <details class="history" id="managementHistory">
+        <summary>更早的操作记录</summary>
+        <div id="managementJobs" aria-live="polite"></div>
+      </details>
     </div>
   </section>
   <!-- ======================= 启动设置 ======================= -->
@@ -314,22 +318,22 @@
       <button class="btn primary" data-robot-action="enable">使能并回零双手</button>
       <button class="btn" data-robot-action="reset">身体复位</button>
       <button class="btn" data-robot-action="start_inference">开始推理</button>
+      <button class="btn" data-robot-action="reset_left">左手回零</button>
+      <button class="btn" data-robot-action="reset_right">右手回零</button>
+      <button class="btn" data-robot-action="wave_left">左手测试</button>
+      <button class="btn" data-robot-action="wave_right">右手测试</button>
       <button class="btn danger-outline" data-robot-action="stop_inference">停止推理</button>
       <button class="btn danger-outline" data-robot-action="disable">失能</button>
     </div>
     <p class="control-reason hidden" id="robotControlReason"></p>
-    <details class="control-single-hand">
-      <summary>附加：单手回零</summary>
-      <p class="note">只在需要单独处理一只手时使用；双手回零已包含在“使能并回零双手”中。</p>
-      <div class="control-single-actions">
-        <button class="btn small" data-robot-action="reset_left">左手回零</button>
-        <button class="btn small" data-robot-action="reset_right">右手回零</button>
-      </div>
-    </details>
     <div id="robotControlLast" aria-live="polite"></div>
-    <div id="robotControlJobs" aria-live="polite"></div>
+    <details class="history" id="robotControlHistory">
+      <summary>更早的操作记录</summary>
+      <div id="robotControlJobs" aria-live="polite"></div>
+    </details>
     <div class="note control-notes">
       <div>除“停止推理”单击立即执行外，其他操作都需要确认。</div>
+      <div>“左手测试/右手测试”会让手指做约 10 秒的测试动作（拇指侧摆、拇指屈伸、四指运动），用于检查供电、接线和动作方向；只在设备准备阶段使用，需先完成“使能并回零双手”，遥操运行中不可用。</div>
       <div>这里只显示<b>上次操作结果，不是实时状态</b>：机器人没有提供查询“是否已使能 / 是否正在推理”的接口。</div>
       <div>“回零/复位”返回成功只表示命令已受理，是否完成需<b>现场观察</b>；不要只凭网页判断。</div>
       <div>结果超时或未知时<b>不要盲目重试</b>，先现场确认机器人状态，必要时由工程师处理。</div>

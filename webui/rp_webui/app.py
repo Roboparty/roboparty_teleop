@@ -15,7 +15,7 @@ from .parser import now_ms
 from .teleop import KEYS, TeleopRunner
 from .jobs import JobManager
 from .devices import DeviceService
-from .control import CONTROL_BY_ID, NORMAL_GROUP
+from .control import CONTROL_BY_ID, NORMAL_GROUP, WAVE_ACTIONS
 from .data import DataService
 
 STATIC_DIR = modes.WEBUI_DIR / "static"
@@ -341,6 +341,10 @@ def create_app(*, port=8090, mock=False):
             raise HTTPException(409, "当前运行模式未知，请刷新后重试")
         if modes.MODES_BY_ID[effective].demo:
             raise HTTPException(409, "演示模式禁止真实机器人操作")
+        # The running teleop publishes hand targets on the same /dexhand_<side>/cmd
+        # topic; two publishers would overwrite each other.
+        if action in WAVE_ACTIONS and active:
+            raise HTTPException(409, "遥操运行中不能做手部测试：请先结束遥操")
         if spec.group == NORMAL_GROUP:
             normal_mode = actual if actual is not None else hub.devices.last_mode()
             if normal_mode in modes.MODES_BY_ID and modes.MODES_BY_ID[normal_mode].demo:
@@ -403,7 +407,10 @@ def create_app(*, port=8090, mock=False):
         location = payload.get("location", "local")
         if location not in ("local", "remote"):
             raise HTTPException(400, "请选择本机或机器人")
-        label = "刷新机器人录制列表" if location == "remote" else "刷新本机录制列表"
+        # After a download/delete the page refreshes the list itself.  Mark it so the
+        # result history can keep the user's actual operation as the newest entry.
+        auto = payload.get("auto") is True
+        label = ("自动刷新" if auto else "刷新") + ("机器人录制列表" if location == "remote" else "本机录制列表")
         return submit("listing-" + location, label, lambda: hub.data.refresh(location))
 
     @app.post("/api/data/download")

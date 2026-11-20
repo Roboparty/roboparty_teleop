@@ -1005,17 +1005,20 @@ async function submitManagement(path, payload, wait = false, limitMs = 120000) {
 }
 
 /* ---- 机器人电机与推理：替代板端手柄共用的一组服务 ---- */
-const ROBOT_ACTIONS = ['enable', 'reset', 'start_inference', 'stop_inference', 'disable', 'reset_left', 'reset_right'];
-const NORMAL_ROBOT_ACTIONS = ['enable', 'reset', 'start_inference', 'reset_left', 'reset_right'];
+const ROBOT_ACTIONS = ['enable', 'reset', 'start_inference', 'reset_left', 'reset_right', 'wave_left', 'wave_right',
+  'stop_inference', 'disable'];
+const NORMAL_ROBOT_ACTIONS = ['enable', 'reset', 'start_inference', 'reset_left', 'reset_right', 'wave_left', 'wave_right'];
 const ROBOT_ACTION_TEXT = {
   enable: '使能并回零双手', reset: '身体复位', start_inference: '开始推理',
   stop_inference: '停止推理', disable: '失能', reset_left: '左手回零', reset_right: '右手回零',
+  wave_left: '左手测试', wave_right: '右手测试',
 };
 const ROBOT_GROUP_TEXT = { 'robot-control': '电机操作', 'robot-stop': '停止推理', 'robot-disable': '失能' };
 const ROBOT_SERVICE_TEXT = {
   '/init_motors': '使能电机', '/deinit_motors': '失能电机', '/reset_joints': '身体复位',
   '/start_inference': '开始推理', '/stop_inference': '停止推理',
   '/dexhand_left/reset': '左手回零', '/dexhand_right/reset': '右手回零',
+  wave_left: '左手测试', wave_right: '右手测试',
 };
 // A request is locked from the click until its job finishes, including before the 202 response.
 const ROBOT_PENDING_MS = 30000;
@@ -1059,6 +1062,20 @@ const CONTROL_CONFIRM = {
     body: '<p>只让右手回零。请确认机器人已有支撑、周围留有动作空间，这只手周围无人、没有卡住，并且急停有人看守。</p>'
       + '<p>返回成功只表示命令已受理，请现场观察右手完成回零。</p>',
     ok: '确认右手回零',
+  },
+  wave_left: {
+    title: '让左手做测试动作？',
+    body: '<p>左手手指会做约 10 秒的测试动作：拇指侧摆、拇指屈伸、四指运动。</p>'
+      + '<p>请确认已先完成“使能并回零双手”，机器人已有支撑、这只手周围无人且没有卡住，并且急停有人看守。</p>'
+      + '<p><b>返回成功只表示测试动作已发送，不代表测试通过</b>，请现场观察动作是否正常。遥操运行中不能做手部测试。</p>',
+    ok: '确认左手测试',
+  },
+  wave_right: {
+    title: '让右手做测试动作？',
+    body: '<p>右手手指会做约 10 秒的测试动作：拇指侧摆、拇指屈伸、四指运动。</p>'
+      + '<p>请确认已先完成“使能并回零双手”，机器人已有支撑、这只手周围无人且没有卡住，并且急停有人看守。</p>'
+      + '<p><b>返回成功只表示测试动作已发送，不代表测试通过</b>，请现场观察动作是否正常。遥操运行中不能做手部测试。</p>',
+    ok: '确认右手测试',
   },
 };
 
@@ -1117,24 +1134,26 @@ function robotControlResultHTML(result) {
     + `${result.message ? `<div class="control-result-message">${esc(result.message)}</div>` : ''}`
     + (result.action === 'stop_inference' && result.status === 'succeeded'
       ? '<div class="control-result-message">停止推理不会卸力：电机仍使能，机器人保持停止前的姿态。需要卸力时先确认支撑，再点“失能”。</div>' : '')
+    + (['wave_left', 'wave_right'].includes(result.action) && result.status === 'succeeded'
+      ? '<div class="control-result-message">测试动作已发送不代表测试通过：请现场观察拇指侧摆、拇指屈伸和四指运动是否正常。</div>' : '')
     + robotControlStepsHTML(result.steps) + '</div>';
 }
 
-function robotControlJobsHTML(jobs) {
-  const rows = (jobs || [])
+function robotControlJobRows(jobs) {
+  return (jobs || [])
     .filter((job) => job && ['robot-control', 'robot-stop', 'robot-disable'].includes(job.group))
     .sort((a, b) => (b.ended_at || b.started_at || 0) - (a.ended_at || a.started_at || 0))
-    .slice(0, 6);
-  if (!rows.length) return '';
-  return '<div class="control-jobs-head">最近任务</div>' + rows.map((job) => {
-    const label = ROBOT_ACTION_TEXT[job.kind] || job.kind || ROBOT_GROUP_TEXT[job.group] || job.group;
-    const time = job.ended_at || job.started_at;
-    return `<div class="control-job tone-${controlTone(job.status)}${job.status === 'failed' ? ' failed' : ''}">`
-      + `<div class="control-job-head"><b>${esc(label)}</b>`
-      + `<span>${esc(controlStatusText(job.status))}</span>${time ? `<small>${clock(time)}</small>` : ''}</div>`
-      + `<div class="control-job-message">${esc(job.message || '')}</div>`
-      + robotControlStepsHTML(job.result && job.result.steps) + '</div>';
-  }).join('');
+    .slice(0, 12);
+}
+
+function robotControlJobHTML(job) {
+  const label = ROBOT_ACTION_TEXT[job.kind] || job.kind || ROBOT_GROUP_TEXT[job.group] || job.group;
+  const time = job.ended_at || job.started_at;
+  return `<div class="control-job tone-${controlTone(job.status)}${job.status === 'failed' ? ' failed' : ''}">`
+    + `<div class="control-job-head"><b>${esc(label)}</b>`
+    + `<span>${esc(controlStatusText(job.status))}</span>${time ? `<small>${clock(time)}</small>` : ''}</div>`
+    + `<div class="control-job-message">${esc(job.message || '')}</div>`
+    + robotControlStepsHTML(job.result && job.result.steps) + '</div>';
 }
 
 // The robot exposes no live "enabled / inference running" query. Only this console's own
@@ -1157,7 +1176,8 @@ function robotControlKnown() {
 
 function robotActionStateReason(known, action) {
   if (!known) return '';
-  if (known.motors === false && ['reset', 'start_inference', 'reset_left', 'reset_right'].includes(action))
+  if (known.motors === false
+    && ['reset', 'start_inference', 'reset_left', 'reset_right', 'wave_left', 'wave_right'].includes(action))
     return '按本次控制台记录，电机已失能；请先“使能并回零双手”。';
   if (action === 'stop_inference' && known.inference === false)
     return '按本次控制台记录，推理已停止。';
@@ -1221,13 +1241,23 @@ function renderRobotControl() {
   });
   show($('robotControlReason'), !!view.reason);
   $('robotControlReason').textContent = view.reason || '';
-  setHTML($('robotControlLast'), robotControlResultHTML(S.devices?.results?.control));
-  setHTML($('robotControlJobs'), robotControlJobsHTML(S.jobs));
+  // Default view: only the newest result. Earlier operations collapse into a details block.
+  const rows = robotControlJobRows(S.jobs);
+  const result = S.devices?.results?.control;
+  const running = rows[0]?.status === 'running' ? rows[0] : null;
+  setHTML($('robotControlLast'), running ? robotControlJobHTML(running)
+    : result ? robotControlResultHTML(result)
+      : rows[0] ? robotControlJobHTML(rows[0]) : robotControlResultHTML(null));
+  setHTML($('robotControlJobs'), rows.slice(1).map(robotControlJobHTML).join(''));
+  show($('robotControlHistory'), rows.length > 1);
 }
 
 function botActionBlocked(view, action) {
   if (!['stop_inference', 'disable'].includes(action)) {
     if (view.normalBlocked) return view.reason || '当前不能执行这个操作';
+    // The teleop hand bridge publishes to the same /dexhand_<side>/cmd topic.
+    if (['wave_left', 'wave_right'].includes(action) && view.active)
+      return '遥操运行中不能做手部测试：请先结束遥操，在“设备准备”中测试。';
   } else {
     if (view.demoBlocked) return '演示模式不执行真实机器人操作';
     if (!view.operated) return '页面未连接或没有操作权，不能操作机器人。';
@@ -1483,7 +1513,7 @@ function bindManagement() {
   action('replayStop', async () => {
     await submitManagement('/api/data/replay/stop', {}, true);
     // Replay creates a cache; refresh so "清缓存" reflects it (only while this page still operates).
-    if (operating()) await submitManagement('/api/data/refresh', { location: 'local' });
+    if (operating()) await submitManagement('/api/data/refresh', { location: 'local', auto: true });
   });
   $('dataList').addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-operation]');
@@ -1495,10 +1525,10 @@ function bindManagement() {
         let failure = null;
         try { await submitManagement('/api/data/download', { name }, true, null); } catch (err) { failure = err; }
         // 成功或失败都重新列出本机录制（中断后能看到“下载未完成”）；本页已不能操作时不再继续。
-        if (operating()) await submitManagement('/api/data/refresh', { location: 'local' }).catch(() => {});
+        if (operating()) await submitManagement('/api/data/refresh', { location: 'local', auto: true }).catch(() => {});
         if (failure) throw failure;
         // 与 ./record 一样，下载后重新列出机器人录制，“本机副本”随之更新。
-        if (operating()) await submitManagement('/api/data/refresh', { location: 'remote' });
+        if (operating()) await submitManagement('/api/data/refresh', { location: 'remote', auto: true });
       }
       else if (operation === 'replay') await submitManagement('/api/data/replay/start', { name });
       else {
@@ -1511,7 +1541,7 @@ function bindManagement() {
           `<p>删除不可撤销，请核对下面的位置和范围；另一端副本不会自动删除。</p>${previewSummary(result)}`, '确认删除'))
         {
           await submitManagement('/api/data/delete/confirm', { token: result.token }, true);
-          if (operating()) await submitManagement('/api/data/refresh', { location: result.location === 'robot' ? 'remote' : result.location });
+          if (operating()) await submitManagement('/api/data/refresh', { location: result.location === 'robot' ? 'remote' : result.location, auto: true });
         }
       }
     } catch (err) { toast('error', err.message); }
@@ -1584,13 +1614,18 @@ function renderDataResults(data, busy) {
 
 // Device operations, list refreshes and replay stops name no recording, so a newer run of the same
 // kind supersedes older results. Download/delete/replay jobs keep their recent history.
-function recentJobs(jobs, deviceView) {
+function recentJobs(jobs, deviceView, limit = 3) {
   const seenKinds = new Set();
   const deviceGroups = ['device', 'pc-service'];
+  // The page refreshes the list itself after download/delete/replay; that housekeeping
+  // job must never become the visible "latest result" of the user's operation.
+  const automatic = (j) => typeof j.kind === 'string' && j.kind.startsWith('自动刷新');
+  // Robot motor operations have their own card; they do not belong in either list here.
+  const dataGroups = (j) => j.group === 'data' || j.group === 'replay-stop' || j.group.startsWith('listing-');
   const targetless = (j) => deviceView || j.group.startsWith('listing-') || j.group === 'replay-stop';
-  return (jobs || []).filter((j) => deviceView ? deviceGroups.includes(j.group)
-    : !deviceGroups.includes(j.group)).reverse()
-    .filter((j) => !targetless(j) || (!seenKinds.has(j.kind) && seenKinds.add(j.kind))).slice(0, 3);
+  return (jobs || []).filter((j) => j && !automatic(j))
+    .filter((j) => deviceView ? deviceGroups.includes(j.group) : dataGroups(j)).reverse()
+    .filter((j) => !targetless(j) || (!seenKinds.has(j.kind) && seenKinds.add(j.kind))).slice(0, limit);
 }
 
 function jobCard(j) {
@@ -1626,7 +1661,11 @@ function renderManagement() {
   renderDeviceResults(S.devices || {});
   renderPcService();
   renderDataResults(S.data || {}, !!dataBusy);
-  setHTML($('managementJobs'), recentJobs(S.jobs, deviceView).map(jobCard).join(''));
+  // Default view: only the newest job result; earlier ones collapse into a details block.
+  const recent = recentJobs(S.jobs, deviceView, 10);
+  setHTML($('managementLatest'), recent.length ? jobCard(recent[0]) : '');
+  setHTML($('managementJobs'), recent.slice(1).map(jobCard).join(''));
+  show($('managementHistory'), recent.length > 1);
 }
 
 /* ------------------------------------------------------------------ 启动 */
