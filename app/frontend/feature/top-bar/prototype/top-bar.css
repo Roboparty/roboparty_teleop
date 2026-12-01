@@ -1,0 +1,120 @@
+/* 顶部栏. 色值, 字号来自 app/frontend/DESIGN.md. 字体族 --rp-font 来自 app/frontend/assets/fonts/fonts.css, 需先引入. */
+:root {
+  --rp-primary: #0a3c96;
+  --rp-primary-hover: #08357f;
+  --rp-selected-bg: #e6eef9;
+  --rp-page-bg: #f5f7fa;
+  --rp-surface: #ffffff;
+  --rp-text: #1f2937;
+  --rp-text-secondary: #475569;
+  --rp-divider: #cbd5e1;
+  --rp-warning: #92400e;
+  --rp-warning-bg: #fffbeb;
+}
+
+.top-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: 56px;
+  padding: 0 24px;
+  background: var(--rp-surface);
+  border-bottom: 1px solid var(--rp-divider);
+  font-family: var(--rp-font);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* 品牌标识: 点击回到采集页. 标识图自带留白, 因此按图高 40px 设置, 可见高度约 30px. */
+.top-bar__brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 40px;
+  border-radius: 6px;
+}
+.top-bar__logo {
+  display: block;
+  height: 40px;
+  width: auto;
+}
+
+.top-bar__nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.top-bar__item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  color: var(--rp-text-secondary);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.top-bar__item:hover {
+  background: var(--rp-page-bg);
+  color: var(--rp-text);
+}
+.top-bar__item[aria-current="page"] {
+  background: var(--rp-selected-bg);
+  color: var(--rp-primary);
+}
+
+.top-bar__brand:focus-visible,
+.top-bar__item:focus-visible {
+  outline: 2px solid var(--rp-primary);
+  outline-offset: 2px;
+}
+
+/* 待办徽标: 警告色 (DESIGN.md 3.1), 标签文字 12px / 18px / 400, 文字说明由 aria-label 与 title 提供. */
+.top-bar__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--rp-warning);
+  border-radius: 10px;
+  background: var(--rp-warning-bg);
+  color: var(--rp-warning);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.top-bar__badge[hidden] {
+  display: none;
+}
+
+/* 右侧预留给全局状态栏 (见 design.md 第 5 节). */
+.top-bar__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .top-bar {
+    gap: 16px;
+    padding: 0 12px;
+  }
+  .top-bar__logo {
+    height: 32px;
+  }
+  .top-bar__item {
+    padding: 0 10px;
+  }
+}

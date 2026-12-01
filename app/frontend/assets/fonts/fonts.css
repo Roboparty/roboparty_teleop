@@ -1,0 +1,72 @@
+/*
+ * RoboParty 字体, 对应 app/frontend/DESIGN.md 第 4 节.
+ *
+ * 英文与数字: Barlow -> system-ui -> sans-serif.
+ * 中文: 汉仪旗黑 -> PingFang SC -> Microsoft YaHei -> Noto Sans CJK SC -> sans-serif.
+ *
+ * 浏览器逐字符选字体. 这里用 unicode-range 把两条回退链分开: 拉丁字符只会落到 Barlow 与 system-ui,
+ * 不会被中文回退字体抢走; 中日韩字符才进入中文回退链. 使用方式:
+ *   font-family: var(--rp-font);   (见下方 :root)
+ *
+ * Barlow 随仓库分发 (SIL OFL 1.1, 见 barlow/OFL.txt).
+ * 汉仪旗黑是商业字体, 个人非商业版不允许随开源仓库再分发, 因此不在仓库内, 通过 local() 使用本机已安装的字体.
+ * 取得商业授权后, 可把文件放到 hyqihei/ 并在 "RoboParty CJK" 的 src 最前面加 url() (模板见文件末尾).
+ */
+
+/* 拉丁字符 (含数字, 常用标点). Barlow 提供等宽数字 (tnum). */
+@font-face {
+  font-family: "RoboParty Latin";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("barlow/Barlow-Regular.ttf") format("truetype");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "RoboParty Latin";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("barlow/Barlow-SemiBold.ttf") format("truetype");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "RoboParty Latin";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("barlow/Barlow-Bold.ttf") format("truetype");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/*
+ * 中文: 汉仪旗黑, 之后依次回退. 只覆盖中日韩字符, 箭头与全角标点.
+ * 汉仪旗黑字重对应 (按字体自身的字重值就近选取): 400 -> 40S, 600 -> 65S, 700 -> 80S.
+ * src 按顺序取第一个本机存在的字体; 回退字体找不到对应字重时用常规字重, 由浏览器合成加粗, 以免掉出中文回退链.
+ */
+@font-face {
+  font-family: "RoboParty CJK";
+  font-weight: 400;
+  src: local("HYQiHei_40S"), local("HYQiHei 40S"), local("PingFangSC-Regular"), local("PingFang SC"), local("Microsoft YaHei"), local("NotoSansCJKsc-Regular"), local("Noto Sans CJK SC");
+  unicode-range: U+2190-21FF, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "RoboParty CJK";
+  font-weight: 600;
+  src: local("HYQiHei_65S"), local("HYQiHei 65S"), local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("NotoSansCJKsc-Medium"), local("Noto Sans CJK SC Medium"), local("PingFang SC"), local("Microsoft YaHei"), local("Noto Sans CJK SC");
+  unicode-range: U+2190-21FF, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "RoboParty CJK";
+  font-weight: 700;
+  src: local("HYQiHei_80S"), local("HYQiHei 80S"), local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("NotoSansCJKsc-Bold"), local("Noto Sans CJK SC Bold"), local("PingFang SC"), local("Microsoft YaHei"), local("Noto Sans CJK SC");
+  unicode-range: U+2190-21FF, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+:root {
+  --rp-font: "RoboParty Latin", "RoboParty CJK", system-ui, sans-serif;
+}
+
+/* 取得汉仪旗黑商业授权后, 把授权字体转成 woff2 放进 hyqihei/, 并在上面每个 "RoboParty CJK" 的 src 最前面加一行, 例如 400:
+  src: url("hyqihei/HYQiHei_40S.woff2") format("woff2"), local("HYQiHei_40S"), ...;
+*/
