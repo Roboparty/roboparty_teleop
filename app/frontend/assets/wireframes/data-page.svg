@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="HYQiHei, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13">
+<title>数据页示意: 待处理列表</title>
+<rect width="1000" height="560" fill="#F5F7FA"/>
+<rect x="0" y="0" width="1000" height="56" rx="0" fill="#FFFFFF"/>
+<line x1="0" y1="56" x2="1000" y2="56" stroke="#CBD5E1" stroke-width="1"/>
+<text x="52.0" y="33" font-size="14" fill="#475569" font-weight="600" text-anchor="middle">采集</text>
+<rect x="86" y="12" width="56" height="32" rx="6" fill="#E6EEF9"/>
+<text x="114.0" y="33" font-size="14" fill="#0A3C96" font-weight="700" text-anchor="middle">数据</text>
+<circle cx="138" cy="16" r="9" fill="#991B1B"/>
+<text x="138" y="20" font-size="11" fill="#FFFFFF" font-weight="700" text-anchor="middle">8</text>
+<text x="176.0" y="33" font-size="14" fill="#475569" font-weight="600" text-anchor="middle">设置</text>
+<rect x="300" y="17" width="108.72" height="22" rx="11.0" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+<circle cx="314" cy="28.0" r="3.5" fill="#166534"/>
+<text x="324" y="32.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">机器人 已连接</text>
+<rect x="416.72" y="17" width="119.75999999999999" height="22" rx="11.0" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+<circle cx="430.72" cy="28.0" r="3.5" fill="#166534"/>
+<text x="440.72" y="32.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">PN-Link 已连接</text>
+<rect x="544.48" y="17" width="108.72" height="22" rx="11.0" fill="#F5F7FA" stroke="#475569" stroke-width="1"/>
+<circle cx="558.48" cy="28.0" r="3.5" fill="#475569"/>
+<text x="568.48" y="32.32" font-size="12" fill="#475569" font-weight="600" text-anchor="start">遥操作 待启动</text>
+<rect x="661.2" y="17" width="66" height="22" rx="11.0" fill="#F5F7FA" stroke="#475569" stroke-width="1"/>
+<circle cx="675.2" cy="28.0" r="3.5" fill="#475569"/>
+<text x="685.2" y="32.32" font-size="12" fill="#475569" font-weight="600" text-anchor="start">待录制</text>
+<rect x="735.2" y="17" width="96.72" height="22" rx="11.0" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+<circle cx="749.2" cy="28.0" r="3.5" fill="#166534"/>
+<text x="759.2" y="32.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">发布许可 开</text>
+<rect x="839.9200000000001" y="17" width="42" height="22" rx="11.0" fill="#F5F7FA" stroke="#475569" stroke-width="1"/>
+<text x="848.9200000000001" y="32.32" font-size="12" fill="#475569" font-weight="600" text-anchor="start">任务</text>
+<rect x="24" y="68" width="88.84" height="36" rx="18" fill="#E6EEF9" stroke="#0A3C96" stroke-width="1"/>
+<text x="38" y="91" font-size="13" fill="#0A3C96" font-weight="600" text-anchor="start">待回传</text>
+<text x="87" y="91" font-size="14" fill="#0A3C96" font-weight="700" text-anchor="start">5</text>
+<rect x="122.84" y="68" width="88.84" height="36" rx="18" fill="#E6EEF9" stroke="#0A3C96" stroke-width="1"/>
+<text x="136.84" y="91" font-size="13" fill="#0A3C96" font-weight="600" text-anchor="start">待质检</text>
+<text x="185.84" y="91" font-size="14" fill="#0A3C96" font-weight="700" text-anchor="start">3</text>
+<rect x="221.68" y="68" width="88.84" height="36" rx="18" fill="#E6EEF9" stroke="#0A3C96" stroke-width="1"/>
+<text x="235.68" y="91" font-size="13" fill="#0A3C96" font-weight="600" text-anchor="start">待补记</text>
+<text x="284.68" y="91" font-size="14" fill="#0A3C96" font-weight="700" text-anchor="start">1</text>
+<rect x="320.52" y="68" width="88.84" height="36" rx="18" fill="#E6EEF9" stroke="#0A3C96" stroke-width="1"/>
+<text x="334.52" y="91" font-size="13" fill="#0A3C96" font-weight="600" text-anchor="start">可清理</text>
+<text x="383.52" y="91" font-size="14" fill="#0A3C96" font-weight="700" text-anchor="start">4</text>
+<text x="660" y="91" font-size="12" fill="#475569" font-weight="600" text-anchor="start">存储</text>
+<text x="700" y="91" font-size="12" fill="#475569" font-weight="400" text-anchor="start">板端 剩 38%</text>
+<rect x="700" y="96" width="96" height="6" rx="3" fill="#E2E8F0"/>
+<rect x="700" y="96" width="36.48" height="6" rx="3" fill="#0A3C96"/>
+<text x="840" y="91" font-size="12" fill="#475569" font-weight="400" text-anchor="start">本机 剩 59%</text>
+<rect x="840" y="96" width="96" height="6" rx="3" fill="#E2E8F0"/>
+<rect x="840" y="96" width="56.64" height="6" rx="3" fill="#0A3C96"/>
+<rect x="24" y="116" width="952" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+<text x="71.5" y="143" font-size="13" fill="#0A3C96" font-weight="700" text-anchor="middle">待处理</text>
+<rect x="40" y="154" width="63" height="3" rx="1.5" fill="#0A3C96"/>
+<text x="136.0" y="143" font-size="13" fill="#475569" font-weight="600" text-anchor="middle">全部</text>
+<text x="194.0" y="143" font-size="13" fill="#475569" font-weight="600" text-anchor="middle">异常</text>
+<rect x="300" y="124" width="150" height="28" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="312" y="143" font-size="13" fill="#1F2937" font-weight="400" text-anchor="start">批次: 全部  ▾</text>
+<rect x="756" y="124" width="100" height="28" rx="6" fill="#0A3C96" stroke="#0A3C96" stroke-width="1"/>
+<text x="806.0" y="142.68" font-size="13" fill="#FFFFFF" font-weight="600" text-anchor="middle">回传选中</text>
+<rect x="868" y="124" width="96" height="28" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="916.0" y="142.68" font-size="13" fill="#1F2937" font-weight="600" text-anchor="middle">清理…</text>
+<rect x="24" y="172" width="952" height="296" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+<text x="72" y="198" font-size="12" fill="#475569" font-weight="600" text-anchor="start">录制编号</text>
+<text x="262" y="198" font-size="12" fill="#475569" font-weight="600" text-anchor="start">批次</text>
+<text x="362" y="198" font-size="12" fill="#475569" font-weight="600" text-anchor="start">采集</text>
+<text x="440" y="198" font-size="12" fill="#475569" font-weight="600" text-anchor="start">位置</text>
+<text x="512" y="198" font-size="12" fill="#475569" font-weight="600" text-anchor="start">进度</text>
+<text x="650" y="198" font-size="12" fill="#475569" font-weight="600" text-anchor="start">质检</text>
+<text x="790" y="198" font-size="12" fill="#475569" font-weight="600" text-anchor="start">操作</text>
+<rect x="40" y="187" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<line x1="24" y1="210" x2="976" y2="210" stroke="#CBD5E1" stroke-width="1"/>
+<rect x="40" y="230" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="72" y="241.5" font-size="13" fill="#1F2937" font-weight="600" text-anchor="start">..0858_931f78f7</text>
+<text x="262" y="241.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">1201-下午</text>
+<rect x="362" y="226" width="42" height="22" rx="11.0" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+<text x="371" y="241.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">成功</text>
+<text x="440" y="241.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">板端</text>
+<rect x="512" y="232" width="22" height="10" rx="5" fill="#0A3C96"/>
+<rect x="538" y="232" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<rect x="564" y="232" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<rect x="590" y="232" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<text x="650" y="241.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">—</text>
+<rect x="790" y="222" width="130" height="30" rx="6" fill="#0A3C96" stroke="#0A3C96" stroke-width="1"/>
+<text x="855.0" y="241.68" font-size="13" fill="#FFFFFF" font-weight="600" text-anchor="middle">回传</text>
+<line x1="24" y1="262" x2="976" y2="262" stroke="#E2E8F0" stroke-width="1"/>
+<rect x="40" y="280" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="72" y="291.5" font-size="13" fill="#1F2937" font-weight="600" text-anchor="start">..0912_a02c11be</text>
+<text x="262" y="291.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">1201-下午</text>
+<rect x="362" y="276" width="42" height="22" rx="11.0" fill="#FEF2F2" stroke="#991B1B" stroke-width="1"/>
+<text x="371" y="291.32" font-size="12" fill="#991B1B" font-weight="600" text-anchor="start">失败</text>
+<text x="440" y="291.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">板端</text>
+<rect x="512" y="282" width="22" height="10" rx="5" fill="#0A3C96"/>
+<rect x="538" y="282" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<rect x="564" y="282" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<rect x="590" y="282" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<text x="650" y="291.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">—</text>
+<rect x="790" y="272" width="130" height="30" rx="6" fill="#0A3C96" stroke="#0A3C96" stroke-width="1"/>
+<text x="855.0" y="291.68" font-size="13" fill="#FFFFFF" font-weight="600" text-anchor="middle">回传</text>
+<line x1="24" y1="312" x2="976" y2="312" stroke="#E2E8F0" stroke-width="1"/>
+<rect x="25" y="314" width="950" height="46" rx="0" fill="#E6EEF9"/>
+<rect x="40" y="330" width="14" height="14" rx="3" fill="#0A3C96" stroke="#0A3C96" stroke-width="1"/>
+<path d="M43 337 l3 3 l6 -7" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+<text x="72" y="341.5" font-size="13" fill="#1F2937" font-weight="600" text-anchor="start">..1020_77de0a52</text>
+<text x="262" y="341.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">1201-下午</text>
+<rect x="362" y="326" width="42" height="22" rx="11.0" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+<text x="371" y="341.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">成功</text>
+<text x="440" y="341.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">本机</text>
+<rect x="512" y="332" width="22" height="10" rx="5" fill="#0A3C96"/>
+<rect x="538" y="332" width="22" height="10" rx="5" fill="#0A3C96"/>
+<rect x="564" y="332" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<rect x="590" y="332" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<rect x="650" y="326" width="54" height="22" rx="11.0" fill="#F5F7FA" stroke="#475569" stroke-width="1"/>
+<text x="659" y="341.32" font-size="12" fill="#475569" font-weight="600" text-anchor="start">待质检</text>
+<rect x="790" y="322" width="130" height="30" rx="6" fill="#0A3C96" stroke="#0A3C96" stroke-width="1"/>
+<text x="855.0" y="341.68" font-size="13" fill="#FFFFFF" font-weight="600" text-anchor="middle">回放质检</text>
+<line x1="24" y1="362" x2="976" y2="362" stroke="#E2E8F0" stroke-width="1"/>
+<rect x="40" y="380" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="72" y="391.5" font-size="13" fill="#1F2937" font-weight="600" text-anchor="start">..1105_5b19cc03</text>
+<text x="262" y="391.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">1201-上午</text>
+<rect x="362" y="376" width="42" height="22" rx="11.0" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+<text x="371" y="391.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">成功</text>
+<text x="440" y="391.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">本机</text>
+<rect x="512" y="382" width="22" height="10" rx="5" fill="#0A3C96"/>
+<rect x="538" y="382" width="22" height="10" rx="5" fill="#0A3C96"/>
+<rect x="564" y="382" width="22" height="10" rx="5" fill="#0A3C96"/>
+<rect x="590" y="382" width="22" height="10" rx="5" fill="#E2E8F0"/>
+<rect x="650" y="376" width="42" height="22" rx="11.0" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+<text x="659" y="391.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">合格</text>
+<rect x="790" y="372" width="130" height="30" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="855.0" y="391.68" font-size="13" fill="#1F2937" font-weight="600" text-anchor="middle">标记已归档</text>
+<line x1="24" y1="412" x2="976" y2="412" stroke="#E2E8F0" stroke-width="1"/>
+<rect x="40" y="430" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="72" y="441.5" font-size="13" fill="#1F2937" font-weight="600" text-anchor="start">..0830_c4e2f9a1</text>
+<text x="262" y="441.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">1201-上午</text>
+<text x="362" y="441.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">—</text>
+<text x="440" y="441.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">板端</text>
+<rect x="512" y="426" width="78" height="22" rx="11.0" fill="#FEF2F2" stroke="#991B1B" stroke-width="1"/>
+<text x="521" y="441.32" font-size="12" fill="#991B1B" font-weight="600" text-anchor="start">保存不完整</text>
+<text x="650" y="441.5" font-size="13" fill="#475569" font-weight="400" text-anchor="start">—</text>
+<rect x="790" y="422" width="130" height="30" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+<text x="855.0" y="441.68" font-size="13" fill="#1F2937" font-weight="600" text-anchor="middle">查看原因</text>
+<text x="24" y="496" font-size="12" fill="#475569" font-weight="600" text-anchor="start">进度</text>
+<rect x="64" y="489" width="22" height="10" rx="5" fill="#0A3C96"/>
+<text x="92" y="498" font-size="12" fill="#475569" font-weight="400" text-anchor="start">已保存</text>
+<rect x="164" y="489" width="22" height="10" rx="5" fill="#0A3C96"/>
+<text x="192" y="498" font-size="12" fill="#475569" font-weight="400" text-anchor="start">已回传</text>
+<rect x="264" y="489" width="22" height="10" rx="5" fill="#0A3C96"/>
+<text x="292" y="498" font-size="12" fill="#475569" font-weight="400" text-anchor="start">已质检</text>
+<rect x="364" y="489" width="22" height="10" rx="5" fill="#0A3C96"/>
+<text x="392" y="498" font-size="12" fill="#475569" font-weight="400" text-anchor="start">已归档</text>
+<rect x="560" y="482" width="416" height="36" rx="6" fill="none" stroke="#0A3C96" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="576" y="505" font-size="12" fill="#0A3C96" font-weight="600" text-anchor="start">点击任意行  →  右侧详情抽屉: 时间线 · 记录单 · 位置</text>
+<text x="24" y="540" font-size="12" fill="#475569" font-weight="400" text-anchor="start">主按钮(深蓝)总是该行的下一步: 回传 → 回放质检 → 标记已归档 → 清理</text>
+<circle cx="24" cy="68" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+<text x="24" y="72.5" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="middle">1</text>
+<circle cx="24" cy="116" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+<text x="24" y="120.5" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="middle">2</text>
+<circle cx="40" cy="172" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+<text x="40" y="176.5" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="middle">3</text>
+<circle cx="780" cy="220" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+<text x="780" y="224.5" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="middle">4</text>
+<circle cx="560" cy="482" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+<text x="560" y="486.5" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="middle">5</text>
+</svg>
