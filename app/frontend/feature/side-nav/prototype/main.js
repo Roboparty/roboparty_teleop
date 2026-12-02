@@ -7,7 +7,7 @@ const PAGES = [
 
 const idFromHash = () => PAGES.find((p) => location.hash === p.href)?.id ?? "capture";
 
-const bar = createTopBar(document.getElementById("top-bar"), {
+const nav = createSideNav(document.getElementById("side-nav"), {
   logoSrc: "../../../assets/logo/logo矢量_蓝色.svg",
   items: PAGES,
   current: idFromHash(),
@@ -16,7 +16,7 @@ const bar = createTopBar(document.getElementById("top-bar"), {
 
 function render() {
   const page = PAGES.find((p) => p.id === idFromHash());
-  bar.setCurrent(page.id);
+  nav.setCurrent(page.id);
   document.getElementById("page-title").textContent = page.label + "页";
   document.getElementById("page-desc").textContent = page.desc;
   document.title = `${page.label} · RoboParty 遥操作`;
@@ -25,6 +25,6 @@ addEventListener("hashchange", render);
 render();
 
 const input = document.getElementById("badge-count");
-const syncBadge = () => bar.setBadge("data", Number(input.value));
+const syncBadge = () => nav.setBadge("data", Number(input.value));
 input.addEventListener("input", syncBadge);
 syncBadge();

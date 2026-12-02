@@ -1,25 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="150" viewBox="0 0 1060 150" font-family="HYQiHei, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12">
-<title>顶部栏布局示意: 当前页为采集, 数据待办 2 项</title>
-<rect width="1060" height="150" fill="#F5F7FA"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="390" viewBox="0 0 880 390" font-family="HYQiHei, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12">
+<title>侧边导航栏布局示意: 当前页为采集, 数据待办 2 项</title>
+<rect width="880" height="390" fill="#F5F7FA"/>
 
 <!-- 区域标注 -->
 <g fill="#475569" font-weight="600" text-anchor="middle">
-  <text x="82" y="18">品牌</text>
-  <text x="278" y="18">导航</text>
-  <text x="698" y="18">状态区 (另行设计)</text>
+  <text x="100" y="18">侧边导航栏</text>
+  <text x="500" y="18">全局状态栏 (另行设计)</text>
 </g>
 <g stroke="#64748B" stroke-width="1" fill="none">
-  <path d="M24 30 V26 M141 30 V26 M24 28 H141"/>
-  <path d="M173 30 V26 M383 30 V26 M173 28 H383"/>
-  <path d="M420 30 V26 M976 30 V26 M420 28 H976"/>
+  <path d="M0 30 V26 M200 30 V26 M0 28 H200"/>
+  <path d="M201 30 V26 M800 30 V26 M201 28 H800"/>
 </g>
 
-<!-- 栏 -->
-<rect x="0" y="40" width="1000" height="56" fill="#FFFFFF"/>
-<line x1="0" y1="96" x2="1000" y2="96" stroke="#CBD5E1" stroke-width="1"/>
+<!-- 侧栏 -->
+<rect x="0" y="40" width="200" height="300" fill="#FFFFFF"/>
+<line x1="200" y1="40" x2="200" y2="340" stroke="#CBD5E1" stroke-width="1"/>
+<line x1="0" y1="96" x2="200" y2="96" stroke="#CBD5E1" stroke-width="1"/>
 
 <!-- 标识 (蓝色版, 高 40 px) -->
-<g transform="translate(24 48) scale(0.148148)" fill="#0A3C96">
+<g transform="translate(16 48) scale(0.148148)" fill="#0A3C96">
     <path d="M371.02,78.97c12.02-3.28,19.67-14.77,18.58-26.8-1.64-12.58-12.02-21.88-24.59-21.88h-65.01v89.7h9.29v-40.47h52.45c6.01,13.68,12.02,26.8,18.03,40.47h9.83c-6.01-13.13-12.02-27.35-18.58-41.02h0ZM309.28,70.76v-31.72h56.28c1.09,0,2.19,0,3.28.55h1.64c1.09,0,1.64.55,2.73,1.09.55,0,1.09.55,1.64,1.09.55.55,1.64,1.09,2.19,1.64,2.73,2.73,4.92,7.11,4.92,11.49,0,8.75-7.1,15.86-15.84,15.86h-56.84Z"/>
     <path d="M465.62,30.14h-40.82c-13.79,0-24.82,10.96-24.82,24.66v40.54c0,13.7,11.03,24.66,24.82,24.66h40.81c13.79,0,24.82-10.96,24.82-24.66v-40.54c0-13.15-11.03-24.66-24.82-24.66h.01ZM481.62,95.33c0,8.76-7.17,15.89-15.99,15.89h-40.82c-8.82,0-15.99-7.12-15.99-15.89v-40.54c0-8.76,7.17-15.89,15.99-15.89h40.81c8.82,0,15.99,7.12,15.99,15.89v40.54h.01Z"/>
     <path d="M666.09,29.99h-40.87c-13.81,0-24.85,10.97-24.85,24.7v40.61c0,13.72,11.04,24.7,24.85,24.7h40.87c13.81,0,24.85-10.97,24.85-24.7v-40.61c0-13.17-11.04-24.7-24.85-24.7h0ZM682.11,95.29c0,8.78-7.18,15.91-16.02,15.91h-40.87c-8.84,0-16.02-7.13-16.02-15.91v-40.61c0-8.78,7.18-15.91,16.02-15.91h40.87c8.84,0,16.02,7.13,16.02,15.91v40.61h0Z"/>
@@ -34,36 +33,34 @@
     <path d="M441.48,149.85h-8.78l-45.61,90h9.88l15.75-30.92,48.36-.35,16.13,31.27h9.88l-45.61-90ZM417.09,199.85l20-40,20,40h-40Z"/>
 </g>
 
-<!-- 导航 -->
-<rect x="173" y="52" width="56" height="32" rx="6" fill="#E6EEF9"/>
-<text x="201" y="73" font-size="14" fill="#0A3C96" font-weight="600" text-anchor="middle">采集</text>
-<text x="265" y="73" font-size="14" fill="#475569" font-weight="600" text-anchor="middle">数据</text>
-<rect x="285.5" y="58.5" width="19" height="19" rx="9.5" fill="#FFFBEB" stroke="#92400E" stroke-width="1"/>
-<text x="295" y="72" font-size="12" fill="#92400E" font-weight="400" text-anchor="middle">2</text>
-<text x="355" y="73" font-size="14" fill="#475569" font-weight="600" text-anchor="middle">设置</text>
+<!-- 导航 (项高 40, 项间距 4) -->
+<rect x="12" y="108" width="176" height="40" rx="6" fill="#E6EEF9"/>
+<text x="24" y="133" font-size="14" fill="#0A3C96" font-weight="600">采集</text>
+<text x="24" y="177" font-size="14" fill="#475569" font-weight="600">数据</text>
+<rect x="156.5" y="162.5" width="19" height="19" rx="9.5" fill="#FFFBEB" stroke="#92400E" stroke-width="1"/>
+<text x="166" y="176" font-size="12" fill="#92400E" font-weight="400" text-anchor="middle">2</text>
+<text x="24" y="221" font-size="14" fill="#475569" font-weight="600">设置</text>
 
-<!-- 状态区预留位 -->
-<rect x="420" y="52" width="556" height="32" rx="6" fill="none" stroke="#64748B" stroke-width="1" stroke-dasharray="4 3"/>
-<text x="698" y="73" fill="#475569" text-anchor="middle">全局状态栏预留位, 内容靠右</text>
+<!-- 顶部区 (与品牌区同高, 底线对齐) -->
+<rect x="201" y="40" width="599" height="56" fill="#FFFFFF"/>
+<line x1="201" y1="96" x2="800" y2="96" stroke="#CBD5E1" stroke-width="1"/>
+<rect x="225" y="52" width="551" height="32" rx="6" fill="none" stroke="#64748B" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="500" y="73" fill="#475569" text-anchor="middle">全局状态栏预留位, 内容靠右</text>
 
-<!-- 栏高 -->
+<!-- 页面内容 -->
+<text x="500" y="222" fill="#475569" text-anchor="middle" font-size="14">页面内容</text>
+
+<!-- 品牌区高 -->
 <g stroke="#64748B" stroke-width="1" fill="none">
-  <path d="M1012 40 V96 M1008 40 H1016 M1008 96 H1016"/>
+  <path d="M812 40 V96 M808 40 H816 M808 96 H816"/>
 </g>
-<text x="1022" y="72" fill="#475569" font-weight="600">56 px</text>
+<text x="822" y="72" fill="#475569" font-weight="600">56 px</text>
 
-<!-- 间距标注 -->
+<!-- 侧栏宽 -->
 <g stroke="#64748B" stroke-width="1" fill="none">
-  <path d="M0 112 H24 M0 108 V116 M24 108 V116"/>
-  <path d="M141 112 H173 M141 108 V116 M173 108 V116"/>
-  <path d="M229 112 H237 M229 108 V116 M237 108 V116"/>
-  <path d="M976 112 H1000 M976 108 V116 M1000 108 V116"/>
+  <path d="M0 352 H200 M0 348 V356 M200 348 V356"/>
 </g>
-<g fill="#475569" text-anchor="middle">
-  <text x="12" y="132">24</text>
-  <text x="157" y="132">32</text>
-  <text x="233" y="132">8</text>
-  <text x="988" y="132">24</text>
-</g>
-<text x="24" y="146" fill="#475569" text-anchor="start">单位 px. 导航项高 32, 水平内边距 14, 圆角 6. 标识高 40.</text>
+<text x="100" y="370" fill="#475569" font-weight="600" text-anchor="middle">200 px</text>
+
+<text x="220" y="370" fill="#475569">单位 px. 导航项高 40, 水平内边距 12, 项间距 4, 圆角 6. 侧栏内边距 12, 标识高 40.</text>
 </svg>

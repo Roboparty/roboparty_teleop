@@ -1536,7 +1536,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    subgraph NAV["顶部导航 + 全局状态栏 (所有页面常驻)"]
+    subgraph NAV["左侧导航栏 + 顶部全局状态栏 (所有页面常驻)"]
         P1["<b>采集</b><br/>准备 → 批次 → 一段四拍 → 段验收"]
         P2["<b>数据</b><br/>回传 → 质检 → 归档 → 清理"]
         P3["<b>设置</b><br/>默认值 / 连接 / 一键诊断"]

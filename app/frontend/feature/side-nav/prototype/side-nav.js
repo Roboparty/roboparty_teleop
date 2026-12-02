@@ -1,4 +1,4 @@
-// 顶部栏组件: 无依赖, 普通脚本, 提供全局函数 createTopBar, 可直接以 file:// 打开. 只负责渲染导航与徽标, 不持有业务状态.
+// 侧边导航栏组件: 无依赖, 普通脚本, 提供全局函数 createSideNav, 可直接以 file:// 打开. 只负责渲染品牌与导航及徽标, 不持有业务状态.
 // 页面清单, 当前页和徽标数量都由调用方传入, 跟随后端推送更新.
 
 /** 待办数量取整; 非数字或小于 1 时视为 0 (隐藏徽标). */
@@ -14,7 +14,7 @@ function formatBadge(count) {
 }
 
 /**
- * @param {HTMLElement} root   挂载点, 一般是 <header>
+ * @param {HTMLElement} root   挂载点, 一般是 <aside>
  * @param {object} options
  * @param {string} options.logoSrc  蓝色版标识的 URL
  * @param {{id:string,label:string,href:string,badgeLabel?:string}[]} options.items
@@ -22,8 +22,8 @@ function formatBadge(count) {
  * @param {(id:string, ev:MouseEvent)=>void} [options.onNavigate]
  *        提供时拦截链接的默认跳转, 用于单页应用路由; 不提供则按 href 正常跳转.
  */
-function createTopBar(root, { logoSrc, items, current, onNavigate }) {
-  root.classList.add("top-bar");
+function createSideNav(root, { logoSrc, items, current, onNavigate }) {
+  root.classList.add("side-nav");
   root.replaceChildren();
 
   let currentId = current;
@@ -39,19 +39,22 @@ function createTopBar(root, { logoSrc, items, current, onNavigate }) {
     });
   };
 
-  const brand = document.createElement("a");
-  brand.className = "top-bar__brand";
-  brand.href = items[0].href;
-  brand.setAttribute("aria-label", "RoboParty, 返回" + items[0].label);
+  const brand = document.createElement("div");
+  brand.className = "side-nav__brand";
+  const brandLink = document.createElement("a");
+  brandLink.className = "side-nav__brand-link";
+  brandLink.href = items[0].href;
+  brandLink.setAttribute("aria-label", "RoboParty, 返回" + items[0].label);
   const logo = document.createElement("img");
-  logo.className = "top-bar__logo";
+  logo.className = "side-nav__logo";
   logo.src = logoSrc;
   logo.alt = "";
-  brand.append(logo);
-  bindNavigate(brand, items[0].id);
+  brandLink.append(logo);
+  brand.append(brandLink);
+  bindNavigate(brandLink, items[0].id);
 
   const nav = document.createElement("nav");
-  nav.className = "top-bar__nav";
+  nav.className = "side-nav__nav";
   nav.setAttribute("aria-label", "主导航");
 
   const links = new Map();
@@ -60,7 +63,7 @@ function createTopBar(root, { logoSrc, items, current, onNavigate }) {
 
   for (const item of items) {
     const a = document.createElement("a");
-    a.className = "top-bar__item";
+    a.className = "side-nav__item";
     a.href = item.href;
     a.dataset.page = item.id;
     const text = document.createElement("span");
@@ -69,7 +72,7 @@ function createTopBar(root, { logoSrc, items, current, onNavigate }) {
 
     if (item.badgeLabel) {
       const badge = document.createElement("span");
-      badge.className = "top-bar__badge";
+      badge.className = "side-nav__badge";
       badge.hidden = true;
       a.append(badge);
       badges.set(item.id, badge);
@@ -80,12 +83,7 @@ function createTopBar(root, { logoSrc, items, current, onNavigate }) {
     nav.append(a);
   }
 
-  // 全局状态栏的挂载位置, 由 status-bar 原型接入.
-  const status = document.createElement("div");
-  status.className = "top-bar__status";
-  status.dataset.slot = "global-status";
-
-  root.append(brand, nav, status);
+  root.append(brand, nav);
 
   function setCurrent(id) {
     currentId = id;
@@ -114,5 +112,5 @@ function createTopBar(root, { logoSrc, items, current, onNavigate }) {
   }
 
   setCurrent(current);
-  return { setCurrent, setBadge, statusSlot: status };
+  return { setCurrent, setBadge };
 }

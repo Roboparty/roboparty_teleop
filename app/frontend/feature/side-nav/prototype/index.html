@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>侧边导航栏 prototype · RoboParty 遥操作</title>
+  <link rel="stylesheet" href="../../../assets/fonts/fonts.css">
+  <link rel="stylesheet" href="side-nav.css">
+  <style>
+    body { margin: 0; background: var(--rp-page-bg); font-family: var(--rp-font); font-size: 14px; line-height: 22px; color: var(--rp-text); }
+    .app { display: flex; min-height: 100vh; }
+    .app__body { flex: 1; min-width: 0; }
+    /* 仅用于演示: 顶部全局状态栏的预留位, 与侧栏品牌区同高. 状态栏另行设计. */
+    .status-placeholder { box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; height: var(--rp-header-height); padding: 0 24px; background: var(--rp-surface); border-bottom: 1px solid var(--rp-divider); color: var(--rp-text-secondary); }
+    .status-placeholder span { padding: 4px 12px; border: 1px dashed #64748b; border-radius: 6px; }
+    main { padding: 24px; max-width: 960px; }
+    h1 { margin: 0 0 8px; font-size: 24px; line-height: 32px; font-weight: 700; }
+    p { margin: 0 0 16px; color: var(--rp-text-secondary); }
+    .demo { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--rp-surface); border: 1px solid var(--rp-divider); border-radius: 6px; font-size: 14px; }
+    .demo input { width: 72px; height: 32px; box-sizing: border-box; padding: 0 8px; border: 1px solid #64748b; border-radius: 6px; font: inherit; }
+    .demo input:focus-visible { outline: 2px solid var(--rp-primary); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside id="side-nav"></aside>
+    <div class="app__body">
+      <div class="status-placeholder"><span>全局状态栏预留位</span></div>
+      <main>
+        <h1 id="page-title"></h1>
+        <p id="page-desc"></p>
+        <!-- 仅用于演示, 不属于侧边导航栏本身 -->
+        <div class="demo">
+          <label for="badge-count">数据待办数量</label>
+          <input id="badge-count" type="number" min="0" max="999" value="2">
+          <span>(0 隐藏徽标, 超过 99 显示 99+)</span>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script src="side-nav.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

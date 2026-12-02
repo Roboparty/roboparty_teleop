@@ -1,0 +1,129 @@
+/* 侧边导航栏. 色值, 字号来自 app/frontend/DESIGN.md. 字体族 --rp-font 来自 app/frontend/assets/fonts/fonts.css, 需先引入. */
+:root {
+  --rp-primary: #0a3c96;
+  --rp-primary-hover: #08357f;
+  --rp-selected-bg: #e6eef9;
+  --rp-page-bg: #f5f7fa;
+  --rp-surface: #ffffff;
+  --rp-text: #1f2937;
+  --rp-text-secondary: #475569;
+  --rp-divider: #cbd5e1;
+  --rp-warning: #92400e;
+  --rp-warning-bg: #fffbeb;
+  --rp-side-nav-width: 200px;
+  --rp-header-height: 56px; /* 品牌区与顶部全局状态栏同高, 底部分隔线对齐 */
+}
+
+.side-nav {
+  position: sticky;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--rp-side-nav-width);
+  height: 100vh;
+  background: var(--rp-surface);
+  border-right: 1px solid var(--rp-divider);
+  font-family: var(--rp-font);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* 品牌区: 点击回到采集页. 标识图自带留白, 因此按图高 40px 设置, 可见高度约 30px. */
+.side-nav__brand {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--rp-header-height);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--rp-divider);
+}
+.side-nav__brand-link {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-radius: 6px;
+}
+.side-nav__logo {
+  display: block;
+  height: 40px;
+  width: auto;
+}
+
+.side-nav__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.side-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--rp-text-secondary);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.side-nav__item:hover {
+  background: var(--rp-page-bg);
+  color: var(--rp-text);
+}
+.side-nav__item[aria-current="page"] {
+  background: var(--rp-selected-bg);
+  color: var(--rp-primary);
+}
+
+.side-nav__brand-link:focus-visible,
+.side-nav__item:focus-visible {
+  outline: 2px solid var(--rp-primary);
+  outline-offset: 2px;
+}
+
+/* 待办徽标: 警告色 (DESIGN.md 3.1), 标签文字 12px / 18px / 400, 文字说明由 aria-label 与 title 提供. 靠右对齐. */
+.side-nav__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--rp-warning);
+  border-radius: 10px;
+  background: var(--rp-warning-bg);
+  color: var(--rp-warning);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.side-nav__badge[hidden] {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  :root {
+    --rp-side-nav-width: 160px;
+  }
+  .side-nav__brand {
+    padding: 0 12px;
+  }
+  .side-nav__logo {
+    height: 32px;
+  }
+  .side-nav__nav {
+    padding: 8px;
+  }
+  .side-nav__item {
+    padding: 0 10px;
+  }
+}
