@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>采集 · RoboParty 遥操作</title>
+  <link rel="stylesheet" href="../../../assets/fonts/fonts.css">
+  <!-- 页面外壳与侧边导航栏直接复用 side-nav 原型, 不复制. -->
+  <link rel="stylesheet" href="../../side-nav/prototype/side-nav.css">
+  <link rel="stylesheet" href="capture.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div id="brand"></div>
+    </header>
+    <div class="app__row">
+      <aside id="side-nav"></aside>
+      <div class="app__body">
+        <h2 class="page-name" id="page-name" hidden></h2>
+        <main class="cp" id="capture" aria-label="采集">
+          <div class="cp-banners" id="cp-banners"></div>
+          <!-- 状态栏: 采集页自己的布局栏. 全局状态栏 (app/README.md 4.3) 另行设计, 这里按采集页需要的信息给出一个简化版, 由模拟后端驱动. -->
+          <section class="cp-statusbar" id="cp-statusbar" aria-label="状态"></section>
+          <section class="cp-batchbar" id="cp-batchbar" aria-label="批次"></section>
+          <div class="cp-grid" id="cp-grid">
+            <div class="cp-grid__main" id="cp-main"></div>
+            <div class="cp-grid__side" id="cp-side"></div>
+          </div>
+          <section class="cp-log" id="cp-log" aria-label="最近操作"></section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <div id="cp-float"></div>
+  <div id="cp-overlay"></div>
+  <div class="cp-toasts" id="cp-toasts" role="status" aria-live="polite"></div>
+
+  <!-- 原型演示面板: 模拟设备按键与故障, 不属于采集页设计. -->
+  <aside class="demo" id="demo" aria-label="原型演示"></aside>
+
+  <script src="../../side-nav/prototype/side-nav.js"></script>
+  <script src="mock-backend.js"></script>
+  <script src="capture.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
