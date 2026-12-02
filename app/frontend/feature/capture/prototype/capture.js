@@ -655,10 +655,15 @@ const CapturePage = (() => {
     syncFloat(v);
 
     const overlay = $("#cp-overlay");
+    const hadModal = !!overlay.querySelector(".modal-backdrop");
     if (patch(overlay, renderOverlay(v))) {
+      // 对话框首次出现时播放与展开预览相同的展开过渡; 之后的重渲染 (innerHTML 替换) 不再重播.
+      const bd = overlay.querySelector(".modal-backdrop");
+      if (bd && !hadModal) { bd.classList.add("modal--enter"); void bd.offsetWidth; bd.classList.remove("modal--enter"); }
       const af = overlay.querySelector("[data-autofocus]:not([disabled])");
       if (af && !overlay.contains(document.activeElement)) af.focus();
     }
+    document.documentElement.classList.toggle("is-modal-open", !!overlay.firstElementChild); // 对话框/标定打开期间页面不滚动
     renderDemo(v);
     updateLive();
   }

@@ -258,7 +258,7 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 /* 展开预览: 模态, 居中. 页面其余部分用深石板色 (与文字色同色相) 压暗并轻微虚化, 视线集中到预览.
    窗口尽量占满视口 (四周只留 24 px 压暗边), 取能放下的最大 16:9 画面 (上限 1760 px), 明显大于侧栏中的预览; 高度 = 标题栏 + 画面 + 底部说明, 不超出视口.
    层级与对话框相同, 在标定引导之下. */
-html.is-pf-open { overflow: hidden; }
+html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .pf-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); transition: opacity 180ms ease; }
 .pf { --pf-chrome: 110px; box-sizing: border-box; display: flex; flex-direction: column; width: min(1760px, calc(100vw - 48px), calc((100vh - 48px - var(--pf-chrome)) * 16 / 9 + 40px)); min-width: min(360px, calc(100vw - 32px)); padding: 0 20px 16px; background: var(--rp-surface); border-radius: var(--cp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); transition: scale 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .pf-backdrop.pf--enter { opacity: 0; }
@@ -563,8 +563,13 @@ select.input { padding-right: 28px; }
 .lg-empty { padding: 20px 24px; text-align: center; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 
 /* 对话框 */
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 23, 42, 0.4); }
-.modal { box-sizing: border-box; width: min(520px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; background: var(--rp-surface); border-radius: var(--cp-radius-lg); box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.28); }
+/* 与展开预览 (.pf-backdrop / .pf) 共用同一套模态外观: 深石板色压暗 + 轻微虚化, 同样的窗口阴影与展开过渡. */
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); transition: opacity 180ms ease; }
+.modal { box-sizing: border-box; width: min(520px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; background: var(--rp-surface); border-radius: var(--cp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); transition: scale 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.modal-backdrop.modal--enter { opacity: 0; }
+.modal-backdrop.modal--enter .modal { scale: 0.96; }
+@media (max-width: 760px) { .modal-backdrop { padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .modal-backdrop, .modal { transition: none; } }
 .modal--wide { width: min(640px, 100%); }
 .modal__title { margin: 0 0 8px; font-size: 18px; line-height: 26px; font-weight: 600; }
 .modal__text { margin: 0 0 20px; }
