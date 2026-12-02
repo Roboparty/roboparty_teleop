@@ -66,7 +66,7 @@ nav.isCollapsed();              // 当前是否收起
 - 收起时内容区顶部显示当前功能区域名, 展开时隐藏. 这由外壳根据 `onToggle` 的参数控制, 原型见 `main.js`. 功能区域名按页面标题规格 (24 px / 32 px / 700) 显示.
 - 状态由根元素的 `data-collapsed="true" | "false"` 反映, 样式据此切换. 收起宽度由 `--rp-side-nav-collapsed-width` 控制, 侧栏从 `--rp-header-height` 处开始, 顶部栏高度应使用同一个变量.
 - 侧栏自身 `position: sticky`, 需放在顶部栏下方以 flex 横排的行容器里.
-- `icon` 可选, 是 24×24 线性图标的 SVG 内部标记 (`<path>` 等), 组件统一包成 20 px 的 `<svg>`, 描边色跟随文字, 对屏幕阅读器隐藏. 原型的图标定义在 `main.js` 的 `ICONS`, 取自 Lucide (ISC 许可).
+- `icon` 可选, 是 24×24 线性图标的 SVG 内部标记 (`<path>` 等), 组件统一包成 20 px 的 `<svg>`, 描边色跟随文字, 对屏幕阅读器隐藏. 原型的图标定义在 `main.js` 的 `ICONS`, 数据, 设置取自 Lucide (ISC 许可), 采集为自绘.
 - 侧栏不显示任何状态, 没有徽标接口.
 - 展开宽度由组件按导航名称自动计算, 限制在 `--rp-side-nav-min-width` (120 px) 与 `--rp-side-nav-max-width` (240 px, 窄屏 200 px) 之间, 结果写在侧栏元素的 `--rp-side-nav-width` 上. 名称过长显示省略号, 悬停提示给出全称.
 - 导航项渲染为普通链接, 按住 Ctrl / Cmd / Shift / Alt 的点击不会被 `onNavigate` 拦截.

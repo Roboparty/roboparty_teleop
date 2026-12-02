@@ -1,9 +1,11 @@
 // 单页应用路由用 hash 模拟. 正式实现中由前端路由接管.
-// 图标取自 Lucide (ISC 许可): layers, database, settings. 正式工程按所选图标库替换.
+// 数据, 设置图标取自 Lucide (ISC 许可): database, settings; 采集图标为自绘. 正式工程按所选图标库替换.
 const ICONS = {
+  // 采集: 取景框 + 录制点 (自绘, 沿用 Lucide 24 px 网格与线性风格). 取景四角表示"框住画面采集", 中心实心点是通用的"录制"符号.
   capture:
-    '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>' +
-    '<path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+    '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>' +
+    '<path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>' +
+    '<circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>',
   data:
     '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
   settings:
