@@ -1,4 +1,5 @@
-/* 侧边导航栏. 色值, 字号来自 app/frontend/DESIGN.md. 字体族 --rp-font 来自 app/frontend/assets/fonts/fonts.css, 需先引入. */
+/* 侧边导航栏. 色值, 字号来自 app/frontend/DESIGN.md 与 design.md. 字体族 --rp-font 来自 app/frontend/assets/fonts/fonts.css, 需先引入.
+   两种状态由根元素的 data-collapsed 控制: "true" 为收起 (默认, 只显示图标), "false" 为展开. */
 :root {
   --rp-primary: #0a3c96;
   --rp-primary-hover: #08357f;
@@ -8,122 +9,168 @@
   --rp-text: #1f2937;
   --rp-text-secondary: #475569;
   --rp-divider: #cbd5e1;
-  --rp-warning: #92400e;
-  --rp-warning-bg: #fffbeb;
-  --rp-side-nav-width: 200px;
-  --rp-header-height: 56px; /* 品牌区与顶部全局状态栏同高, 底部分隔线对齐 */
+  --rp-divider-soft: #e8edf3; /* 外壳分区 (顶部栏底线, 侧栏右线), 比内容分隔线更轻 */
+  --rp-nav-hover-bg: #f1f5f9;
+  --rp-side-nav-width: 160px; /* 展开宽度的初值. 实际宽度由 side-nav.js 按导航名称计算后写在侧栏元素上 */
+  --rp-side-nav-min-width: 120px; /* 展开宽度下限 */
+  --rp-side-nav-max-width: 240px; /* 展开宽度上限, 超出的名称显示省略号 */
+  --rp-side-nav-collapsed-width: 64px; /* 收起宽度: 左右内边距各 12px + 40px 图标按钮 */
+  --rp-header-height: 56px; /* 顶部栏高度, 侧栏从其下方开始 */
 }
 
+/* 品牌标识: 在页面顶部栏左侧, 不在侧栏内. 标识图自带留白, 因此按图高 40px 设置, 可见高度约 30px.
+   任何屏宽下尺寸都不变, 不随窗口缩小, 也不被顶部栏里的其他内容挤压. */
+.brand {
+  flex: none;
+}
+.brand__link {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-radius: 6px;
+}
+.brand__logo {
+  display: block;
+  flex: none;
+  height: 40px;
+  width: auto;
+}
+
+/* 侧栏: 位于顶部栏下方, 白底, 右侧 1px 浅色分隔线 (内阴影, 不占宽度). 最上面是展开 / 收起按钮, 其下是导航项, 二者同在 #side-nav-items 内. */
 .side-nav {
   position: sticky;
-  top: 0;
+  top: var(--rp-header-height);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   flex: none;
   width: var(--rp-side-nav-width);
-  height: 100vh;
+  height: calc(100vh - var(--rp-header-height));
+  padding: 12px;
+  overflow: hidden;
   background: var(--rp-surface);
-  border-right: 1px solid var(--rp-divider);
+  box-shadow: inset -1px 0 var(--rp-divider-soft);
   font-family: var(--rp-font);
   font-size: 14px;
   line-height: 22px;
+  transition: width 200ms ease;
 }
-
-/* 品牌区: 点击回到采集页. 标识图自带留白, 因此按图高 40px 设置, 可见高度约 30px. */
-.side-nav__brand {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  flex: none;
-  height: var(--rp-header-height);
-  padding: 0 16px;
-  border-bottom: 1px solid var(--rp-divider);
-}
-.side-nav__brand-link {
-  display: flex;
-  align-items: center;
-  height: 40px;
-  border-radius: 6px;
-}
-.side-nav__logo {
-  display: block;
-  height: 40px;
-  width: auto;
+.side-nav[data-collapsed="true"] {
+  width: var(--rp-side-nav-collapsed-width);
 }
 
 .side-nav__nav {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px;
+  gap: 6px;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
-.side-nav__item {
-  display: flex;
+/* 展开 / 收起按钮: 40px 圆形图标按钮, 与收起状态下的导航图标按钮同尺寸. 收起时在所在行的左侧, 与下方图标对齐; 展开时移到该行右侧. */
+.side-nav__toggle {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 40px;
   height: 40px;
-  padding: 0 12px;
-  border-radius: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  margin-bottom: 10px; /* 加上项间距 6px, 与导航项相隔 16px */
   color: var(--rp-text-secondary);
+  cursor: pointer;
+}
+.side-nav[data-collapsed="false"] .side-nav__toggle {
+  align-self: flex-end;
+}
+.side-nav__toggle:hover {
+  background: var(--rp-nav-hover-bg);
+  color: var(--rp-text);
+}
+
+/* 导航项: 胶囊形, 图标 + 文字靠左. 收起时收成 40px 的圆形图标按钮. */
+.side-nav__item {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 14px 0 10px; /* 左 10px: 图标左缘与收起时一致, 展开, 收起图标不跳动 */
+  border-radius: 20px;
+  color: var(--rp-text);
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
 }
+/* 名称过长时显示省略号, 全称在悬停提示里. */
+.side-nav__item > .side-nav__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .side-nav__item:hover {
-  background: var(--rp-page-bg);
-  color: var(--rp-text);
+  background: var(--rp-nav-hover-bg);
 }
 .side-nav__item[aria-current="page"] {
   background: var(--rp-selected-bg);
   color: var(--rp-primary);
 }
+.side-nav[data-collapsed="true"] .side-nav__item {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
 
-.side-nav__brand-link:focus-visible,
+.side-nav__icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 宽度量取探针: 不可见, 不占位, 与导航文字同字体与字重. */
+.side-nav__probe {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* 收起时文字只对屏幕阅读器可见. */
+.side-nav[data-collapsed="true"] .side-nav__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.brand__link:focus-visible,
+.side-nav__toggle:focus-visible,
 .side-nav__item:focus-visible {
   outline: 2px solid var(--rp-primary);
   outline-offset: 2px;
 }
 
-/* 待办徽标: 警告色 (DESIGN.md 3.1), 标签文字 12px / 18px / 400, 文字说明由 aria-label 与 title 提供. 靠右对齐. */
-.side-nav__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-width: 20px;
-  height: 20px;
-  margin-left: auto;
-  padding: 0 5px;
-  border: 1px solid var(--rp-warning);
-  border-radius: 10px;
-  background: var(--rp-warning-bg);
-  color: var(--rp-warning);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-}
-.side-nav__badge[hidden] {
-  display: none;
+@media (prefers-reduced-motion: reduce) {
+  .side-nav {
+    transition: none;
+  }
 }
 
 @media (max-width: 760px) {
   :root {
-    --rp-side-nav-width: 160px;
-  }
-  .side-nav__brand {
-    padding: 0 12px;
-  }
-  .side-nav__logo {
-    height: 32px;
-  }
-  .side-nav__nav {
-    padding: 8px;
-  }
-  .side-nav__item {
-    padding: 0 10px;
+    --rp-side-nav-max-width: 200px;
   }
 }

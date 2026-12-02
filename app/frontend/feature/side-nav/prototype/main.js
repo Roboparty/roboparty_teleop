@@ -1,30 +1,48 @@
 // 单页应用路由用 hash 模拟. 正式实现中由前端路由接管.
+// 图标取自 Lucide (ISC 许可): layers, database, settings. 正式工程按所选图标库替换.
+const ICONS = {
+  capture:
+    '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>' +
+    '<path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  data:
+    '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+  settings:
+    '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>' +
+    '<circle cx="12" cy="12" r="3"/>',
+};
+
 const PAGES = [
-  { id: "capture", label: "采集", href: "#/capture", desc: "准备 → 批次 → 一段四拍 → 段验收" },
-  { id: "data", label: "数据", href: "#/data", desc: "回传 → 质检 → 归档 → 清理", badgeLabel: "待办" },
-  { id: "settings", label: "设置", href: "#/settings", desc: "默认值 / 连接 / 一键诊断" },
+  { id: "capture", label: "采集", href: "#/capture", icon: ICONS.capture, desc: "准备 → 批次 → 一段四拍 → 段验收" },
+  { id: "data", label: "数据", href: "#/data", icon: ICONS.data, desc: "回传 → 质检 → 归档 → 清理" },
+  { id: "settings", label: "设置", href: "#/settings", icon: ICONS.settings, desc: "默认值 / 连接 / 一键诊断" },
 ];
 
 const idFromHash = () => PAGES.find((p) => location.hash === p.href)?.id ?? "capture";
 
-const nav = createSideNav(document.getElementById("side-nav"), {
+// 标识在页面顶部栏左侧, 侧栏在其下方.
+createBrand(document.getElementById("brand"), {
   logoSrc: "../../../assets/logo/logo矢量_蓝色.svg",
+  href: PAGES[0].href,
+  label: PAGES[0].label,
+  onNavigate: () => { location.hash = PAGES[0].href; },
+});
+
+const nav = createSideNav(document.getElementById("side-nav"), {
   items: PAGES,
   current: idFromHash(),
   onNavigate: (id) => { location.hash = PAGES.find((p) => p.id === id).href; },
+  // 默认收起. 收起时导航只剩图标, 内容区顶部补上当前功能区域名; 展开时导航里已有文字, 不再重复.
+  // onToggle 在创建过程中就会被调用一次 (此时 nav 还未赋值), 因此直接使用参数.
+  collapsed: true,
+  onToggle: (collapsed) => { document.getElementById("page-name").hidden = !collapsed; },
 });
 
 function render() {
   const page = PAGES.find((p) => p.id === idFromHash());
   nav.setCurrent(page.id);
-  document.getElementById("page-title").textContent = page.label + "页";
+  document.getElementById("page-name").textContent = page.label;
   document.getElementById("page-desc").textContent = page.desc;
   document.title = `${page.label} · RoboParty 遥操作`;
 }
 addEventListener("hashchange", render);
 render();
-
-const input = document.getElementById("badge-count");
-const syncBadge = () => nav.setBadge("data", Number(input.value));
-input.addEventListener("input", syncBadge);
-syncBadge();
