@@ -27,6 +27,22 @@ const CapturePage = (() => {
     mocap: '<circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6"/><path d="m6 9.5 6-1.5 6 1.5"/><path d="m8.5 21 3.5-7.5 3.5 7.5"/>',
     headset: '<path d="M3 9.5A2.5 2.5 0 0 1 5.5 7h13A2.5 2.5 0 0 1 21 9.5v5a2.5 2.5 0 0 1-2.5 2.5h-3.2l-1.8-2.4a1.9 1.9 0 0 0-3 0L8.7 17H5.5A2.5 2.5 0 0 1 3 14.5z"/>',
     eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+    // 左栏任务卡的分区图标与资源图例.
+    hardDrive: '<path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01"/><path d="M10 16h.01"/>',
+    laptop: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+    film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    clipboard: '<rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
+    play: '<path d="M6 4.5v15a1 1 0 0 0 1.52.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 6 4.5z"/>',
+    chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    timer: '<path d="M10 2h4"/><path d="m12 14 3-3"/><circle cx="12" cy="14" r="8"/>',
+    hash: '<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/>',
+    steps: '<path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
+    next: '<circle cx="12" cy="12" r="10"/><path d="m12 16 4-4-4-4"/><path d="M8 12h8"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+    save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
+    database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+    radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
   };
   const icon = (name, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON[name]}</svg>`;
   const spin = '<span class="spin" aria-hidden="true"></span>';
@@ -298,27 +314,67 @@ const CapturePage = (() => {
     </section>`;
   }
 
+  // ===================== 左栏任务卡的公共结构 =====================
+  // 批次前检查, 一段四拍, 段验收共用: 顶部标题带 (浅蓝渐变底, 标题 + 状态标签 + 一句说明),
+  // 其下按内容分成若干分区, 每个分区以 图标 + 小标题 + 一句说明 开头, 内容与小标题文字左对齐;
+  // 主操作固定在卡片底部 (.panel__foot). title / sub / aside / body 均为已转义的 HTML.
+  function panelHero({ id, title, tags = "", aside = "", sub = "" }) {
+    return `<header class="panel-hero">
+      <div class="panel-hero__row"><h3 class="card__title" id="${id}">${title}</h3>${tags}${aside ? `<span class="spacer"></span>${aside}` : ""}</div>
+      ${sub ? `<p class="panel-hero__sub">${sub}</p>` : ""}</header>`;
+  }
+  function section({ ico, title, sub = "", aside = "", body, cls = "" }) {
+    return `<section class="sec ${cls}">
+      <header class="sec__head"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span>
+        <div class="sec__hd"><h4 class="sec__title">${title}</h4>${sub ? `<p class="sec__sub">${sub}</p>` : ""}</div>${aside}</header>
+      <div class="sec__body">${body}</div></section>`;
+  }
+  // 资源图例: 图标 + 名称 + 数值. tone: ok / warn / err, 只改变图标底色与数值颜色.
+  function resItem(ico, k, v, { tone = "", sub = "" } = {}) {
+    return `<div class="res${tone ? ` is-${tone}` : ""}"><span class="res__ico" aria-hidden="true">${icon(ico)}</span>
+      <span class="res__txt"><span class="res__k">${k}</span><span class="res__v tnum">${v}${sub ? `<span class="res__sub">${sub}</span>` : ""}</span></span></div>`;
+  }
+
   // ===================== 批次前检查 =====================
   function renderPrecheck(v) {
     const p = v.precheck;
     const key = v.batch.name;
     if (ui.precheck.key !== key) ui.precheck = { key, task: p.task, target: p.target ? String(p.target) : "" };
     const d = p.disk;
+    const lowTone = d.low ? "warn" : "";
+    const disk = section({
+      ico: "hardDrive", title: "存储空间", sub: "按历史平均体积估算还能录多少段",
+      aside: d.low ? `<span class="tag tag--warn">空间偏低</span>` : "",
+      body: `<div class="res-group${d.low ? " is-warn" : ""}">
+          ${resItem("hardDrive", "板端剩余", `<b>${d.board}</b> GB`, { tone: lowTone })}
+          ${resItem("laptop", "本机剩余", `<b>${d.local}</b> GB`)}
+          ${resItem("film", "约可再录", `<b>${d.segs}</b> 段`, { tone: lowTone })}
+        </div>
+        ${d.low ? `<div class="sec-alert">${icon("alert", "ico--sm")}<span>空间不足会导致保存不完整. 建议先回传并清理.</span><button type="button" class="btn btn--link" data-act="nav-closed" data-target="数据页">去数据页清理</button></div>` : ""}`,
+    });
+    const old = section({
+      ico: "history", title: "历史数据", sub: "上一批次的回传情况",
+      body: p.old
+        ? `<div class="sec-row"><p class="sec-text">上一批次 <b>${esc(p.old.name)}</b><br>还有 <b class="tnum sec-num">${p.old.pending}</b> 段未回传.</p>
+            <div class="sec-row__act"><button type="button" class="btn btn--link btn--quiet" data-act="cmd" data-cmd="ignore_old" data-k="pc-ignore">忽略</button>
+            <button type="button" class="btn btn--soft btn--sm" data-act="nav-closed" data-target="数据页">去回传${icon("chevronRight", "ico--sm")}</button></div></div>`
+        : `<p class="sec-ok">${icon("check", "ico--sm")}无待回传的旧数据</p>`,
+    });
+    const task = section({
+      ico: "clipboard", title: "任务配置", sub: "随本批次提交",
+      body: `<div class="form-row"><label class="form-k" for="pc-task"><span class="req" aria-hidden="true">*</span>任务名</label>
+          <div class="form-v"><input class="input" id="pc-task" required data-k="pc-task" data-input="pc-task" value="${esc(ui.precheck.task)}"${attr(p.applying, "disabled")}>
+          <p class="help">与当前遥操生效值不同时, 会先应用新任务名并确认生效.</p></div></div>
+        <div class="form-row"><label class="form-k" for="pc-target">目标段数</label>
+          <div class="form-v form-v--inline"><input class="input input--num tnum" id="pc-target" type="number" min="0" data-k="pc-target" data-input="pc-target" value="${esc(ui.precheck.target)}"${attr(p.applying, "disabled")}><span class="muted">可选, 用于批次进度</span></div></div>`,
+    });
     return `<section class="card panel" aria-labelledby="pc-title">
-      <header class="card__head"><h3 class="card__title" id="pc-title">批次前检查</h3><span class="tag tag--warn">草稿</span></header>
-      <p class="help" style="margin:-8px 0 12px">已就绪, 自动创建批次 <b>${esc(v.batch.name)}</b>. 确认以下各项后开始本批次.</p>
-      <dl class="pc">
-        <div class="pc-row${d.low ? " is-warn" : ""}"><dt>磁盘空间</dt><dd><span class="tnum">板端剩余 ${d.board} GB · 本机 ${d.local} GB</span>
-          <p class="help">按历史平均体积估算, 约可再录 <b class="tnum">${d.segs}</b> 段.</p>
-          ${d.low ? `<p class="help" style="color:var(--rp-warn)">空间偏低. 建议先去数据页回传并清理.</p><div class="pc-links"><button type="button" class="btn btn--link" data-act="nav-closed" data-target="数据页">去数据页清理</button></div>` : ""}</dd></div>
-        <div class="pc-row"><dt>旧数据</dt><dd>${p.old ? `上一批次 ${esc(p.old.name)} 还有 <b class="tnum">${p.old.pending}</b> 段未回传.
-          <div class="pc-links"><button type="button" class="btn btn--link" data-act="nav-closed" data-target="数据页">去回传</button><button type="button" class="btn btn--link" data-act="cmd" data-cmd="ignore_old" data-k="pc-ignore">忽略</button></div>` : `<span class="muted">无待回传的旧数据</span>`}</dd></div>
-        <div class="pc-row"><dt><label for="pc-task">任务名</label></dt><dd><input class="input" id="pc-task" data-k="pc-task" data-input="pc-task" value="${esc(ui.precheck.task)}"${attr(p.applying, "disabled")}>
-          <p class="help">随本批次提交. 与当前遥操生效值不同时, 系统会先应用新任务名并确认生效.</p></dd></div>
-        <div class="pc-row"><dt><label for="pc-target">目标段数</label></dt><dd><input class="input input--num tnum" id="pc-target" type="number" min="0" data-k="pc-target" data-input="pc-target" value="${esc(ui.precheck.target)}"${attr(p.applying, "disabled")}> <span class="muted">可选</span></dd></div>
-      </dl>
-      <button type="button" class="btn btn--primary btn--xl${p.applying ? " is-busy" : ""}" data-act="ui" data-ui="batch-start" data-k="pc-start"${attr(p.applying, "disabled")}><span class="btn__label">${p.applying ? spin : ""}${p.applying ? "处理中…" : "开始本批次"}</span></button>
-      ${p.applying ? `<p class="applying">${esc(p.applying)}</p>` : ""}
+      ${panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>`, sub: `已就绪, 自动创建批次 <b>${esc(v.batch.name)}</b>. 确认以下各项后开始本批次.` })}
+      ${disk}${old}${task}
+      <div class="panel__foot">
+        <button type="button" class="btn btn--primary btn--xl btn--center${p.applying ? " is-busy" : ""}" data-act="ui" data-ui="batch-start" data-k="pc-start"${attr(p.applying, "disabled")}><span class="btn__label">${p.applying ? spin : `<svg class="ico ico--fill" viewBox="0 0 24 24" aria-hidden="true">${ICON.play}</svg>`}${p.applying ? "处理中…" : "开始本批次"}</span></button>
+        ${p.applying ? `<p class="applying">${esc(p.applying)}</p>` : ""}
+      </div>
     </section>`;
   }
 
@@ -340,16 +396,34 @@ const CapturePage = (() => {
     const bt = v.beats;
     const capturing = v.mode === "capturing" || v.mode === "saving";
     const seg = v.seg;
-    const head = `<header class="card__head"><h3 class="card__title" id="beats-title">一段四拍</h3><span class="spacer"></span>
-      ${seg ? `<span class="tag">第 ${seg.seq} 段</span>${seg.trial ? `<span class="tag tag--primary" title="每个批次的第一段默认为试采">试采</span>` : ""}` : v.batch ? `<span class="tag">第 ${v.batch.total + 1} 段</span>${v.batch.total === 0 ? `<span class="tag tag--primary">试采</span>` : ""}` : ""}</header>`;
-    const timer = `<div class="rec-timer${v.recUnknown ? " is-stale" : ""}"><span class="rec-timer__k">录制时长</span>
-      ${capturing && seg && seg.sessionId ? `<span class="rec-timer__v" data-live="rec-elapsed">00:00</span>` : `<span class="rec-timer__v">—</span>`}
-      ${v.recUnknown ? `<span class="rec-timer__warn">板端可能仍在录制</span>` : ""}
-      ${seg && seg.sessionId ? `<span class="rec-timer__sid">录制编号 ${esc(seg.sessionId)}</span>` : ""}</div>`;
-    const steps = `<ol class="beats${v.recUnknown ? " is-gray" : ""}" aria-label="四拍进度">${bt.steps.map((st) => `<li class="beat beat--${st.state}"${attr(st.state === "active" || st.state === "processing", "aria-current", "step")}>
+    const segTags = seg
+      ? `<span class="tag">第 ${seg.seq} 段</span>${seg.trial ? `<span class="tag tag--primary" title="每个批次的第一段默认为试采">试采</span>` : ""}`
+      : v.batch ? `<span class="tag">第 ${v.batch.total + 1} 段</span>${v.batch.total === 0 ? `<span class="tag tag--primary">试采</span>` : ""}` : "";
+    const hero = panelHero({ id: "beats-title", title: "一段四拍", aside: segTags, sub: "开录 → 跟随 → 复原 → 保存. 可在页面, 键盘或穿戴者设备上推进." });
+
+    // 录制: 计时与录制编号以资源图例展示, 右上角为录制状态.
+    const live = capturing && seg && seg.sessionId;
+    const recTag = v.recUnknown ? `<span class="tag tag--warn">状态未知</span>`
+      : v.mode === "saving" ? `<span class="tag tag--primary">${spin}保存中</span>`
+      : live ? `<span class="tag tag--rec"><i class="rec-dot" aria-hidden="true"></i>录制中</span>`
+      : `<span class="tag">待录制</span>`;
+    const rec = section({
+      ico: "timer", title: "录制", sub: "本段的录制时长与编号", aside: recTag, cls: v.recUnknown ? "is-stale" : "",
+      body: `<div class="res-group res-group--rec">
+          ${resItem("timer", "录制时长", live ? `<b data-live="rec-elapsed">00:00</b>` : `<b>—</b>`, { tone: live && !v.recUnknown ? "rec" : "" })}
+          ${resItem("hash", "录制编号", seg && seg.sessionId ? `<span class="res__code">${esc(seg.sessionId)}</span>` : `<span class="muted">开录后生成</span>`)}
+        </div>
+        ${v.recUnknown ? `<div class="sec-alert">${icon("alert", "ico--sm")}<span>板端可能仍在录制</span></div>` : ""}`,
+    });
+
+    const steps = section({
+      ico: "steps", title: "四拍进度", sub: "当前拍以蓝色标出",
+      body: `<ol class="beats${v.recUnknown ? " is-gray" : ""}" aria-label="四拍进度">${bt.steps.map((st) => `<li class="beat beat--${st.state}"${attr(st.state === "active" || st.state === "processing", "aria-current", "step")}>
       <span class="beat__dot" aria-hidden="true">${st.state === "done" ? icon("check", "ico--sm") : st.state === "processing" ? spin : st.state === "active" ? "" : st.n}</span>
-      <span class="beat__label">${esc(st.label)}</span><span class="beat__meta">${esc(st.meta || (st.state === "next" ? "下一步" : ""))}</span></li>`).join("")}</ol>`;
-    const note = bt.note ? `<p class="panel-note${v.recUnknown || /恢复/.test(bt.note) ? " is-warn" : ""}">${esc(bt.note)}</p>` : "";
+      <span class="beat__label">${esc(st.label)}</span><span class="beat__meta">${esc(st.meta || (st.state === "next" ? "下一步" : ""))}</span></li>`).join("")}</ol>`,
+    });
+
+    const note = bt.note ? `<p class="panel-note${v.recUnknown || /恢复/.test(bt.note) ? " is-warn" : ""}">${icon("info", "ico--sm")}<span>${esc(bt.note)}</span></p>` : "";
     let next;
     if (v.resultUnknown) {
       next = `<div class="unknown-card" role="alert"><h4>${icon("alert")}结果未知</h4>
@@ -357,7 +431,7 @@ const CapturePage = (() => {
         <button type="button" class="btn btn--primary btn--block" data-act="cmd" data-cmd="refresh_status" data-k="refresh">刷新状态</button>
         <p class="help">不提供重试开录. 仍不确定时查看诊断.</p></div>`;
     } else {
-      next = `<div class="next"><span class="next__k">下一步</span>${primaryButton(bt.primary)}
+      next = `<div class="next">${primaryButton(bt.primary)}
         ${bt.alt ? `<p class="alt-action">或 <button type="button" class="btn btn--link" data-act="cmd" data-cmd="${bt.alt.cmd}" data-k="alt"${attr(!bt.alt.enabled, "disabled")}>${esc(bt.alt.label)}</button> <span class="muted">(${bt.alt.keys.map((k) => `${esc(k.dev)} ${esc(k.key)}`).join(" / ")})</span></p>` : ""}</div>`;
     }
     const m = v.more;
@@ -373,7 +447,9 @@ const CapturePage = (() => {
       <button type="button" class="btn btn--secondary" aria-haspopup="true" aria-expanded="${ui.menu === "mark"}" data-act="ui" data-ui="menu" data-menu="mark" data-k="mark"${attr(!v.markEnabled, "disabled")} title="${v.markEnabled ? "标记录制内当前时刻的异常" : "仅在录制中可标记"}">${icon("flag", "ico--sm")}标记异常</button>
       ${ui.menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">选择标签, 自动带上录制内时刻</p>
         <div class="chips">${v.markTags.map((t) => `<button type="button" class="chip" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>`;
-    return `<section class="card panel" aria-labelledby="beats-title">${head}${timer}${steps}${note}${next}<div class="panel-actions">${more}${mark}</div></section>`;
+    // 下一步 (主操作) 与辅助操作固定在卡片底部, 与批次前检查的"开始本批次"同一位置.
+    return `<section class="card panel" aria-labelledby="beats-title">${hero}${rec}${steps}
+      <div class="panel__foot"><p class="panel__foot-k">${icon("next", "ico--sm")}下一步</p>${note}${next}<div class="panel-actions">${more}${mark}</div></div></section>`;
   }
 
   // ===================== 段验收卡 =====================
@@ -382,34 +458,47 @@ const CapturePage = (() => {
     if (ui.review.key !== r.sessionId) ui.review = { key: r.sessionId, completion: null, wearer: r.wearerDefault, tags: [], note: "" };
     const f = ui.review;
     const err = r.error;
-    const ok = (cond, yes, no) => `<dd class="${cond ? "is-ok" : "is-err"}">${esc(cond ? yes : no)}</dd>`;
     const canConfirm = !!f.completion;
     const confirmBtn = `<button type="button" class="btn ${err ? "btn--secondary" : "btn--primary"} btn--block" data-act="review" data-cmd="accept" data-k="rv-accept"${attr(!canConfirm, "disabled")}${attr(!canConfirm, "aria-describedby", "rv-reason")}>确认, 准备下一段</button>`;
     const deferBtn = `<button type="button" class="btn btn--secondary btn--block" data-act="review" data-cmd="defer" data-k="rv-defer">稍后补记</button>`;
     const redoBtn = `<button type="button" class="btn ${err ? "btn--primary" : "btn--danger"} btn--block" data-act="review" data-cmd="redo" data-k="rv-redo">标记需重采</button>`;
+    // 自动核对: 时长 / 结果 / 完整性 / 缺失话题 为 2 × 2 图例, 通过为绿, 异常为红; 其余只读信息列在下方.
+    const tone = (cond) => (cond ? "ok" : "err");
+    const missing = r.missingTopics.length;
+    const auto = section({
+      ico: "shield", title: "自动核对", sub: "机器能算的已自动带出",
+      aside: err ? `<span class="tag tag--err">有异常</span>` : `<span class="tag tag--ok">${icon("check", "ico--sm")}通过</span>`,
+      body: `<div class="res-grid">
+          ${resItem("timer", "时长", `<b>${esc(r.durationText)}</b>`)}
+          ${resItem("save", "结果", r.result === "saved" ? "已保存" : "不完整", { tone: tone(r.result === "saved"), sub: r.result === "saved" ? "saved" : "incomplete" })}
+          ${resItem("database", "完整性", r.countsFinal ? "正常" : "未完成", { tone: tone(r.countsFinal) })}
+          ${resItem("radio", "缺失话题", missing ? `${missing} 个` : "无", { tone: tone(!missing) })}
+        </div>
+        <dl class="kv">
+          <dt>录制编号</dt><dd><span class="res__code">${esc(r.sessionId)}</span><button type="button" class="rv-copy" data-act="copy" data-text="${esc(r.sessionId)}" aria-label="复制录制编号" title="复制录制编号">${icon("copy", "ico--sm")}</button></dd>
+          ${missing ? `<dt>缺失话题</dt><dd class="is-err">${esc(r.missingTopics.join(", "))}</dd>` : ""}
+          <dt>输入设备</dt><dd>${esc(r.device)}</dd>
+          <dt>批次 / 任务</dt><dd>${esc(r.batch)} · ${esc(r.task)}</dd>
+        </dl>`,
+    });
+    const manual = section({
+      ico: "clipboard", title: "人工补充", sub: "只需补充下面两三项",
+      body: `<fieldset class="rv-field"><legend><span class="req" aria-hidden="true">*</span>任务完成情况</legend>
+          <div class="rv-radios" role="radiogroup" aria-label="任务完成情况">${["成功", "失败", "中断"].map((c) => `<button type="button" class="chip" role="radio" aria-checked="${f.completion === c}" data-act="rv-completion" data-value="${c}" data-k="rv-c-${c}">${c}</button>`).join("")}</div></fieldset>
+        <div class="rv-field"><label class="rv-label" for="rv-wearer">穿戴者 <span class="muted">(默认上一次)</span></label>
+          <select class="input" id="rv-wearer" data-input="rv-wearer" data-k="rv-wearer">${r.wearers.map((w) => `<option${attr(w === f.wearer, "selected")}>${esc(w)}</option>`).join("")}</select></div>
+        <div class="rv-field"><span class="rv-label">备注 <span class="muted">(可选)</span></span>
+          ${r.marks.length ? `<ul class="rv-marks">${r.marks.map((m) => `<li>${icon("flag", "ico--sm")}<span class="t">录制内 ${esc(m.at)}</span><b>${esc(m.tag)}</b><span class="muted">录制中标记</span></li>`).join("")}</ul>` : ""}
+          <div class="chips" role="group" aria-label="常用标签">${v.markTags.map((t) => `<button type="button" class="chip" aria-pressed="${f.tags.includes(t)}" data-act="rv-tag" data-value="${esc(t)}" data-k="rv-t-${esc(t)}">${esc(t)}</button>`).join("")}</div>
+          <textarea class="input" aria-label="备注" placeholder="补充说明 (可选)" data-input="rv-note" data-k="rv-note">${esc(f.note)}</textarea></div>`,
+    });
     return `<section class="card panel review${err ? " review--error" : ""}" aria-labelledby="rv-title">
-      <header class="card__head"><h3 class="card__title" id="rv-title">段验收</h3><span class="spacer"></span><span class="tag">第 ${r.seq} 段</span>${r.trial ? `<span class="tag tag--primary">试采</span>` : ""}</header>
-      ${err ? `<div class="rv-state rv-state--error" role="alert">${icon("error")}<div><p><b>${esc(err.title)}</b> ${esc(err.reason)}</p><p class="help">${esc(err.advice)}</p></div></div>`
-        : `<div class="rv-state">${icon("check")}<div><p><b>已保存</b> 自动核对通过</p><p class="help">机器能算的已自动带出, 只需补充下面两三项.</p></div></div>`}
+      ${panelHero({ id: "rv-title", title: "段验收", aside: `<span class="tag">第 ${r.seq} 段</span>${r.trial ? `<span class="tag tag--primary">试采</span>` : ""}` })}
+      ${err ? `<div class="rv-state rv-state--error" role="alert"><span class="rv-state__ico">${icon("error")}</span><div><p><b>${esc(err.title)}</b> ${esc(err.reason)}</p><p class="help">${esc(err.advice)}</p></div></div>`
+        : `<div class="rv-state"><span class="rv-state__ico">${icon("check")}</span><div><p><b>已保存</b> 自动核对通过</p><p class="help">选择任务完成情况后即可确认, 准备下一段.</p></div></div>`}
       ${r.trial && !err ? `<div class="rv-trial">${icon("info", "ico--sm")}<span>首段试采: 建议先回传并回放首段, 再继续正式采集. <button type="button" class="btn btn--link" style="font-size:12px" data-act="nav-closed" data-target="数据页的质检工作区">去质检</button> (非强制)</span></div>` : ""}
-      <dl class="rv-auto">
-        <dt>录制编号</dt><dd><span>${esc(r.sessionId)}</span><button type="button" class="rv-copy" data-act="copy" data-text="${esc(r.sessionId)}" aria-label="复制录制编号" title="复制录制编号">${icon("copy", "ico--sm")}</button></dd>
-        <dt>时长</dt><dd>${esc(r.durationText)}</dd>
-        <dt>结果</dt>${ok(r.result === "saved", "saved 已保存", "incomplete 不完整")}
-        <dt>完整性</dt>${ok(r.countsFinal, "counts_final 正常", "counts_final 未完成")}
-        <dt>缺失话题</dt>${ok(!r.missingTopics.length, "无", r.missingTopics.join(", "))}
-        <dt>输入设备</dt><dd>${esc(r.device)}</dd>
-        <dt>批次 / 任务</dt><dd>${esc(r.batch)} · ${esc(r.task)}</dd>
-      </dl>
-      <fieldset class="rv-field"><legend>任务完成情况 <span class="req" aria-hidden="true">*</span></legend>
-        <div class="rv-radios" role="radiogroup" aria-label="任务完成情况">${["成功", "失败", "中断"].map((c) => `<button type="button" class="chip" role="radio" aria-checked="${f.completion === c}" data-act="rv-completion" data-value="${c}" data-k="rv-c-${c}">${c}</button>`).join("")}</div></fieldset>
-      <div class="rv-field"><label class="rv-label" for="rv-wearer">穿戴者 <span class="muted">(默认上一次)</span></label>
-        <select class="input" id="rv-wearer" data-input="rv-wearer" data-k="rv-wearer">${r.wearers.map((w) => `<option${attr(w === f.wearer, "selected")}>${esc(w)}</option>`).join("")}</select></div>
-      <div class="rv-field"><span class="rv-label">备注 <span class="muted">(可选)</span></span>
-        ${r.marks.length ? `<ul class="rv-marks">${r.marks.map((m) => `<li>${icon("flag", "ico--sm")}<span class="t">录制内 ${esc(m.at)}</span><b>${esc(m.tag)}</b><span class="muted">录制中标记</span></li>`).join("")}</ul>` : ""}
-        <div class="chips" role="group" aria-label="常用标签">${v.markTags.map((t) => `<button type="button" class="chip" aria-pressed="${f.tags.includes(t)}" data-act="rv-tag" data-value="${esc(t)}" data-k="rv-t-${esc(t)}">${esc(t)}</button>`).join("")}</div>
-        <textarea class="input" aria-label="备注" placeholder="补充说明 (可选)" data-input="rv-note" data-k="rv-note">${esc(f.note)}</textarea></div>
-      <div class="rv-actions">
+      ${auto}${manual}
+      <div class="panel__foot rv-actions">
         ${err ? redoBtn : confirmBtn}
         ${!canConfirm && !err ? `<p class="reason" id="rv-reason" style="margin:0">${icon("info", "ico--sm")}请选择任务完成情况</p>` : ""}
         <div class="rv-actions__row">${err ? confirmBtn : deferBtn}${err ? deferBtn : redoBtn}</div>
