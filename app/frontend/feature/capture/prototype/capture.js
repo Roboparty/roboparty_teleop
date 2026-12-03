@@ -29,6 +29,9 @@ const CapturePage = (() => {
     eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
     // 左栏任务卡的分区图标与资源图例.
     hardDrive: '<path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01"/><path d="M10 16h.01"/>',
+    cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    cloudUpload: '<path d="M12 13v8"/><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="m8 17 4-4 4 4"/>',
     laptop: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
     film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
     history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
@@ -325,7 +328,7 @@ const CapturePage = (() => {
   }
   function section({ ico, title, sub = "", aside = "", body, cls = "" }) {
     return `<section class="sec ${cls}">
-      <header class="sec__head"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span>
+      <header class="sec__head${sub ? "" : " sec__head--solo"}"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span>
         <div class="sec__hd"><h4 class="sec__title">${title}</h4>${sub ? `<p class="sec__sub">${sub}</p>` : ""}</div>${aside}</header>
       <div class="sec__body">${body}</div></section>`;
   }
@@ -343,33 +346,35 @@ const CapturePage = (() => {
     const d = p.disk;
     const lowTone = d.low ? "warn" : "";
     const disk = section({
-      ico: "hardDrive", title: "存储空间", sub: "按历史平均体积估算还能录多少段",
+      ico: "hardDrive", title: "存储空间",
       aside: d.low ? `<span class="tag tag--warn">空间偏低</span>` : "",
       body: `<div class="res-group${d.low ? " is-warn" : ""}">
-          ${resItem("hardDrive", "板端剩余", `<b>${d.board}</b> GB`, { tone: lowTone })}
+          ${resItem("cpu", "板端剩余", `<b>${d.board}</b> GB`, { tone: lowTone })}
           ${resItem("laptop", "本机剩余", `<b>${d.local}</b> GB`)}
           ${resItem("film", "约可再录", `<b>${d.segs}</b> 段`, { tone: lowTone })}
         </div>
         ${d.low ? `<div class="sec-alert">${icon("alert", "ico--sm")}<span>空间不足会导致保存不完整. 建议先回传并清理.</span><button type="button" class="btn btn--link" data-act="nav-closed" data-target="数据页">去数据页清理</button></div>` : ""}`,
     });
+    // 历史数据: 与存储空间同样以指标卡呈现 (上一批次 | 未回传), 仅作信息展示不做状态着色; 操作放在卡片下方右对齐.
+    const o = p.old;
     const old = section({
-      ico: "history", title: "历史数据", sub: "上一批次的回传情况",
-      body: p.old
-        ? `<div class="sec-row"><p class="sec-text">上一批次 <b>${esc(p.old.name)}</b><br>还有 <b class="tnum sec-num">${p.old.pending}</b> 段未回传.</p>
-            <div class="sec-row__act"><button type="button" class="btn btn--link btn--quiet" data-act="cmd" data-cmd="ignore_old" data-k="pc-ignore">忽略</button>
-            <button type="button" class="btn btn--soft btn--sm" data-act="nav-closed" data-target="数据页">去回传${icon("chevronRight", "ico--sm")}</button></div></div>`
-        : `<p class="sec-ok">${icon("check", "ico--sm")}无待回传的旧数据</p>`,
+      ico: "history", title: "历史数据",
+      body: `<div class="res-group">
+          ${resItem("folder", "上一批次", o ? `<span class="res__name">${esc(o.name)}</span>` : `<span class="muted">—</span>`)}
+          ${resItem("cloudUpload", "未回传", `<b>${o ? o.pending : 0}</b> 段`)}
+        </div>
+        ${o ? `<div class="sec-acts"><button type="button" class="btn btn--link btn--quiet" data-act="cmd" data-cmd="ignore_old" data-k="pc-ignore">忽略</button>
+            <button type="button" class="btn btn--soft btn--sm" data-act="nav-closed" data-target="数据页">去回传${icon("chevronRight", "ico--sm")}</button></div>` : ""}`,
     });
     const task = section({
-      ico: "clipboard", title: "任务配置", sub: "随本批次提交",
-      body: `<div class="form-row"><label class="form-k" for="pc-task"><span class="req" aria-hidden="true">*</span>任务名</label>
-          <div class="form-v"><input class="input" id="pc-task" required data-k="pc-task" data-input="pc-task" value="${esc(ui.precheck.task)}"${attr(p.applying, "disabled")}>
-          <p class="help">与当前遥操生效值不同时, 会先应用新任务名并确认生效.</p></div></div>
+      ico: "clipboard", title: "任务配置",
+      body: `<div class="form-row"><label class="form-k" for="pc-task">任务名</label>
+          <div class="form-v"><input class="input" id="pc-task" required data-k="pc-task" data-input="pc-task" value="${esc(ui.precheck.task)}"${attr(p.applying, "disabled")}></div></div>
         <div class="form-row"><label class="form-k" for="pc-target">目标段数</label>
-          <div class="form-v form-v--inline"><input class="input input--num tnum" id="pc-target" type="number" min="0" data-k="pc-target" data-input="pc-target" value="${esc(ui.precheck.target)}"${attr(p.applying, "disabled")}><span class="muted">可选, 用于批次进度</span></div></div>`,
+          <div class="form-v form-v--inline"><input class="input input--num tnum" id="pc-target" type="number" min="0" placeholder="可选" data-k="pc-target" data-input="pc-target" value="${esc(ui.precheck.target)}"${attr(p.applying, "disabled")}></div></div>`,
     });
-    return `<section class="card panel" aria-labelledby="pc-title">
-      ${panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>`, sub: `已就绪, 自动创建批次 <b>${esc(v.batch.name)}</b>. 确认以下各项后开始本批次.` })}
+    return `<section class="card panel panel--precheck" aria-labelledby="pc-title">
+      ${panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>` })}
       ${disk}${old}${task}
       <div class="panel__foot">
         <button type="button" class="btn btn--primary btn--xl btn--center${p.applying ? " is-busy" : ""}" data-act="ui" data-ui="batch-start" data-k="pc-start"${attr(p.applying, "disabled")}><span class="btn__label">${p.applying ? spin : `<svg class="ico ico--fill" viewBox="0 0 24 24" aria-hidden="true">${ICON.play}</svg>`}${p.applying ? "处理中…" : "开始本批次"}</span></button>
