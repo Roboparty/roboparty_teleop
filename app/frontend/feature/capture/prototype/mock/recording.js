@@ -1,12 +1,12 @@
 import { DEVICES, T } from "./config.js";
 import { log } from "./state.js";
-import { elapsed, recordingLike } from "./teleop-state.js";
+import { recordingLike } from "./teleop-state.js";
 import { mmss, now, sessionId } from "./time.js";
 
 export function beginStarting(state, later, who) {
   state.rec.state = "starting";
   const seq = state.batch.segments.length + 1;
-  state.seg = { seq, trial: seq === 1, followed: false, restored: false, marks: [], startedAt: now(), origin: who };
+  state.seg = { seq, trial: seq === 1, followed: state.teleop === "following", marks: [], startedAt: now(), origin: who };
   log(state, who, "开始录制");
   if (state.demo.startTimeout) {
     state.demo.startTimeout = false;
@@ -37,9 +37,7 @@ export function doFollow(state, who) {
   state.teleop = "following";
   state.followAt = now();
   if (state.seg && recordingLike(state)) {
-    if (!state.seg.followed) state.seg.followedAtSec = elapsed(state);
     state.seg.followed = true;
-    state.seg.restored = false;
   }
   log(state, who, again ? "重新跟随" : "开始跟随");
 }
@@ -49,7 +47,6 @@ export function doRestore(state, later, who, then) {
   later(T.transition, () => {
     if (state.teleop !== "restoring") return;
     state.teleop = "standby";
-    if (state.seg && state.seg.followed) state.seg.restored = true;
     then && then();
   });
 }
@@ -74,6 +71,7 @@ export function doStop(state, later, who) {
       batch: state.batch.name, task: state.batch.task,
       marks: seg.marks.map((m) => ({ tag: m.tag, at: mmss(m.at), note: m.note })),
       origin: seg.origin,
+      opened: false, // 保存后不自动跳转: 由操作员选择复原或进入验收
     };
     state.seg = null;
     state.rec.sessionId = null;

@@ -11,7 +11,7 @@ export function createDemo({ getState, emit, command }) {
     const v = beatsView(state);
     const p = v.primary;
     const who = deviceWho(state);
-    if (!p || !p.cmd || !p.enabled) return Promise.resolve({ error: "当前没有可由设备触发的下一拍" });
+    if (!p || !p.cmd || !p.enabled) return Promise.resolve({ error: "当前没有可由设备触发的下一步" });
     return command(p.cmd, { who, confirmed: true });
   }
 

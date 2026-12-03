@@ -1,19 +1,41 @@
 import { attr, esc, icon, spin } from "./markup.js";
 import { panelHero, resItem, section } from "./task-card.js";
 
-function primaryButton(p, extraCls = "") {
-  if (!p) return "";
-  const keys = (p.keys || []).map((k) => `<kbd>${esc(k.dev)} ${esc(k.key)}</kbd>`).join("");
+// 单段采集流程的布局按"操作发生在哪里"分区:
+// - 标题栏右上角: 段级的低频 / 兜底操作 ("更多": 一键收尾, 重新标定, 更换穿戴者) — 与当前步骤无关, 不和主流程抢位置.
+// - 录制分区: "标记异常" 记录的是录制内的当前时刻, 放在录制时长旁边, 只在录制中出现.
+// - 流程进度: 当前步骤的说明, 主按钮不可用的原因, 各步骤的快捷键 (键盘 / 穿戴者设备) 都放在对应的步骤上.
+// - 底部 (.panel__foot): 只放推进流程的按钮, 与准备清单, 批次前检查的主按钮同一位置, 同一样式 (btn--xl, 图标在文字左侧, 居中).
+
+// 各步骤主按钮的前置图标; 处理中时换成转圈. 与"开始本批次 (play)", "进入批次前检查 (next)"同一套写法.
+const LEAD = {
+  record_start: icon("dot", "ico--fill"),
+  follow: icon("play", "ico--fill"),
+  restore: icon("undo", "ico--lead"),
+  stop_save: icon("save", "ico--lead"),
+  refresh_status: icon("refresh", "ico--lead"),
+  open_review: icon("next", "ico--lead"),
+};
+// 命令落在第几步 (0 起), 快捷键标在这一步上.
+const BEAT_OF = { follow: 0, record_start: 1, stop_save: 2, restore: 3 };
+const keysText = (keys) => keys.map((k) => `${k.dev} ${k.key}`).join(" / ");
+
+// 底部流程按钮. primary 为蓝底主按钮; secondary 为同尺寸的白底按钮 (如"直接复原"), 两者并排时主按钮在右, 更宽.
+// tone: "warn" 为提醒色 (采集模块的橙色) 实底按钮, 用于保存后仍在跟随时的"复原", 强调这一步不能忘.
+function flowButton(p, { secondary = false, k }) {
   const busy = p.processing;
-  return `<button type="button" class="btn btn--primary btn--xl${busy ? " is-busy" : ""} ${extraCls}" ${p.cmd ? `data-act="cmd" data-cmd="${p.cmd}"` : ""} data-k="primary"${attr(!p.enabled || busy, "disabled")}${attr(!p.enabled && p.reason, "aria-describedby", "primary-reason")}>
-    <span class="btn__label">${busy ? spin : ""}${esc(p.label)}</span>${keys ? `<span class="keys">${keys}</span>` : ""}</button>
-    ${p.reason ? `<p class="reason" id="primary-reason">${icon("info", "ico--sm")}${esc(p.reason)}</p>` : ""}`;
+  const kind = p.tone === "warn" && !secondary ? "btn--warn" : secondary ? "btn--secondary" : "btn--primary";
+  const cls = `btn ${kind} btn--xl btn--center${busy ? " is-busy" : ""}`;
+  const keys = p.keys && p.keys.length ? keysText(p.keys) : "";
+  return `<button type="button" class="${cls}" ${p.cmd ? `data-act="cmd" data-cmd="${p.cmd}"` : ""} data-k="${k}"${attr(!p.enabled || busy, "disabled")}${attr(!p.enabled && p.reason, "aria-describedby", "beats-reason")}${attr(keys, "title", keys && `快捷键: ${keys}`)}>
+    <span class="btn__label">${busy ? spin : LEAD[p.cmd] || ""}${esc(p.label)}</span></button>`;
 }
 function menuItem(cmd, title, sub, g) {
   const disabled = g && g.hard;
   return `<button type="button" class="menu__item" role="menuitem" data-act="cmd" data-cmd="${cmd}" data-k="more-${cmd}"${attr(disabled, "disabled")}>
     <b>${esc(title)}</b><span>${esc(disabled ? g.hard : sub)}</span></button>`;
 }
+
 export function renderBeats(v, menu) {
   const bt = v.beats;
   const capturing = v.mode === "capturing" || v.mode === "saving";
@@ -21,55 +43,75 @@ export function renderBeats(v, menu) {
   const segTags = seg
     ? `<span class="tag">第 ${seg.seq} 段</span>${seg.trial ? `<span class="tag tag--primary" title="每个批次的第一段默认为试采">试采</span>` : ""}`
     : v.batch ? `<span class="tag">第 ${v.batch.total + 1} 段</span>${v.batch.total === 0 ? `<span class="tag tag--primary">试采</span>` : ""}` : "";
-  const hero = panelHero({ id: "beats-title", title: "一段四拍", aside: segTags, sub: "开录 → 跟随 → 复原 → 保存. 可在页面, 键盘或穿戴者设备上推进." });
 
-  // 录制: 计时与录制编号以资源图例展示, 右上角为录制状态.
+  // 标题栏右上角: 段级"更多"操作, 向下展开.
+  const m = v.more;
+  const more = `<div class="menu menu--down">
+    <button type="button" class="btn btn--secondary btn--sm btn--icon" aria-haspopup="menu" aria-expanded="${menu === "more"}" aria-label="更多段操作" title="更多段操作" data-act="ui" data-ui="menu" data-menu="more" data-k="more">${icon("more")}</button>
+    ${menu === "more" ? `<div class="menu__pop" role="menu" aria-label="更多段操作">
+      ${menuItem("wrap_up", "一键收尾", "停止并保存 → 复原, 不等保存结果. 不等于停机, 紧急情况请用板端手柄", m.wrap_up)}
+      ${menuItem("recalibrate", m.recalibLabel, "重新标定后需重新核对预览. 该段 (如在录) 通常不合格", m.recalibrate)}
+      ${menuItem("change_wearer", "更换穿戴者", "更换后需重新标定并核对预览", m.change_wearer)}
+    </div>` : ""}</div>`;
+  const hero = panelHero({ id: "beats-title", title: "单段采集流程", aside: `${segTags}${more}` });
+
+  // 录制: 计时与录制编号以资源图例展示, 右上角为录制状态; 录制中时旁边是"标记异常" (标的是录制内的当前时刻).
   const live = capturing && seg && seg.sessionId;
-  const recTag = v.recUnknown ? `<span class="tag tag--warn">状态未知</span>`
+  // 已保存, 尚未进入验收: 录制分区保留刚保存的这段 (时长, 编号), 不回到空白的"待录制".
+  const saved = !seg && v.review && !v.review.opened ? v.review : null;
+  const savedOk = saved && !saved.error;
+  const recTag = saved ? (savedOk ? `<span class="tag tag--ok">${icon("check", "ico--sm")}已保存</span>` : `<span class="tag tag--err">${esc(saved.error.title)}</span>`)
+    : v.recUnknown ? `<span class="tag tag--warn">状态未知</span>`
     : v.mode === "saving" ? `<span class="tag tag--primary">${spin}保存中</span>`
     : live ? `<span class="tag tag--rec"><i class="rec-dot" aria-hidden="true"></i>录制中</span>`
     : `<span class="tag">待录制</span>`;
+  const mark = live && v.mode !== "saving" ? `<div class="menu menu--down">
+    <button type="button" class="btn btn--secondary btn--sm" aria-haspopup="true" aria-expanded="${menu === "mark"}" data-act="ui" data-ui="menu" data-menu="mark" data-k="mark"${attr(!v.markEnabled, "disabled")} title="标记录制内当前时刻的异常">${icon("flag", "ico--sm")}标记异常</button>
+    ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">选择标签, 自动带上录制内时刻</p>
+      <div class="chips">${v.markTags.map((t) => `<button type="button" class="chip" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>` : "";
   const rec = section({
-    ico: "timer", title: "录制", sub: "本段的录制时长与编号", aside: recTag, cls: v.recUnknown ? "is-stale" : "",
+    ico: "timer", title: "录制", aside: `<div class="sec__aside">${recTag}${mark}</div>`, cls: v.recUnknown ? "is-stale" : "",
     body: `<div class="res-group res-group--rec">
-        ${resItem("timer", "录制时长", live ? `<b data-live="rec-elapsed">00:00</b>` : `<b>—</b>`, { tone: live && !v.recUnknown ? "rec" : "" })}
-        ${resItem("hash", "录制编号", seg && seg.sessionId ? `<span class="res__code">${esc(seg.sessionId)}</span>` : `<span class="muted">开录后生成</span>`)}
+        ${resItem("timer", "录制时长", live ? `<b data-live="rec-elapsed">00:00</b>` : saved ? `<b>${esc(saved.durationText)}</b>` : `<b>—</b>`, { tone: live && !v.recUnknown ? "rec" : "" })}
+        ${resItem("hash", "录制编号", seg && seg.sessionId ? `<span class="res__code">${esc(seg.sessionId)}</span>` : saved ? `<span class="res__code">${esc(saved.sessionId)}</span>` : `<span class="muted">开录后生成</span>`)}
       </div>
       ${v.recUnknown ? `<div class="sec-alert">${icon("alert", "ico--sm")}<span>板端可能仍在录制</span></div>` : ""}`,
   });
 
+  // 流程进度: 可用的流程按钮把快捷键标到它推进的那一步上; 当前步骤说明与不可用原因放在列表下方.
+  const actions = v.resultUnknown ? [] : [bt.primary, bt.alt].filter((p) => p && p.cmd && p.enabled && !p.processing && p.keys && p.keys.length);
+  const keysAt = {};
+  actions.forEach((p) => { if (p.cmd in BEAT_OF) keysAt[BEAT_OF[p.cmd]] = p.keys; });
+  const beatKeys = (i) => keysAt[i] ? `<span class="beat__keys" aria-label="快捷键 ${esc(keysText(keysAt[i]))}">${keysAt[i].map((k) => `<kbd>${esc(k.dev)} ${esc(k.key)}</kbd>`).join("")}</span>` : "";
+  const reason = !v.resultUnknown && bt.primary && bt.primary.reason;
+  const hints = [
+    bt.note ? `<p class="panel-note${v.recUnknown || bt.noteWarn || /恢复/.test(bt.note) ? " is-warn" : ""}">${icon("info", "ico--sm")}<span>${esc(bt.note)}</span></p>` : "",
+    reason ? `<p class="panel-note is-muted" id="beats-reason">${icon("info", "ico--sm")}<span>${esc(reason)}</span></p>` : "",
+  ].join("");
   const steps = section({
-    ico: "steps", title: "四拍进度", sub: "当前拍以蓝色标出",
-    body: `<ol class="beats${v.recUnknown ? " is-gray" : ""}" aria-label="四拍进度">${bt.steps.map((st) => `<li class="beat beat--${st.state}"${attr(st.state === "active" || st.state === "processing", "aria-current", "step")}>
+    ico: "steps", title: "流程进度",
+    body: `<ol class="beats${v.recUnknown ? " is-gray" : ""}" aria-label="流程进度">${bt.steps.map((st, i) => `<li class="beat beat--${st.state}${st.tone ? ` beat--${st.tone}` : ""}"${attr(st.state === "active" || st.state === "processing", "aria-current", "step")}>
     <span class="beat__dot" aria-hidden="true">${st.state === "done" ? icon("check", "ico--sm") : st.state === "processing" ? spin : st.state === "active" ? "" : st.n}</span>
-    <span class="beat__label">${esc(st.label)}</span><span class="beat__meta">${esc(st.meta || (st.state === "next" ? "下一步" : ""))}</span></li>`).join("")}</ol>`,
+    <span class="beat__label">${esc(st.label)}</span><span class="beat__meta"><span>${esc(st.meta || (st.state === "next" ? "下一步" : ""))}</span>${beatKeys(i)}</span></li>`).join("")}</ol>${hints}`,
   });
 
-  const note = bt.note ? `<p class="panel-note${v.recUnknown || /恢复/.test(bt.note) ? " is-warn" : ""}">${icon("info", "ico--sm")}<span>${esc(bt.note)}</span></p>` : "";
-  let next;
+  // 结果未知: 说明放在内容区顶部, 底部是"刷新状态"; 机器人已在跟随时并排保留"直接复原".
+  const unknown = v.resultUnknown ? `<div class="unknown-card" role="alert"><h4>${icon("alert")}结果未知</h4>
+      <p>未能确认是否已开始录制 (45 秒无结果). 在状态确认前, 机器人已在跟随, 请穿戴者保持站稳, 不要开始执行任务.</p>
+      <p class="help">不提供重试开录. 刷新后仍不确定时查看诊断.</p></div>` : "";
+
+  let foot;
   if (v.resultUnknown) {
-    next = `<div class="unknown-card" role="alert"><h4>${icon("alert")}结果未知</h4>
-      <p>未能确认是否已开始录制 (45 秒无结果). 在状态确认前, 请不要让穿戴者开始动作.</p>
-      <button type="button" class="btn btn--primary btn--block" data-act="cmd" data-cmd="refresh_status" data-k="refresh">刷新状态</button>
-      <p class="help">不提供重试开录. 仍不确定时查看诊断.</p></div>`;
+    const rs = bt.alt && bt.alt.cmd === "restore" ? flowButton(bt.alt, { secondary: true, k: "alt" }) : "";
+    foot = `${rs}${flowButton({ cmd: "refresh_status", label: "刷新状态", enabled: true }, { k: "refresh" })}`;
+  } else if (bt.primary) {
+    const altBtn = bt.alt ? flowButton(bt.alt, { secondary: true, k: "alt" }) : "";
+    const mainBtn = flowButton(bt.primary, { k: "primary" });
+    // primaryFirst: 主按钮在左 (如保存后仍在跟随: 复原 | 进入验收), 仍是较宽的一侧.
+    foot = bt.primaryFirst ? `${mainBtn}${altBtn}` : `${altBtn}${mainBtn}`;
   } else {
-    next = `<div class="next">${primaryButton(bt.primary)}
-      ${bt.alt ? `<p class="alt-action">或 <button type="button" class="btn btn--link" data-act="cmd" data-cmd="${bt.alt.cmd}" data-k="alt"${attr(!bt.alt.enabled, "disabled")}>${esc(bt.alt.label)}</button> <span class="muted">(${bt.alt.keys.map((k) => `${esc(k.dev)} ${esc(k.key)}`).join(" / ")})</span></p>` : ""}</div>`;
+    foot = "";
   }
-  const m = v.more;
-  const more = `<div class="menu">
-    <button type="button" class="btn btn--secondary" aria-haspopup="menu" aria-expanded="${menu === "more"}" data-act="ui" data-ui="menu" data-menu="more" data-k="more">更多 ${icon("chevron", "ico--sm")}</button>
-    ${menu === "more" ? `<div class="menu__pop" role="menu" aria-label="更多操作">
-      ${menuItem("wrap_up", "一键收尾", "复原 → 等过渡结束 → 停止并保存. 不等于停机, 紧急情况请用板端手柄", m.wrap_up)}
-      ${menuItem("recalibrate", m.recalibLabel, "重新标定后需重新核对预览. 该段 (如在录) 通常不合格", m.recalibrate)}
-      ${menuItem("change_wearer", "更换穿戴者", "更换后需重新标定并核对预览", m.change_wearer)}
-      ${menuItem("stop_only", "仅停止录制", "不复原, 需确认", m.stop_only)}
-    </div>` : ""}</div>`;
-  const mark = `<div class="menu">
-    <button type="button" class="btn btn--secondary" aria-haspopup="true" aria-expanded="${menu === "mark"}" data-act="ui" data-ui="menu" data-menu="mark" data-k="mark"${attr(!v.markEnabled, "disabled")} title="${v.markEnabled ? "标记录制内当前时刻的异常" : "仅在录制中可标记"}">${icon("flag", "ico--sm")}标记异常</button>
-    ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">选择标签, 自动带上录制内时刻</p>
-      <div class="chips">${v.markTags.map((t) => `<button type="button" class="chip" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>`;
-  // 下一步 (主操作) 与辅助操作固定在卡片底部, 与批次前检查的"开始本批次"同一位置.
-  return `<section class="card panel" aria-labelledby="beats-title">${hero}<div class="panel__body">${rec}${steps}</div>
-    <div class="panel__foot"><p class="panel__foot-k">${icon("next", "ico--sm")}下一步</p>${note}${next}<div class="panel-actions">${more}${mark}</div></div></section>`;
+  return `<section class="card panel panel--beats" aria-labelledby="beats-title">${hero}<div class="panel__body">${unknown}${rec}${steps}</div>
+    <div class="panel__foot"><div class="flow-actions${bt.alt ? ` flow-actions--pair${bt.primaryFirst ? " flow-actions--lead" : ""}` : ""}">${foot}</div></div></section>`;
 }

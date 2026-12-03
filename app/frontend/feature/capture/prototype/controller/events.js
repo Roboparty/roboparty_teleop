@@ -48,7 +48,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
           return render();
         }
         if (el.dataset.confirm) {
-          ui.dialog = { type: "confirm", title: "停止并保存这段录制?", text: "页面将接管这段录制并发送停止请求, 再等待最终保存结果. 该段通常缺少复原, 保存后请在数据页补记.", confirmLabel: "停止并保存", onOk: () => run(cmd), returnFocus: el };
+          ui.dialog = { type: "confirm", title: "停止并保存这段录制?", text: "页面将接管这段录制并发送停止请求, 再等待最终保存结果. 保存后机器人可能仍在跟随, 请先复原, 并在数据页补记.", confirmLabel: "停止并保存", onOk: () => run(cmd), returnFocus: el };
           return render();
         }
         run(cmd).then((res) => {
@@ -100,6 +100,16 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         return;
       case "log-filter": ui.logFilter = el.dataset.filter; return render();
       case "menu": ui.menu = ui.menu === el.dataset.menu ? null : el.dataset.menu; return render();
+      // 横幅上的"标记异常": 打开录制分区里的标记弹层 (录制中才有该按钮).
+      case "mark-open": {
+        if (!document.querySelector('[data-k="mark"]:not([disabled])')) return;
+        ui.menu = "mark";
+        render();
+        const btn = document.querySelector('[data-k="mark"]');
+        btn.scrollIntoView({ block: "nearest" });
+        document.querySelector('.menu__pop .chip')?.focus();
+        return;
+      }
       case "recheck": {
         const title = $("#cl-title");
         if (title) { title.scrollIntoView({ behavior: "smooth", block: "start" }); return; }

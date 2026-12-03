@@ -12,7 +12,7 @@ export const T = {
   teleopRestart: 2600,
   exitTeleop: 1500,
   refresh: 800,
-  calibTick: 500, // 倒计时每拍, 实际 1 秒
+  calibTick: 500, // 倒计时每秒, 演示中缩短为 0.5 秒
   calibCollect: 4000,
   calibWait: 1500,
 };
@@ -22,7 +22,7 @@ export const CHANNELS = { body: "身体", left: "左手", right: "右手" };
 export const WEARERS = ["张三", "李四", "王五", "赵六"];
 export const MARK_TAGS = ["抖动", "输入超时", "手滑", "机器人异常", "其他"];
 
-// 四拍动作在各设备上的按键 (4.4.4). 按钮上只显示键盘与当前设备.
+// 单段采集流程各步骤在各设备上的按键 (4.4.4). 按钮上只显示键盘与当前设备.
 export const KEYS = {
   record_start: { keyboard: "B", dj06: "右滑", xbox: "B", pico: "右 B" },
   follow: { keyboard: "A", dj06: "实体 A", xbox: "A", pico: "右 A" },

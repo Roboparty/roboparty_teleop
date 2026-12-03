@@ -12,7 +12,7 @@ export function mountDemoPanel(host, { backend, collapsed, onPreset }) {
       <select class="input" style="height:30px" data-demo="preset" data-k="demo-preset" aria-label="载入场景">
         <option value="">载入场景…</option>${backend.presets.map((p) => `<option value="${p.id}">${esc(p.label)}</option>`).join("")}</select>
       <h5>采集设备</h5>
-      <button type="button" class="btn btn--secondary" data-demo="press" data-k="demo-press">穿戴者按设备键: 下一拍</button>
+      <button type="button" class="btn btn--secondary" data-demo="press" data-k="demo-press">穿戴者按设备键: 下一步</button>
       <h5>故障</h5>
       ${chk("robotLink", "机器人链路断开", !d.robotLink)}
       ${chk("inputFault", "输入中断 (右手)", d.inputFault)}

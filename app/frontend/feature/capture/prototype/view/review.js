@@ -5,10 +5,15 @@ export function renderReview(v, form) {
   const r = v.review;
   const f = form;
   const err = r.error;
+  const rs = r.restore; // 机器人仍在跟随: 建议复原, 不锁定确认 / 补记 / 标记重采
   const canConfirm = !!f.completion;
+  const lock = "";
   const confirmBtn = `<button type="button" class="btn ${err ? "btn--secondary" : "btn--primary"} btn--block" data-act="review" data-cmd="accept" data-k="rv-accept"${attr(!canConfirm, "disabled")}${attr(!canConfirm, "aria-describedby", "rv-reason")}>确认, 准备下一段</button>`;
-  const deferBtn = `<button type="button" class="btn btn--secondary btn--block" data-act="review" data-cmd="defer" data-k="rv-defer">稍后补记</button>`;
-  const redoBtn = `<button type="button" class="btn ${err ? "btn--primary" : "btn--danger"} btn--block" data-act="review" data-cmd="redo" data-k="rv-redo">标记需重采</button>`;
+  const deferBtn = `<button type="button" class="btn btn--secondary btn--block" data-act="review" data-cmd="defer" data-k="rv-defer"${lock}>稍后补记</button>`;
+  const redoBtn = `<button type="button" class="btn ${err ? "btn--primary" : "btn--danger"} btn--block" data-act="review" data-cmd="redo" data-k="rv-redo"${lock}>标记需重采</button>`;
+  const restoreKeys = rs && rs.keys.length ? rs.keys.map((k) => `${k.dev} ${k.key}`).join(" / ") : "";
+  const restoreCard = rs ? `<div class="rv-restore" role="note">${icon("alert", "ico--sm")}<div><p><b>机器人仍在跟随穿戴者</b></p><p class="help">停止录制不会停止跟随. 建议复原, 让下一段从站姿开始; 不影响本段验收.</p></div>
+      <button type="button" class="btn btn--warn btn--sm${rs.busy ? " is-busy" : ""}" data-act="cmd" data-cmd="restore" data-k="rv-restore"${attr(!rs.enabled, "disabled")}${attr(restoreKeys, "title", restoreKeys && `快捷键: ${restoreKeys}`)}>${rs.busy ? "复原中…" : "复原"}</button></div>` : "";
   // 自动核对: 时长 / 结果 / 完整性 / 缺失话题 为 2 × 2 图例, 通过为绿, 异常为红; 其余只读信息列在下方.
   const tone = (cond) => (cond ? "ok" : "err");
   const missing = r.missingTopics.length;
@@ -41,7 +46,7 @@ export function renderReview(v, form) {
   });
   return `<section class="card panel review${err ? " review--error" : ""}" aria-labelledby="rv-title">
     ${panelHero({ id: "rv-title", title: "段验收", aside: `<span class="tag">第 ${r.seq} 段</span>${r.trial ? `<span class="tag tag--primary">试采</span>` : ""}` })}
-    <div class="panel__body">${err ? `<div class="rv-state rv-state--error" role="alert"><span class="rv-state__ico">${icon("error")}</span><div><p><b>${esc(err.title)}</b> ${esc(err.reason)}</p><p class="help">${esc(err.advice)}</p></div></div>`
+    <div class="panel__body">${restoreCard}${err ? `<div class="rv-state rv-state--error" role="alert"><span class="rv-state__ico">${icon("error")}</span><div><p><b>${esc(err.title)}</b> ${esc(err.reason)}</p><p class="help">${esc(err.advice)}</p></div></div>`
       : `<div class="rv-state"><span class="rv-state__ico">${icon("check")}</span><div><p><b>已保存</b> 自动核对通过</p><p class="help">选择任务完成情况后即可确认, 准备下一段.</p></div></div>`}
     ${r.trial && !err ? `<div class="rv-trial">${icon("info", "ico--sm")}<span>首段试采: 建议先回传并回放首段, 再继续正式采集. <button type="button" class="btn btn--link" style="font-size:12px" data-act="nav-closed" data-target="数据页的质检工作区">去质检</button> (非强制)</span></div>` : ""}
     ${auto}${manual}</div>

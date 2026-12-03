@@ -3,13 +3,16 @@ import { CHANNELS, DEVICES, MARK_TAGS, WEARERS } from "./config.js";
 import { guard } from "./guards.js";
 import { allPass, checklist } from "./readiness.js";
 import { telemetryView } from "./telemetry.js";
-import { inTransition, recordingLike } from "./teleop-state.js";
+import { inTransition, keysOf, recordingLike } from "./teleop-state.js";
 import { clock, mmss, now } from "./time.js";
 
 function mode(state) {
-  if (state.review) return "review";
+  // 保存完成后先停在单段采集流程 (复原 / 进入验收), 操作员点"进入验收"才切到段验收卡.
+  if (state.review && state.review.opened) return "review";
+  if (state.review) return "capturing";
   if (state.rec.state === "saving") return "saving";
-  if (state.rec.state === "starting" || recordingLike(state)) return "capturing";
+  // 一段从"开始跟随"起算: 跟随后 (开录前) 同样不退回未就绪, 只告警.
+  if (state.rec.state === "starting" || recordingLike(state) || state.teleop !== "standby") return "capturing";
   return allPass(state) ? "ready" : "not_ready";
 }
 
@@ -98,8 +101,8 @@ function bannersView(state) {
   }
   if (state.inputFault) {
     const ms = now() - state.inputFault.at + 300;
-    out.push({ id: "input", level: "error", object: `${DEVICES[state.device]} ${CHANNELS[state.inputFault.ch]}`, problem: `输入已中断${recordingLike(state) ? ", 该路目标保持并停止跟随" : ""}.`, liveAge: true, ageMs: ms,
-      next: "检查手套连接与无线. 恢复后点击「重新跟随」, 长时间不恢复则一键收尾.",
+    out.push({ id: "input", level: "error", object: `${DEVICES[state.device]} ${CHANNELS[state.inputFault.ch]}`, problem: `输入已中断${state.teleop !== "standby" ? ", 该路目标保持并停止跟随" : ""}.`, liveAge: true, ageMs: ms,
+      next: recordingLike(state) ? "检查手套连接与无线. 恢复后点击「重新跟随」, 长时间不恢复则一键收尾." : "检查手套连接与无线. 恢复后点击「重新跟随」, 长时间不恢复则复原.",
       actions: recordingLike(state) ? [{ act: "ui", ui: "mark-open", label: "标记异常" }] : [] });
   }
   if (!state.publish) {
@@ -120,18 +123,26 @@ function reviewView(state) {
   let error = null;
   if (r.result === "incomplete") error = { title: "保存不完整", reason: "写盘时 EGO 视频流中断, counts_final 为 false.", advice: "数据保留在板端, 默认不直接使用. 检查 EGO 连接与磁盘空间后, 建议标记需重采." };
   else if (r.missingTopics.length) error = { title: "缺失话题", reason: `已保存, 但缺少 ${r.missingTopics.join(", ")}.`, advice: "检查推理是否开始, 发布许可是否开启, 输入与 DDS. 该段通常需要重采." };
-  return { ...r, error, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer };
+  // 停录不会停止跟随: 机器人还在跟随时, 验收卡顶部提示建议复原 (不强制, 不锁定验收操作).
+  let restore = null;
+  if (state.teleop !== "standby") {
+    const busy = state.teleop === "restoring" || !!state.pending.restore;
+    const g = guard(state, "restore");
+    restore = { busy, enabled: !busy && !(g && g.hard), keys: keysOf(state, "restore") };
+  }
+  return { ...r, error, restore, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer };
 }
 
 function wizardView(state) {
   const w = state.wizard;
   if (!w) return null;
   const r = state.rec.state;
-  const s1 = r === "idle" && !state.review && !state.pending.record_start;
+  const s1 = r === "idle" && !state.review && !state.pending.record_start && state.teleop === "standby";
   let s1Text = "已确认: 没有进行中或待完成的录制, 末段结果已记录.";
-  if (recordingLike(state) || r === "starting") s1Text = "仍在录制. 请先复原, 再停止并保存 (可用一键收尾).";
+  if (recordingLike(state) || r === "starting") s1Text = "仍在录制. 请先停止并保存, 再复原 (可用一键收尾).";
   else if (r === "saving") s1Text = "正在保存, 等待最终结果…";
   else if (state.review) s1Text = "上一段尚未验收. 请先确认或选择稍后补记.";
+  else if (state.teleop !== "standby") s1Text = "机器人仍在跟随. 请先复原.";
   const segs = state.batch ? state.batch.segments : [];
   const by = (k, v) => segs.filter((x) => x[k] === v).length;
   return {
@@ -177,7 +188,7 @@ export function buildView(state) {
     },
     log: state.log.map((e) => ({ time: clock(e.t), who: e.who, text: e.text, level: e.level })),
     more: {
-      wrap_up: guard(state, "wrap_up"), recalibrate: guard(state, "recalibrate"), change_wearer: guard(state, "change_wearer"), stop_only: guard(state, "stop_only"),
+      wrap_up: guard(state, "wrap_up"), recalibrate: guard(state, "recalibrate"), change_wearer: guard(state, "change_wearer"),
       recalibLabel: state.device === "pico" ? "重新校准 (头显内)" : "重新标定",
     },
     markEnabled: !guard(state, "mark"),

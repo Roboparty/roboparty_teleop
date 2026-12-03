@@ -1,6 +1,6 @@
 import { icon } from "./markup.js";
 
-// 批次前检查, 一段四拍, 段验收共用: 顶部标题带 (浅蓝渐变底, 标题 + 状态标签 + 一句说明),
+// 批次前检查, 单段采集流程, 段验收共用: 顶部标题带 (浅蓝渐变底, 标题 + 状态标签 + 一句说明),
 // 其下按内容分成若干分区, 每个分区以 图标 + 小标题 + 一句说明 开头, 内容与小标题文字左对齐;
 // 主操作固定在卡片底部 (.panel__foot); 标题与主操作之间的内容放进 .panel__body, 内容超高时只有这一段滚动. title / sub / aside / body 均为已转义的 HTML.
 export function panelHero({ id, title, tags = "", aside = "", sub = "" }) {

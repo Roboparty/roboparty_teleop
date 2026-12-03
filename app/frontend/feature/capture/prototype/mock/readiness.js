@@ -39,7 +39,7 @@ export function checklist(state) {
     id: "device", no: 3, name: "输入设备", method: "选择 + 自动", pass: devOk,
     summary: devOk ? `${dev} 已连接, 三路数据有效` : "",
     problem: devProblem,
-    deviceSelect: { value: state.device, state: state.deviceState, ok: devOk, locked: state.rec.state !== "idle" || !!state.review, lockReason: "仅在待录制时可更换设备" },
+    deviceSelect: { value: state.device, state: state.deviceState, ok: devOk, locked: state.rec.state !== "idle" || !!state.review || state.teleop !== "standby", lockReason: "仅在待录制且目标处于站姿时可更换设备" },
     aux: [
       { name: "DJ06", state: state.aux.dj06 },
       { name: "Xbox", state: state.aux.xbox },
@@ -70,13 +70,13 @@ export function checklist(state) {
     if (!state.previewOk) previewItem.actions = [{ act: "ui", ui: "float-open", label: "放大查看预览" }];
   }
   items.push(previewItem);
-  // 站姿只在开录前检查; 录制进行中跟随是正常状态, 不算失效.
-  const inSegment = recordingLike(state) || state.rec.state === "starting" || state.rec.state === "saving";
+  // 站姿只在开始跟随前检查; 一段从跟随起算, 之后 (开录前, 录制中) 不在站姿是正常状态, 不算失效.
+  const inSegment = state.teleop !== "standby" || recordingLike(state) || state.rec.state === "starting" || state.rec.state === "saving";
   const stance = state.teleop === "standby" || inSegment;
   const pubOk = state.publish && stance;
   const pubItem = {
     id: "publish", no: 6, name: "发布许可与站姿", method: "自动", pass: pubOk,
-    summary: pubOk ? (state.teleop === "standby" ? "发布许可已开, 目标处于站姿" : "发布许可已开 (录制中不检查站姿)") : "",
+    summary: pubOk ? (state.teleop === "standby" ? "发布许可已开, 目标处于站姿" : "发布许可已开 (跟随开始后不检查站姿)") : "",
   };
   if (!state.publish) {
     pubItem.problem = { object: "发布许可", text: "已关闭. 请打开发布许可." };

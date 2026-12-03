@@ -25,14 +25,18 @@ export function executeCommand(runtime, cmd, args = {}) {
     case "record_start": return ack(() => beginStarting(state, later, who));
     case "follow": return ack(() => doFollow(state, who));
     case "restore": return ack(() => doRestore(state, later, who));
-    case "stop_save":
-    case "stop_only": return ack(() => doStop(state, later, who));
+    case "stop_save": return ack(() => doStop(state, later, who));
     case "wrap_up":
       return ack(() => {
         log(state, who, "一键收尾");
-        if (state.seg && state.seg.followed && !state.seg.restored && state.teleop !== "standby") doRestore(state, later, "系统 (一键收尾)", () => doStop(state, later, "系统 (一键收尾)"));
-        else doStop(state, later, "系统 (一键收尾)");
+        doStop(state, later, "系统 (一键收尾)");
+        if (state.teleop !== "standby" && state.teleop !== "restoring") doRestore(state, later, "系统 (一键收尾)");
       });
+    case "open_review":
+      if (!state.review) return Promise.resolve({ error: "没有待验收的段" });
+      state.review.opened = true;
+      emit();
+      return Promise.resolve({ ok: true });
     case "refresh_status":
       return ack(() => {
         if (state.resultUnknown) { confirmRecording(state); log(state, "系统", "刷新状态: 已确认开始录制", "ok"); }
@@ -74,7 +78,7 @@ export function executeCommand(runtime, cmd, args = {}) {
         });
       });
     case "select_device": {
-      if (state.rec.state !== "idle" || state.review) return Promise.resolve({ error: "仅在待录制时可更换设备" });
+      if (state.rec.state !== "idle" || state.review || state.teleop !== "standby") return Promise.resolve({ error: "仅在待录制且目标处于站姿时可更换设备" });
       if (state.device === args.device) return Promise.resolve({ ok: true });
       const had = !!state.device;
       state.device = args.device;

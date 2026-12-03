@@ -83,6 +83,15 @@ body { margin: 0; background: var(--rp-page-bg); font-family: var(--rp-font); fo
 .btn--secondary[disabled], .btn--danger[disabled] { border-color: var(--rp-divider); color: var(--rp-text-secondary); background: var(--rp-surface); }
 .btn--link[disabled] { color: var(--rp-text-secondary); text-decoration: none; }
 .btn--primary.is-busy[disabled] { background: var(--rp-brand-100); color: var(--rp-primary); }
+/* 提醒色按钮: 取采集模块的提醒橙 (与告警圆点, 告警横幅同色), 只用于"保存后仍在跟随, 请先复原"这类不能忘的一步. */
+.btn--warn { background: var(--cp-dot-warn); color: #fff; }
+.btn--warn:hover { background: #b45309; }
+.btn--warn:active { background: var(--rp-warn); }
+.btn--warn:not([disabled]) { box-shadow: 0 1px 2px rgba(146, 64, 14, 0.24); }
+.btn--warn.btn--xl:not([disabled]) { box-shadow: 0 6px 16px -6px rgba(217, 119, 6, 0.55); }
+.btn--warn:focus-visible { outline-color: var(--cp-dot-warn); }
+.btn--warn[disabled] { background: var(--rp-disabled-bg); color: var(--rp-text-secondary); }
+.btn--warn.is-busy[disabled] { background: var(--rp-warn-bg); color: var(--rp-warn); border-color: var(--rp-warn-line); }
 
 :where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--rp-primary); outline-offset: 2px; }
 
@@ -187,7 +196,7 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .cp-batchbar--empty .bb-empty { display: inline-flex; align-items: center; gap: 8px; color: var(--rp-text-secondary); }
 .cp-batchbar--empty .bb-empty .ico { color: var(--rp-primary); }
 
-/* 主区: 所有模式布局一致 — 左栏任务卡 (准备清单 → 批次前检查 → 一段四拍 ⇄ 段验收), 右栏实时预览.
+/* 主区: 所有模式布局一致 — 左栏任务卡 (准备清单 → 批次前检查 → 单段采集流程 ⇄ 段验收), 右栏实时预览.
    横向: 任务卡的内容是列表, 表单和按钮, 用不到更宽的空间, 左栏固定 --cp-task-w (480 px), 所有模式相同;
    实时预览占满其余宽度 — 宽度留给真正需要它的画面.
    纵向: 主区吃掉视口剩余高度, 最近操作落在视口底部; 两栏卡片拉伸到同一高度, 预览画布随之变高.
@@ -288,7 +297,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 @media (max-width: 760px) { .pf-backdrop { padding: 16px; } .pf { width: calc(100vw - 32px); padding: 0 14px 14px; } }
 @media (prefers-reduced-motion: reduce) { .pf-backdrop, .pf { transition: none; } }
 
-/* ===================== 左栏任务卡: 公共结构 (批次前检查, 一段四拍, 段验收) =====================
+/* ===================== 左栏任务卡: 公共结构 (批次前检查, 单段采集流程, 段验收) =====================
    - 标题 (.panel-hero): 与准备清单的标题相同, 卡片纯白底, 不另加底色. 标题 + 状态标签 + 一句说明, 标题不带图标.
      标题下方与准备清单一样用一条浅色细线和内容分开.
    - 分区 (.sec): 图标块 + 小标题 (14 px / 600) + 一句说明 (12 px 次文字); 内容与小标题文字左对齐 (缩进 = 图标 32 + 间距 12).
@@ -317,11 +326,13 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .sec__body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-left: 44px; }
 /* 批次前检查: 分隔线完全参照准备清单 — 只在标题下与主操作上各一条细线, 分区之间不画线, 以留白分组.
    各分区内容不随小标题缩进, 与图标左缘对齐, 占满整行. */
-.panel--precheck .sec { padding: 0; }
-.panel--precheck .sec + .sec { margin-top: 18px; border-top: 0; }
-.panel--precheck .panel__body > .sec:first-child { padding-top: 0; margin-top: 16px; }
-.panel--precheck .sec:last-of-type { margin-bottom: 16px; }
-.panel--precheck .sec__body { padding-left: 0; }
+/* 单段采集流程与批次前检查同一套分区排版: 小标题不带说明, 图标与标题垂直居中; 内容不缩进, 占满整行. */
+.panel--precheck .sec, .panel--beats .sec { padding: 0; }
+.panel--precheck .sec + .sec, .panel--beats .sec + .sec { margin-top: 18px; border-top: 0; }
+.panel--precheck .panel__body > .sec:first-child, .panel--beats .panel__body > .sec:first-child { padding-top: 0; margin-top: 16px; }
+.panel--precheck .sec:last-of-type, .panel--beats .sec:last-of-type { margin-bottom: 16px; }
+.panel--precheck .sec__body, .panel--beats .sec__body { padding-left: 0; }
+.panel--beats .panel__body > .unknown-card + .sec { margin-top: 18px; }
 /* 任务配置: 主组与补充组都按自然高度排布, 与准备清单一致 — 内容超出卡片时中间内容区上下滚动, 不裁掉任何字段. */
 .panel--precheck .sec:last-of-type > .sec__body { gap: 0; }
 .sec.is-stale .sec__ico { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
@@ -352,7 +363,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .res-group--rec > .res:first-child { padding-right: 20px; }
 .res-group.is-warn { border-color: var(--rp-warn-line); }
 /* 批次前检查: 资源条用纯色浅底, 不浮起. */
-.panel--precheck .res-group { background: var(--rp-subtle-bg); box-shadow: none; }
+.panel--precheck .res-group, .panel--beats .res-group { background: var(--rp-subtle-bg); box-shadow: none; }
 /* 网格: 每项一块浅底小卡. */
 .res-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .res-grid > .res { padding: 8px 10px; border: 1px solid var(--cp-line); border-radius: 10px; background: var(--rp-subtle-bg); }
@@ -377,20 +388,19 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .input:focus { outline: none; border-color: var(--rp-primary); box-shadow: var(--cp-ring); }
 
 .panel__foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--rp-divider-soft); }
-.panel__foot-k { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .btn--center { justify-content: center; }
 .ico--fill { fill: currentColor; stroke: none; }
 .btn--xl .ico--fill { width: 18px; height: 18px; }
 /* 流程主按钮 (.btn--xl) 的图标统一放在文字左侧, 与处理中的转圈位置一致: 进入批次前检查 (next), 开始本批次 (play). */
 .btn--xl .ico--lead { width: 20px; height: 20px; stroke-width: 2; }
 
-/* 一段四拍 */
+/* 单段采集流程 */
 .tag--rec { background: var(--rp-selected-bg); color: var(--rp-primary); border-color: var(--rp-brand-200); }
 .rec-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cp-dot-err); animation: cp-pulse 1.2s ease-in-out infinite; }
 .tag .spin { width: 10px; height: 10px; border-width: 1.5px; }
 .beats { --bt-gap: 4px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--bt-gap); }
 .beats.is-gray { opacity: 0.55; filter: grayscale(1); }
-/* 每拍一行: 序号 | 名称 | 说明 (右对齐). 当前拍整行为浅蓝底. 连接线从本拍序号底接到下一拍序号顶. */
+/* 每步一行: 序号 | 名称 | 说明 (右对齐). 当前步骤整行为浅蓝底. 连接线从本步序号底接到下一步序号顶. */
 .beat { position: relative; display: grid; grid-template-columns: 28px auto minmax(0, 1fr); align-items: center; column-gap: 12px; min-height: 28px; padding: 6px 12px 6px 8px; border-radius: 10px; transition: background-color 180ms ease, box-shadow 180ms ease; }
 .beat::before { content: ""; position: absolute; left: 21px; top: 34px; bottom: calc(-1 * (var(--bt-gap) + 6px)); width: 2px; background: var(--rp-divider); }
 .beat:last-child::before { display: none; }
@@ -404,8 +414,8 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .beat__dot .spin { width: 14px; height: 14px; }
 .beat--next .beat__dot { border-color: var(--rp-primary); color: var(--rp-primary); box-shadow: 0 0 0 3px var(--rp-selected-bg); }
 .beat--pending .beat__dot { border-color: var(--rp-divider); }
-/* 与准备清单一致: 只有当前拍的名称为 600, 其余 400; 状态由圆点颜色表达.
-   当前拍 = 进行中 / 处理中的拍; 都没有时 (如待开始) 为"下一步"的拍. */
+/* 与准备清单一致: 只有当前步骤的名称为 600, 其余 400; 状态由圆点颜色表达.
+   当前步骤 = 进行中 / 处理中的步骤; 都没有时 (如待开始) 为"下一步". */
 .beat__label { white-space: nowrap; }
 .beat--active .beat__label, .beat--processing .beat__label,
 .beats:not(:has(.beat--active, .beat--processing)) .beat--next .beat__label { font-weight: 600; color: var(--rp-primary); }
@@ -413,19 +423,36 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .beat__meta { min-width: 0; text-align: right; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .beat--done .beat__meta { color: var(--rp-ok); }
 .beat--active .beat__meta, .beat--processing .beat__meta, .beat--next .beat__meta { color: var(--rp-primary); }
+/* 提醒色步骤: 保存后仍在跟随时的"复原", 与底部提醒色按钮呼应. */
+.beats:not(:has(.beat--active, .beat--processing)) .beat--next.beat--warn { background: linear-gradient(90deg, var(--rp-warn-bg) 0%, #fffdf6 100%); box-shadow: inset 0 0 0 1px var(--rp-warn-line); }
+.beat--next.beat--warn .beat__dot { border-color: var(--cp-dot-warn); color: var(--cp-dot-warn); box-shadow: 0 0 0 3px var(--rp-warn-bg); }
+.beats:not(:has(.beat--active, .beat--processing)) .beat--next.beat--warn .beat__label, .beat--next.beat--warn .beat__meta { color: var(--rp-warn); }
+.beat--warn .beat__keys kbd { border-color: var(--rp-warn-line); color: var(--rp-warn); }
 .panel-note { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--rp-selected-bg); color: var(--rp-primary); font-size: 12px; line-height: 18px; }
 .panel-note .ico { margin-top: 2px; }
 .panel-note.is-warn { background: var(--rp-warn-bg); color: var(--rp-warn); }
+.panel-note.is-muted { background: #f1f5f9; color: var(--rp-text-secondary); }
+.beats + .panel-note, .panel-note + .panel-note { margin: 0; }
 .btn--xl { height: 56px; width: 100%; padding: 0 16px; border-radius: var(--cp-radius-md); font-size: 18px; line-height: 26px; justify-content: space-between; }
 .btn--xl.btn--center { justify-content: center; }
 .btn--xl .btn__label { display: inline-flex; align-items: center; gap: 10px; }
-.btn--xl .keys { display: inline-flex; gap: 6px; }
-.btn--xl[disabled] kbd { display: none; }
 .reason { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .reason .ico { margin-top: 1px; }
-.alt-action { margin: 8px 0 0; font-size: 12px; line-height: 18px; }
-.panel-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-.panel-actions .btn { width: 100%; }
+/* 底部流程按钮: 只放按钮. 单个时占满整行; 有备选 (如"直接复原 | 重新跟随") 时并排, 主按钮在右且更宽. 两者同为 btn--xl. */
+.flow-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.flow-actions--pair { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.flow-actions--lead { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.btn--xl.btn--secondary { color: var(--rp-primary); border-color: var(--rp-brand-200); }
+.btn--xl.btn--secondary:hover:not([disabled]) { background: var(--rp-selected-bg); border-color: var(--rp-primary); }
+/* 快捷键标在它推进的那一步上 (说明文字下方, 右对齐). */
+.beat__meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.beat__keys { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.beat__keys kbd { height: 18px; padding: 0 5px; border-color: var(--rp-brand-200); font-size: 11px; line-height: 16px; color: var(--rp-primary); background: var(--rp-surface); opacity: 1; }
+/* 分区标题右侧: 状态标签 + 分区内操作 (如录制分区的"标记异常"). */
+.sec__aside { flex: none; display: flex; align-items: center; gap: 8px; }
+/* 图标按钮 (如标题栏的"更多"), 与 btn--sm 同高, 正方形. */
+.btn--icon { width: 30px; padding: 0; }
+.btn--icon .ico { width: 18px; height: 18px; }
 
 /* 段验收 */
 .rv-state { display: flex; align-items: center; gap: 12px; margin: 4px 0 10px; padding: 10px 14px; border: 1px solid var(--rp-ok-line); border-radius: var(--cp-radius-md); background: var(--rp-ok-bg); color: var(--rp-ok); }
@@ -452,12 +479,15 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .unknown-card { padding: 16px; border: 1px solid var(--rp-warn-line); border-left: 4px solid var(--cp-dot-warn); border-radius: var(--cp-radius-md); background: var(--rp-warn-bg); color: var(--rp-warn); }
 .unknown-card h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; line-height: 22px; }
 .unknown-card p { margin: 0 0 12px; color: var(--rp-text); }
-.unknown-card .help { margin: 8px 0 0; }
+.unknown-card .help { margin: 0; color: var(--rp-text-secondary); font-size: 12px; line-height: 18px; }
+.panel__body > .unknown-card { margin-top: 16px; }
 
 /* 菜单与气泡 */
 .menu { position: relative; }
 .menu__pop { position: absolute; z-index: 10; right: 0; bottom: calc(100% + 6px); min-width: 260px; padding: 6px; background: var(--rp-surface); border: 1px solid var(--cp-line); border-radius: var(--cp-radius-md); box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.18); }
 .menu:first-child .menu__pop { left: 0; right: auto; }
+/* 向下展开, 右对齐 (标题栏 / 分区标题里的菜单). */
+.menu--down .menu__pop, .menu--down:first-child .menu__pop { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; }
 .menu__item { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; font: inherit; text-align: left; color: var(--rp-text); cursor: pointer; }
 .menu__item:hover:not([disabled]) { background: var(--rp-nav-hover-bg); }
 .menu__item b { display: block; font-weight: 600; }
@@ -622,7 +652,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 }
 @keyframes cl-breathe { 50% { transform: scale(1.15); opacity: 0.18; } }
 
-/* 与批次前检查 / 四拍的主操作同一形态: 卡片底部, 分隔线 + "下一步" 标签 + 满宽 XL 主按钮. */
+/* 与批次前检查 / 单段采集流程的主操作同一形态: 卡片底部, 分隔线 + "下一步" 标签 + 满宽 XL 主按钮. */
 .checklist .panel__body > .cl { margin-bottom: 16px; }
 .checklist__foot .btn--xl { white-space: normal; }
 
@@ -839,3 +869,8 @@ select.input { padding-right: 28px; }
   .calib__body { flex-direction: column; gap: 24px; }
   .calib__steps li:not(.is-current) { display: none; }
 }
+
+/* 段验收: 机器人仍在跟随时的复原提示 (停录不会停止跟随). */
+.rv-restore { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--rp-warn-bg); border: 1px solid var(--rp-warn-line); color: var(--rp-warn); }
+.rv-restore > div { flex: 1; min-width: 0; }
+.rv-restore p { margin: 0; }

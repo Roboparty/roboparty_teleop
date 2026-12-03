@@ -66,37 +66,37 @@
 <text x="459.5999999999999" y="463.32" font-size="12" fill="#166534" font-weight="600" text-anchor="start">右手  50 Hz · 13 ms</text>
 <text x="40" y="490" font-size="12" fill="#475569" font-weight="400" text-anchor="start">链路面板约 5 Hz 刷新. 任一路异常时变为警告色并写明是哪一路</text>
 <rect x="670" y="124" width="306" height="380" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-<text x="686" y="150" font-size="14" fill="#1F2937" font-weight="700" text-anchor="start">一段四拍</text>
+<text x="686" y="150" font-size="14" fill="#1F2937" font-weight="700" text-anchor="start">单段采集流程</text>
 <line x1="698" y1="197" x2="698" y2="217" stroke="#166534" stroke-width="2"/>
 <circle cx="698" cy="184" r="12" fill="#166534"/>
 <path d="M692 184 l5 5 l9 -10" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
-<text x="722" y="189" font-size="14" fill="#1F2937" font-weight="600" text-anchor="start">开录</text>
-<text x="776" y="189" font-size="12" fill="#166534" font-weight="400" text-anchor="start">完成 · 00:42</text>
+<text x="722" y="189" font-size="14" fill="#1F2937" font-weight="600" text-anchor="start">跟随</text>
+<text x="776" y="189" font-size="12" fill="#166534" font-weight="400" text-anchor="start">完成</text>
 <line x1="698" y1="243" x2="698" y2="263" stroke="#CBD5E1" stroke-width="2"/>
 <circle cx="698" cy="230" r="12" fill="#0A3C96"/>
 <circle cx="698" cy="230" r="4" fill="#FFFFFF"/>
-<text x="722" y="235" font-size="14" fill="#1F2937" font-weight="700" text-anchor="start">跟随</text>
-<text x="776" y="235" font-size="12" fill="#0A3C96" font-weight="400" text-anchor="start">进行中 · 执行任务</text>
+<text x="722" y="235" font-size="14" fill="#1F2937" font-weight="700" text-anchor="start">开录</text>
+<text x="776" y="235" font-size="12" fill="#0A3C96" font-weight="400" text-anchor="start">录制中 · 执行任务</text>
 <line x1="698" y1="289" x2="698" y2="309" stroke="#CBD5E1" stroke-width="2"/>
 <circle cx="698" cy="276" r="12" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/>
 <text x="698" y="280.5" font-size="12" fill="#475569" font-weight="600" text-anchor="middle">3</text>
-<text x="722" y="281" font-size="14" fill="#475569" font-weight="600" text-anchor="start">复原</text>
+<text x="722" y="281" font-size="14" fill="#475569" font-weight="600" text-anchor="start">保存</text>
 <circle cx="698" cy="322" r="12" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/>
 <text x="698" y="326.5" font-size="12" fill="#475569" font-weight="600" text-anchor="middle">4</text>
-<text x="722" y="327" font-size="14" fill="#475569" font-weight="600" text-anchor="start">保存</text>
+<text x="722" y="327" font-size="14" fill="#475569" font-weight="600" text-anchor="start">复原</text>
 <text x="686" y="388" font-size="12" fill="#475569" font-weight="600" text-anchor="start">下一步</text>
 <rect x="686" y="398" width="274" height="46" rx="6" fill="#0A3C96" stroke="#0A3C96" stroke-width="1"/>
-<text x="789.0" y="425.68" font-size="16" fill="#FFFFFF" font-weight="600" text-anchor="middle">复原</text>
+<text x="789.0" y="425.68" font-size="16" fill="#FFFFFF" font-weight="600" text-anchor="middle">停止并保存</text>
 <rect x="898.56" y="410.0" width="51.44" height="22" rx="4" fill="none" stroke="#FFFFFF" stroke-width="1"/>
-<text x="924.28" y="425.5" font-size="12" fill="#FFFFFF" font-weight="400" text-anchor="middle">键盘 X</text>
+<text x="924.28" y="425.5" font-size="12" fill="#FFFFFF" font-weight="400" text-anchor="middle">键盘 S</text>
 <rect x="686" y="456" width="130" height="32" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
 <text x="751.0" y="476.68" font-size="13" fill="#1F2937" font-weight="600" text-anchor="middle">更多  ▾</text>
 <rect x="830" y="456" width="130" height="32" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
 <text x="895.0" y="476.68" font-size="13" fill="#1F2937" font-weight="600" text-anchor="middle">标记异常</text>
 <rect x="24" y="516" width="952" height="34" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
 <text x="40" y="538" font-size="12" fill="#475569" font-weight="600" text-anchor="start">最近操作</text>
-<text x="110" y="538" font-size="12" fill="#1F2937" font-weight="400" text-anchor="start">12:03:20  穿戴者 (DJ06) 开始跟随</text>
-<text x="380" y="538" font-size="12" fill="#475569" font-weight="400" text-anchor="start">12:03:11  穿戴者 (DJ06) 开始录制</text>
+<text x="110" y="538" font-size="12" fill="#1F2937" font-weight="400" text-anchor="start">12:03:20  穿戴者 (DJ06) 开始录制</text>
+<text x="380" y="538" font-size="12" fill="#475569" font-weight="400" text-anchor="start">12:03:11  穿戴者 (DJ06) 开始跟随</text>
 <rect x="24" y="558" width="952" height="36" rx="6" fill="#FFFBEB" stroke="#92400E" stroke-width="1"/>
 <text x="40" y="581" font-size="13" fill="#92400E" font-weight="600" text-anchor="start">紧急情况请使用机器人板端手柄急停, 本页没有急停按钮</text>
 <circle cx="284" cy="28" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
