@@ -367,6 +367,8 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .btn--center { justify-content: center; }
 .ico--fill { fill: currentColor; stroke: none; }
 .btn--xl .ico--fill { width: 18px; height: 18px; }
+/* 流程主按钮 (.btn--xl) 的图标统一放在文字左侧, 与处理中的转圈位置一致: 进入批次前检查 (next), 开始本批次 (play). */
+.btn--xl .ico--lead { width: 20px; height: 20px; stroke-width: 2; }
 
 /* 一段四拍 */
 .tag--rec { background: var(--rp-selected-bg); color: var(--rp-primary); border-color: var(--rp-brand-200); }

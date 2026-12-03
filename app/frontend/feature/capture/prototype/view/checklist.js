@@ -101,7 +101,7 @@ export function renderChecklist(v, { open = null, active = null, inDialog = fals
     </header>
     <ol class="cl">${items}</ol>
     <footer class="panel__foot checklist__foot">
-      <button type="button" class="btn btn--primary btn--xl btn--center" data-act="ui" data-ui="cl-continue" data-k="cl-continue"${attr(!canContinue, "disabled")}><span class="btn__label">进入批次前检查${icon("chevronRight", "ico--sm")}</span></button>
+      <button type="button" class="btn btn--primary btn--xl btn--center" data-act="ui" data-ui="cl-continue" data-k="cl-continue"${attr(!canContinue, "disabled")}><span class="btn__label">${icon("next", "ico--lead")}进入批次前检查</span></button>
     </footer>
   </section>`;
 }
