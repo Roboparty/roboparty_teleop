@@ -2,6 +2,10 @@ import { CHANNELS, DEVICES } from "./config.js";
 import { keysOf, recordingLike } from "./teleop-state.js";
 
 // ---------- 就绪: 准备清单 (4.4.2) ----------
+export function robotPass(state) {
+  return state.robotMode === "web" ? state.robotEnable === "enabled" : state.robotMode === "board" && state.robotReady;
+}
+
 export function checklist(state) {
   const dev = state.device ? DEVICES[state.device] : null;
   const devOk = state.deviceState === "connected" && (state.device !== "pico" || state.picoHands) && !state.inputFault;
@@ -13,11 +17,18 @@ export function checklist(state) {
     problem: linkOk ? null : { object: "机器人", text: "未连接到机器人. 请检查网线, 然后查看诊断." },
     actions: linkOk ? [] : [{ act: "nav-closed", label: "查看诊断", target: "设置页" }],
   });
+  const mode = state.robotMode;
+  const robotOk = robotPass(state);
   items.push({
-    id: "robot", no: 2, name: "机器人已就绪", method: "人工", pass: state.robotReady,
-    summary: state.robotReady ? "已确认: 已使能, 推理中, 站姿正常, 周围无人" : "",
-    check: { field: "robotReady", label: "已使能, 推理中, 站姿正常, 周围无人", checked: state.robotReady },
-    hint: "请向板端操作员确认. 链路重连, 长时间暂停后自动取消勾选, 需重新确认.",
+    id: "robot", no: 2, name: "机器人使能", method: "选择 + 确认", pass: robotOk,
+    summary: robotOk ? (mode === "web" ? "网页已使能, 推理中" : "板端已使能, 已人工确认") : "",
+    enableSelect: {
+      value: mode, state: state.robotEnable, ok: robotOk, busy: state.robotEnable === "enabling" || !!state.pending.robot_enable,
+      locked: state.rec.state !== "idle" || !!state.review || state.robotEnable === "enabling", lockReason: "仅在待录制时可更换使能方式",
+    },
+    check: mode === "board" ? { field: "robotReady", label: "板端已使能, 推理中, 站姿正常, 周围无人", checked: state.robotReady } : null,
+    hint: mode === "web" ? (state.robotEnable === "enabled" ? "已读回: 已使能, 推理中. 链路重连后会重新读取." : "下发前请确认机器人站姿正常, 周围无人.")
+      : mode === "board" ? "请向板端操作员确认. 链路重连, 长时间暂停后自动取消勾选, 需重新确认." : "",
   });
   let devProblem = null;
   if (!state.device) devProblem = { text: "请选择本批次使用的输入设备." };

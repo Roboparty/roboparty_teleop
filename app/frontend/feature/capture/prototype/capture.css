@@ -448,22 +448,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .chip { transition: background-color 120ms ease, border-color 120ms ease; }
 .chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--rp-selected-bg); border-color: var(--rp-primary); color: var(--rp-primary); }
 
-/* 准备清单: 竖向步骤轨.
-   每项有一个状态色: 已通过为绿, 选中且未通过为蓝, 其余未通过 (含被前置项阻塞) 为橙.
-   - 未选中: 只有序号与连接线带状态色, 行本身不成框. 不另设状态文字标签, 状态由颜色表达 (读屏用 .sr-only 文本).
-   - 选中且未通过: 浮起为浅蓝卡片, 品牌蓝描边, 蓝色下方投影. 不加左侧色条.
-   - 选中且已通过: 浅绿卡片, 绿色描边, 绿色下方投影. 不加左侧色条.
-   连接线连续地从本项序号接到下一项序号, 颜色从本项状态色渐变到下一项状态色.
-   与选中项相接的两段连接线 (上一项到选中项, 选中项到下一项) 只接到选中卡片的边框外沿, 不穿进卡片.
-   序号: 已通过为绿色实心勾, 选中且未通过为蓝色实心; 其余未通过一律橙色虚线圈 (被阻塞项文字与底色更淡).
-   计数条: 全部通过前为橙色, 全部通过后为绿色.
-   只有选中项加粗: 选中项 16 px / 600 状态色 > 其余项 400 正文色 > 被阻塞项 400 次文字. 未选中项无论是否通过都不加粗, 状态交给序号颜色. */
-.cl-count { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
-.cl-count b { font-size: 14px; font-weight: 400; color: var(--rp-text); }
-.cl-meter { width: 72px; height: 6px; border-radius: 3px; background: #e8edf3; overflow: hidden; }
-.cl-meter > span { display: block; height: 100%; border-radius: 3px; background: #f2a541; transition: width 240ms ease, background-color 240ms ease; }
-.cl-count--done .cl-meter > span { background: var(--cp-dot-ok); }
-.checklist > .help { margin: -10px 0 14px; }
+/* 准备清单与复查弹窗共用的步骤基础样式. 主页面的布局和状态文字在下方单独定义. */
 .cl { --cl-gap: 6px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--cl-gap); }
 
 /* 每项的几何量: 标题行高 56, 序号 28 居中 (上沿距内边框 14). 连接线依此计算, 改动时三者一起改. */
@@ -540,7 +525,6 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .cl-head[aria-expanded="true"] .cl-chev { transform: rotate(180deg); }
 .cl-item.is-active.cl-tone--active .cl-chev { color: var(--rp-primary); }
 .cl-item.is-active.cl-tone--ok .cl-chev { color: var(--rp-ok); }
-.cl-tone--ok .check input { accent-color: var(--cp-dot-ok); }
 
 /* 展开内容: 与标题文字左对齐, 不再套框. */
 .cl-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 18px 18px calc(var(--cl-x) + var(--cl-dot) + 12px); }
@@ -555,6 +539,11 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--rp-primary); cursor: pointer; }
 .cl-body .check { font-size: 14px; line-height: 22px; color: var(--rp-text); }
 .cl-body .check input:disabled + span { color: var(--rp-text-secondary); }
+/* 准备清单内的确认项: 与输入设备的单选圆点同一形态 (.dev__radio). */
+.cl-body .check input { appearance: none; flex: none; position: relative; box-sizing: border-box; border: 1.5px solid var(--rp-divider); border-radius: 50%; background: var(--rp-surface); transition: border-color 120ms ease, border-width 120ms ease; }
+.cl-body .check:hover input:not(:disabled) { border-color: var(--rp-primary); }
+.cl-body .check input:checked { border: 5px solid var(--rp-primary); }
+.cl-body .check input:disabled { background: var(--rp-subtle-bg); cursor: not-allowed; }
 
 /* 输入设备: 横排设备卡, 单选. 一层描边, 无外框嵌套; 选中卡为品牌色描边 + 浅蓝底 + 实心单选点. */
 /* 左栏固定 480 px, 两张设备卡并排放不下说明文字: 纵向排列, 占满内容宽度. */
@@ -590,6 +579,51 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .dev-aux__item.is-ok .dev__dot { background: var(--cp-dot-ok); box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16); }
 .dev-aux__item.is-err { color: var(--rp-err); }
 .dev-aux__item.is-err .dev__dot { background: var(--cp-dot-err); }
+
+/* 主页面准备清单: 沿用共用步骤轨, 只调整间距并增加底部入口. */
+.card.checklist { display: flex; flex-direction: column; container: checklist / inline-size; }
+.checklist > .card__head { padding-bottom: 14px; border-bottom: 1px solid var(--rp-divider-soft); }
+.checklist > .help { margin: -10px 0 14px; }
+.checklist .cl { --cl-gap: 12px; }
+.cl-count { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); white-space: nowrap; }
+.cl-count b { font-size: 14px; font-weight: 400; color: var(--rp-text); }
+.cl-meter { --cl-fill: #f2a541; appearance: none; width: 72px; height: 6px; padding: 0; border: 0; border-radius: 3px; background: var(--rp-divider-soft); color: var(--cl-fill); }
+.cl-count--done .cl-meter { --cl-fill: var(--cp-dot-ok); }
+.cl-meter::-webkit-progress-bar { border-radius: 3px; background: var(--rp-divider-soft); }
+.cl-meter::-webkit-progress-value { border-radius: 3px; background: var(--cl-fill); }
+.cl-meter::-moz-progress-bar { border-radius: 3px; background: var(--cl-fill); }
+
+.checklist .cl-tone--active .cl-status::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 4px var(--rp-primary); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .checklist .cl-tone--active .cl-status::after { animation: cl-breathe 2s ease-in-out infinite; }
+}
+@keyframes cl-breathe { 50% { transform: scale(1.15); opacity: 0.18; } }
+
+/* 与批次前检查 / 四拍的主操作同一形态: 卡片底部, 分隔线 + "下一步" 标签 + 满宽 XL 主按钮. */
+.checklist > .cl { margin-bottom: 16px; }
+.checklist__foot .btn--xl { white-space: normal; }
+
+@container checklist (max-width: 320px) {
+  .checklist .cl { --cl-gap: 8px; }
+  .checklist .cl-item { --cl-x: 8px; }
+  .checklist .cl-head { gap: 8px; padding-right: 8px; }
+  .checklist .cl-head .cl-method, .checklist .cl-head .cl-summary { display: none; }
+  .checklist .cl-name { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .checklist .cl-item:not(:last-child)::after { display: none; }
+  .checklist .cl-body { padding-inline: 8px; }
+  .checklist .cl-problem { align-items: baseline; }
+  .checklist .cl-body .check { align-items: flex-start; }
+  .checklist .cl-body .check input { flex: none; margin-top: 2px; }
+  .checklist .dev { gap: 8px; padding: 8px; }
+  .checklist .dev__ico { width: 28px; height: 28px; }
+  .checklist .dev__sub { white-space: normal; overflow-wrap: anywhere; }
+}
+
+@container checklist (max-width: 240px) {
+  .checklist .card__head .spacer { display: none; }
+  .cl-meter { width: 32px; }
+  .checklist .cl-item { --cl-dot: 24px; }
+}
 
 .input { box-sizing: border-box; height: 36px; width: 100%; padding: 0 10px; border: 1px solid var(--rp-control-border); border-radius: 8px; background: var(--rp-surface); font: inherit; color: var(--rp-text); }
 .input--num { width: 88px; }

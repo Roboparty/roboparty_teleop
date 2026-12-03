@@ -1,5 +1,5 @@
 import { $, toast } from "../view/dom.js";
-import { toggleCheck } from "./state.js";
+import { canEnterPrecheck, toggleCheck } from "./state.js";
 
 // 键盘快捷键沿用电脑端终端键位 (4.4.4 规则 7). 只在页面获得焦点且不在输入框内时生效.
 const SHORTCUTS = { b: "record_start", a: "follow", x: "restore", s: "stop_save", e: "publish_toggle", c: "calib_open" };
@@ -59,6 +59,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       case "ui": return onUi(el);
       case "nav-closed": return nav(el.dataset.target);
       case "device": return run("select_device", { device: el.dataset.device });
+      case "robot-mode": return run("select_robot_mode", { mode: el.dataset.mode });
       case "mark":
         ui.menu = null;
         run("mark", { tag: el.dataset.tag }).then((r) => { if (r.ok) toast(`已标记 ${el.dataset.tag} · 录制内 ${r.at}`); });
@@ -91,12 +92,20 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       case "cl-toggle":
         toggleCheck(ui, view, el.dataset.id);
         return render();
+      case "cl-continue":
+        if (!canEnterPrecheck(view)) return;
+        ui.precheckEntered = true;
+        render();
+        $("#cp-main .panel--precheck")?.focus();
+        return;
       case "log-filter": ui.logFilter = el.dataset.filter; return render();
       case "menu": ui.menu = ui.menu === el.dataset.menu ? null : el.dataset.menu; return render();
-      case "recheck":
-        if (view.mode === "not_ready") { $("#cl-title")?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+      case "recheck": {
+        const title = $("#cl-title");
+        if (title) { title.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
         ui.dialog = { type: "recheck", returnFocus: el };
         return render();
+      }
       case "dialog-cancel": return closeDialog();
       case "dialog-ok": { const d = ui.dialog; closeDialog(); d.onOk && d.onOk(); return; }
       case "wearer-ok": {

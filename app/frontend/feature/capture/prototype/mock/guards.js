@@ -23,6 +23,12 @@ export function guard(state, cmd) {
       if (state.batchApplying) return hard("正在应用任务名");
       return null;
     }
+    case "robot_enable": {
+      if (!state.robotLink || r === "unknown") return hard("未连接到机器人, 无法下发使能");
+      if (state.robotEnable === "enabled") return hard("机器人已使能");
+      if (state.robotEnable === "enabling") return hard("正在使能");
+      return soft("ROBOT_ENABLE", "机器人将使能并启动推理, 随后会进入站姿. 请确认机器人周围无人, 吊架或支撑已就位.", "确认并使能");
+    }
     case "follow": {
       if (state.deviceState !== "connected") return hard("尚未连接输入设备");
       if (state.inputFault) return hard(`${CHANNELS[state.inputFault.ch]}输入已超时, 无法开始跟随`, "NO_FRESH_INPUT");

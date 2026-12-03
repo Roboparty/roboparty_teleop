@@ -33,7 +33,7 @@ export function renderPrecheck(v, draft) {
       <div class="form-row"><label class="form-k" for="pc-target">目标段数</label>
         <div class="form-v form-v--inline"><input class="input input--num tnum" id="pc-target" type="number" min="0" placeholder="可选" data-k="pc-target" data-input="pc-target" value="${esc(draft.target)}"${attr(p.applying, "disabled")}></div></div>`,
   });
-  return `<section class="card panel panel--precheck" aria-labelledby="pc-title">
+  return `<section class="card panel panel--precheck" aria-labelledby="pc-title" tabindex="-1">
     ${panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>` })}
     ${disk}${old}${task}
     <div class="panel__foot">

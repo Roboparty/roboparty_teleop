@@ -16,13 +16,13 @@ function seedLog(state, entries) {
   entries.forEach(([ago, who, text, level = "info"]) => state.log.push({ t: t - ago * 1000, who, text, level }));
 }
 function readyBase(state) {
-  state.robotReady = true; state.device = "pnlink"; state.deviceState = "connected"; state.calibrated = true; state.previewOk = true;
+  state.robotMode = "board"; state.robotReady = true; state.device = "pnlink"; state.deviceState = "connected"; state.calibrated = true; state.previewOk = true;
 }
 
 const PRESETS = {
   initial: { label: "未就绪 · 初次进入", apply() {} },
   verify: { label: "未就绪 · 待核对预览", apply(state) { readyBase(state); state.previewOk = false; state.log = []; seedLog(state, [[12, "系统", "标定完成", "ok"], [40, "操作员 (页面)", "开始标定"], [58, "操作员 (页面)", "选择输入设备 PN-Link"]]); } },
-  draft: { label: "就绪 · 批次前检查", apply(state) { readyBase(state); ensureBatch(state); state.log = []; seedLog(state, [[20, "系统", `已就绪, 自动创建批次 ${state.batch.name} (草稿)`], [35, "系统", "标定完成", "ok"], [52, "操作员 (页面)", "开始标定"], [64, "操作员 (页面)", "选择输入设备 PN-Link"], [88, "系统", "链路重连, 已取消\"机器人已就绪\"确认", "warn"], [131, "系统", "录制状态超过 3 秒未更新", "error"]]); } },
+  draft: { label: "就绪 · 批次前检查", apply(state) { readyBase(state); ensureBatch(state); state.log = []; seedLog(state, [[20, "系统", `已就绪, 自动创建批次 ${state.batch.name} (草稿)`], [35, "系统", "标定完成", "ok"], [52, "操作员 (页面)", "开始标定"], [64, "操作员 (页面)", "选择输入设备 PN-Link"], [88, "系统", "链路重连, 已取消\"板端人工使能\"确认", "warn"], [131, "系统", "录制状态超过 3 秒未更新", "error"]]); } },
   ready: { label: "就绪 · 可开始录制 (已采 4 段)", apply(state) {
     readyBase(state);
     state.batch = { name: batchName(), task: "pick_cup", target: 20, state: "open", wearer: "张三", segments: seedSegments(4) };

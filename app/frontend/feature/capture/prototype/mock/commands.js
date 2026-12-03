@@ -53,6 +53,26 @@ export function executeCommand(runtime, cmd, args = {}) {
       emit();
       return Promise.resolve({ ok: true });
     }
+    case "select_robot_mode": {
+      if (state.rec.state !== "idle" || state.review) return Promise.resolve({ error: "仅在待录制时可更换使能方式" });
+      if (state.robotEnable === "enabling") return Promise.resolve({ error: "正在使能, 请等待结果" });
+      if (state.robotMode === args.mode) return Promise.resolve({ ok: true });
+      state.robotMode = args.mode;
+      state.robotReady = false;
+      log(state, who, `选择使能方式: ${args.mode === "web" ? "网页使能" : "板端人工使能"}`);
+      emit();
+      return Promise.resolve({ ok: true });
+    }
+    case "robot_enable":
+      return ack(() => {
+        state.robotEnable = "enabling";
+        log(state, who, "下发使能");
+        later(T.enable, () => {
+          if (state.robotEnable !== "enabling") return;
+          state.robotEnable = "enabled";
+          log(state, "系统", "机器人已使能, 推理中", "ok");
+        });
+      });
     case "select_device": {
       if (state.rec.state !== "idle" || state.review) return Promise.resolve({ error: "仅在待录制时可更换设备" });
       if (state.device === args.device) return Promise.resolve({ ok: true });
@@ -152,6 +172,7 @@ export function executeCommand(runtime, cmd, args = {}) {
         state.oldBatch = { name: state.batch.name, pending: segs.filter((x) => x.result === "saved").length, ignored: false };
         state.batch = null;
         state.robotReady = false;
+        state.robotEnable = "none"; // 结束批次向导中已在板端停止推理, 失能
         state.device = null; state.deviceState = "none"; state.picoHands = false;
         resetChecks(state);
       }

@@ -23,7 +23,10 @@ export function createPageRenderer() {
     patch(banners, renderBanners(view));
     batchBar.classList.toggle("cp-batchbar--empty", !view.batch);
     patch(batchBar, renderBatchbar(view.batch, ui.edit));
-    patch(main, renderTask(view, ui, checklist));
+    const hadChecklistFocus = checklist?.canContinue && main.contains(document.activeElement);
+    if (patch(main, renderTask(view, ui, checklist)) && hadChecklistFocus && document.activeElement === document.body) {
+      $("[data-k='cl-continue']", main)?.focus({ preventScroll: true });
+    }
     patch(side, renderPreview(view, {
       verify: view.focusPreview,
       fullscreen: view.mode === "capturing" || view.mode === "saving",
@@ -34,7 +37,7 @@ export function createPageRenderer() {
 }
 
 function renderTask(view, ui, checklist) {
-  if (view.mode === "not_ready") return renderChecklist(view, checklist);
+  if (checklist) return renderChecklist(view, checklist);
   if (view.mode === "review") return renderReview(view, ui.review);
   if (view.precheck) return renderPrecheck(view, ui.precheck);
   return renderBeats(view, ui.menu);

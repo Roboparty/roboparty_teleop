@@ -3,7 +3,9 @@ import { now } from "./time.js";
 export function initialState() {
   return {
     robotLink: true,
-    robotReady: false, // 人工: 已使能, 推理中, 站姿正常, 周围无人
+    robotMode: null, // 使能方式: "web" 网页下发 | "board" 板端人工
+    robotEnable: "none", // 网页使能: none | enabling | enabled
+    robotReady: false, // 板端人工使能: 操作员确认已使能, 推理中, 站姿正常, 周围无人
     device: null, // "pnlink" | "pico"
     deviceState: "none", // none | connecting | connected
     picoHands: false,

@@ -1,5 +1,5 @@
 import { bindCaptureEvents } from "./controller/events.js";
-import { checklistSelection, createUiState, resetTransientState, syncUiState } from "./controller/state.js";
+import { canEnterPrecheck, checklistSelection, createUiState, resetTransientState, syncUiState } from "./controller/state.js";
 import { $, toast } from "./view/dom.js";
 import { createLiveUpdater, LIVE_INTERVAL } from "./view/live.js";
 import { createPageRenderer } from "./view/page.js";
@@ -15,7 +15,9 @@ export function mountCapture(backend) {
   function render() {
     view = backend.view();
     if (syncUiState(ui, view)) toast(`已就绪. 已自动创建批次 ${view.batch.name}`);
-    const checklist = view.mode === "not_ready" ? checklistSelection(ui, view) : null;
+    const canContinue = canEnterPrecheck(view);
+    const showChecklist = view.mode === "not_ready" || (canContinue && !ui.precheckEntered);
+    const checklist = showChecklist ? { ...checklistSelection(ui, view), canContinue } : null;
     renderPage(view, ui, checklist);
     preview.render(view);
     updateLive();

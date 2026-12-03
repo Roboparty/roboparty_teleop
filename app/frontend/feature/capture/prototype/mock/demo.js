@@ -34,7 +34,7 @@ export function createDemo({ getState, emit, command }) {
         if (state.rec.wasRecording) { state.rec.state = "recording"; log(state, "系统", "连接已恢复, 板端仍在录制", "ok"); }
         else {
           state.rec.state = "idle";
-          if (state.robotReady) { state.robotReady = false; log(state, "系统", "链路重连, 已取消\"机器人已就绪\"确认", "warn"); }
+          if (state.robotReady) { state.robotReady = false; log(state, "系统", "链路重连, 已取消\"板端人工使能\"确认", "warn"); }
         }
       }
       emit();

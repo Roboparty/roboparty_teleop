@@ -1,4 +1,4 @@
-// 局部状态只记录未提交的表单、展开状态和上一次渲染的模式。
+// 局部界面状态独立于后端的就绪状态。
 export function createUiState() {
   return {
     checklist: null,
@@ -6,6 +6,7 @@ export function createUiState() {
     logFilter: "all",
     review: { key: null, completion: null, wearer: null, tags: [], note: "" },
     precheck: { key: null, task: "", target: "" },
+    precheckEntered: false,
     edit: null,
     dialog: null,
     lastMode: null,
@@ -15,7 +16,7 @@ export function createUiState() {
 
 export function resetTransientState(ui) {
   // 载入场景时跳过自动创建批次的提示。
-  Object.assign(ui, { dialog: null, menu: null, edit: null, checklist: null, lastMode: null, lastBatchState: null });
+  Object.assign(ui, { dialog: null, menu: null, edit: null, checklist: null, precheckEntered: false, lastMode: null, lastBatchState: null });
 }
 
 export function syncUiState(ui, view) {
@@ -25,7 +26,10 @@ export function syncUiState(ui, view) {
 
   if (ui.lastMode !== view.mode) {
     if (view.mode !== "capturing" && view.mode !== "ready") ui.menu = null;
-    if (view.mode === "not_ready") ui.checklist = null;
+    if (view.mode === "not_ready") {
+      ui.checklist = null;
+      ui.precheckEntered = false;
+    }
     ui.lastMode = view.mode;
   }
 
@@ -39,6 +43,10 @@ export function syncUiState(ui, view) {
     ui.precheck = { key: view.batch.name, task, target: target ? String(target) : "" };
   }
   return createdBatch;
+}
+
+export function canEnterPrecheck(view) {
+  return view.mode === "ready" && !!view.precheck;
 }
 
 function firstPending(checks) {

@@ -6,6 +6,7 @@ export const T = {
   transition: 2000 + 300, // 身体过渡 2000 ms + 余量 (双手 300 ms 在其内)
   saving: 2500,
   connect: 1000,
+  enable: 1600, // 网页下发使能 → 读回已使能, 推理中
   picoHands: 2500,
   batchStart: 900,
   teleopRestart: 2600,
