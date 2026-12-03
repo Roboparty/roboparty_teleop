@@ -1,3 +1,7 @@
+import { mountCapture } from "./capture.js";
+import { mountDemoPanel } from "./demo/panel.js";
+import { createMockBackend } from "./mock-backend.js";
+
 // 页面外壳: 品牌标识与侧边导航栏, 直接使用 side-nav 原型的组件 (createBrand, createSideNav).
 // 原型只实现采集页: 其他导航项的点击不跳转.
 
@@ -45,9 +49,19 @@ for (const a of document.querySelectorAll('#side-nav .side-nav__item:not([data-p
 document.getElementById("page-name").textContent = "采集";
 if (location.hash !== PAGES[0].href) history.replaceState(null, "", PAGES[0].href);
 
-// ?scene=<场景 id> 直接载入演示场景 (id 见 mock-backend.js 的 PRESETS), ?demo=0 收起演示面板.
+// ?scene=<场景 id> 直接载入演示场景 (id 见 mock/presets.js 的 PRESETS), ?demo=0 收起演示面板.
 const params = new URLSearchParams(location.search);
-if (params.get("scene")) MockBackend.reset(params.get("scene"));
+const backend = createMockBackend();
+const scene = params.get("scene");
+if (scene) backend.reset(scene);
+const capture = mountCapture(backend);
 // 演示面板默认展开; 窗口较窄时默认收起, 避免遮挡页面.
 const demo = params.get("demo");
-CapturePage.mount({ demoCollapsed: demo === "0" || (demo !== "1" && innerWidth < 1200) });
+mountDemoPanel(document.getElementById("demo"), {
+  backend,
+  collapsed: demo === "0" || (demo !== "1" && innerWidth < 1200),
+  onPreset(id) {
+    capture.resetTransientState();
+    backend.reset(id);
+  },
+});

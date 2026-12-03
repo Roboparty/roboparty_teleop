@@ -621,7 +621,7 @@ select.input { padding-right: 28px; }
 .lg-sum__n--error { color: var(--rp-err); }
 .lg-filter { display: flex; gap: 8px; margin-left: auto; }
 .lg-filter .chip { height: 28px; }
-/* 只露出最新 3 条: capture.js (syncLog) 按前 3 条的实际高度写入 max-height, 这里的 105 px (3 × 35 px) 是脚本生效前的兜底.
+/* 只露出最新 3 条: view/log.js (syncLog) 按前 3 条的实际高度写入 max-height, 这里的 105 px (3 × 35 px) 是脚本生效前的兜底.
    其余记录在列表内上下滑动查看, 滚动按行对齐; 下方还有记录时底部渐隐, 已向下滚动时顶部渐隐. */
 /* 列表区至少 3 行高 (3 × 36 px, 单行记录固定 36 px): 不足 3 条或为空时最近操作也占同样高度,
    主区高度与预览宽度不随日志条数, 内容字体变化. */

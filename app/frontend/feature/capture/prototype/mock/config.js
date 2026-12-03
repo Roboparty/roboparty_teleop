@@ -1,0 +1,31 @@
+// 演示用时长 (毫秒). 与真实值不同的已在注释中写明.
+export const T = {
+  ack: 300, // 命令回执
+  startConfirm: 1200, // starting → recording
+  resultUnknown: 5000, // 实际为 45 秒
+  transition: 2000 + 300, // 身体过渡 2000 ms + 余量 (双手 300 ms 在其内)
+  saving: 2500,
+  connect: 1000,
+  picoHands: 2500,
+  batchStart: 900,
+  teleopRestart: 2600,
+  exitTeleop: 1500,
+  refresh: 800,
+  calibTick: 500, // 倒计时每拍, 实际 1 秒
+  calibCollect: 4000,
+  calibWait: 1500,
+};
+
+export const DEVICES = { pnlink: "PN-Link", pico: "PICO" };
+export const CHANNELS = { body: "身体", left: "左手", right: "右手" };
+export const WEARERS = ["张三", "李四", "王五", "赵六"];
+export const MARK_TAGS = ["抖动", "输入超时", "手滑", "机器人异常", "其他"];
+
+// 四拍动作在各设备上的按键 (4.4.4). 按钮上只显示键盘与当前设备.
+export const KEYS = {
+  record_start: { keyboard: "B", dj06: "右滑", xbox: "B", pico: "右 B" },
+  follow: { keyboard: "A", dj06: "实体 A", xbox: "A", pico: "右 A" },
+  restore: { keyboard: "X", dj06: "实体 B 短按", xbox: "X", pico: "左 X" },
+  stop_save: { keyboard: "S", dj06: "左滑", xbox: "Y", pico: "左 Y" },
+};
+export const AUX_NAMES = { dj06: "DJ06", xbox: "Xbox", pico: "PICO 手柄" };

@@ -1,0 +1,60 @@
+import { ensureBatch } from "./readiness-transitions.js";
+import { batchName, now, sessionId } from "./time.js";
+
+// ---------- 场景预设 ----------
+function seedSegments(n) {
+  const out = [];
+  const base = now() - 60 * 60 * 1000;
+  const statuses = ["accepted", "redo", "accepted", "deferred", "accepted", "accepted"];
+  for (let i = 0; i < n; i++) {
+    out.push({ seq: i + 1, id: sessionId(base + i * 6 * 60 * 1000), trial: i === 0, result: "saved", missing: 0, status: statuses[i % statuses.length], completion: statuses[i % statuses.length] === "redo" ? "失败" : "成功", wearer: "张三" });
+  }
+  return out;
+}
+function seedLog(state, entries) {
+  const t = now();
+  entries.forEach(([ago, who, text, level = "info"]) => state.log.push({ t: t - ago * 1000, who, text, level }));
+}
+function readyBase(state) {
+  state.robotReady = true; state.device = "pnlink"; state.deviceState = "connected"; state.calibrated = true; state.previewOk = true;
+}
+
+const PRESETS = {
+  initial: { label: "未就绪 · 初次进入", apply() {} },
+  verify: { label: "未就绪 · 待核对预览", apply(state) { readyBase(state); state.previewOk = false; state.log = []; seedLog(state, [[12, "系统", "标定完成", "ok"], [40, "操作员 (页面)", "开始标定"], [58, "操作员 (页面)", "选择输入设备 PN-Link"]]); } },
+  draft: { label: "就绪 · 批次前检查", apply(state) { readyBase(state); ensureBatch(state); state.log = []; seedLog(state, [[20, "系统", `已就绪, 自动创建批次 ${state.batch.name} (草稿)`], [35, "系统", "标定完成", "ok"], [52, "操作员 (页面)", "开始标定"], [64, "操作员 (页面)", "选择输入设备 PN-Link"], [88, "系统", "链路重连, 已取消\"机器人已就绪\"确认", "warn"], [131, "系统", "录制状态超过 3 秒未更新", "error"]]); } },
+  ready: { label: "就绪 · 可开始录制 (已采 4 段)", apply(state) {
+    readyBase(state);
+    state.batch = { name: batchName(), task: "pick_cup", target: 20, state: "open", wearer: "张三", segments: seedSegments(4) };
+    seedLog(state, [[40, "操作员 (页面)", "确认第 4 段", "ok"], [75, "系统", "录制已保存", "ok"], [80, "穿戴者 (DJ06)", "停止并保存"], [96, "穿戴者 (DJ06)", "复原"], [118, "操作员 (页面)", "标记异常: 抖动 (录制内 00:47)", "warn"], [150, "穿戴者 (DJ06)", "开始跟随"], [156, "穿戴者 (DJ06)", "开始录制"], [210, "操作员 (页面)", "第 3 段稍后补记"], [262, "系统", "DJ06 连接断开", "warn"], [270, "系统", "DJ06 已重连", "ok"]]);
+  } },
+  capturing: { label: "采集中 · 正在跟随, 执行任务", apply(state) {
+    PRESETS.ready.apply(state);
+    const t0 = now() - 42000;
+    state.seg = { seq: 5, trial: false, followed: true, followedAtSec: 4, restored: false, marks: [], startedAt: t0, origin: "穿戴者 (DJ06)" };
+    state.rec = { state: "recording", startedAt: t0, frozenAt: 0, wasRecording: true, sessionId: sessionId(t0) };
+    state.teleop = "following"; state.followAt = now() - 38000;
+    state.log = [];
+    seedLog(state, [[38, "穿戴者 (DJ06)", "开始跟随"], [42, "穿戴者 (DJ06)", "开始录制"], [90, "操作员 (页面)", "确认第 4 段", "ok"], [118, "系统", "录制已保存", "ok"], [123, "穿戴者 (DJ06)", "停止并保存"], [190, "系统", "PN-Link 右手输入中断", "error"], [201, "系统", "输入已恢复, 需要重新跟随", "ok"]]);
+  } },
+  review: { label: "待验收 · 已保存 (首段试采)", apply(state) {
+    readyBase(state);
+    state.batch = { name: batchName(), task: "pick_cup", target: 20, state: "open", wearer: "张三", segments: [] };
+    const id = sessionId(now() - 70000);
+    state.review = { seq: 1, trial: true, sessionId: id, path: `/home/rp/recordings/${id}`, duration: 63.4, result: "saved", countsFinal: true, missingTopics: [], device: "PN-Link", batch: state.batch.name, task: "pick_cup", marks: [{ tag: "抖动", at: "00:31", note: "" }], origin: "穿戴者 (DJ06)" };
+    seedLog(state, [[3, "系统", "录制已保存", "ok"], [6, "穿戴者 (DJ06)", "停止并保存"], [9, "穿戴者 (DJ06)", "复原"], [33, "操作员 (页面)", "标记异常: 抖动 (录制内 00:31)", "warn"], [64, "穿戴者 (DJ06)", "开始跟随"], [70, "穿戴者 (DJ06)", "开始录制"], [98, "操作员 (页面)", `开始本批次 ${state.batch.name}, 任务 pick_cup`], [121, "系统", "标定完成", "ok"]]);
+  } },
+  reviewBad: { label: "待验收 · 保存不完整", apply(state) {
+    PRESETS.review.apply(state);
+    state.batch.segments = seedSegments(4);
+    Object.assign(state.review, { seq: 5, trial: false, result: "incomplete", countsFinal: false, marks: [] });
+    Object.assign(state.log[0], { text: "录制保存不完整", level: "error" });
+  } },
+};
+
+export const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label }));
+
+export function applyPreset(state, id) {
+  const preset = Object.hasOwn(PRESETS, id) ? PRESETS[id] : PRESETS.initial;
+  preset.apply(state);
+}

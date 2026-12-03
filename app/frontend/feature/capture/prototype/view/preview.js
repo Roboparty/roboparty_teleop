@@ -1,0 +1,74 @@
+import { esc, icon } from "./markup.js";
+
+function renderLinks(telemetry) {
+  return telemetry.map((t) => `<span class="link-pill link-pill--${t.state}"><span class="sb-dot" aria-hidden="true"></span><b>${esc(t.name)}</b> <span class="tnum" data-live="tele-${t.ch}">—</span></span>`).join("");
+}
+
+function previewSvg(p) {
+  return `<svg viewBox="76 0 360 270" role="img" aria-label="人体骨架与机器人目标示意">
+    <g class="pv-fig pv-human">
+      <circle cx="150" cy="62" r="18"/>
+      <path d="M150 80v86"/>
+      <path class="arm-l" d="M150 96l-44 40"/>
+      <path class="arm-r" d="M150 96l44 40"/>
+      <path d="M150 166l-26 68M150 166l26 68"/>
+      <text class="pv-caption" x="150" y="258" text-anchor="middle">人体骨架${p.human ? "" : " (无数据)"}</text>
+    </g>
+    <g class="pv-fig pv-robot">
+      <rect class="solid" x="324" y="40" width="32" height="30" rx="7"/>
+      <rect class="solid" x="314" y="78" width="52" height="82" rx="9"/>
+      <path class="arm-l" d="M314 100l-30 46"/>
+      <path class="arm-r" d="M366 100l30 46"/>
+      <path d="M328 160l-4 74M352 160l4 74"/>
+      <text class="pv-caption pv-caption--robot" x="340" y="258" text-anchor="middle">机器人目标</text>
+    </g>
+  </svg>`;
+}
+function previewStageInner(p) {
+  return `${previewSvg(p)}
+      ${p.publishOff ? `<div class="pv-overlay" role="status">${icon("alert")}发布许可已关闭: 目标不会发给机器人</div>` : ""}
+      ${!p.human ? `<div class="pv-empty">尚未连接输入设备, 暂无人体数据</div>` : ""}`;
+}
+function previewClasses(p) {
+  const cls = [p.human ? "pv--live" : "pv--nohuman"];
+  if (p.robotFollow) cls.push("pv--follow");
+  if (p.heldCh) cls.push(`pv--hold-${p.heldCh}`);
+  return cls;
+}
+// 右栏预览卡: 所有模式结构相同 (标题, 画布, 说明, 实时链路), 只有放大方式不同:
+// 录制中放大为全屏 (快捷键照常可用); 其余模式展开为居中的模态预览窗 (打开期间快捷键暂停).
+// 放大只由右上角按钮触发; 画布本身用于拖动视角, 点击画布不放大.
+export function renderPreview(v, { fullscreen = false, verify = false } = {}) {
+  const p = v.preview;
+  const cls = ["card", "pv", ...previewClasses(p)];
+  if (verify) cls.push("pv--verify");
+  const links = renderLinks(v.telemetry);
+  const zoomBtn = fullscreen
+    ? `<button type="button" class="icon-btn pv-float-btn" data-act="ui" data-ui="fullscreen" data-k="pv-full" aria-label="全屏查看预览" title="全屏查看预览 (快捷键照常可用)">${icon("maximize")}</button>`
+    : `<button type="button" class="icon-btn pv-float-btn" data-act="ui" data-ui="float-open" data-k="pv-float" aria-haspopup="dialog" aria-label="展开预览" title="展开预览">${icon("expand")}</button>`;
+  return `<section class="${cls.join(" ")}" aria-labelledby="pv-title">
+    <header class="card__head"><h3 class="card__title" id="pv-title">实时预览 <span class="tag">只读</span></h3>${p.device ? `<span class="tag">${esc(p.device)}</span>` : ""}${verify ? `<span class="tag tag--primary">待核对</span>` : ""}<span class="spacer"></span>${zoomBtn}</header>
+    <div class="pv-stage pv-stage--drag">
+      ${previewStageInner(p)}
+    </div>
+    <p class="pv-note">${icon("info", "ico--sm")}显示的是目标, 不是机器人实际姿态</p>
+    <div class="pv-links"><span class="pv-links__k" title="约 5 Hz 刷新. 任一路异常时变为错误色并写明是哪一路.">实时链路</span>${links}</div>
+  </section>`;
+}
+
+export function renderFloat(v) {
+  const p = v.preview;
+  const links = renderLinks(v.telemetry);
+  return `<header class="pf-head">
+      <h3 class="pf-title" id="pf-title">实时预览 <span class="tag">只读</span></h3>${p.device ? `<span class="tag">${esc(p.device)}</span>` : ""}
+      <span class="spacer"></span>
+      <button type="button" class="icon-btn" data-act="ui" data-ui="float-close" data-k="pf-close" aria-label="收起预览 (Esc)" title="收起预览 (Esc)">${icon("close")}</button>
+    </header>
+    <div class="pv ${previewClasses(p).join(" ")}">
+      <div class="pv-stage pf-stage">${previewStageInner(p)}</div>
+    </div>
+    <footer class="pf-foot">
+      <p class="pv-note">${icon("info", "ico--sm")}显示的是目标, 不是机器人实际姿态</p>
+      <div class="pf-links">${links}</div>
+    </footer>`;
+}
