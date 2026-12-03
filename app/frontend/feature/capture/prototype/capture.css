@@ -35,7 +35,7 @@
   --cp-ring: 0 0 0 3px rgba(10, 60, 150, 0.12);
 }
 
-/* ===================== 外壳: 与 side-nav/prototype/index.html 的演示页外壳相同 ===================== */
+/* ===================== 外壳: 与 side-nav/prototype/styles/demo.css 的演示页外壳相同 ===================== */
 /* 始终为页面滚动条留出位置: 内容高度变化 (如展开 / 收起清单步骤) 使滚动条出现或消失时, 页面宽度不跟着跳. */
 html { scrollbar-gutter: stable; }
 body { margin: 0; background: var(--rp-page-bg); font-family: var(--rp-font); font-size: 14px; line-height: 22px; color: var(--rp-text); }
