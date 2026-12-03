@@ -127,9 +127,10 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       case "batch-start": {
         const p = ui.precheck;
         run("batch_set_target", { target: p.target });
-        run("batch_start", { task: p.task }).then((r) => r.ok && toast("本批次已开始, 可以开始录制"));
+        run("batch_start", { task: p.task, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => r.ok && toast("本批次已开始, 可以开始录制"));
         return render();
       }
+      case "pc-hands": ui.precheck.hands = el.dataset.value; return render();
       case "float-open": return preview.open(el.matches("button") ? el : null);
       case "float-close": return preview.close();
       case "fullscreen": {
@@ -168,8 +169,12 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     const el = ev.target;
     switch (el.dataset.input) {
       case "edit": ui.edit.value = el.value; break;
-      case "pc-task": ui.precheck.task = el.value; break;
+      case "pc-task": ui.precheck.task = el.value; render(); break; // 任务名改动时行尾显示"将重启遥操"
       case "pc-target": ui.precheck.target = el.value; break;
+      case "pc-instr": ui.precheck.instruction = el.value; break;
+      case "pc-scene": ui.precheck.scene = el.value; break;
+      case "pc-maxsec": ui.precheck.maxSec = el.value; break;
+      case "pc-note": ui.precheck.note = el.value; break;
       case "rv-note": ui.review.note = el.value; break;
       default:
     }

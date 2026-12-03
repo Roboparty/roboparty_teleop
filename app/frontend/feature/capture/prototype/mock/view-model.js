@@ -34,8 +34,8 @@ function precheckView(state) {
   const free = Math.min(state.disk.board, state.disk.local);
   return {
     disk: { board: state.disk.board, local: state.disk.local, segs: Math.floor(free / state.disk.perSegGb), low: state.disk.low },
-    old: state.oldBatch.pending > 0 && !state.oldBatch.ignored ? { name: state.oldBatch.name, pending: state.oldBatch.pending } : null,
-    task: b.task, target: b.target,
+    old: state.oldBatch.pending > 0 ? { name: state.oldBatch.name, pending: state.oldBatch.pending } : null,
+    task: b.task, target: b.target, meta: b.meta || {},
     applying: state.batchApplying,
   };
 }

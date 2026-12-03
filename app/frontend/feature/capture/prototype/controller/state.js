@@ -5,7 +5,7 @@ export function createUiState() {
     menu: null,
     logFilter: "all",
     review: { key: null, completion: null, wearer: null, tags: [], note: "" },
-    precheck: { key: null, task: "", target: "" },
+    precheck: { key: null, task: "", target: "", instruction: "", scene: "", hands: "both", maxSec: "", note: "" },
     precheckEntered: false,
     edit: null,
     dialog: null,
@@ -39,8 +39,12 @@ export function syncUiState(ui, view) {
       ui.review = { key: review.sessionId, completion: null, wearer: review.wearerDefault, tags: [], note: "" };
     }
   } else if (view.mode !== "not_ready" && view.precheck && ui.precheck.key !== view.batch.name) {
-    const { task, target } = view.precheck;
-    ui.precheck = { key: view.batch.name, task, target: target ? String(target) : "" };
+    const { task, target, meta = {} } = view.precheck;
+    ui.precheck = {
+      key: view.batch.name, task, target: target ? String(target) : "",
+      instruction: meta.instruction || "", scene: meta.scene || "", hands: meta.hands || "both",
+      maxSec: meta.maxSec ? String(meta.maxSec) : "", note: meta.note || "",
+    };
   }
   return createdBatch;
 }

@@ -23,7 +23,7 @@ export function initialState() {
     review: null, // 待验收的段
     log: [],
     disk: { board: 186, local: 712, perSegGb: 4.2, low: false },
-    oldBatch: { name: "20261201-下午", pending: 2, ignored: false },
+    oldBatch: { name: "20261201-下午", pending: 2 },
     lastWearer: "张三",
     orphan: null,
     pending: {}, // 处理中的命令

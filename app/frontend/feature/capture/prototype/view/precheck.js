@@ -15,23 +15,18 @@ export function renderPrecheck(v, draft) {
       </div>
       ${d.low ? `<div class="sec-alert">${icon("alert", "ico--sm")}<span>空间不足会导致保存不完整. 建议先回传并清理.</span><button type="button" class="btn btn--link" data-act="nav-closed" data-target="数据页">去数据页清理</button></div>` : ""}`,
   });
-  // 历史数据: 与存储空间同样以指标卡呈现 (上一批次 | 未回传), 仅作信息展示不做状态着色; 操作放在卡片下方右对齐.
+  // 历史数据: 与存储空间同样以指标卡呈现 (上一批次 | 未回传), 仅作信息展示: 不做状态着色, 也不提供操作入口 (回传在数据页进行).
   const o = p.old;
   const old = section({
     ico: "history", title: "历史数据",
     body: `<div class="res-group">
         ${resItem("folder", "上一批次", o ? `<span class="res__name">${esc(o.name)}</span>` : `<span class="muted">—</span>`)}
         ${resItem("cloudUpload", "未回传", `<b>${o ? o.pending : 0}</b> 段`)}
-      </div>
-      ${o ? `<div class="sec-acts"><button type="button" class="btn btn--link btn--quiet" data-act="cmd" data-cmd="ignore_old" data-k="pc-ignore">忽略</button>
-          <button type="button" class="btn btn--soft btn--sm" data-act="nav-closed" data-target="数据页">去回传${icon("chevronRight", "ico--sm")}</button></div>` : ""}`,
+      </div>`,
   });
   const task = section({
     ico: "clipboard", title: "任务配置",
-    body: `<div class="form-row"><label class="form-k" for="pc-task">任务名</label>
-        <div class="form-v"><input class="input" id="pc-task" required data-k="pc-task" data-input="pc-task" value="${esc(draft.task)}"${attr(p.applying, "disabled")}></div></div>
-      <div class="form-row"><label class="form-k" for="pc-target">目标段数</label>
-        <div class="form-v form-v--inline"><input class="input input--num tnum" id="pc-target" type="number" min="0" placeholder="可选" data-k="pc-target" data-input="pc-target" value="${esc(draft.target)}"${attr(p.applying, "disabled")}></div></div>`,
+    body: taskForm(draft, !!p.applying, p.task),
   });
   return `<section class="card panel panel--precheck" aria-labelledby="pc-title" tabindex="-1">
     ${panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>` })}
@@ -41,4 +36,36 @@ export function renderPrecheck(v, draft) {
       ${p.applying ? `<p class="applying">${esc(p.applying)}</p>` : ""}
     </div>
   </section>`;
+}
+
+// 任务配置: iOS 分组列表 (inset grouped). 圆角浅灰底, 行间细线缩进到标签左缘; 输入框无边框嵌在行内, 聚焦时整行描边.
+// 主组 (任务名, 任务指令, 目标段数) 始终显示, 保证小屏下卡片与准备清单等高, 页面不出现滚动.
+// 补充组 (场景, 操作手, 单段上限, 备注) 放在卡片剩余空间里, 按可用高度逐行显示 (容器查询, 见 capture.css).
+const HANDS = [
+  { id: "left", name: "左手" },
+  { id: "right", name: "右手" },
+  { id: "both", name: "双手" },
+];
+function taskForm(d, off, savedTask) {
+  const dis = attr(off, "disabled");
+  const field = (id, label, input, { req = false, tail = "" } = {}) => `<div class="ios-row">
+      <label class="ios-row__k" for="${id}">${label}${req ? `<span class="req" aria-hidden="true">*</span>` : ""}</label>${input}${tail}</div>`;
+  const text = (id, value, ph, extra = "") => `<input class="ios-input" id="${id}" data-k="${id}" data-input="${id}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off"${extra}${dis}>`;
+  const num = (id, value, unit) => `<span class="ios-num"><input class="ios-input ios-input--num tnum" id="${id}" type="number" min="0" inputmode="numeric" data-k="${id}" data-input="${id}" value="${esc(value)}" placeholder="不限"${dis}><span class="ios-num__unit">${unit}</span></span>`;
+  const renamed = d.task.trim() && d.task.trim() !== savedTask;
+  const hands = `<div class="ios-seg" role="radiogroup" aria-labelledby="pc-hands-k">${HANDS.map((h) => `<button type="button" class="ios-seg__opt" role="radio" aria-checked="${d.hands === h.id}" data-act="ui" data-ui="pc-hands" data-value="${h.id}" data-k="pc-hands-${h.id}"${dis}>${h.name}</button>`).join("")}</div>`;
+  return `<div class="ios-group">
+      ${field("pc-task", "任务名", text("pc-task", d.task, "如 pick_cup", ` required spellcheck="false"${attr(renamed, "aria-describedby", "pc-task-note")}`), {
+        req: true,
+        tail: renamed ? `<span class="ios-note" id="pc-task-note" title="更改任务名会在开始时重启遥操 (约 3 秒)">${icon("alert", "ico--sm")}将重启遥操</span>` : "",
+      })}
+      ${field("pc-instr", "任务指令", text("pc-instr", d.instruction, "一句话描述动作, 如: 把杯子放进托盘"))}
+      ${field("pc-target", "目标段数", num("pc-target", d.target, "段"))}
+    </div>
+    <div class="pc-extra"><div class="ios-group">
+      ${field("pc-scene", "场景", text("pc-scene", d.scene, "如 实验室 A · 桌面"))}
+      <div class="ios-row"><span class="ios-row__k" id="pc-hands-k">操作手</span>${hands}</div>
+      ${field("pc-maxsec", "单段上限", num("pc-maxsec", d.maxSec, "秒"))}
+      ${field("pc-note", "备注", text("pc-note", d.note, "可选, 如物体摆放, 光照"))}
+    </div></div>`;
 }

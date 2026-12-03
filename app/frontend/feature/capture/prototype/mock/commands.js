@@ -131,6 +131,11 @@ export function executeCommand(runtime, cmd, args = {}) {
       emit();
       return new Promise((resolve) => later(changed ? T.teleopRestart : T.batchStart, () => {
         b.task = task; b.state = "open"; state.batchApplying = null;
+        if (args.meta) {
+          const m = args.meta;
+          const n = (v) => Math.max(0, parseInt(v, 10) || 0) || null;
+          b.meta = { instruction: (m.instruction || "").trim(), scene: (m.scene || "").trim(), hands: m.hands || "both", maxSec: n(m.maxSec), note: (m.note || "").trim() };
+        }
         log(state, who, `开始本批次 ${b.name}, 任务 ${task}`);
         resolve({ ok: true });
       }));
@@ -147,7 +152,6 @@ export function executeCommand(runtime, cmd, args = {}) {
         resolve({ ok: true });
       }));
     }
-    case "ignore_old": state.oldBatch.ignored = true; emit(); return Promise.resolve({ ok: true });
     case "accept":
     case "defer":
     case "redo": {
@@ -169,7 +173,7 @@ export function executeCommand(runtime, cmd, args = {}) {
       if (done) {
         const segs = state.batch.segments;
         log(state, who, `结束批次 ${state.batch.name}`);
-        state.oldBatch = { name: state.batch.name, pending: segs.filter((x) => x.result === "saved").length, ignored: false };
+        state.oldBatch = { name: state.batch.name, pending: segs.filter((x) => x.result === "saved").length };
         state.batch = null;
         state.robotReady = false;
         state.robotEnable = "none"; // 结束批次向导中已在板端停止推理, 失能
