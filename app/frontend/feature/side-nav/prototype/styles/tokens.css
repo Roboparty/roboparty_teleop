@@ -1,0 +1,34 @@
+/* Shared shell tokens. The font family is provided by assets/fonts/fonts.css. */
+:root {
+  --rp-primary: #0a3c96;
+  --rp-primary-hover: #08357f;
+  --rp-selected-bg: #e6eef9;
+  --rp-page-bg: #f5f7fa;
+  --rp-surface: #ffffff;
+  --rp-text: #1f2937;
+  --rp-text-secondary: #475569;
+  --rp-divider: #cbd5e1;
+  --rp-divider-soft: #e8edf3;
+  --rp-nav-hover-bg: #f1f5f9;
+  --rp-side-nav-width: 160px;
+  --rp-side-nav-min-width: 120px;
+  --rp-side-nav-max-width: 240px;
+  --rp-side-nav-collapsed-width: 64px;
+  --rp-header-height: 56px;
+
+  /* 内容区网格底纹. 单元格边长 5 mm: CSS 按 96 px/in 换算, 1 mm = 96 / 25.4 ≈ 3.78 px,
+     5 mm ≈ 18.9 px. 取整为 19 px 让网格线落在整像素上, 不发虚; A4 (210 mm ≈ 794 px) 宽度上
+     约 42 格, 累计误差约 4 px. */
+  --rp-grid-size: 19px;
+  --rp-grid-line: #e8edf3;
+  --rp-grid-bg:
+    linear-gradient(to right, var(--rp-grid-line) 1px, transparent 1px) 0 0 / var(--rp-grid-size) var(--rp-grid-size),
+    linear-gradient(to bottom, var(--rp-grid-line) 1px, transparent 1px) 0 0 / var(--rp-grid-size) var(--rp-grid-size),
+    var(--rp-page-bg);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --rp-side-nav-max-width: 200px;
+  }
+}

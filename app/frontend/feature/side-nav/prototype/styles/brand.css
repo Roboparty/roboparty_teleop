@@ -1,0 +1,20 @@
+/* 品牌标识在顶部栏, 尺寸不随窗口缩小. */
+.brand {
+  flex: none;
+}
+.brand__link {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-radius: 6px;
+}
+.brand__logo {
+  display: block;
+  flex: none;
+  height: 40px;
+  width: auto;
+}
+.brand__link:focus-visible {
+  outline: 2px solid var(--rp-primary);
+  outline-offset: 2px;
+}

@@ -33,16 +33,11 @@ const nav = createSideNav(document.getElementById("side-nav"), {
   items: PAGES,
   current: idFromHash(),
   onNavigate: (id) => { location.hash = PAGES.find((p) => p.id === id).href; },
-  // 默认收起. 收起时导航只剩图标, 内容区顶部补上当前功能区域名; 展开时导航里已有文字, 不再重复.
-  // onToggle 在创建过程中就会被调用一次 (此时 nav 还未赋值), 因此直接使用参数.
-  collapsed: true,
-  onToggle: (collapsed) => { document.getElementById("page-name").hidden = !collapsed; },
 });
 
 function render() {
   const page = PAGES.find((p) => p.id === idFromHash());
   nav.setCurrent(page.id);
-  document.getElementById("page-name").textContent = page.label;
   document.getElementById("page-desc").textContent = page.desc;
   document.title = `${page.label} · RoboParty 遥操作`;
 }

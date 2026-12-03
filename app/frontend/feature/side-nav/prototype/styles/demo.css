@@ -1,0 +1,12 @@
+/* 演示页外壳, 不属于可复用的侧栏组件. */
+body { margin: 0; background: var(--rp-page-bg); font-family: var(--rp-font); font-size: 14px; line-height: 22px; color: var(--rp-text); }
+.app { min-height: 100vh; }
+.app__body { flex: 1; min-width: 0; min-height: calc(100vh - var(--rp-header-height)); background: var(--rp-grid-bg); }
+.app-header { position: sticky; top: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: 16px; height: var(--rp-header-height); padding: 0 24px; background: var(--rp-surface); border-bottom: 1px solid var(--rp-divider-soft); }
+.status-slot { display: flex; align-items: center; justify-content: flex-end; flex: 1; min-width: 0; }
+.app__row { display: flex; align-items: flex-start; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 28px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--rp-divider-soft); border-radius: 14px; color: var(--rp-text-secondary); font-size: 12px; line-height: 18px; }
+.status-pill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+main { padding: 24px 28px; }
+h1 { margin: 0 0 12px; font-size: 18px; line-height: 26px; font-weight: 600; }
+.demo { padding: 18px 24px; background: var(--rp-surface); border: 1px solid #eef2f7; border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); color: var(--rp-text-secondary); }

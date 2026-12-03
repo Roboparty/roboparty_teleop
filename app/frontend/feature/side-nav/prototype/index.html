@@ -6,25 +6,7 @@
   <title>侧边导航栏 prototype · RoboParty 遥操作</title>
   <link rel="stylesheet" href="../../../assets/fonts/fonts.css">
   <link rel="stylesheet" href="side-nav.css">
-  <style>
-    /* 以下为演示页外壳, 不属于侧边导航栏本身. */
-    body { margin: 0; background: var(--rp-page-bg); font-family: var(--rp-font); font-size: 14px; line-height: 22px; color: var(--rp-text); }
-    .app { min-height: 100vh; }
-    .app__body { flex: 1; min-width: 0; }
-    /* 顶部栏: 通栏, 左侧是品牌标识, 右侧是全局状态栏预留位 (另行设计). 侧栏在它下方. */
-    .app-header { position: sticky; top: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: 16px; height: var(--rp-header-height); padding: 0 24px; background: var(--rp-surface); border-bottom: 1px solid var(--rp-divider-soft); }
-    .status-slot { display: flex; align-items: center; justify-content: flex-end; flex: 1; min-width: 0; }
-    .app__row { display: flex; align-items: flex-start; }
-    /* 功能区域名: 内容区顶部, 仅侧栏收起时显示. 页面标题规格 (DESIGN.md 第 4 节): 24 px / 32 px / 700. */
-    .page-name { margin: 0; padding: 24px 28px 0; font-size: 24px; line-height: 32px; font-weight: 700; color: var(--rp-text); }
-    .page-name[hidden] { display: none; }
-    .status-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 28px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--rp-divider-soft); border-radius: 14px; color: var(--rp-text-secondary); font-size: 12px; line-height: 18px; }
-    .status-pill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-    main { padding: 24px 28px; }
-    /* 下面是演示内容, 用区块标题规格 (18 px / 26 px / 600), 与上面的页面标题区分层级. */
-    h1 { margin: 0 0 12px; font-size: 18px; line-height: 26px; font-weight: 600; }
-    .demo { padding: 18px 24px; background: var(--rp-surface); border: 1px solid #eef2f7; border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); color: var(--rp-text-secondary); }
-  </style>
+  <link rel="stylesheet" href="styles/demo.css">
 </head>
 <body>
   <div class="app">
@@ -35,7 +17,6 @@
     <div class="app__row">
       <aside id="side-nav"></aside>
       <div class="app__body">
-        <h2 class="page-name" id="page-name" hidden></h2>
         <main>
           <h1>页面内容示意</h1>
           <!-- 仅用于演示, 不属于侧边导航栏本身 -->

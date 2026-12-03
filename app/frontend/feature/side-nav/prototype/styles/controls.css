@@ -1,0 +1,56 @@
+.side-nav__item {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--rp-side-nav-item-gap);
+  height: 40px;
+  padding: 0 var(--rp-side-nav-item-end) 0 var(--rp-side-nav-item-start);
+  border-radius: 20px;
+  color: var(--rp-text);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.side-nav__item:hover {
+  background: var(--rp-nav-hover-bg);
+}
+.side-nav__item[aria-current="page"] {
+  background: var(--rp-selected-bg);
+  color: var(--rp-primary);
+}
+.side-nav[data-collapsed="true"] .side-nav__item {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+.side-nav__item > .side-nav__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 收起时文字只对屏幕阅读器可见. */
+.side-nav[data-collapsed="true"] .side-nav__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.side-nav__icon {
+  flex: none;
+  width: var(--rp-side-nav-icon-size);
+  height: var(--rp-side-nav-icon-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.side-nav__item:focus-visible {
+  outline: 2px solid var(--rp-primary);
+  outline-offset: 2px;
+}

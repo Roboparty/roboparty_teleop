@@ -35,8 +35,6 @@ createSideNav(document.getElementById("side-nav"), {
   items: PAGES,
   current: "capture",
   onNavigate: () => {}, // 原型只包含采集页, 其他模块不跳转
-  collapsed: true,
-  onToggle: (collapsed) => { document.getElementById("page-name").hidden = !collapsed; },
 });
 
 // 其他模块: 标为不可用. 组件只拦截无修饰键的点击, 这里把带修饰键的点击 (新标签页打开) 也一并拦下.
@@ -46,7 +44,6 @@ for (const a of document.querySelectorAll('#side-nav .side-nav__item:not([data-p
   a.addEventListener("click", (ev) => ev.preventDefault());
 }
 
-document.getElementById("page-name").textContent = "采集";
 if (location.hash !== PAGES[0].href) history.replaceState(null, "", PAGES[0].href);
 
 // ?scene=<场景 id> 直接载入演示场景 (id 见 mock/presets.js 的 PRESETS), ?demo=0 收起演示面板.
