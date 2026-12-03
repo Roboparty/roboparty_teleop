@@ -99,7 +99,7 @@ export function renderChecklist(v, { open = null, active = null, inDialog = fals
         <progress class="cl-meter" value="${v.passCount}" max="${v.checks.length}" aria-labelledby="cl-progress-label"></progress>
       </div>
     </header>
-    <ol class="cl">${items}</ol>
+    <div class="panel__body"><ol class="cl">${items}</ol></div>
     <footer class="panel__foot checklist__foot">
       <button type="button" class="btn btn--primary btn--xl btn--center" data-act="ui" data-ui="cl-continue" data-k="cl-continue"${attr(!canContinue, "disabled")}><span class="btn__label">${icon("next", "ico--lead")}进入批次前检查</span></button>
     </footer>

@@ -186,11 +186,21 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
    横向: 任务卡的内容是列表, 表单和按钮, 用不到更宽的空间, 左栏固定 --cp-task-w (480 px), 所有模式相同;
    实时预览占满其余宽度 — 宽度留给真正需要它的画面.
    纵向: 主区吃掉视口剩余高度, 最近操作落在视口底部; 两栏卡片拉伸到同一高度, 预览画布随之变高.
-   内容比视口高时按内容高度, 页面正常滚动. */
+   左栏任务卡高度固定, 内容超出时在卡片内滚动 (见下). */
 .cp { --cp-task-w: 480px; }
 .cp-grid { flex: 1 0 auto; display: grid; grid-template-columns: var(--cp-task-w) minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .cp-grid__main, .cp-grid__side { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .cp-grid__main > .card:last-child, .cp-grid__side > .card:last-child { flex: 1 0 auto; }
+/* 左栏任务卡固定高度: 主区高度 = 视口剩余高度 (不低于 --cp-main-min), 不再随内容撑高.
+   卡片分三段: 标题 / 内容 (.panel__body) / 主操作. 内容超出时只有中间一段上下滚动, 滚动条也只在这一段内,
+   标题与主操作始终可见; 右栏预览与左栏等高, 最近操作停在视口底部. */
+.cp { --cp-main-min: 560px; }
+.cp-grid { flex: 1 1 0; min-height: var(--cp-main-min); grid-template-rows: minmax(0, 1fr); }
+.cp-grid__main, .cp-grid__side { min-height: 0; }
+.cp-grid__main > .card:last-child { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.cp-grid__main > .card > .panel-hero, .cp-grid__main > .card > .card__head, .cp-grid__main > .card > .panel__foot { flex: none; }
+/* 滚动区左右各外扩到卡片边缘 (负外边距 + 等量内边距): 滚动条贴卡片右缘, 选中项的阴影不被裁掉. */
+.panel__body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-inline: -24px; padding-inline: 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
 .cp-grid__main:fullscreen, .cp-grid__side:fullscreen { padding: 24px; background: var(--rp-page-bg); }
 /* 录制中全屏: 画布同样为 16:9, 取屏幕能放下的最大尺寸并水平居中 (--pv-chrome = 全屏内边距 + 卡片标题/说明/链路/内边距). */
 .cp-grid__side:fullscreen { justify-content: center; }
@@ -198,7 +208,7 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .cp-grid__side:fullscreen .pv-stage { flex: none; min-height: 0; aspect-ratio: 16 / 9; }
 @media (max-width: 1100px) {
   /* 单栏: 任务卡在上, 预览在下, 与宽屏的左右顺序一致. */
-  .cp-grid { grid-template-columns: minmax(0, 1fr); }
+  .cp-grid { grid-template-columns: minmax(0, 1fr); flex: 1 0 auto; grid-template-rows: var(--cp-main-min) auto; }
 }
 
 /* 预览 */
@@ -282,7 +292,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
    - 主操作 (.panel__foot): 固定在卡片底部. 卡片与右侧预览等高时, 主操作始终在同一高度. */
 .panel { display: flex; flex-direction: column; }
 .panel-hero { padding: 0 0 14px; border-bottom: 1px solid var(--rp-divider-soft); }
-.panel-hero + .sec { padding-top: 16px; }
+.panel-hero + .sec, .panel-hero + .panel__body > .sec:first-child { padding-top: 16px; }
 .panel-hero__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .panel-hero__row .spacer { flex: 1; }
 .panel-hero__sub { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
@@ -304,12 +314,14 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
    各分区内容不随小标题缩进, 与图标左缘对齐, 占满整行. */
 .panel--precheck .sec { padding: 0; }
 .panel--precheck .sec + .sec { margin-top: 18px; border-top: 0; }
-.panel--precheck .panel-hero + .sec { padding-top: 0; margin-top: 16px; }
+.panel--precheck .panel__body > .sec:first-child { padding-top: 0; margin-top: 16px; }
 .panel--precheck .sec:last-of-type { margin-bottom: 16px; }
 .panel--precheck .sec__body { padding-left: 0; }
 /* 任务配置是最后一个分区: 撑满卡片剩余高度, 供补充组 (.pc-extra) 按空间逐行显示. */
 .panel--precheck .sec:last-of-type { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
 .panel--precheck .sec:last-of-type > .sec__body { flex: 1 1 auto; min-height: 0; gap: 0; }
+/* 在滚动区内: 任务配置最矮为主组高度 (补充组为尺寸容器, 不计入), 空间不足时滚动而不是裁掉主组. */
+.panel--precheck .panel__body > .sec:last-of-type { min-height: auto; }
 .sec.is-stale .sec__ico { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
 
 /* 资源图例 */
@@ -609,7 +621,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 @keyframes cl-breathe { 50% { transform: scale(1.15); opacity: 0.18; } }
 
 /* 与批次前检查 / 四拍的主操作同一形态: 卡片底部, 分隔线 + "下一步" 标签 + 满宽 XL 主按钮. */
-.checklist > .cl { margin-bottom: 16px; }
+.checklist .panel__body > .cl { margin-bottom: 16px; }
 .checklist__foot .btn--xl { white-space: normal; }
 
 @container checklist (max-width: 320px) {
@@ -803,6 +815,7 @@ select.input { padding-right: 28px; }
 @media (max-width: 760px) {
   .cp { padding: 16px; }
   .card { padding: 16px; }
+  .panel__body { margin-inline: -16px; padding-inline: 16px; }
   .cp-statusbar, .cp-batchbar { padding: 12px 16px; }
   .bb-item + .bb-item { margin-left: 0; padding-left: 0; border-left: 0; }
   .cp-batchbar { gap: 10px 16px; }

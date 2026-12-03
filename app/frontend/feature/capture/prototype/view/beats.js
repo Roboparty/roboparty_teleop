@@ -70,6 +70,6 @@ export function renderBeats(v, menu) {
     ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">选择标签, 自动带上录制内时刻</p>
       <div class="chips">${v.markTags.map((t) => `<button type="button" class="chip" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>`;
   // 下一步 (主操作) 与辅助操作固定在卡片底部, 与批次前检查的"开始本批次"同一位置.
-  return `<section class="card panel" aria-labelledby="beats-title">${hero}${rec}${steps}
+  return `<section class="card panel" aria-labelledby="beats-title">${hero}<div class="panel__body">${rec}${steps}</div>
     <div class="panel__foot"><p class="panel__foot-k">${icon("next", "ico--sm")}下一步</p>${note}${next}<div class="panel-actions">${more}${mark}</div></div></section>`;
 }

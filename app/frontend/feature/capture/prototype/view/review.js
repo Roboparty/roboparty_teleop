@@ -41,10 +41,10 @@ export function renderReview(v, form) {
   });
   return `<section class="card panel review${err ? " review--error" : ""}" aria-labelledby="rv-title">
     ${panelHero({ id: "rv-title", title: "段验收", aside: `<span class="tag">第 ${r.seq} 段</span>${r.trial ? `<span class="tag tag--primary">试采</span>` : ""}` })}
-    ${err ? `<div class="rv-state rv-state--error" role="alert"><span class="rv-state__ico">${icon("error")}</span><div><p><b>${esc(err.title)}</b> ${esc(err.reason)}</p><p class="help">${esc(err.advice)}</p></div></div>`
+    <div class="panel__body">${err ? `<div class="rv-state rv-state--error" role="alert"><span class="rv-state__ico">${icon("error")}</span><div><p><b>${esc(err.title)}</b> ${esc(err.reason)}</p><p class="help">${esc(err.advice)}</p></div></div>`
       : `<div class="rv-state"><span class="rv-state__ico">${icon("check")}</span><div><p><b>已保存</b> 自动核对通过</p><p class="help">选择任务完成情况后即可确认, 准备下一段.</p></div></div>`}
     ${r.trial && !err ? `<div class="rv-trial">${icon("info", "ico--sm")}<span>首段试采: 建议先回传并回放首段, 再继续正式采集. <button type="button" class="btn btn--link" style="font-size:12px" data-act="nav-closed" data-target="数据页的质检工作区">去质检</button> (非强制)</span></div>` : ""}
-    ${auto}${manual}
+    ${auto}${manual}</div>
     <div class="panel__foot rv-actions">
       ${err ? redoBtn : confirmBtn}
       ${!canConfirm && !err ? `<p class="reason" id="rv-reason" style="margin:0">${icon("info", "ico--sm")}请选择任务完成情况</p>` : ""}

@@ -30,7 +30,7 @@ export function renderPrecheck(v, draft) {
   });
   return `<section class="card panel panel--precheck" aria-labelledby="pc-title" tabindex="-1">
     ${panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>` })}
-    ${disk}${old}${task}
+    <div class="panel__body">${disk}${old}${task}</div>
     <div class="panel__foot">
       <button type="button" class="btn btn--primary btn--xl btn--center${p.applying ? " is-busy" : ""}" data-act="ui" data-ui="batch-start" data-k="pc-start"${attr(p.applying, "disabled")}><span class="btn__label">${p.applying ? spin : `<svg class="ico ico--fill" viewBox="0 0 24 24" aria-hidden="true">${ICON.play}</svg>`}${p.applying ? "处理中…" : "开始本批次"}</span></button>
     </div>
