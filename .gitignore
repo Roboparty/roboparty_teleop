@@ -19,3 +19,7 @@ data/pico/npz/*
 # Local calibration workbenches, captures, and generated experiment artifacts
 /experiments/*
 !/experiments/end_effector_analysis/
+
+# Local editor and assistant settings
+/.claude/
+/.vscode/
