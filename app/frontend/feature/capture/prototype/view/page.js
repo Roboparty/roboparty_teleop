@@ -22,7 +22,7 @@ export function createPageRenderer() {
     patch(status, renderStatusbar(view));
     patch(banners, renderBanners(view));
     batchBar.classList.toggle("cp-batchbar--empty", !view.batch);
-    patch(batchBar, renderBatchbar(view.batch, ui.edit));
+    patch(batchBar, renderBatchbar(view.batch, ui.edit, ui.nameDraft));
     const hadChecklistFocus = checklist?.canContinue && main.contains(document.activeElement);
     if (patch(main, renderTask(view, ui, checklist)) && hadChecklistFocus && document.activeElement === document.body) {
       $("[data-k='cl-continue']", main)?.focus({ preventScroll: true });

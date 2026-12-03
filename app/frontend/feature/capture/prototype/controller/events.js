@@ -122,7 +122,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         input && (input.focus(), input.select());
         return;
       }
-      case "edit-cancel": ui.edit = null; render(); document.querySelector('[data-k="bb-name"]')?.focus(); return;
+      case "edit-cancel": ui.edit = null; render(); document.querySelector('[data-k="bb-task"]')?.focus(); return;
       case "edit-save": return saveEdit();
       case "batch-start": {
         const p = ui.precheck;
@@ -151,9 +151,26 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     const e = ui.edit;
     if (!e) return;
     ui.edit = null;
-    if (e.field === "name") run("batch_rename", { name: e.value });
-    else run("task_apply", { task: e.value }).then((r) => r.ok && toast("任务名已生效"));
+    run("task_apply", { task: e.value }).then((r) => r.ok && toast("任务名已生效"));
     render();
+  }
+
+  // 批次名行内编辑: 草稿存在 ui.nameDraft, 渲染时保留; 保存只在值真的变了时发命令.
+  function commitName() {
+    if (ui.nameDraft == null) return;
+    const name = ui.nameDraft.trim();
+    const prev = getView().batch?.name;
+    ui.nameDraft = null;
+    // 草稿不触发重绘, patch() 可能判定标记未变而跳过 — 直接把输入框写回最终值 (空名或未改动即还原).
+    const input = document.getElementById("bb-name");
+    if (input) input.value = name || prev || "";
+    if (name && name !== prev) run("batch_rename", { name }).then((r) => r.ok && toast("批次名已保存"));
+    render();
+  }
+  function onFocusOut(ev) {
+    if (ev.target.dataset?.input !== "bb-name") return;
+    // patch() 重绘时会替换输入框并把焦点还给新节点 — 这不是用户离开, 不保存.
+    setTimeout(() => { if (document.activeElement?.dataset?.input !== "bb-name") commitName(); });
   }
 
   function onChange(ev) {
@@ -169,6 +186,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     const el = ev.target;
     switch (el.dataset.input) {
       case "edit": ui.edit.value = el.value; break;
+      case "bb-name": ui.nameDraft = el.value; break;
       case "pc-task": ui.precheck.task = el.value; render(); break; // 任务名改动时行尾显示"将重启遥操"
       case "pc-target": ui.precheck.target = el.value; break;
       case "pc-instr": ui.precheck.instruction = el.value; break;
@@ -182,6 +200,10 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
 
   function onKey(ev) {
     const view = getView();
+    if (ev.target.dataset?.input === "bb-name") {
+      if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); ev.target.blur(); return; }
+      if (ev.key === "Escape") { ui.nameDraft = null; ev.target.value = view.batch?.name ?? ""; ev.target.blur(); return; }
+    }
     if (ev.key === "Escape") {
       if (preview.isOpen()) { preview.close(); return; }
       if (ui.menu) { ui.menu = null; render(); return; }
@@ -212,4 +234,5 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   document.addEventListener("change", onChange);
   document.addEventListener("input", onInput);
   document.addEventListener("keydown", onKey);
+  document.addEventListener("focusout", onFocusOut);
 }

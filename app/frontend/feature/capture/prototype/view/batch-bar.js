@@ -1,6 +1,8 @@
 import { attr, esc, icon, spin } from "./markup.js";
 
-export function renderBatchbar(b, edit) {
+// 批次名: 与"任务配置"的 iOS 行一致 — 直接可编辑, 无需点按钮进入编辑态.
+// 静止时看起来是普通文字, 悬停浮现浅底提示可编辑, 聚焦时描边; Enter / 失焦保存, Esc 还原.
+export function renderBatchbar(b, edit, nameDraft) {
   if (!b) return `<h3 class="bb-title">批次</h3><span class="bb-empty">${icon("info", "ico--sm")}就绪后自动创建 (日期 + 场次), 无需手动创建.</span>`;
   const editing = (f) => edit && edit.field === f;
   const editor = (f, label) => `<input class="bb-input" data-k="edit-${f}" data-input="edit" aria-label="${label}" value="${esc(edit.value)}">
@@ -11,7 +13,7 @@ export function renderBatchbar(b, edit) {
   const taskEditable = b.state === "open" && b.canEditTask;
   return `
     <h3 class="bb-title">批次</h3>
-    <div class="bb-item"><span class="bb-k">名称</span>${editing("name") ? editor("name", "批次名") : `<span class="bb-v">${esc(b.name)}</span>${stateTag}<button type="button" class="bb-edit" data-act="ui" data-ui="edit" data-field="name" data-k="bb-name" aria-label="修改批次名" title="修改批次名">${icon("edit", "ico--sm")}</button>`}</div>
+    <div class="bb-item"><label class="bb-k" for="bb-name">名称</label><input class="bb-name" id="bb-name" data-k="bb-name" data-input="bb-name" value="${esc(nameDraft ?? b.name)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="批次名称 (Enter 保存, Esc 还原)" title="${esc(b.name)} · 点击修改">${stateTag}</div>
     <div class="bb-item"><span class="bb-k">任务</span>${editing("task") ? editor("task", "任务名") : `<span class="bb-v">${esc(b.task)}</span>${b.state === "open" ? `<button type="button" class="bb-edit" data-act="ui" data-ui="edit" data-field="task" data-k="bb-task" aria-label="修改任务名"${attr(!taskEditable, "disabled")} title="${taskEditable ? "修改任务名" : "仅在待录制时可改"}">${icon("edit", "ico--sm")}</button>` : ""}`}</div>
     ${b.applying ? `<div class="bb-item applying" style="margin:0">${spin}${esc(b.applying)}</div>` : ""}
     <div class="bb-item"><span class="bb-k">穿戴者</span><span class="bb-v">${esc(b.wearer)}</span></div>
