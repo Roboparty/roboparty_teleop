@@ -322,11 +322,8 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .panel--precheck .panel__body > .sec:first-child { padding-top: 0; margin-top: 16px; }
 .panel--precheck .sec:last-of-type { margin-bottom: 16px; }
 .panel--precheck .sec__body { padding-left: 0; }
-/* 任务配置是最后一个分区: 撑满卡片剩余高度, 供补充组 (.pc-extra) 按空间逐行显示. */
-.panel--precheck .sec:last-of-type { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
-.panel--precheck .sec:last-of-type > .sec__body { flex: 1 1 auto; min-height: 0; gap: 0; }
-/* 在滚动区内: 任务配置最矮为主组高度 (补充组为尺寸容器, 不计入), 空间不足时滚动而不是裁掉主组. */
-.panel--precheck .panel__body > .sec:last-of-type { min-height: auto; }
+/* 任务配置: 主组与补充组都按自然高度排布, 与准备清单一致 — 内容超出卡片时中间内容区上下滚动, 不裁掉任何字段. */
+.panel--precheck .sec:last-of-type > .sec__body { gap: 0; }
 .sec.is-stale .sec__ico { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
 
 /* 资源图例 */
@@ -668,19 +665,16 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .ios-input { flex: 1; min-width: 0; height: 22px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 22px; color: var(--rp-text); outline: none; }
 .ios-input::placeholder { color: #9aa4b2; }
 .ios-input:disabled { color: var(--rp-text-secondary); }
-.ios-num { flex: 1; display: flex; align-items: baseline; justify-content: flex-end; gap: 4px; min-width: 0; }
-.ios-input--num { flex: 0 1 72px; text-align: right; -moz-appearance: textfield; }
+/* 数值行: 与上方文本行同一左缘 — 数字紧跟标签起排, 单位紧贴数字 (如 "20 段"), 不再被推到行尾.
+   输入框按内容自适应宽度 (field-sizing), 单位随数字位数移动; 为空时只显示占位"不限", 隐藏单位. */
+.ios-num { flex: 1; display: flex; align-items: baseline; justify-content: flex-start; gap: 4px; min-width: 0; cursor: text; }
+.ios-input--num { flex: none; field-sizing: content; width: auto; min-width: 2ch; max-width: 10ch; text-align: left; -moz-appearance: textfield; }
+@supports not (field-sizing: content) { .ios-input--num { width: 6ch; } }
+.ios-input--num:placeholder-shown + .ios-num__unit { display: none; }
 .ios-input--num::-webkit-inner-spin-button, .ios-input--num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .ios-num__unit { flex: none; font-size: 14px; color: var(--rp-text-secondary); }
-/* 补充组: 自身不占内容高度 (flex-basis 0 + size 容器), 只用卡片被右侧预览撑出的空余高度.
-   每多 40 px (一行) 显示一行; 空间不足一行时整组不显示, 不会出现半行或滚动. */
-.pc-extra { flex: 1 1 0; min-height: 0; overflow: clip; overflow-clip-margin: 4px; container: pc-extra / size; }
-.pc-extra > .ios-group { margin-top: 10px; } /* 与主组的间距; 一行也放不下时随容器一起被裁掉 */
-.pc-extra .ios-row { display: none; }
-@container pc-extra (min-height: 50px) { .pc-extra .ios-row:nth-child(1) { display: flex; } }
-@container pc-extra (min-height: 90px) { .pc-extra .ios-row:nth-child(2) { display: flex; } }
-@container pc-extra (min-height: 130px) { .pc-extra .ios-row:nth-child(3) { display: flex; } }
-@container pc-extra (min-height: 170px) { .pc-extra .ios-row:nth-child(4) { display: flex; } }
+/* 补充组: 与主组间隔 10 px, 正常排布; 放不下时随内容区滚动查看. */
+.pc-extra > .ios-group { margin-top: 10px; }
 /* 分段控件 (Segmented control) */
 .ios-seg { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-left: auto; max-width: 200px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, 0.12); }
 .ios-seg__opt { height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; font: inherit; font-size: 13px; color: var(--rp-text); cursor: pointer; transition: background-color 150ms ease, box-shadow 150ms ease; }
