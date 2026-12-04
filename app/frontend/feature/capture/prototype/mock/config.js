@@ -20,7 +20,9 @@ export const T = {
 export const DEVICES = { pnlink: "PN-Link", pico: "PICO" };
 export const CHANNELS = { body: "身体", left: "左手", right: "右手" };
 export const WEARERS = ["张三", "李四", "王五", "赵六"];
-export const MARK_TAGS = ["抖动", "输入超时", "手滑", "机器人异常", "其他"];
+// 如实表达边界 (README 4.1): 复原, 发布许可旁标明不等于停机. 各处复原入口共用同一句.
+export const RESTORE_NOTE = "复原只让目标回站姿, 不等于停机. 紧急情况请用板端手柄.";
+export const MARK_TAGS =["抖动", "输入超时", "手滑", "机器人异常", "其他"];
 
 // 单段采集流程各步骤在各设备上的按键 (4.4.4). 按钮上只显示键盘与当前设备.
 export const KEYS = {

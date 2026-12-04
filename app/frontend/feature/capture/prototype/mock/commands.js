@@ -7,6 +7,13 @@ import { log } from "./state.js";
 import { elapsed } from "./teleop-state.js";
 import { mmss } from "./time.js";
 
+// 更换穿戴者 (更多菜单, 段验收卡的穿戴者两个入口共用): 新穿戴者需重新标定并核对预览.
+function changeWearer(state, wearer) {
+  state.lastWearer = wearer;
+  if (state.batch) state.batch.wearer = wearer;
+  resetChecks(state, `更换穿戴者为 ${wearer}, 需重新${state.device === "pico" ? "在头显内校准" : "标定"}并核对预览`);
+}
+
 // 返回 Promise<{ok} | {confirm:{code,text,confirmLabel}} | {error}>. 与 5.14 的命令回执一致: 先回执, 状态由推送更新.
 export function executeCommand(runtime, cmd, args = {}) {
   const { state, emit, later } = runtime;
@@ -94,9 +101,10 @@ export function executeCommand(runtime, cmd, args = {}) {
       });
       return Promise.resolve({ ok: true });
     }
+    // 所有标定入口共用: 打开引导本身不改变就绪; 真正开始标定 (第 ② 步) 后旧标定作废, 见 startCalibration.
+    case "recalibrate":
     case "calib_open": {
-      if (state.device === "pico") { resetChecks(state, "请在头显内重新校准"); emit(); return Promise.resolve({ ok: true }); }
-      if (state.rec.state !== "idle" && state.rec.state !== "error") return Promise.resolve({ error: "录制期间不可标定, 请先停止并保存" });
+      if (state.device === "pico") { resetChecks(state, "需在头显内重新校准, 并重新核对预览"); emit(); return Promise.resolve({ ok: true }); }
       state.calib = newCalibration();
       if (state.teleop !== "standby") { doRestore(state, later, "系统 (标定前)"); }
       else log(state, "系统", "标定前确认目标处于复原状态");
@@ -110,27 +118,21 @@ export function executeCommand(runtime, cmd, args = {}) {
       return Promise.resolve({ ok: true });
     case "calib_retry": state.calib = newCalibration(); emit(); return Promise.resolve({ ok: true });
     case "calib_close": {
-      if (state.calib && state.calib.stage > 1 && state.calib.stage < 5) log(state, who, "取消标定", "warn");
+      if (state.calib && state.calib.stage > 1 && state.calib.stage < 5) log(state, who, "取消标定, 本次标定作废, 需重新标定", "warn");
       state.calib = null; emit(); return Promise.resolve({ ok: true });
     }
-    case "recalibrate": {
-      resetChecks(state, state.device === "pico" ? "需在头显内重新校准, 并重新核对预览" : null);
-      emit();
-      return state.device === "pnlink" ? executeCommand(runtime, "calib_open", args) : Promise.resolve({ ok: true });
-    }
     case "change_wearer": {
-      state.lastWearer = args.wearer;
-      if (state.batch) state.batch.wearer = args.wearer;
-      resetChecks(state, `更换穿戴者为 ${args.wearer}, 需重新${state.device === "pico" ? "在头显内校准" : "标定"}并核对预览`);
+      changeWearer(state, args.wearer);
       emit();
       return Promise.resolve({ ok: true });
     }
     case "batch_rename": if (state.batch && args.name) { state.batch.name = args.name.trim().slice(0, 40); emit(); } return Promise.resolve({ ok: true });
-    case "batch_set_target": if (state.batch) { state.batch.target = Math.max(0, parseInt(args.target, 10) || 0) || null; emit(); } return Promise.resolve({ ok: true });
     case "batch_start": {
       const b = state.batch;
-      const task = (args.task || b.task).trim() || "teleop";
+      const task = (args.task || "").trim();
+      if (!task) return Promise.resolve({ error: "任务名不能为空", field: "task" });
       const changed = task !== b.task;
+      if ("target" in args) b.target = Math.max(0, parseInt(args.target, 10) || 0) || null;
       state.batchApplying = changed ? "正在应用任务名并重启遥操…" : "正在开始本批次…";
       emit();
       return new Promise((resolve) => later(changed ? T.teleopRestart : T.batchStart, () => {
@@ -158,16 +160,19 @@ export function executeCommand(runtime, cmd, args = {}) {
     }
     case "accept":
     case "defer":
-    case "redo": {
-      const r = state.review;
-      const status = { accept: "accepted", defer: "deferred", redo: "redo" }[cmd];
-      state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer: args.wearer || state.lastWearer, note: args.note || "", tags: args.tags || [] });
-      if (args.wearer) { state.lastWearer = args.wearer; state.batch.wearer = args.wearer; }
-      state.review = null;
-      log(state, who, { accept: `确认第 ${r.seq} 段`, defer: `第 ${r.seq} 段稍后补记`, redo: `第 ${r.seq} 段标记需重采` }[cmd], { accept: "ok", defer: "info", redo: "warn" }[cmd]);
-      emit();
-      return Promise.resolve({ ok: true });
-    }
+    case "redo":
+      // 与其他命令一样先回执: 处理期间三个按钮都锁定, 不会重复提交.
+      return ack(() => {
+        const r = state.review;
+        if (!r) return;
+        const status = { accept: "accepted", defer: "deferred", redo: "redo" }[cmd];
+        const wearer = args.wearer || state.lastWearer;
+        state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer, note: args.note || "", tags: args.tags || [] });
+        state.review = null;
+        log(state, who, { accept: `确认第 ${r.seq} 段`, defer: `第 ${r.seq} 段稍后补记`, redo: `第 ${r.seq} 段标记需重采` }[cmd], { accept: "ok", defer: "info", redo: "warn" }[cmd]);
+        // 验收卡里换了穿戴者: 与"更多 → 更换穿戴者"后果相同, 下一段前需重新标定并核对预览.
+        if (wearer !== state.lastWearer) changeWearer(state, wearer);
+      });
     case "wizard_open": state.wizard = { robotSupported: false, exited: false, boardClosed: false, batchName: state.batch.name }; emit(); return Promise.resolve({ ok: true });
     case "wizard_set": state.wizard[args.field] = args.value; emit(); return Promise.resolve({ ok: true });
     case "exit_teleop":

@@ -5,7 +5,7 @@ export function createUiState() {
     menu: null,
     logFilter: "all",
     review: { key: null, completion: null, wearer: null, tags: [], note: "" },
-    precheck: { key: null, task: "", target: "", instruction: "", scene: "", hands: "both", maxSec: "", note: "" },
+    precheck: { key: null, task: "", target: "", instruction: "", scene: "", hands: "both", maxSec: "", note: "", errors: {} },
     precheckEntered: false,
     nameDraft: null,
     taskDraft: null,
@@ -16,8 +16,9 @@ export function createUiState() {
 }
 
 export function resetTransientState(ui) {
-  // 载入场景时跳过自动创建批次的提示。
+  // 载入场景时跳过自动创建批次的提示。precheck.key 置空, 让批次前检查按新场景重新带出 (同名批次也不保留旧草稿和错误).
   Object.assign(ui, { dialog: null, menu: null, nameDraft: null, taskDraft: null, checklist: null, precheckEntered: false, lastMode: null, lastBatchState: null });
+  ui.precheck = { ...ui.precheck, key: null, errors: {} };
 }
 
 export function syncUiState(ui, view) {
@@ -44,7 +45,7 @@ export function syncUiState(ui, view) {
     ui.precheck = {
       key: view.batch.name, task, target: target ? String(target) : "",
       instruction: meta.instruction || "", scene: meta.scene || "", hands: meta.hands || "both",
-      maxSec: meta.maxSec ? String(meta.maxSec) : "", note: meta.note || "",
+      maxSec: meta.maxSec ? String(meta.maxSec) : "", note: meta.note || "", errors: {},
     };
   }
   return createdBatch;

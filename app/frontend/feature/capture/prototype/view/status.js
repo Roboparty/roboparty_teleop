@@ -23,8 +23,9 @@ export function renderStatusbar(v) {
     <span class="sb-sep" aria-hidden="true"></span>
     <span class="sb-switch${sb.publish.on ? "" : " is-off"}" title="是否向机器人发送目标, 不等于停机">
       <span id="sb-publish-label">发布许可</span>
-      <button type="button" class="switch" role="switch" aria-checked="${sb.publish.on}" aria-labelledby="sb-publish-label" data-act="cmd" data-cmd="publish_toggle" data-k="sb-publish"${attr(sb.publish.processing, "disabled")}></button>
-      <span>${sb.publish.on ? "开" : "关"}</span>
+      <button type="button" class="switch" role="switch" aria-checked="${sb.publish.on}" aria-labelledby="sb-publish-label" aria-describedby="sb-publish-note" aria-keyshortcuts="E" data-act="cmd" data-cmd="publish_toggle" data-k="sb-publish"${attr(sb.publish.processing, "disabled")}></button>
+      <span class="sb-switch__state" aria-hidden="true">${sb.publish.on ? "开" : "关"}</span>
+      <span class="sb-switch__note" id="sb-publish-note">不等于停机</span>
     </span>
     <span class="sb-spacer" aria-hidden="true"></span>
     <button type="button" class="sb-pill sb-pill--nav" data-act="nav-closed" data-target="任务中心">${icon("list", "ico--sm")}任务中心</button>

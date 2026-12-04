@@ -1,4 +1,4 @@
-import { attr, esc, icon } from "./markup.js";
+import { attr, esc, icon, radioAttrs } from "./markup.js";
 import { panelHero, resItem, section, taskPanel, xlButton } from "./task-card.js";
 
 export function renderPrecheck(v, draft) {
@@ -30,7 +30,7 @@ export function renderPrecheck(v, draft) {
   });
   return taskPanel({
     cls: "panel panel--precheck", labelledby: "pc-title", attrs: ' tabindex="-1"',
-    head: panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>` }),
+    head: panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag">草稿</span>` }),
     body: `${disk}${old}${task}`,
     foot: xlButton({
       label: "开始本批次", lead: icon("play", "ico--fill"), busy: !!p.applying, disabled: !!p.applying,
@@ -47,26 +47,44 @@ const HANDS = [
   { id: "right", name: "右手" },
   { id: "both", name: "双手" },
 ];
+// 校验错误 (errors: { task, target, maxSec }) 在出错的那一行下方就近显示, 输入框标 aria-invalid 并关联错误文字.
+export function validatePrecheck(d) {
+  const errors = {};
+  if (!d.task.trim()) errors.task = "请填写任务名";
+  const count = (v) => v.trim() === "" || /^\d+$/.test(v.trim());
+  if (!count(d.target)) errors.target = "目标段数需为不小于 0 的整数, 留空为不限";
+  if (!count(d.maxSec)) errors.maxSec = "单段上限需为不小于 0 的整数秒, 留空为不限";
+  return errors;
+}
+// 出错字段按表单顺序, 用于提交后把焦点移到第一个错误.
+export const PRECHECK_FIELDS = [["task", "pc-task"], ["target", "pc-target"], ["maxSec", "pc-maxsec"]];
+
 function taskForm(d, off, savedTask) {
   const dis = attr(off, "disabled");
-  const field = (id, label, input, { req = false, tail = "" } = {}) => `<div class="ios-row">
-      <label class="ios-row__k" for="${id}">${label}${req ? `<span class="req" aria-hidden="true">*</span>` : ""}</label>${input}${tail}</div>`;
+  const errors = d.errors || {};
+  const errAttrs = (key, id, extraDesc = "") => {
+    const desc = [errors[key] ? `${id}-err` : "", extraDesc].filter(Boolean).join(" ");
+    return `${attr(errors[key], "aria-invalid", "true")}${attr(desc, "aria-describedby", desc)}`;
+  };
+  const errRow = (key, id) => errors[key] ? `<p class="ios-err" id="${id}-err">${icon("error", "ico--sm")}${esc(errors[key])}</p>` : "";
+  const field = (id, label, input, { req = false, tail = "", key = "" } = {}) => `<div class="ios-row${key && errors[key] ? " is-invalid" : ""}">
+      <label class="ios-row__k" for="${id}">${label}${req ? `<span class="req" aria-hidden="true">*</span>` : ""}</label>${input}${tail}</div>${key ? errRow(key, id) : ""}`;
   const text = (id, value, ph, extra = "") => `<input class="ios-input" id="${id}" data-k="${id}" data-input="${id}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off"${extra}${dis}>`;
-  const num = (id, value, unit) => `<span class="ios-num"><input class="ios-input ios-input--num tnum" id="${id}" type="number" min="0" inputmode="numeric" data-k="${id}" data-input="${id}" value="${esc(value)}" placeholder="不限"${dis}><span class="ios-num__unit">${unit}</span></span>`;
+  const num = (id, key, value, unit) => `<span class="ios-num"><input class="ios-input ios-input--num tnum" id="${id}" type="text" inputmode="numeric" pattern="[0-9]*" data-k="${id}" data-input="${id}" value="${esc(value)}" placeholder="不限"${errAttrs(key, id)}${dis}><span class="ios-num__unit">${unit}</span></span>`;
   const renamed = d.task.trim() && d.task.trim() !== savedTask;
-  const hands = `<div class="ios-seg" role="radiogroup" aria-labelledby="pc-hands-k">${HANDS.map((h) => `<button type="button" class="ios-seg__opt" role="radio" aria-checked="${d.hands === h.id}" data-act="ui" data-ui="pc-hands" data-value="${h.id}" data-k="pc-hands-${h.id}"${dis}>${h.name}</button>`).join("")}</div>`;
+  const hands = `<div class="ios-seg" role="radiogroup" aria-labelledby="pc-hands-k">${HANDS.map((h) => `<button type="button" class="ios-seg__opt"${radioAttrs(d.hands === h.id, d.hands === h.id)} data-act="ui" data-ui="pc-hands" data-value="${h.id}" data-k="pc-hands-${h.id}"${dis}>${h.name}</button>`).join("")}</div>`;
   return `<div class="ios-group">
-      ${field("pc-task", "任务名", text("pc-task", d.task, "如 pick_cup", ` required spellcheck="false"${attr(renamed, "aria-describedby", "pc-task-note")}`), {
-        req: true,
+      ${field("pc-task", "任务名", text("pc-task", d.task, "如 pick_cup", ` required aria-required="true" spellcheck="false"${errAttrs("task", "pc-task", renamed ? "pc-task-note" : "")}`), {
+        req: true, key: "task",
         tail: renamed ? `<span class="ios-note" id="pc-task-note" title="更改任务名会在开始时重启遥操 (约 3 秒)">${icon("alert", "ico--sm")}将重启遥操</span>` : "",
       })}
       ${field("pc-instr", "任务指令", text("pc-instr", d.instruction, "一句话描述动作, 如: 把杯子放进托盘"))}
-      ${field("pc-target", "目标段数", num("pc-target", d.target, "段"))}
+      ${field("pc-target", "目标段数", num("pc-target", "target", d.target, "段"), { key: "target" })}
     </div>
     <div class="pc-extra"><div class="ios-group">
       ${field("pc-scene", "场景", text("pc-scene", d.scene, "如 实验室 A · 桌面"))}
       <div class="ios-row"><span class="ios-row__k" id="pc-hands-k">操作手</span>${hands}</div>
-      ${field("pc-maxsec", "单段上限", num("pc-maxsec", d.maxSec, "秒"))}
+      ${field("pc-maxsec", "单段上限", num("pc-maxsec", "maxSec", d.maxSec, "秒"), { key: "maxSec" })}
       ${field("pc-note", "备注", text("pc-note", d.note, "可选, 如物体摆放, 光照"))}
     </div></div>`;
 }

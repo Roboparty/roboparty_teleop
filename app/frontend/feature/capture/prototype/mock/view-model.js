@@ -1,5 +1,5 @@
 import { beatsView } from "./beats.js";
-import { CHANNELS, DEVICES, MARK_TAGS, WEARERS } from "./config.js";
+import { CHANNELS, DEVICES, MARK_TAGS, RESTORE_NOTE, WEARERS } from "./config.js";
 import { guard } from "./guards.js";
 import { allPass, checklist } from "./readiness.js";
 import { telemetryView } from "./telemetry.js";
@@ -27,6 +27,10 @@ function batchView(state) {
     done: segs.filter((x) => x.status === "accepted" || x.status === "deferred").length,
     redo: count("redo"), deferred: count("deferred"), total: segs.length,
     canEditTask: state.rec.state === "idle" && !state.review && !state.batchApplying,
+    // 任务名只读时的原因: 草稿批次在批次前检查里改; 其余为录制状态或正在应用.
+    taskLock: b.state === "draft" ? "草稿批次的任务名在批次前检查中修改"
+      : state.batchApplying ? "正在应用任务名"
+      : state.rec.state === "idle" && !state.review ? "" : "仅在待录制时可改",
     applying: state.batchApplying,
   };
 }
@@ -59,6 +63,7 @@ function recordingText(state) {
   if (r === "recording") return { text: "录制中", tone: "primary", timer: true };
   if (r === "saving") return { text: "保存中…", tone: "busy", timer: true };
   if (state.review && state.review.result === "saved" && !state.review.missingTopics.length) return { text: "待录制 · 上一段已保存", tone: "success" };
+  if (state.review && state.review.result === "saved") return { text: "已保存 · 缺失话题", tone: "error" };
   if (state.review) return { text: "保存不完整", tone: "error" };
   return { text: "待录制", tone: "neutral" };
 }
@@ -130,7 +135,8 @@ function reviewView(state) {
     const g = guard(state, "restore");
     restore = { busy, enabled: !busy && !(g && g.hard), keys: keysOf(state, "restore") };
   }
-  return { ...r, error, restore, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer };
+  const pending = ["accept", "defer", "redo"].find((cmd) => state.pending[cmd]) || null;
+  return { ...r, error, restore, pending, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer, calibWord: state.device === "pico" ? "在头显内校准" : "标定" };
 }
 
 function wizardView(state) {
@@ -188,9 +194,10 @@ export function buildView(state) {
     },
     log: state.log.map((e) => ({ time: clock(e.t), who: e.who, text: e.text, level: e.level })),
     more: {
-      wrap_up: guard(state, "wrap_up"), recalibrate: guard(state, "recalibrate"), change_wearer: guard(state, "change_wearer"),
+      wrap_up: guard(state, "wrap_up"), recalibrate: guard(state, "calib_open"), change_wearer: guard(state, "change_wearer"),
       recalibLabel: state.device === "pico" ? "重新校准 (头显内)" : "重新标定",
     },
+    restoreNote: RESTORE_NOTE,
     markEnabled: !guard(state, "mark"),
     markTags: MARK_TAGS,
     calib: state.calib ? { ...state.calib } : null,

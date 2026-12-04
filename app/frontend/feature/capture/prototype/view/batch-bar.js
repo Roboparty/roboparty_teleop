@@ -6,12 +6,14 @@ import { attr, esc, icon, spin } from "./markup.js";
 export function renderBatchbar(b, nameDraft, taskDraft) {
   if (!b) return `<h3 class="bb-title">批次</h3><span class="bb-empty">${icon("info", "ico--sm")}就绪后自动创建 (日期 + 场次), 无需手动创建.</span>`;
   const pct = b.target ? Math.min(100, Math.round((b.done / b.target) * 100)) : 0;
-  const stateTag = b.state === "draft" ? `<span class="tag tag--warn">草稿</span>` : `<span class="tag tag--primary">进行中</span>`;
+  const stateTag = b.state === "draft" ? `<span class="tag">草稿</span>` : `<span class="tag tag--primary">进行中</span>`;
   const taskEditable = b.state === "open" && b.canEditTask;
+  // 只读时: 输入框后显示锁图标 (可见的不可编辑提示), 原因写在图标的提示与读屏描述中.
+  const lock = taskEditable ? "" : `<span class="bb-lock" title="${esc(b.taskLock)}">${icon("lock", "ico--sm")}<span class="sr-only" id="bb-task-lock">${esc(b.taskLock)}</span></span>`;
   return `
     <h3 class="bb-title">批次</h3>
     <div class="bb-item"><label class="bb-k" for="bb-name">名称</label><input class="bb-name" id="bb-name" data-k="bb-name" data-input="bb-name" value="${esc(nameDraft ?? b.name)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="批次名称 (Enter 保存, Esc 还原)" title="${esc(b.name)} · 点击修改">${stateTag}</div>
-    <div class="bb-item"><label class="bb-k" for="bb-task">任务</label><input class="bb-name" id="bb-task" data-k="bb-task" data-input="bb-task" value="${esc(taskEditable ? taskDraft ?? b.task : b.task)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="${taskEditable ? "任务名 (Enter 保存, Esc 还原; 改动后重启遥操约 3 秒)" : "任务名 (仅在待录制时可改)"}" title="${esc(b.task)} · ${taskEditable ? "点击修改, 改动后重启遥操约 3 秒" : "仅在待录制时可改"}"${attr(!taskEditable, "readonly")}></div>
+    <div class="bb-item"><label class="bb-k" for="bb-task">任务</label><input class="bb-name" id="bb-task" data-k="bb-task" data-input="bb-task" value="${esc(taskEditable ? taskDraft ?? b.task : b.task)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="${taskEditable ? "任务名 (Enter 保存, Esc 还原; 改动后重启遥操约 3 秒)" : "任务名, 只读"}"${attr(!taskEditable, "aria-describedby", "bb-task-lock")} title="${esc(b.task)} · ${taskEditable ? "点击修改, 改动后重启遥操约 3 秒" : esc(b.taskLock)}"${attr(!taskEditable, "readonly")}>${lock}</div>
     ${b.applying ? `<div class="bb-item applying" style="margin:0">${spin}${esc(b.applying)}</div>` : ""}
     <div class="bb-item"><span class="bb-k">穿戴者</span><span class="bb-v">${esc(b.wearer)}</span></div>
     <div class="bb-item"><span class="bb-k">输入设备</span><span class="bb-v">${esc(b.device)}</span></div>

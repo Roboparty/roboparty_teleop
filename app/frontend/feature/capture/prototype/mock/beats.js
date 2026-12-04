@@ -65,14 +65,15 @@ export function beatsView(state) {
     steps[0].state = "done"; steps[0].meta = "完成";
     steps[1].state = "done"; steps[1].meta = seg ? `完成 · ${clock(seg.startedAt)}` : "完成";
     steps[2].state = "processing"; steps[2].meta = "保存中…";
+    const savingNote = "正在等待最终保存结果, 期间锁定开始录制和更换设备; 结束批次向导会等保存完成后再继续.";
     if (state.teleop === "restoring") {
       steps[3].state = "processing"; steps[3].meta = "复原中…";
       primary = busy("复原中…", "复原过渡中 (约 2 s)");
-      note = "正在等待最终保存结果, 期间锁定开始录制, 结束批次和更换设备.";
+      note = savingNote;
     } else if (state.teleop === "standby") {
       steps[3].state = "done"; steps[3].meta = "完成";
       primary = busy("保存中…");
-      note = "正在等待最终保存结果, 期间锁定开始录制, 结束批次和更换设备.";
+      note = savingNote;
     } else {
       step = 4;
       steps[3].state = "next";

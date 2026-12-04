@@ -1,4 +1,4 @@
-import { CHANNELS, DEVICES } from "./config.js";
+import { CHANNELS, DEVICES, RESTORE_NOTE } from "./config.js";
 import { keysOf, recordingLike } from "./teleop-state.js";
 
 // ---------- 就绪: 准备清单 (4.4.2) ----------
@@ -57,7 +57,8 @@ export function checklist(state) {
       calibItem.problem = { text: "尚未标定. 标定前页面会自动让目标复原." };
       calibItem.actions = [{ act: "cmd", cmd: "calib_open", label: "开始标定", primary: true, keys: [{ dev: "键盘", key: "C" }] }];
     } else {
-      calibItem.actions = [{ act: "cmd", cmd: "calib_open", label: "重新标定" }];
+      calibItem.actions = [{ act: "cmd", cmd: "calib_open", label: "重新标定", keys: [{ dev: "键盘", key: "C" }] }];
+      calibItem.hint = "开始重新标定后原标定作废, 完成后需重新核对预览.";
     }
   }
   items.push(calibItem);
@@ -83,7 +84,10 @@ export function checklist(state) {
     pubItem.actions = [{ act: "cmd", cmd: "publish_toggle", label: "打开发布许可", primary: true }];
   } else if (!stance) {
     pubItem.problem = { object: "目标", text: state.teleop === "restoring" ? "正在复原…" : "不在站姿." };
-    if (state.teleop !== "restoring") pubItem.actions = [{ act: "cmd", cmd: "restore", label: "复原", keys: keysOf(state, "restore") }];
+    if (state.teleop !== "restoring") {
+      pubItem.actions = [{ act: "cmd", cmd: "restore", label: "复原", keys: keysOf(state, "restore") }];
+      pubItem.hint = RESTORE_NOTE;
+    }
   }
   items.push(pubItem);
   return items;

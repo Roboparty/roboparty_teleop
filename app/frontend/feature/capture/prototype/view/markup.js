@@ -40,14 +40,28 @@ export const ICON = {
   dot: '<circle cx="12" cy="12" r="6"/>',
   undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
 };
 export const icon = (name, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON[name]}</svg>`;
 export const spin = '<span class="spin" aria-hidden="true"></span>';
 export const TONE = { success: "is-ok", warn: "is-warn", error: "is-err", primary: "is-primary", busy: "is-busy", neutral: "" };
 
+// 快捷键提示: 有快捷键的按钮一律在按钮内标出键盘按键 (只标键盘, 设备按键标在流程进度的步骤上).
+export const keyHint = (keys) => {
+  const k = (keys || []).find((x) => x.dev === "键盘");
+  return k ? ` <kbd aria-hidden="true">${esc(k.key)}</kbd>` : "";
+};
+export const keyShortcut = (keys) => {
+  const k = (keys || []).find((x) => x.dev === "键盘");
+  return k ? ` aria-keyshortcuts="${esc(k.key)}"` : "";
+};
+
+// 单选 (radiogroup 内的 role=radio 按钮): roving tabindex, 只有选中项 (无选中时为第一项) 在 Tab 序列中; 方向键切换见 controller/events.js.
+export const radioAttrs = (checked, isTabStop) => ` role="radio" aria-checked="${checked}" tabindex="${isTabStop ? 0 : -1}"`;
+
 export function actionButton(a, cls = "btn btn--secondary btn--sm") {
-  if (a.act === "cmd") return `<button type="button" class="${cls}" data-act="cmd" data-cmd="${esc(a.cmd)}"${a.confirm ? ' data-confirm="1"' : ""} data-k="act-${esc(a.cmd)}">${esc(a.label)}${(a.keys || []).map((k) => ` <kbd>${esc(k.key)}</kbd>`).slice(0, 1).join("")}</button>`;
+  if (a.act === "cmd") return `<button type="button" class="${cls}" data-act="cmd" data-cmd="${esc(a.cmd)}"${a.confirm ? ' data-confirm="1"' : ""} data-k="act-${esc(a.cmd)}"${keyShortcut(a.keys)}>${esc(a.label)}${keyHint(a.keys)}</button>`;
   if (a.act === "nav-closed") return `<button type="button" class="${cls}" data-act="nav-closed" data-target="${esc(a.target)}">${esc(a.label)}</button>`;
   if (a.act === "ui") return `<button type="button" class="${cls}" data-act="ui" data-ui="${esc(a.ui)}">${esc(a.label)}</button>`;
   return "";

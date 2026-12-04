@@ -1,11 +1,14 @@
 import { $, toast } from "../view/dom.js";
+import { PRECHECK_FIELDS, validatePrecheck } from "../view/precheck.js";
 import { canEnterPrecheck, toggleCheck } from "./state.js";
 
 // 键盘快捷键沿用电脑端终端键位 (4.4.4 规则 7). 只在页面获得焦点且不在输入框内时生效.
 const SHORTCUTS = { b: "record_start", a: "follow", x: "restore", s: "stop_save", e: "publish_toggle", c: "calib_open" };
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   // 发送命令: 硬限制提示原因, 软限制弹一次确认后带确认重发 (5.8 软限制的确认流程).
+  // 弹窗关闭后焦点统一由 view/page.js 送回打开它的控件.
   async function run(cmd, args = {}) {
     const res = await backend.command(cmd, args);
     if (res.error) toast(res.error, "warn");
@@ -13,7 +16,6 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       ui.dialog = {
         type: "confirm", title: "请确认", text: res.confirm.text, confirmLabel: res.confirm.confirmLabel,
         onOk: () => run(cmd, { ...args, confirmed: true }),
-        returnFocus: document.activeElement,
       };
       render();
     }
@@ -21,20 +23,74 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   }
 
   function closeDialog() {
-    const d = ui.dialog;
     ui.dialog = null;
     render();
-    if (d && d.returnFocus && document.contains(d.returnFocus)) d.returnFocus.focus();
   }
 
   const nav = (target) => toast(`原型仅包含采集页, 未跳转到${target}.`);
+
+  // ---------- 弹出菜单 ("更多" 菜单, "标记异常" 弹层): 打开时焦点进入第一项, Esc 收起并回到触发按钮 ----------
+  function openMenu(name) {
+    ui.menu = name;
+    render();
+    $(".menu__pop [role='menuitem'], .menu__pop button")?.focus();
+  }
+  function closeMenu({ restoreFocus = false } = {}) {
+    const name = ui.menu;
+    ui.menu = null;
+    render();
+    if (restoreFocus && name) $(`[data-menu="${name}"]`)?.focus();
+  }
+  function onMenuKey(ev) {
+    const pop = ev.target.closest(".menu__pop");
+    if (!pop) return false;
+    const items = [...pop.querySelectorAll("[role='menuitem'], button")];
+    const i = items.indexOf(ev.target);
+    const vertical = pop.getAttribute("role") === "menu";
+    const next = { ArrowDown: 1, ArrowUp: -1, ...(vertical ? {} : { ArrowRight: 1, ArrowLeft: -1 }) }[ev.key];
+    if (next) { ev.preventDefault(); items[(i + next + items.length) % items.length].focus(); return true; }
+    if (ev.key === "Home") { ev.preventDefault(); items[0].focus(); return true; }
+    if (ev.key === "End") { ev.preventDefault(); items[items.length - 1].focus(); return true; }
+    if (ev.key === "Tab") { ui.menu = null; render(); return true; } // Tab 离开菜单: 收起, 焦点按默认顺序移动
+    return false;
+  }
+
+  // ---------- 单选 (role=radio): 方向键在组内切换并选中, 与原生单选按钮一致 ----------
+  function onRadioKey(ev) {
+    const el = ev.target;
+    if (el.getAttribute?.("role") !== "radio") return false;
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[ev.key];
+    if (!step) return false;
+    const group = el.closest("[role='radiogroup']");
+    const radios = [...group.querySelectorAll("[role='radio']")].filter((r) => !r.disabled);
+    if (radios.length < 2) return false;
+    ev.preventDefault();
+    const target = radios[(radios.indexOf(el) + step + radios.length) % radios.length];
+    target.focus();
+    target.click();
+    return true;
+  }
+
+  // ---------- 模态框焦点约束: 打开期间 Tab 只在窗内循环 (背景已设为 inert, 见 view/page.js) ----------
+  function modalRoot() {
+    if (preview.isOpen()) return $("#cp-float .pf");
+    return $("#cp-overlay .modal, #cp-overlay .calib");
+  }
+  function trapTab(ev, root) {
+    const items = [...root.querySelectorAll(FOCUSABLE)].filter((e) => e.getClientRects().length);
+    ev.preventDefault();
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    const next = i === -1 ? (ev.shiftKey ? items.length - 1 : 0) : (i + (ev.shiftKey ? -1 : 1) + items.length) % items.length;
+    items[next].focus();
+  }
 
   function onClick(ev) {
     const view = getView();
     const el = ev.target.closest("[data-act]");
     // 点击菜单外部时收起菜单.
     if (ui.menu && !ev.target.closest(".menu")) { ui.menu = null; render(); }
-    if (!el || el.disabled) return;
+    if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
     if (el.dataset.self && ev.target !== el) return; // 对话框背景: 只响应点在背景本身
     const act = el.dataset.act;
     switch (act) {
@@ -42,13 +98,11 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         const cmd = el.dataset.cmd;
         ui.menu = null;
         if (cmd === "change_wearer") {
-          const g = view.more.change_wearer;
-          if (g && g.hard) return toast(g.hard, "warn");
-          ui.dialog = { type: "wearer", value: view.lastWearer, returnFocus: el };
+          ui.dialog = { type: "wearer", value: view.lastWearer };
           return render();
         }
         if (el.dataset.confirm) {
-          ui.dialog = { type: "confirm", title: "停止并保存这段录制?", text: "页面将接管这段录制并发送停止请求, 再等待最终保存结果. 保存后机器人可能仍在跟随, 请先复原, 并在数据页补记.", confirmLabel: "停止并保存", onOk: () => run(cmd), returnFocus: el };
+          ui.dialog = { type: "confirm", title: "停止并保存这段录制?", text: "页面将接管这段录制并发送停止请求, 再等待最终保存结果. 保存后机器人可能仍在跟随, 请先复原, 并在数据页补记.", confirmLabel: "停止并保存", onOk: () => run(cmd) };
           return render();
         }
         run(cmd).then((res) => {
@@ -60,10 +114,13 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       case "nav-closed": return nav(el.dataset.target);
       case "device": return run("select_device", { device: el.dataset.device });
       case "robot-mode": return run("select_robot_mode", { mode: el.dataset.mode });
-      case "mark":
+      case "mark": {
         ui.menu = null;
         run("mark", { tag: el.dataset.tag }).then((r) => { if (r.ok) toast(`已标记 ${el.dataset.tag} · 录制内 ${r.at}`); });
-        return render();
+        render();
+        $('[data-menu="mark"]')?.focus(); // 弹层收起后回到"标记异常"按钮
+        return;
+      }
       case "rv-completion": ui.review.completion = el.dataset.value; return render();
       case "rv-tag": {
         const t = el.dataset.value;
@@ -77,13 +134,31 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         run(el.dataset.cmd, { completion: f.completion, wearer: f.wearer, tags: f.tags, note }).then((r) => {
           if (r.ok) toast({ accept: "已确认, 准备下一段", defer: "已计入待补记, 可在数据页补填", redo: "已标记需重采, 批次条待重采 +1" }[el.dataset.cmd]);
         });
-        return;
+        return render();
       }
-      case "copy":
-        navigator.clipboard?.writeText(el.dataset.text).then(() => toast("已复制录制编号"), () => toast("复制失败, 请手动选择编号", "warn"));
-        return;
+      case "copy": return copyText(el.dataset.text);
       default:
     }
+  }
+
+  // 复制录制编号: 非安全上下文 (局域网 http) 没有剪贴板 API 时退回 execCommand, 都失败时给出提示.
+  function copyText(text) {
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+      const back = document.activeElement;
+      document.body.append(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+      ta.remove();
+      back?.focus?.({ preventScroll: true });
+      toast(ok ? "已复制录制编号" : "复制失败, 请手动选择编号", ok ? undefined : "warn");
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast("已复制录制编号"), fallback);
+    else fallback();
   }
 
   function onUi(el) {
@@ -99,21 +174,20 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         $("#cp-main .panel--precheck")?.focus();
         return;
       case "log-filter": ui.logFilter = el.dataset.filter; return render();
-      case "menu": ui.menu = ui.menu === el.dataset.menu ? null : el.dataset.menu; return render();
-      // 横幅上的"标记异常": 打开录制分区里的标记弹层 (录制中才有该按钮).
+      case "menu":
+        if (ui.menu === el.dataset.menu) return closeMenu();
+        return openMenu(el.dataset.menu);
+      // 横幅上的"标记异常": 打开录制分区里的标记弹层 (录制中才有该按钮), 与点"标记异常"按钮的行为相同.
       case "mark-open": {
-        if (!document.querySelector('[data-k="mark"]:not([disabled])')) return;
-        ui.menu = "mark";
-        render();
-        const btn = document.querySelector('[data-k="mark"]');
+        const btn = document.querySelector('[data-k="mark"]:not([disabled])');
+        if (!btn) return;
         btn.scrollIntoView({ block: "nearest" });
-        document.querySelector('.menu__pop .chip')?.focus();
-        return;
+        return openMenu("mark");
       }
       case "recheck": {
         const title = $("#cl-title");
         if (title) { title.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-        ui.dialog = { type: "recheck", returnFocus: el };
+        ui.dialog = { type: "recheck" };
         return render();
       }
       case "dialog-cancel": return closeDialog();
@@ -126,8 +200,17 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       }
       case "batch-start": {
         const p = ui.precheck;
-        run("batch_set_target", { target: p.target });
-        run("batch_start", { task: p.task, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => r.ok && toast("本批次已开始, 可以开始录制"));
+        p.errors = validatePrecheck(p);
+        const first = PRECHECK_FIELDS.find(([key]) => p.errors[key]);
+        if (first) {
+          render();
+          $(`#${first[1]}`)?.focus();
+          return;
+        }
+        run("batch_start", { task: p.task, target: p.target, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => {
+          if (r.ok) toast("本批次已开始, 可以开始录制");
+          else if (r.field) { p.errors = { [r.field]: r.error }; render(); }
+        });
         return render();
       }
       case "pc-hands": ui.precheck.hands = el.dataset.value; return render();
@@ -161,6 +244,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     // 草稿不触发重绘, patch() 可能判定标记未变而跳过 — 直接把输入框写回最终值 (空值或未改动即还原).
     const input = document.getElementById(key);
     if (input) input.value = value || prev || "";
+    if (!value) toast(`${f.field === "name" ? "批次名" : "任务名"}不能为空, 已还原`, "warn");
     if (value && value !== prev) f.save(value);
     render();
   }
@@ -180,17 +264,22 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     if (el.dataset.input === "rv-wearer") { ui.review.wearer = el.value; return render(); }
     if (el.dataset.input === "dlg-wearer") { ui.dialog.value = el.value; return render(); }
   }
+  // 批次前检查: 修改出错的字段即清除该字段的错误.
+  const PC_INPUTS = { "pc-task": "task", "pc-target": "target", "pc-instr": "instruction", "pc-scene": "scene", "pc-maxsec": "maxSec", "pc-note": "note" };
   function onInput(ev) {
     const el = ev.target;
-    switch (el.dataset.input) {
+    const key = el.dataset.input;
+    if (PC_INPUTS[key]) {
+      const field = PC_INPUTS[key];
+      ui.precheck[field] = el.value;
+      const errors = ui.precheck.errors || {};
+      // 任务名改动时行尾显示"将重启遥操"; 清除错误时需要重绘.
+      if (errors[field]) { ui.precheck.errors = { ...errors, [field]: null }; render(); } else if (field === "task") render();
+      return;
+    }
+    switch (key) {
       case "bb-name": ui.nameDraft = el.value; break;
       case "bb-task": if (!el.readOnly) ui.taskDraft = el.value; break;
-      case "pc-task": ui.precheck.task = el.value; render(); break; // 任务名改动时行尾显示"将重启遥操"
-      case "pc-target": ui.precheck.target = el.value; break;
-      case "pc-instr": ui.precheck.instruction = el.value; break;
-      case "pc-scene": ui.precheck.scene = el.value; break;
-      case "pc-maxsec": ui.precheck.maxSec = el.value; break;
-      case "pc-note": ui.precheck.note = el.value; break;
       case "rv-note": ui.review.note = el.value; break;
       default:
     }
@@ -205,23 +294,32 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     }
     if (ev.key === "Escape") {
       if (preview.isOpen()) { preview.close(); return; }
-      if (ui.menu) { ui.menu = null; render(); return; }
+      if (ui.menu) { closeMenu({ restoreFocus: true }); return; }
       if (ui.dialog) { closeDialog(); return; }
-      if (view.calib) { run("calib_close"); return; }
+      if (view.calib) {
+        // 标定进行中 (倒计时, 采集, 等待结果) 不用 Esc 中止, 避免误触作废本次标定; 取消需点"取消标定".
+        if (view.calib.stage > 1 && view.calib.stage < 5) { toast("标定进行中, 如需中止请点「取消标定」", "warn"); return; }
+        run("calib_close");
+        return;
+      }
       if (view.wizard && !view.wizard.exited) { run("wizard_close"); return; }
       return;
     }
-    if (preview.isOpen()) {
-      // 展开预览是模态的: 焦点留在窗内 (窗内只有收起按钮), 页面快捷键暂停.
-      if (ev.key === "Tab") { ev.preventDefault(); preview.focusClose(); }
-      return;
+    if (ev.key === "Tab") {
+      const root = modalRoot();
+      if (root) { trapTab(ev, root); return; }
     }
+    if (preview.isOpen()) return; // 展开预览是模态的: 页面快捷键暂停.
+    if (ui.menu && onMenuKey(ev)) return;
+    if (onRadioKey(ev)) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
     const tag = ev.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || ev.target.isContentEditable) return;
+    if (ev.target.closest?.(".menu__pop")) return;
     if (ui.dialog || view.calib || view.wizard) return;
     const cmd = SHORTCUTS[ev.key.toLowerCase()];
     if (!cmd) return;
+    // C 只对 PN-Link 生效 (PICO 在头显内校准); 守卫与准备清单, 更多菜单的标定入口相同.
     if (cmd === "calib_open" && view.checks.find((check) => check.deviceSelect)?.deviceSelect.value !== "pnlink") return;
     ev.preventDefault();
     run(cmd, { who: "操作员 (键盘)" });

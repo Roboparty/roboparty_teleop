@@ -70,17 +70,21 @@ export function guard(state, cmd) {
     case "mark":
       if (!recordingLike(state)) return hard("仅在录制中可标记");
       return null;
+    // 标定的所有入口 (准备清单"开始标定 / 重新标定", 更多菜单"重新标定", 快捷键 C) 共用同一条守卫.
+    case "calib_open":
     case "recalibrate":
     case "change_wearer":
       if (r !== "idle" && r !== "error") return hard("录制期间不可执行, 请先停止并保存", "RECORDING_ACTIVE");
-      if (state.review) return hard("请先确认上一段");
+      if (state.review) return hard("请先确认上一段", "PENDING_ACCEPT");
       if (state.teleop !== "standby" && cmd === "change_wearer") return hard("目标仍在跟随, 请先复原");
-      if (cmd === "recalibrate" && state.device !== "pnlink") return state.device === "pico" ? null : hard("请先选择输入设备");
+      if (cmd !== "change_wearer" && !state.device) return hard("请先选择输入设备");
       return null;
     case "accept":
     case "defer":
     case "redo":
       // 停录不会停止跟随. 复原是建议 (下一段从站姿开始), 不强制: 验收不受跟随状态限制.
+      if (!state.review) return hard("没有待验收的段");
+      if (state.pending.accept || state.pending.defer || state.pending.redo) return hard("处理中, 请等待结果");
       return null;
     case "end_batch":
       if (!state.batch) return hard("当前没有批次");

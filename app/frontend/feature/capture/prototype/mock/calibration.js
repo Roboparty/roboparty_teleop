@@ -10,6 +10,9 @@ export function newCalibration() {
 export function startCalibration(state, later, who) {
   const c = state.calib;
   c.stage = 2; c.countdown = 10; c.progress = 0; c.failed = null;
+  // 开始标定后旧标定作废 (无论从哪个入口进入): 中途取消或失败需重新标定, 完成后需重新核对预览.
+  state.calibrated = false;
+  state.previewOk = false;
   log(state, who, "开始标定");
   const tick = () => {
     if (!state.calib || state.calib.stage !== 2) return;

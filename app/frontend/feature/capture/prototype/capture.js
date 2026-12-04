@@ -18,7 +18,7 @@ export function mountCapture(backend) {
     const canContinue = canEnterPrecheck(view);
     const showChecklist = view.mode === "not_ready" || (canContinue && !ui.precheckEntered);
     const checklist = showChecklist ? { ...checklistSelection(ui, view), canContinue } : null;
-    renderPage(view, ui, checklist);
+    renderPage(view, ui, checklist, { previewOpen: preview.isOpen() });
     preview.render(view);
     updateLive();
   }

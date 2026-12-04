@@ -1,9 +1,10 @@
-import { actionButton, attr, esc, icon, spin } from "./markup.js";
+import { actionButton, attr, esc, icon, radioAttrs, spin } from "./markup.js";
 import { panelHero, taskPanel, xlButton } from "./task-card.js";
 
 // 选项卡 (单选): 输入设备 / 机器人使能方式共用. 选中卡显示当前状态, 未选卡显示选项说明.
 function optionList({ label, opts, value, locked, status, act, idp }) {
-  return `<div class="dev-list" role="radiogroup" aria-label="${esc(label)}">${opts.map((o) => `<button type="button" class="dev" role="radio" aria-checked="${value === o.id}" data-act="${act}" data-${act === "device" ? "device" : "mode"}="${o.id}" data-k="${idp}${act}-${o.id}"${attr(locked, "disabled")}>
+  const hasValue = opts.some((o) => o.id === value);
+  return `<div class="dev-list" role="radiogroup" aria-label="${esc(label)}">${opts.map((o, i) => `<button type="button" class="dev"${radioAttrs(value === o.id, hasValue ? value === o.id : i === 0)} data-act="${act}" data-${act === "device" ? "device" : "mode"}="${o.id}" data-k="${idp}${act}-${o.id}"${attr(locked, "disabled")}>
       <span class="dev__ico">${icon(o.icon, "ico--lg")}</span>
       <span class="dev__txt"><span class="dev__name">${esc(o.name)}</span>${value === o.id ? status(o) : `<span class="dev__sub">${esc(o.sub)}</span>`}</span>
       <span class="dev__radio" aria-hidden="true"></span></button>`).join("")}</div>`;
@@ -28,12 +29,12 @@ const ENABLE_OPTS = [
   { id: "web", name: "网页使能", icon: "laptop", sub: "由本页下发使能并启动推理" },
   { id: "board", name: "板端人工使能", icon: "cpu", sub: "由板端操作员手动使能, 本页确认" },
 ];
-function enableList(e, idp) {
+function enableList(e, idp, readOnly) {
   const status = (o) => o.id === "web"
     ? (e.busy ? sub("正在使能…", "busy") : e.ok ? sub("已使能 · 推理中", "ok") : sub("未使能", "warn"))
     : (e.ok ? sub("已确认", "ok") : sub("等待板端操作员使能", "warn"));
-  const list = optionList({ label: "机器人使能方式", opts: ENABLE_OPTS, value: e.value, locked: e.locked, status, act: "robot-mode", idp });
-  const action = e.value === "web" && !e.ok
+  const list = optionList({ label: "机器人使能方式", opts: ENABLE_OPTS, value: e.value, locked: e.locked || readOnly, status, act: "robot-mode", idp });
+  const action = e.value === "web" && !e.ok && !readOnly
     ? `<div class="cl-actions"><button type="button" class="btn btn--primary${e.busy ? " is-busy" : ""}" data-act="cmd" data-cmd="robot_enable" data-k="${idp}act-robot_enable"${attr(e.busy, "disabled")}>${e.busy ? `${spin}正在使能…` : "下发使能"}</button></div>`
     : "";
   return list + action;
@@ -64,16 +65,17 @@ export function renderChecklist(v, { open = null, active = null, inDialog = fals
         parts.push(`<p class="cl-problem${c.problem.processing ? " is-busy" : ""}">${c.problem.processing ? spin : ""}${inDialog ? message : `<span>${message}</span>`}</p>`);
       }
       if (c.pass && c.summary && !c.check && !c.deviceSelect && !c.enableSelect) parts.push(`<p class="help">${esc(c.summary)}</p>`);
+      // 复查窗口只读: 不能在这里改选择, 取消勾选或发起操作 (需要重做时用"更多"里的重新标定 / 更换穿戴者).
       if (c.deviceSelect) {
         const d = c.deviceSelect;
-        parts.push(deviceList(d, idp));
-        parts.push(`<p class="help">${esc(d.locked ? d.lockReason : "二选一. 更换设备后, 标定与预览核对需重新完成.")}</p>`);
+        parts.push(deviceList({ ...d, locked: d.locked || inDialog }, idp));
+        if (!inDialog) parts.push(`<p class="help">${esc(d.locked ? d.lockReason : "二选一. 更换设备后, 标定与预览核对需重新完成.")}</p>`);
         parts.push(auxList(c.aux));
       }
-      if (c.enableSelect) parts.push(enableList(c.enableSelect, idp));
-      if (c.check) parts.push(`<label class="check"><input type="checkbox" data-act="check" data-field="${esc(c.check.field)}" data-k="${idp}chk-${c.id}"${attr(c.check.checked, "checked")}><span>${esc(c.check.label)}</span></label>`);
-      if (c.hint) parts.push(`<p class="help">${esc(c.hint)}</p>`);
-      if (c.actions && c.actions.length) parts.push(`<div class="cl-actions">${c.actions.map((a) => actionButton(a, `btn ${a.primary ? "btn--primary" : "btn--secondary"}`)).join("")}</div>`);
+      if (c.enableSelect) parts.push(enableList(c.enableSelect, idp, inDialog));
+      if (c.check) parts.push(`<label class="check"><input type="checkbox" data-act="check" data-field="${esc(c.check.field)}" data-k="${idp}chk-${c.id}"${attr(c.check.checked, "checked")}${attr(inDialog, "disabled")}><span>${esc(c.check.label)}</span></label>`);
+      if (c.hint && !inDialog) parts.push(`<p class="help">${esc(c.hint)}</p>`);
+      if (c.actions && c.actions.length && !inDialog) parts.push(`<div class="cl-actions">${c.actions.map((a) => actionButton(a, `btn ${a.primary ? "btn--primary" : "btn--secondary"}`)).join("")}</div>`);
       body = `<div class="cl-body" id="${idp}cl-body-${c.id}">${parts.join("")}</div>`;
     } else {
       body = `<div id="${idp}cl-body-${c.id}" hidden></div>`;

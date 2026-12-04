@@ -24,6 +24,8 @@
   --cp-dot-warn: #d97706;
   --cp-dot-err: #dc2626;
   --cp-dot-idle: #94a3b8;
+  /* 警告实底 (提醒色按钮): 比圆点暗一档, 白字对比度 5.0:1. */
+  --cp-warn-solid: #b45309;
 
   /* 层级: 圆角按容器层级递减 (布局栏 16 > 内嵌项 12 > 控件 8), 阴影只给布局栏与当前项. */
   --cp-radius-lg: 16px;
@@ -81,13 +83,14 @@ body { margin: 0; background: var(--rp-page-bg); font-family: var(--rp-font); fo
 .btn--secondary[disabled], .btn--danger[disabled] { border-color: var(--rp-divider); color: var(--rp-text-secondary); background: var(--rp-surface); }
 .btn--link[disabled] { color: var(--rp-text-secondary); text-decoration: none; }
 .btn--primary.is-busy[disabled] { background: var(--rp-brand-100); color: var(--rp-primary); }
-/* 提醒色按钮: 取采集模块的提醒橙 (与告警圆点, 告警横幅同色), 只用于"保存后仍在跟随, 请先复原"这类不能忘的一步. */
-.btn--warn { background: var(--cp-dot-warn); color: #fff; }
-.btn--warn:hover { background: #b45309; }
-.btn--warn:active { background: var(--rp-warn); }
+/* 提醒色按钮: 只用于"保存后仍在跟随, 请先复原"这类不能忘的一步. 底色取 --cp-warn-solid (#B45309),
+   与白字对比度 5.0:1 (WCAG 1.4.3); 告警圆点的亮橙 #D97706 与白字只有 3.2:1, 不用作按钮底色. */
+.btn--warn { background: var(--cp-warn-solid); color: #fff; }
+.btn--warn:hover { background: var(--rp-warn); }
+.btn--warn:active { background: #78350f; }
 .btn--warn:not([disabled]) { box-shadow: 0 1px 2px rgba(146, 64, 14, 0.24); }
-.btn--warn.btn--xl:not([disabled]) { box-shadow: 0 6px 16px -6px rgba(217, 119, 6, 0.55); }
-.btn--warn:focus-visible { outline-color: var(--cp-dot-warn); }
+.btn--warn.btn--xl:not([disabled]) { box-shadow: 0 6px 16px -6px rgba(180, 83, 9, 0.55); }
+.btn--warn:focus-visible { outline-color: var(--cp-warn-solid); }
 .btn--warn[disabled] { background: var(--rp-disabled-bg); color: var(--rp-text-secondary); }
 .btn--warn.is-busy[disabled] { background: var(--rp-warn-bg); color: var(--rp-warn); border-color: var(--rp-warn-line); }
 
@@ -112,7 +115,7 @@ kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; b
 
 /* ===================== 状态栏 (全局状态栏的简化版, 采集页内, 批次条之上) ===================== */
 .cp-statusbar { padding: 10px 16px 10px 20px; }
-.sb { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.sb { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 6px; /* 列间距 6 px: 1440 宽时含"不等于停机"旁注仍排一行 */ min-width: 0; }
 /* 状态胶囊: 键为次文字, 值为正文色; 状态由圆点与胶囊底色表达, 文字一律 400 不加粗. 中性状态用灰点而不是黑点. */
 .sb-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; box-sizing: border-box; height: 30px; padding: 0 12px 0 10px; border: 1px solid #e2e8f0; border-radius: 15px; background: var(--rp-subtle-bg); color: var(--rp-text); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; transition: background-color 120ms ease, border-color 120ms ease; }
 button.sb-pill { cursor: pointer; }
@@ -138,9 +141,12 @@ button.sb-pill:hover { border-color: var(--rp-divider); background: #f1f5f9; }
 .sb-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--cp-line); flex: none; }
 .sb-spacer { flex: 1; }
 .sb-switch { display: inline-flex; align-items: center; gap: 8px; flex: none; box-sizing: border-box; height: 30px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 15px; background: var(--rp-subtle-bg); font-size: 12px; line-height: 18px; white-space: nowrap; }
-.sb-switch > span:last-child { color: var(--rp-primary); }
+.sb-switch__state { color: var(--rp-primary); }
 .sb-switch.is-off { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
-.sb-switch.is-off > span:last-child { color: var(--rp-warn); }
+.sb-switch.is-off .sb-switch__state { color: var(--rp-warn); }
+/* 如实表达边界: 发布许可旁常显"不等于停机" (README 4.1), 不只放在悬停提示里. */
+.sb-switch__note { padding-left: 6px; border-left: 1px solid var(--cp-line); color: var(--rp-text-secondary); }
+.sb-switch.is-off .sb-switch__note { border-left-color: var(--rp-warn-line); color: var(--rp-warn); }
 .switch { position: relative; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 10px; background: var(--rp-control-border); cursor: pointer; flex: none; transition: background-color 150ms ease; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25); transition: transform 150ms ease; }
 .switch[aria-checked="true"] { background: var(--rp-primary); }
@@ -181,7 +187,8 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .bb-name:hover { background: var(--rp-subtle-bg); box-shadow: inset 0 0 0 1px var(--cp-line); }
 .bb-name[readonly] { cursor: default; }
 .bb-name[readonly]:hover { background: transparent; box-shadow: none; }
-.bb-name[readonly]:focus { background: transparent; box-shadow: none; }
+.bb-name[readonly]:focus-visible { box-shadow: inset 0 0 0 1.5px var(--rp-control-border); } /* 只读也要可见焦点, 但不用编辑态的主色描边 */
+.bb-lock { display: inline-flex; align-items: center; margin-left: -4px; color: var(--rp-text-secondary); cursor: help; }
 .bb-name:not([readonly]):focus { background: var(--rp-surface); box-shadow: inset 0 0 0 1.5px var(--rp-primary), var(--cp-ring); text-overflow: clip; }
 .bb-spacer { flex: 1; min-width: 16px; }
 .bb-progress { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
@@ -189,6 +196,17 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .bb-bar { width: 112px; height: 8px; border-radius: 4px; background: #e8edf3; overflow: hidden; }
 .bb-bar > span { display: block; height: 100%; background: var(--rp-primary); border-radius: 4px; }
 .bb-counts { display: inline-flex; gap: 6px; margin: 0 16px; }
+/* 双栏布局 (> 1100 px) 下批次条保持一行, 与无批次时同高 (56 px), 主区高度不随批次出现而变化:
+   空间不足时名称 / 任务输入框 (最窄 96 px), 穿戴者 / 设备值与进度条依次收窄并省略, 标题, 计数与"结束批次"不收窄. */
+@media (min-width: 1101px) {
+  .cp-batchbar { flex-wrap: nowrap; }
+  .bb-title, .bb-counts, .cp-batchbar > .btn { flex: none; }
+  .bb-name { flex: 0 1 200px; min-width: 96px; }
+  .bb-item > .bb-k, .bb-item > .tag, .bb-lock { flex: none; }
+  .bb-v { min-width: 2em; }
+  .bb-progress { flex: 0 1 auto; min-width: 0; }
+  .bb-bar { flex: 0 1 112px; min-width: 40px; }
+}
 .cp-batchbar--empty .bb-empty { display: inline-flex; align-items: center; gap: 8px; color: var(--rp-text-secondary); }
 .cp-batchbar--empty .bb-empty .ico { color: var(--rp-primary); }
 
@@ -422,7 +440,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .beat--active .beat__meta, .beat--processing .beat__meta, .beat--next .beat__meta { color: var(--rp-primary); }
 /* 提醒色步骤: 保存后仍在跟随时的"复原", 与底部提醒色按钮呼应. */
 .beats:not(:has(.beat--active, .beat--processing)) .beat--next.beat--warn { background: linear-gradient(90deg, var(--rp-warn-bg) 0%, #fffdf6 100%); box-shadow: inset 0 0 0 1px var(--rp-warn-line); }
-.beat--next.beat--warn .beat__dot { border-color: var(--cp-dot-warn); color: var(--cp-dot-warn); box-shadow: 0 0 0 3px var(--rp-warn-bg); }
+.beat--next.beat--warn .beat__dot { border-color: var(--cp-dot-warn); color: var(--rp-warn); box-shadow: 0 0 0 3px var(--rp-warn-bg); }
 .beats:not(:has(.beat--active, .beat--processing)) .beat--next.beat--warn .beat__label, .beat--next.beat--warn .beat__meta { color: var(--rp-warn); }
 .beat--warn .beat__keys kbd { border-color: var(--rp-warn-line); color: var(--rp-warn); }
 .panel-note { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--rp-selected-bg); color: var(--rp-primary); font-size: 12px; line-height: 18px; }
@@ -486,11 +504,13 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 /* 向下展开, 右对齐 (标题栏 / 分区标题里的菜单). */
 .menu--down .menu__pop, .menu--down:first-child .menu__pop { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; }
 .menu__item { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; font: inherit; text-align: left; color: var(--rp-text); cursor: pointer; }
-.menu__item:hover:not([disabled]) { background: var(--rp-nav-hover-bg); }
+.menu__item:hover:not([aria-disabled="true"]), .menu__item:focus-visible { background: var(--rp-nav-hover-bg); }
 .menu__item b { display: block; font-weight: 600; }
 .menu__item span { display: block; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
-.menu__item[disabled] { cursor: not-allowed; }
-.menu__item[disabled] b { color: var(--rp-text-secondary); }
+.menu__item[aria-disabled="true"] { cursor: not-allowed; }
+.menu__item[aria-disabled="true"] b { color: var(--rp-text-secondary); }
+/* 标记异常的选项: 点一下立即记录, 外观用操作按钮, 与可多选的标签片 (.chip) 区分. */
+.mark-opts { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 6px; }
 .menu__head { padding: 6px 10px 4px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 6px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px; border: 1px solid var(--rp-control-border); border-radius: 15px; background: var(--rp-surface); font: inherit; font-size: 12px; color: var(--rp-text); cursor: pointer; }
@@ -714,6 +734,11 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .ios-note .ico { color: var(--cp-dot-warn); }
 textarea.input { height: 64px; padding: 8px 10px; resize: vertical; }
 select.input { padding-right: 28px; }
+.ios-err { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 14px 8px 92px; font-size: 12px; line-height: 18px; color: var(--rp-err); }
+.ios-row.is-invalid { box-shadow: inset 0 0 0 1.5px var(--rp-err); }
+.field-note { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.field-note.is-warn { color: var(--rp-warn); }
+.field-note .ico { margin-top: 2px; }
 .applying { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--rp-primary); font-size: 12px; line-height: 18px; }
 
 .rv-field { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
@@ -851,7 +876,8 @@ select.input { padding-right: 28px; }
   .lg-head { padding: 12px 16px; }
   .lg-filter { margin-left: 0; }
   .lg-row { grid-template-columns: 64px 36px minmax(0, 1fr); padding: 6px 16px 6px 13px; gap: 0 10px; }
-  .lg-who { display: none; }
+  .lg-who, .lg-text { grid-column: 3; } /* 来源不隐藏: 窄屏时放在描述上方 */
+  .lg-who { font-size: 12px; line-height: 18px; }
   .cl-method, .cl-summary { display: none; }
   .cl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .cl-body { padding-left: 16px; }

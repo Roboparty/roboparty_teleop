@@ -75,6 +75,6 @@ export function doStop(state, later, who) {
     };
     state.seg = null;
     state.rec.sessionId = null;
-    log(state, "系统", result === "incomplete" ? "录制保存不完整" : result === "missing" ? "已保存, 但有缺失话题" : "录制已保存", result === "incomplete" ? "error" : result === "missing" ? "warn" : "ok");
+    log(state, "系统", result === "incomplete" ? "录制保存不完整" : result === "missing" ? "已保存, 但有缺失话题" : "录制已保存", result === "saved" ? "ok" : "error");
   });
 }

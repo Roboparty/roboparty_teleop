@@ -23,7 +23,7 @@ function renderConfirm(d) {
 function renderRecheck(v) {
   return modal({
     wide: true, title: "就绪检查 · 复查",
-    body: `<p class="help" style="margin-bottom:12px">每段开录前, 系统自动复核机器人链路, 输入设备, 发布许可与站姿. 人工项不需要重做.</p>
+    body: `<p class="help" style="margin-bottom:12px">只读. 每段开始跟随前, 系统自动复核机器人链路, 输入设备, 发布许可与站姿, 人工项不需要重做. 需要重做标定或换人时, 用单段采集流程右上角"更多"中的重新标定 / 更换穿戴者.</p>
     ${renderChecklist(v, { inDialog: true })}`,
     foot: `<button type="button" class="btn btn--primary" data-act="ui" data-ui="dialog-cancel" data-k="dlg-close" data-autofocus>关闭</button>`,
   });

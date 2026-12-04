@@ -1,4 +1,4 @@
-import { attr, esc, icon, spin } from "./markup.js";
+import { attr, esc, icon, keyHint, keyShortcut, spin } from "./markup.js";
 import { panelHero, resItem, section, segTags, taskPanel, xlButton } from "./task-card.js";
 
 // 单段采集流程的布局按"操作发生在哪里"分区:
@@ -24,16 +24,19 @@ const keysText = (keys) => keys.map((k) => `${k.dev} ${k.key}`).join(" / ");
 // tone: "warn" 为提醒色 (采集模块的橙色) 实底按钮, 用于保存后仍在跟随时的"复原", 强调这一步不能忘.
 function flowButton(p, { secondary = false, k }) {
   const busy = p.processing;
-  const keys = p.keys && p.keys.length ? keysText(p.keys) : "";
+  const live = p.enabled && !busy;
+  const keys = live && p.keys && p.keys.length ? keysText(p.keys) : "";
+  const described = [!p.enabled && p.reason ? "beats-reason" : "", live && p.cmd === "restore" ? "beats-restore-note" : ""].filter(Boolean).join(" ");
   return xlButton({
-    label: esc(p.label), lead: LEAD[p.cmd] || "", busy, disabled: !p.enabled || busy,
+    label: `${esc(p.label)}${live ? keyHint(p.keys) : ""}`, lead: LEAD[p.cmd] || "", busy, disabled: !p.enabled || busy,
     kind: p.tone === "warn" && !secondary ? "btn--warn" : secondary ? "btn--secondary" : "btn--primary",
-    attrs: `${p.cmd ? ` data-act="cmd" data-cmd="${p.cmd}"` : ""} data-k="${k}"${attr(!p.enabled && p.reason, "aria-describedby", "beats-reason")}${attr(keys, "title", keys && `快捷键: ${keys}`)}`,
+    attrs: `${p.cmd ? ` data-act="cmd" data-cmd="${p.cmd}"` : ""} data-k="${k}"${attr(described, "aria-describedby", described)}${live ? keyShortcut(p.keys) : ""}${attr(keys, "title", keys && `快捷键: ${keys}`)}`,
   });
 }
+// 菜单项不可用时用 aria-disabled: 仍可用方向键聚焦并读到原因 (原因替换说明文字显示).
 function menuItem(cmd, title, sub, g) {
   const disabled = g && g.hard;
-  return `<button type="button" class="menu__item" role="menuitem" data-act="cmd" data-cmd="${cmd}" data-k="more-${cmd}"${attr(disabled, "disabled")}>
+  return `<button type="button" class="menu__item" role="menuitem" tabindex="-1" data-act="cmd" data-cmd="${cmd}" data-k="more-${cmd}"${attr(disabled, "aria-disabled", "true")}>
     <b>${esc(title)}</b><span>${esc(disabled ? g.hard : sub)}</span></button>`;
 }
 
@@ -65,9 +68,9 @@ export function renderBeats(v, menu) {
     : live ? `<span class="tag tag--rec"><i class="rec-dot" aria-hidden="true"></i>录制中</span>`
     : `<span class="tag">待录制</span>`;
   const mark = live && v.mode !== "saving" ? `<div class="menu menu--down">
-    <button type="button" class="btn btn--secondary btn--sm" aria-haspopup="true" aria-expanded="${menu === "mark"}" data-act="ui" data-ui="menu" data-menu="mark" data-k="mark"${attr(!v.markEnabled, "disabled")} title="标记录制内当前时刻的异常">${icon("flag", "ico--sm")}标记异常</button>
-    ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">选择标签, 自动带上录制内时刻</p>
-      <div class="chips">${v.markTags.map((t) => `<button type="button" class="chip" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>` : "";
+    <button type="button" class="btn btn--secondary btn--sm" aria-haspopup="dialog" aria-expanded="${menu === "mark"}" data-act="ui" data-ui="menu" data-menu="mark" data-k="mark"${attr(!v.markEnabled, "disabled")} title="标记录制内当前时刻的异常">${icon("flag", "ico--sm")}标记异常</button>
+    ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">点一个标签立即记录, 自动带上录制内时刻</p>
+      <div class="mark-opts">${v.markTags.map((t) => `<button type="button" class="btn btn--secondary btn--sm" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${icon("flag", "ico--sm")}${esc(t)}</button>`).join("")}</div></div>` : ""}</div>` : "";
   const rec = section({
     ico: "timer", title: "录制", aside: `<div class="sec__aside">${recTag}${mark}</div>`, cls: v.recUnknown ? "is-stale" : "",
     body: `<div class="res-group res-group--rec">
@@ -83,9 +86,12 @@ export function renderBeats(v, menu) {
   actions.forEach((p) => { if (p.cmd in BEAT_OF) keysAt[BEAT_OF[p.cmd]] = p.keys; });
   const beatKeys = (i) => keysAt[i] ? `<span class="beat__keys" aria-label="快捷键 ${esc(keysText(keysAt[i]))}">${keysAt[i].map((k) => `<kbd>${esc(k.dev)} ${esc(k.key)}</kbd>`).join("")}</span>` : "";
   const reason = !v.resultUnknown && bt.primary && bt.primary.reason;
+  // 复原按钮可用时, 旁边标明"不等于停机" (README 4.1 如实表达边界).
+  const restoreShown = [bt.primary, bt.alt].some((p) => p && p.cmd === "restore" && p.enabled && !p.processing);
   const hints = [
     bt.note ? `<p class="panel-note${v.recUnknown || bt.noteWarn || /恢复/.test(bt.note) ? " is-warn" : ""}">${icon("info", "ico--sm")}<span>${esc(bt.note)}</span></p>` : "",
     reason ? `<p class="panel-note is-muted" id="beats-reason">${icon("info", "ico--sm")}<span>${esc(reason)}</span></p>` : "",
+    restoreShown ? `<p class="panel-note is-muted" id="beats-restore-note">${icon("shield", "ico--sm")}<span>${esc(v.restoreNote)}</span></p>` : "",
   ].join("");
   const steps = section({
     ico: "steps", title: "流程进度",
