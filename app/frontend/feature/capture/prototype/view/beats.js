@@ -1,5 +1,5 @@
 import { attr, esc, icon, spin } from "./markup.js";
-import { panelHero, resItem, section } from "./task-card.js";
+import { panelHero, resItem, section, segTags, taskPanel, xlButton } from "./task-card.js";
 
 // 单段采集流程的布局按"操作发生在哪里"分区:
 // - 标题栏右上角: 段级的低频 / 兜底操作 ("更多": 一键收尾, 重新标定, 更换穿戴者) — 与当前步骤无关, 不和主流程抢位置.
@@ -24,11 +24,12 @@ const keysText = (keys) => keys.map((k) => `${k.dev} ${k.key}`).join(" / ");
 // tone: "warn" 为提醒色 (采集模块的橙色) 实底按钮, 用于保存后仍在跟随时的"复原", 强调这一步不能忘.
 function flowButton(p, { secondary = false, k }) {
   const busy = p.processing;
-  const kind = p.tone === "warn" && !secondary ? "btn--warn" : secondary ? "btn--secondary" : "btn--primary";
-  const cls = `btn ${kind} btn--xl btn--center${busy ? " is-busy" : ""}`;
   const keys = p.keys && p.keys.length ? keysText(p.keys) : "";
-  return `<button type="button" class="${cls}" ${p.cmd ? `data-act="cmd" data-cmd="${p.cmd}"` : ""} data-k="${k}"${attr(!p.enabled || busy, "disabled")}${attr(!p.enabled && p.reason, "aria-describedby", "beats-reason")}${attr(keys, "title", keys && `快捷键: ${keys}`)}>
-    <span class="btn__label">${busy ? spin : LEAD[p.cmd] || ""}${esc(p.label)}</span></button>`;
+  return xlButton({
+    label: esc(p.label), lead: LEAD[p.cmd] || "", busy, disabled: !p.enabled || busy,
+    kind: p.tone === "warn" && !secondary ? "btn--warn" : secondary ? "btn--secondary" : "btn--primary",
+    attrs: `${p.cmd ? ` data-act="cmd" data-cmd="${p.cmd}"` : ""} data-k="${k}"${attr(!p.enabled && p.reason, "aria-describedby", "beats-reason")}${attr(keys, "title", keys && `快捷键: ${keys}`)}`,
+  });
 }
 function menuItem(cmd, title, sub, g) {
   const disabled = g && g.hard;
@@ -40,20 +41,18 @@ export function renderBeats(v, menu) {
   const bt = v.beats;
   const capturing = v.mode === "capturing" || v.mode === "saving";
   const seg = v.seg;
-  const segTags = seg
-    ? `<span class="tag">第 ${seg.seq} 段</span>${seg.trial ? `<span class="tag tag--primary" title="每个批次的第一段默认为试采">试采</span>` : ""}`
-    : v.batch ? `<span class="tag">第 ${v.batch.total + 1} 段</span>${v.batch.total === 0 ? `<span class="tag tag--primary">试采</span>` : ""}` : "";
+  const tags = seg ? segTags(seg.seq, seg.trial) : v.batch ? segTags(v.batch.total + 1, v.batch.total === 0) : "";
 
   // 标题栏右上角: 段级"更多"操作, 向下展开.
   const m = v.more;
   const more = `<div class="menu menu--down">
-    <button type="button" class="btn btn--secondary btn--sm btn--icon" aria-haspopup="menu" aria-expanded="${menu === "more"}" aria-label="更多段操作" title="更多段操作" data-act="ui" data-ui="menu" data-menu="more" data-k="more">${icon("more")}</button>
+    <button type="button" class="head-btn" aria-haspopup="menu" aria-expanded="${menu === "more"}" aria-label="更多段操作" title="更多段操作" data-act="ui" data-ui="menu" data-menu="more" data-k="more">${icon("more")}</button>
     ${menu === "more" ? `<div class="menu__pop" role="menu" aria-label="更多段操作">
       ${menuItem("wrap_up", "一键收尾", "停止并保存 → 复原, 不等保存结果. 不等于停机, 紧急情况请用板端手柄", m.wrap_up)}
       ${menuItem("recalibrate", m.recalibLabel, "重新标定后需重新核对预览. 该段 (如在录) 通常不合格", m.recalibrate)}
       ${menuItem("change_wearer", "更换穿戴者", "更换后需重新标定并核对预览", m.change_wearer)}
     </div>` : ""}</div>`;
-  const hero = panelHero({ id: "beats-title", title: "单段采集流程", aside: `${segTags}${more}` });
+  const hero = panelHero({ id: "beats-title", title: "单段采集流程", aside: `${tags}${more}` });
 
   // 录制: 计时与录制编号以资源图例展示, 右上角为录制状态; 录制中时旁边是"标记异常" (标的是录制内的当前时刻).
   const live = capturing && seg && seg.sessionId;
@@ -112,6 +111,8 @@ export function renderBeats(v, menu) {
   } else {
     foot = "";
   }
-  return `<section class="card panel panel--beats" aria-labelledby="beats-title">${hero}<div class="panel__body">${unknown}${rec}${steps}</div>
-    <div class="panel__foot"><div class="flow-actions${bt.alt ? ` flow-actions--pair${bt.primaryFirst ? " flow-actions--lead" : ""}` : ""}">${foot}</div></div></section>`;
+  return taskPanel({
+    cls: "panel panel--beats", labelledby: "beats-title", head: hero, body: `${unknown}${rec}${steps}`,
+    foot: `<div class="flow-actions${bt.alt ? ` flow-actions--pair${bt.primaryFirst ? " flow-actions--lead" : ""}` : ""}">${foot}</div>`,
+  });
 }

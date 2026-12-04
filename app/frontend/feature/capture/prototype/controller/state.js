@@ -7,8 +7,8 @@ export function createUiState() {
     review: { key: null, completion: null, wearer: null, tags: [], note: "" },
     precheck: { key: null, task: "", target: "", instruction: "", scene: "", hands: "both", maxSec: "", note: "" },
     precheckEntered: false,
-    edit: null,
     nameDraft: null,
+    taskDraft: null,
     dialog: null,
     lastMode: null,
     lastBatchState: null,
@@ -17,7 +17,7 @@ export function createUiState() {
 
 export function resetTransientState(ui) {
   // 载入场景时跳过自动创建批次的提示。
-  Object.assign(ui, { dialog: null, menu: null, edit: null, nameDraft: null, checklist: null, precheckEntered: false, lastMode: null, lastBatchState: null });
+  Object.assign(ui, { dialog: null, menu: null, nameDraft: null, taskDraft: null, checklist: null, precheckEntered: false, lastMode: null, lastBatchState: null });
 }
 
 export function syncUiState(ui, view) {

@@ -105,7 +105,7 @@ kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; b
 /* 布局栏 (状态栏, 批次条, 卡片, 最近操作) 统一: 白底, 16 px 圆角, 浅描边 + 柔和投影, 浮在页面底色之上. */
 .card, .cp-statusbar, .cp-batchbar, .cp-log { box-sizing: border-box; min-width: 0; background: var(--rp-surface); border: 1px solid var(--cp-line); border-radius: var(--cp-radius-lg); box-shadow: var(--cp-shadow); }
 .card { padding: 16px 20px; }
-.card__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.card__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 30px; margin-bottom: 12px; }
 .card__title { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--rp-text); }
 .card__title .tag { font-weight: 400; }
 .card__head .spacer { flex: 1; }
@@ -175,16 +175,14 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .bb-item + .bb-item { margin-left: 16px; padding-left: 16px; border-left: 1px solid var(--cp-line); }
 .bb-k { color: var(--rp-text-secondary); font-size: 12px; line-height: 18px; }
 .bb-v { color: var(--rp-text); overflow: hidden; text-overflow: ellipsis; }
-.bb-edit { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--rp-text-secondary); cursor: pointer; }
-.bb-edit:hover { background: var(--rp-nav-hover-bg); color: var(--rp-primary); }
-.bb-edit[disabled] { opacity: 0.4; cursor: not-allowed; }
 /* 批次名: 行内输入, 交互同任务配置的 .ios-row — 无边框嵌在行内, 悬停浅底, 聚焦白底 + 主色描边.
    定宽, 不随名称长短变化, 批次条其余字段位置保持稳定; 超长名称以省略号截断, 聚焦时可滚动查看. */
 .bb-name { flex: none; width: 200px; height: 28px; box-sizing: border-box; margin: 0 -2px 0 -6px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; color: var(--rp-text); text-overflow: ellipsis; cursor: text; outline: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .bb-name:hover { background: var(--rp-subtle-bg); box-shadow: inset 0 0 0 1px var(--cp-line); }
-.bb-name:focus { background: var(--rp-surface); box-shadow: inset 0 0 0 1.5px var(--rp-primary), var(--cp-ring); text-overflow: clip; }
-.bb-input { height: 30px; width: 160px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--rp-control-border); border-radius: 6px; font: inherit; }
-.bb-input:focus { outline: none; border-color: var(--rp-primary); box-shadow: var(--cp-ring); }
+.bb-name[readonly] { cursor: default; }
+.bb-name[readonly]:hover { background: transparent; box-shadow: none; }
+.bb-name[readonly]:focus { background: transparent; box-shadow: none; }
+.bb-name:not([readonly]):focus { background: var(--rp-surface); box-shadow: inset 0 0 0 1.5px var(--rp-primary), var(--cp-ring); text-overflow: clip; }
 .bb-spacer { flex: 1; min-width: 16px; }
 .bb-progress { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .bb-progress b { font-size: 16px; font-weight: 400; color: var(--rp-primary); }
@@ -268,11 +266,12 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .link-pill--live .sb-dot { background: var(--cp-dot-ok); }
 .link-pill--stale .sb-dot, .link-pill--nodata .sb-dot { background: var(--cp-dot-err); }
 .link-pill--stale, .link-pill--nodata { background: var(--rp-err-bg); border-color: var(--rp-err-line); color: var(--rp-err); }
-.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--rp-text-secondary); cursor: pointer; }
-.icon-btn:hover { background: var(--rp-nav-hover-bg); color: var(--rp-text); }
-/* 侧栏预览右上角: 展开预览. */
-.pv-float-btn { margin: -4px -6px -4px 0; }
-.pv-float-btn:focus-visible, .pf .icon-btn:focus-visible { outline: 2px solid var(--rp-primary); outline-offset: 1px; }
+/* 卡片标题栏右上角的图标按钮: 单段采集流程的"更多", 实时预览的"展开预览", 放大后 (全屏 / 展开窗) 的"收起预览" 全部同一形态.
+   30 px 圆形, iOS 柔和灰底, 与标题栏的段号胶囊同高. */
+.head-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: #f2f2f7; color: #3a3a3c; cursor: pointer; }
+.head-btn:hover { background: #e5e5ea; }
+.head-btn:focus-visible { outline: 2px solid var(--rp-primary); outline-offset: 2px; }
+.head-btn .ico { width: 18px; height: 18px; }
 /* 画布可拖动 (调整视角): 光标提示可抓取; 放大只走右上角按钮, 点击画布不放大. */
 .pv-stage--drag { cursor: grab; touch-action: none; }
 .pv-stage--drag:active { cursor: grabbing; }
@@ -305,7 +304,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .panel { display: flex; flex-direction: column; }
 .panel-hero { padding: 0 0 12px; border-bottom: 1px solid var(--rp-divider-soft); }
 .panel-hero + .sec, .panel-hero + .panel__body > .sec:first-child { padding-top: 16px; }
-.panel-hero__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.panel-hero__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 30px; }
 .panel-hero__row .spacer { flex: 1; }
 .panel-hero__sub { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .panel-hero__sub b { font-weight: 400; color: var(--rp-text); }
@@ -633,7 +632,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 
 /* 主页面准备清单: 沿用共用步骤轨, 只调整间距并增加底部入口. */
 .card.checklist { display: flex; flex-direction: column; container: checklist / inline-size; }
-.checklist > .card__head { padding-bottom: 12px; border-bottom: 1px solid var(--rp-divider-soft); }
+.checklist > .panel-hero { margin-bottom: 12px; }
 .checklist > .help { margin: -10px 0 14px; }
 .checklist .cl { --cl-gap: 12px; }
 .cl-count { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); white-space: nowrap; }
@@ -671,7 +670,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 }
 
 @container checklist (max-width: 240px) {
-  .checklist .card__head .spacer { display: none; }
+  .checklist .panel-hero .spacer { display: none; }
   .cl-meter { width: 32px; }
   .checklist .cl-item { --cl-dot: 24px; }
 }
@@ -728,7 +727,6 @@ select.input { padding-right: 28px; }
 .rv-field .chips { padding: 0 0 8px; }
 .rv-actions { display: flex; flex-direction: column; gap: 8px; }
 .rv-actions__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.rv-actions .btn--primary { height: 44px; }
 
 /* 最近操作: 日志列表, 新记录在上. 时间戳 / 级别 / 来源 / 描述四列对齐, 级别用颜色 + 文字双重表达. */
 .cp-log { overflow: hidden; }
@@ -873,11 +871,9 @@ select.input { padding-right: 28px; }
 .rv-restore > div { flex: 1; min-width: 0; }
 .rv-restore p { margin: 0; }
 
-/* 单段采集流程: 标题栏的段信息采用 iOS 风格的柔和胶囊组; 录制区右侧状态与操作统一高度. */
-.panel--beats > .panel-hero .panel-hero__row > .tag { height: 30px; border: 0; border-radius: 999px; padding-inline: 12px; background: #f2f2f7; color: #3a3a3c; font-size: 13px; font-weight: 500; }
-.panel--beats > .panel-hero .panel-hero__row > .tag--primary { background: #e8f0ff; color: #0756c7; }
-.panel--beats > .panel-hero .panel-hero__row > .menu > .btn { width: 30px; height: 30px; border: 0; border-radius: 50%; background: #f2f2f7; color: #3a3a3c; }
-.panel--beats > .panel-hero .panel-hero__row > .menu > .btn:hover { background: #e5e5ea; }
+/* 段号胶囊 (第 N 段 / 试采): 单段采集流程与段验收的标题栏共用 segTags, 同一 iOS 风格柔和胶囊. 录制区右侧状态与操作统一高度. */
+.tag.tag--seg { height: 30px; border: 0; border-radius: 999px; padding-inline: 12px; background: #f2f2f7; color: #3a3a3c; font-size: 13px; font-weight: 500; }
+.tag.tag--seg.tag--primary { background: #e8f0ff; color: #0756c7; }
 .panel--beats .panel__body > .sec:first-child .sec__aside { align-self: center; min-height: 30px; }
 .panel--beats .panel__body > .sec:first-child .sec__aside > .tag,
 .panel--beats .panel__body > .sec:first-child .sec__aside > .menu > .btn { box-sizing: border-box; height: 30px; }

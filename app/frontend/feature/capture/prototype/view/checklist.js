@@ -1,4 +1,5 @@
 import { actionButton, attr, esc, icon, spin } from "./markup.js";
+import { panelHero, taskPanel, xlButton } from "./task-card.js";
 
 // 选项卡 (单选): 输入设备 / 机器人使能方式共用. 选中卡显示当前状态, 未选卡显示选项说明.
 function optionList({ label, opts, value, locked, status, act, idp }) {
@@ -90,18 +91,16 @@ export function renderChecklist(v, { open = null, active = null, inDialog = fals
       </button>${body}</li>`;
   }).join("");
   if (inDialog) return `<ol class="cl">${items}</ol>`;
-  return `<section class="card checklist" aria-labelledby="cl-title">
-    <header class="card__head">
-      <h3 class="card__title" id="cl-title">准备清单</h3>
-      <span class="spacer"></span>
-      <div class="cl-count tnum${v.passCount === v.checks.length ? " cl-count--done" : ""}">
+  return taskPanel({
+    cls: "checklist", labelledby: "cl-title", footCls: "checklist__foot",
+    head: panelHero({
+      id: "cl-title", title: "准备清单",
+      aside: `<div class="cl-count tnum${v.passCount === v.checks.length ? " cl-count--done" : ""}">
         <span id="cl-progress-label">已通过 <b>${v.passCount}</b> / ${v.checks.length}</span>
         <progress class="cl-meter" value="${v.passCount}" max="${v.checks.length}" aria-labelledby="cl-progress-label"></progress>
-      </div>
-    </header>
-    <div class="panel__body"><ol class="cl">${items}</ol></div>
-    <footer class="panel__foot checklist__foot">
-      <button type="button" class="btn btn--primary btn--xl btn--center" data-act="ui" data-ui="cl-continue" data-k="cl-continue"${attr(!canContinue, "disabled")}><span class="btn__label">${icon("next", "ico--lead")}进入批次前检查</span></button>
-    </footer>
-  </section>`;
+      </div>`,
+    }),
+    body: `<ol class="cl">${items}</ol>`,
+    foot: xlButton({ label: "进入批次前检查", lead: icon("next", "ico--lead"), disabled: !canContinue, attrs: ' data-act="ui" data-ui="cl-continue" data-k="cl-continue"' }),
+  });
 }

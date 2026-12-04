@@ -1,5 +1,5 @@
-import { attr, esc, icon, ICON, spin } from "./markup.js";
-import { panelHero, resItem, section } from "./task-card.js";
+import { attr, esc, icon } from "./markup.js";
+import { panelHero, resItem, section, taskPanel, xlButton } from "./task-card.js";
 
 export function renderPrecheck(v, draft) {
   const p = v.precheck;
@@ -28,13 +28,15 @@ export function renderPrecheck(v, draft) {
     ico: "clipboard", title: "任务配置",
     body: taskForm(draft, !!p.applying, p.task),
   });
-  return `<section class="card panel panel--precheck" aria-labelledby="pc-title" tabindex="-1">
-    ${panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>` })}
-    <div class="panel__body">${disk}${old}${task}</div>
-    <div class="panel__foot">
-      <button type="button" class="btn btn--primary btn--xl btn--center${p.applying ? " is-busy" : ""}" data-act="ui" data-ui="batch-start" data-k="pc-start"${attr(p.applying, "disabled")}><span class="btn__label">${p.applying ? spin : `<svg class="ico ico--fill" viewBox="0 0 24 24" aria-hidden="true">${ICON.play}</svg>`}${p.applying ? "处理中…" : "开始本批次"}</span></button>
-    </div>
-  </section>`;
+  return taskPanel({
+    cls: "panel panel--precheck", labelledby: "pc-title", attrs: ' tabindex="-1"',
+    head: panelHero({ id: "pc-title", title: "批次前检查", tags: `<span class="tag tag--warn">草稿</span>` }),
+    body: `${disk}${old}${task}`,
+    foot: xlButton({
+      label: "开始本批次", lead: icon("play", "ico--fill"), busy: !!p.applying, disabled: !!p.applying,
+      attrs: ' data-act="ui" data-ui="batch-start" data-k="pc-start"',
+    }),
+  });
 }
 
 // 任务配置: iOS 分组列表 (inset grouped). 圆角浅灰底, 行间细线缩进到标签左缘; 输入框无边框嵌在行内, 聚焦时整行描边.

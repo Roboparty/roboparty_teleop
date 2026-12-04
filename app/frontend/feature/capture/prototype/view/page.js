@@ -18,22 +18,32 @@ export function createPageRenderer() {
   const overlay = $("#cp-overlay");
   const renderLog = mountLog($("#cp-log"));
 
-  return function renderPage(view, ui, checklist) {
+  let last = null;
+  // 进入 / 退出全屏时重绘, 让预览右上角在"展开"与"收起"之间切换 (与展开窗的收起按钮一致).
+  document.addEventListener("fullscreenchange", () => last && renderPage(...last));
+
+  function renderPage(view, ui, checklist) {
+    last = [view, ui, checklist];
     patch(status, renderStatusbar(view));
     patch(banners, renderBanners(view));
     batchBar.classList.toggle("cp-batchbar--empty", !view.batch);
-    patch(batchBar, renderBatchbar(view.batch, ui.edit, ui.nameDraft));
+    patch(batchBar, renderBatchbar(view.batch, ui.nameDraft, ui.taskDraft));
     const hadChecklistFocus = checklist?.canContinue && main.contains(document.activeElement);
     if (patch(main, renderTask(view, ui, checklist)) && hadChecklistFocus && document.activeElement === document.body) {
       $("[data-k='cl-continue']", main)?.focus({ preventScroll: true });
     }
+    const capturing = view.mode === "capturing" || view.mode === "saving";
+    // 离开采集中时预览若仍全屏, 自动收起 (其余模式的放大方式是展开窗).
+    if (!capturing && document.fullscreenElement?.contains(side)) document.exitFullscreen();
     patch(side, renderPreview(view, {
       verify: view.focusPreview,
-      fullscreen: view.mode === "capturing" || view.mode === "saving",
+      fullscreen: capturing,
+      isFullscreen: capturing && !!document.fullscreenElement?.contains(side),
     }));
     renderLog(view, ui.logFilter);
     syncOverlay(overlay, renderOverlay(view, ui.dialog));
-  };
+  }
+  return renderPage;
 }
 
 function renderTask(view, ui, checklist) {

@@ -124,16 +124,6 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         run("change_wearer", { wearer: d.value }).then(() => toast(`已更换穿戴者为 ${d.value}, 请重新标定并核对预览`));
         return;
       }
-      case "edit": {
-        const f = el.dataset.field;
-        ui.edit = { field: f, value: view.batch[f] };
-        render();
-        const input = document.querySelector(`[data-k="edit-${f}"]`);
-        input && (input.focus(), input.select());
-        return;
-      }
-      case "edit-cancel": ui.edit = null; render(); document.querySelector('[data-k="bb-task"]')?.focus(); return;
-      case "edit-save": return saveEdit();
       case "batch-start": {
         const p = ui.precheck;
         run("batch_set_target", { target: p.target });
@@ -157,30 +147,28 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     }
   }
 
-  function saveEdit() {
-    const e = ui.edit;
-    if (!e) return;
-    ui.edit = null;
-    run("task_apply", { task: e.value }).then((r) => r.ok && toast("任务名已生效"));
-    render();
-  }
-
-  // 批次名行内编辑: 草稿存在 ui.nameDraft, 渲染时保留; 保存只在值真的变了时发命令.
-  function commitName() {
-    if (ui.nameDraft == null) return;
-    const name = ui.nameDraft.trim();
-    const prev = getView().batch?.name;
-    ui.nameDraft = null;
-    // 草稿不触发重绘, patch() 可能判定标记未变而跳过 — 直接把输入框写回最终值 (空名或未改动即还原).
-    const input = document.getElementById("bb-name");
-    if (input) input.value = name || prev || "";
-    if (name && name !== prev) run("batch_rename", { name }).then((r) => r.ok && toast("批次名已保存"));
+  // 批次条行内编辑 (批次名, 任务名): 草稿存在 ui.nameDraft / ui.taskDraft, 渲染时保留; 保存只在值真的变了时发命令.
+  const INLINE = {
+    "bb-name": { draft: "nameDraft", field: "name", save: (name) => run("batch_rename", { name }).then((r) => r.ok && toast("批次名已保存")) },
+    "bb-task": { draft: "taskDraft", field: "task", save: (task) => run("task_apply", { task }).then((r) => r.ok && toast("任务名已生效")) },
+  };
+  function commitInline(key) {
+    const f = INLINE[key];
+    if (ui[f.draft] == null) return;
+    const value = ui[f.draft].trim();
+    const prev = getView().batch?.[f.field];
+    ui[f.draft] = null;
+    // 草稿不触发重绘, patch() 可能判定标记未变而跳过 — 直接把输入框写回最终值 (空值或未改动即还原).
+    const input = document.getElementById(key);
+    if (input) input.value = value || prev || "";
+    if (value && value !== prev) f.save(value);
     render();
   }
   function onFocusOut(ev) {
-    if (ev.target.dataset?.input !== "bb-name") return;
+    const key = ev.target.dataset?.input;
+    if (!INLINE[key]) return;
     // patch() 重绘时会替换输入框并把焦点还给新节点 — 这不是用户离开, 不保存.
-    setTimeout(() => { if (document.activeElement?.dataset?.input !== "bb-name") commitName(); });
+    setTimeout(() => { if (document.activeElement?.dataset?.input !== key) commitInline(key); });
   }
 
   function onChange(ev) {
@@ -195,8 +183,8 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   function onInput(ev) {
     const el = ev.target;
     switch (el.dataset.input) {
-      case "edit": ui.edit.value = el.value; break;
       case "bb-name": ui.nameDraft = el.value; break;
+      case "bb-task": if (!el.readOnly) ui.taskDraft = el.value; break;
       case "pc-task": ui.precheck.task = el.value; render(); break; // 任务名改动时行尾显示"将重启遥操"
       case "pc-target": ui.precheck.target = el.value; break;
       case "pc-instr": ui.precheck.instruction = el.value; break;
@@ -210,14 +198,14 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
 
   function onKey(ev) {
     const view = getView();
-    if (ev.target.dataset?.input === "bb-name") {
+    const inline = INLINE[ev.target.dataset?.input];
+    if (inline) {
       if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); ev.target.blur(); return; }
-      if (ev.key === "Escape") { ui.nameDraft = null; ev.target.value = view.batch?.name ?? ""; ev.target.blur(); return; }
+      if (ev.key === "Escape") { ui[inline.draft] = null; ev.target.value = view.batch?.[inline.field] ?? ""; ev.target.blur(); return; }
     }
     if (ev.key === "Escape") {
       if (preview.isOpen()) { preview.close(); return; }
       if (ui.menu) { ui.menu = null; render(); return; }
-      if (ui.edit) { ui.edit = null; render(); return; }
       if (ui.dialog) { closeDialog(); return; }
       if (view.calib) { run("calib_close"); return; }
       if (view.wizard && !view.wizard.exited) { run("wizard_close"); return; }
@@ -228,7 +216,6 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       if (ev.key === "Tab") { ev.preventDefault(); preview.focusClose(); }
       return;
     }
-    if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.input === "edit") { ev.preventDefault(); saveEdit(); return; }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
     const tag = ev.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || ev.target.isContentEditable) return;
