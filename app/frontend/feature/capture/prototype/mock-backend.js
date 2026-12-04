@@ -1,3 +1,4 @@
+import { syncAlerts } from "./mock/alerts.js";
 import { executeCommand } from "./mock/commands.js";
 import { createDemo } from "./mock/demo.js";
 import { applyPreset, presets } from "./mock/presets.js";
@@ -16,6 +17,7 @@ export function createMockBackend() {
 
   function emit() {
     ensureBatch(state);
+    syncAlerts(state);
     for (const listener of listeners) listener();
   }
 

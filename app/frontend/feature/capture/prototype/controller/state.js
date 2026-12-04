@@ -38,7 +38,8 @@ export function syncUiState(ui, view) {
   if (view.mode === "review") {
     const review = view.review;
     if (ui.review.key !== review.sessionId) {
-      ui.review = { key: review.sessionId, completion: null, wearer: review.wearerDefault, tags: [], note: "" };
+      // 录制中"标记异常"选的标签带入验收: 作为人工补充的标签预选 (同一标签只出现一次).
+      ui.review = { key: review.sessionId, completion: null, wearer: review.wearerDefault, tags: [...new Set(review.marks.map((m) => m.tag))], note: "" };
     }
   } else if (view.mode !== "not_ready" && view.precheck && ui.precheck.key !== view.batch.name) {
     const { task, target, meta = {} } = view.precheck;

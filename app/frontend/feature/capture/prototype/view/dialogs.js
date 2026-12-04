@@ -4,11 +4,13 @@ import { renderCalib } from "./calibration.js";
 
 // 模态框外壳: 遮罩 + 标题 + 内容 + 底部按钮. dismissible 时点遮罩等同取消; 结束批次向导必须走完或点取消, 不响应遮罩点击.
 // title / body / foot 均为已转义的 HTML.
-function modal({ title, body, foot, role = "dialog", wide = false, describedby = "", dismissible = true }) {
+// close: 右上角叉号按钮 (已转义的 HTML), 外观与展开预览的"收起预览"相同; 有叉号时标题与按钮放在同一标题栏. foot 为空时不渲染底部.
+function modal({ title, body, foot = "", close = "", role = "dialog", wide = false, describedby = "", dismissible = true }) {
+  const heading = `<h3 class="modal__title" id="dlg-title">${title}</h3>`;
   return `<div class="modal-backdrop"${dismissible ? ' data-act="ui" data-ui="dialog-cancel" data-self="1"' : ""}><div class="modal${wide ? " modal--wide" : ""}" role="${role}" aria-modal="true" aria-labelledby="dlg-title"${attr(describedby, "aria-describedby", describedby)}>
-    <h3 class="modal__title" id="dlg-title">${title}</h3>
+    ${close ? `<header class="modal__head">${heading}<span class="spacer"></span>${close}</header>` : heading}
     ${body}
-    <div class="modal__foot">${foot}</div></div></div>`;
+    ${foot ? `<div class="modal__foot">${foot}</div>` : ""}</div></div>`;
 }
 const cancelBtn = (extra = "") => `<button type="button" class="btn btn--secondary" data-act="ui" data-ui="dialog-cancel" data-k="dlg-cancel"${extra}>取消</button>`;
 
@@ -44,13 +46,15 @@ function renderWizard(v) {
   const st = (i) => {
     const done = [w.step1.pass, w.robotSupported, w.exited, w.boardClosed, false][i - 1];
     const unlocked = [true, w.step1.pass, w.step1.pass && w.robotSupported, w.exited, w.exited && w.boardClosed][i - 1];
-    return { done, unlocked, cls: done ? "is-done" : unlocked ? "is-current" : "is-locked" };
+    // 序号圈复用准备清单的 .cl-status: 完成为绿色实心勾, 当前为实心蓝 + 光圈, 锁定为橙色虚线描边.
+    const tone = done ? "ok" : unlocked ? "active" : "warn";
+    return { done, unlocked, cls: `${done ? "is-done" : unlocked ? "is-current" : "is-locked"} cl-tone--${tone}` };
   };
-  const dot = (i, s) => `<span class="beat__dot" aria-hidden="true">${s.done ? icon("check", "ico--sm") : i}</span>`;
+  const dot = (i, s) => `<span class="cl-status" aria-hidden="true">${s.done ? icon("check", "ico--sm") : i}</span>`;
   const s1 = st(1), s2 = st(2), s3 = st(3), s4 = st(4), s5 = st(5);
   const sm = w.summary;
   return modal({
-    wide: true, dismissible: false, title: `结束批次 ${esc(sm.batch)}`,
+    wide: true, dismissible: false, title: `结束批次 <span class="tag tag--seg">${esc(sm.batch)}</span>`,
     body: `<p class="help">按固定顺序执行, 前一步未完成时后一步锁定. 退出顺序不能颠倒.</p>
     <ol class="wz">
       <li class="wz-step ${s1.cls}">${dot(1, s1)}<div><h4>核对录制 <span class="tag">自动</span></h4><p>${esc(w.step1.text)}</p>
@@ -68,7 +72,9 @@ function renderWizard(v) {
           <div><dt>待补记</dt><dd>${sm.deferred}</dd></div><div><dt>待重采</dt><dd>${sm.redo}</dd></div></dl>
           <button type="button" class="btn btn--primary" data-act="ui" data-ui="wizard-finish" data-k="wz-go">去回传本批次</button>` : `<p class="help">完成前面各步后显示.</p>`}</div></li>
     </ol>`,
-    foot: w.exited ? `<button type="button" class="btn btn--secondary" data-act="cmd" data-cmd="wizard_close" data-k="wz-close">完成, 留在采集页</button>` : `<button type="button" class="btn btn--secondary" data-act="cmd" data-cmd="wizard_close" data-k="wz-cancel" data-autofocus>取消</button>`,
+    // 退出遥操前可取消 (右上角叉号, 同 Esc); 退出后不能再取消, 只能完成.
+    close: w.exited ? "" : `<button type="button" class="head-btn" data-act="cmd" data-cmd="wizard_close" data-k="wz-cancel" aria-label="取消 (Esc)" title="取消 (Esc)" data-autofocus>${icon("close")}</button>`,
+    foot: w.exited ? `<button type="button" class="btn btn--secondary" data-act="cmd" data-cmd="wizard_close" data-k="wz-close">完成, 留在采集页</button>` : "",
   });
 }
 

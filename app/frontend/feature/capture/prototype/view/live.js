@@ -20,8 +20,6 @@ export function createLiveUpdater(backend) {
       else if (reading?.age != null) text = `超时 · ${reading.age} ms`;
       setLiveText(`tele-${channel}`, text);
     }
-    const fault = CHANNELS.map((channel) => readings[channel]).find((reading) => reading && reading.hz == null && reading.age != null);
-    setLiveText("fault-age", fault ? `${fault.age} ms` : "—");
   };
 }
 

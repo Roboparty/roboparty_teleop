@@ -108,20 +108,21 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
           ui.dialog = { type: "confirm", title: "停止并保存这段录制?", text: "页面将接管这段录制并发送停止请求, 再等待最终保存结果. 保存后机器人可能仍在跟随, 请先复原, 并在数据页补记.", confirmLabel: "停止并保存", onOk: () => run(cmd) };
           return render();
         }
-        run(cmd).then((res) => {
-          if (cmd === "wizard_close" && res.finished) toast("批次已结束. 页面回到准备清单.");
-        });
+        run(cmd);
         return render();
       }
       case "ui": return onUi(el);
       case "nav-closed": return nav(el.dataset.target);
       case "device": return run("select_device", { device: el.dataset.device });
       case "robot-mode": return run("select_robot_mode", { mode: el.dataset.mode });
+      // 标记异常是多选: 弹层保持打开, 焦点留在刚点的标签上, 便于连续标记多个.
+      // 结果直接反映在标签的选中态与录制分区的标记列表上, 不再弹底部提示.
       case "mark": {
-        ui.menu = null;
-        run("mark", { tag: el.dataset.tag }).then((r) => { if (r.ok) toast(`已标记 ${el.dataset.tag} · 录制内 ${r.at}`); });
+        const tag = el.dataset.tag;
+        const on = el.getAttribute("aria-pressed") !== "true";
+        run("mark", { tag, off: !on });
         render();
-        $('[data-menu="mark"]')?.focus(); // 弹层收起后回到"标记异常"按钮
+        $(`[data-k="mark-${CSS.escape(tag)}"]`)?.focus({ preventScroll: true });
         return;
       }
       case "rv-completion": ui.review.completion = el.dataset.value; return render();
@@ -135,9 +136,10 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         ui.menu = null;
         const f = ui.review;
         const note = [f.tags.join(", "), f.note.trim()].filter(Boolean).join("; ");
-        run(el.dataset.cmd, { completion: f.completion, wearer: f.wearer, tags: f.tags, note }).then((r) => {
-          if (r.ok) toast({ accept: "已确认, 准备下一段", defer: "已计入待补记, 可在数据页补填", redo: "已标记需重采, 批次条待重采 +1" }[el.dataset.cmd]);
-        });
+        // 结果已写入"最近操作" (并体现在批次条计数), 不再弹提示.
+        // 只提交标签仍选中的录制内标记 (取消标签 = 移除对应标记).
+        const marks = (getView().review?.marks || []).filter((m) => f.tags.includes(m.tag));
+        run(el.dataset.cmd, { completion: f.completion, wearer: f.wearer, tags: f.tags, marks, note });
         return render();
       }
       case "copy": return copyText(el.dataset.text);
@@ -145,6 +147,8 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       case "pick": {
         const { field, value } = el.dataset;
         if (field === "rv-wearer") {
+          // 换了穿戴者: 提醒写入底部"最近操作" (提交后需重新标定并核对预览), 段验收卡内不再显示.
+          if (value !== ui.review.wearer) run("rv_wearer", { wearer: value });
           ui.review.wearer = value;
           ui.menu = null;
           render();
@@ -212,7 +216,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       case "wearer-ok": {
         const d = ui.dialog;
         closeDialog();
-        run("change_wearer", { wearer: d.value }).then(() => toast(`已更换穿戴者为 ${d.value}, 请重新标定并核对预览`));
+        run("change_wearer", { wearer: d.value }); // 后果 (需重新标定并核对预览) 由日志记录
         return;
       }
       case "batch-start": {
@@ -225,8 +229,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
           return;
         }
         run("batch_start", { task: p.task, target: p.target, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => {
-          if (r.ok) toast("本批次已开始, 可以开始录制");
-          else if (r.field) { p.errors = { [r.field]: r.error }; render(); }
+          if (r.field) { p.errors = { [r.field]: r.error }; render(); }
         });
         return render();
       }
@@ -241,7 +244,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       }
       case "wizard-finish":
         nav("数据页 (正式版会跳转并筛选本批次)");
-        run("wizard_close").then((r) => r.finished && toast("批次已结束. 页面回到准备清单."));
+        run("wizard_close");
         return;
       default:
     }
@@ -249,8 +252,8 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
 
   // 批次条行内编辑 (批次名, 任务名): 草稿存在 ui.nameDraft / ui.taskDraft, 渲染时保留; 保存只在值真的变了时发命令.
   const INLINE = {
-    "bb-name": { draft: "nameDraft", field: "name", save: (name) => run("batch_rename", { name }).then((r) => r.ok && toast("批次名已保存")) },
-    "bb-task": { draft: "taskDraft", field: "task", save: (task) => run("task_apply", { task }).then((r) => r.ok && toast("任务名已生效")) },
+    "bb-name": { draft: "nameDraft", field: "name", save: (name) => run("batch_rename", { name }) },
+    "bb-task": { draft: "taskDraft", field: "task", save: (task) => run("task_apply", { task }) },
   };
   function commitInline(key) {
     const f = INLINE[key];
@@ -340,6 +343,21 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     run(cmd, { who: "操作员 (键盘)" });
   }
 
+  // 数值行 (.ios-num) 的输入框按内容自适应宽度, 占位"不限"之后的空白属于外层容器而非输入框;
+  // 点到这片空白 (或单位文字) 时把焦点交给输入框, 光标置于末尾, 行聚焦框照常出现.
+  function onNumPointerDown(ev) {
+    if (ev.button !== 0) return;
+    const box = ev.target.closest?.(".ios-num");
+    if (!box) return;
+    const input = box.querySelector("input");
+    if (!input || ev.target === input || input.disabled) return;
+    ev.preventDefault();
+    input.focus();
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
+  }
+
+  document.addEventListener("pointerdown", onNumPointerDown);
   document.addEventListener("click", onClick);
   document.addEventListener("change", onChange);
   document.addEventListener("input", onInput);

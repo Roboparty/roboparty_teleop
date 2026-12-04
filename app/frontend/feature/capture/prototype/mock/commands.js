@@ -50,9 +50,21 @@ export function executeCommand(runtime, cmd, args = {}) {
       }, T.refresh);
     case "publish_toggle":
       return ack(() => { state.publish = !state.publish; log(state, who, state.publish ? "打开发布许可" : "关闭发布许可", state.publish ? "info" : "warn"); });
+    // 标记异常: 标签是多选 — 同一个标签每段只记一次 (再点即取消), 自动带上录制内时刻.
     case "mark": {
+      const marks = state.seg.marks;
+      const same = marks.filter((m) => m.tag === args.tag);
+      if (args.off) {
+        if (same.length) {
+          state.seg.marks = marks.filter((m) => m.tag !== args.tag);
+          log(state, who, `取消标记: ${args.tag} (录制内 ${mmss(same[0].at)})`);
+          emit();
+        }
+        return Promise.resolve({ ok: true, off: true });
+      }
+      if (same.length) return Promise.resolve({ ok: true, at: mmss(same[0].at) });
       const at = elapsed(state);
-      state.seg.marks.push({ tag: args.tag, at, note: args.note || "" });
+      marks.push({ tag: args.tag, at, note: args.note || "" });
       log(state, who, `标记异常: ${args.tag} (录制内 ${mmss(at)})`, "warn");
       emit();
       return Promise.resolve({ ok: true, at: mmss(at) });
@@ -126,7 +138,11 @@ export function executeCommand(runtime, cmd, args = {}) {
       emit();
       return Promise.resolve({ ok: true });
     }
-    case "batch_rename": if (state.batch && args.name) { state.batch.name = args.name.trim().slice(0, 40); emit(); } return Promise.resolve({ ok: true });
+    case "batch_rename": {
+      const name = (args.name || "").trim().slice(0, 40);
+      if (state.batch && name && name !== state.batch.name) { state.batch.name = name; log(state, who, `批次名改为 ${name}`); emit(); }
+      return Promise.resolve({ ok: true });
+    }
     case "batch_start": {
       const b = state.batch;
       const task = (args.task || "").trim();
@@ -167,12 +183,20 @@ export function executeCommand(runtime, cmd, args = {}) {
         if (!r) return;
         const status = { accept: "accepted", defer: "deferred", redo: "redo" }[cmd];
         const wearer = args.wearer || state.lastWearer;
-        state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer, note: args.note || "", tags: args.tags || [] });
+        state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer, note: args.note || "", tags: args.tags || [], marks: args.marks || [] });
         state.review = null;
         log(state, who, { accept: `确认第 ${r.seq} 段`, defer: `第 ${r.seq} 段稍后补记`, redo: `第 ${r.seq} 段标记需重采` }[cmd], { accept: "ok", defer: "info", redo: "warn" }[cmd]);
         // 验收卡里换了穿戴者: 与"更多 → 更换穿戴者"后果相同, 下一段前需重新标定并核对预览.
         if (wearer !== state.lastWearer) changeWearer(state, wearer);
       });
+    // 段验收卡里选了穿戴者 (尚未提交): 只记日志, 提醒提交后的后果; 真正更换在 accept / defer / redo 时生效.
+    case "rv_wearer": {
+      const calib = state.device === "pico" ? "在头显内校准" : "标定";
+      if (args.wearer !== state.lastWearer) log(state, who, `段验收穿戴者改为 ${args.wearer}, 提交后下一段开始前需重新${calib}并核对预览`, "warn");
+      else log(state, who, `段验收穿戴者改回 ${args.wearer}, 无需重新${calib}`);
+      emit();
+      return Promise.resolve({ ok: true });
+    }
     case "wizard_open": state.wizard = { robotSupported: false, exited: false, boardClosed: false, batchName: state.batch.name }; emit(); return Promise.resolve({ ok: true });
     case "wizard_set": state.wizard[args.field] = args.value; emit(); return Promise.resolve({ ok: true });
     case "exit_teleop":

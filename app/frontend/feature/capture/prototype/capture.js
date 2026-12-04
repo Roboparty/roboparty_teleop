@@ -14,7 +14,7 @@ export function mountCapture(backend) {
 
   function render() {
     view = backend.view();
-    if (syncUiState(ui, view)) toast(`已就绪. 已自动创建批次 ${view.batch.name}`);
+    syncUiState(ui, view); // 自动创建批次已写入"最近操作", 不再弹提示
     const canContinue = canEnterPrecheck(view);
     const showChecklist = view.mode === "not_ready" || (canContinue && !ui.precheckEntered);
     const checklist = showChecklist ? { ...checklistSelection(ui, view), canContinue } : null;

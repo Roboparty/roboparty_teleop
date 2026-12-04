@@ -1,10 +1,12 @@
 import { beatsView } from "./beats.js";
-import { CHANNELS, DEVICES, MARK_TAGS, RESTORE_NOTE, WEARERS } from "./config.js";
+import { alertsView } from "./alerts.js";
+import { DEVICES, MARK_TAGS, RESTORE_NOTE, WEARERS } from "./config.js";
 import { guard } from "./guards.js";
+import { saveIssue } from "./recording.js";
 import { allPass, checklist } from "./readiness.js";
 import { telemetryView } from "./telemetry.js";
 import { inTransition, keysOf, recordingLike } from "./teleop-state.js";
-import { clock, mmss, now } from "./time.js";
+import { clock, mmss } from "./time.js";
 
 function mode(state) {
   // 保存完成后先停在单段采集流程 (复原 / 进入验收), 操作员点"进入验收"才切到段验收卡.
@@ -31,7 +33,6 @@ function batchView(state) {
     taskLock: b.state === "draft" ? "草稿批次的任务名在批次前检查中修改"
       : state.batchApplying ? "正在应用任务名"
       : state.rec.state === "idle" && !state.review ? "" : "仅在待录制时可改",
-    applying: state.batchApplying,
   };
 }
 
@@ -94,40 +95,11 @@ function statusbarView(state) {
   };
 }
 
-function bannersView(state) {
-  const out = [];
-  if (state.orphan) {
-    out.push(state.orphan.takeover
-      ? { id: "orphan", level: "error", object: "进行中的录制", problem: `发现一段进行中的录制 ${state.orphan.id}, 不是本页发起的.`, next: "先确认并保存这段录制, 再继续.", actions: [{ act: "cmd", cmd: "orphan_stop", label: "停止并保存这段录制", confirm: true }] }
-      : { id: "orphan", level: "error", object: "进行中的录制", problem: `发现一段进行中的录制 ${state.orphan.id}, 页面无法接管.`, next: "请在板端停止并确认保存结果, 完成后刷新状态.", actions: [{ act: "cmd", cmd: "orphan_refresh", label: "已在板端处理, 刷新状态" }] });
-  }
-  if (state.rec.state === "unknown" && state.rec.wasRecording) {
-    out.push({ id: "recunknown", level: "warn", object: "录制状态", problem: "超过 3 秒未更新, 无法确认当前状态. 板端可能仍在录制.", next: "检查机器人网线与连接. 恢复后读取状态再决定, 不要重启采集." });
-  }
-  if (state.inputFault) {
-    const ms = now() - state.inputFault.at + 300;
-    out.push({ id: "input", level: "error", object: `${DEVICES[state.device]} ${CHANNELS[state.inputFault.ch]}`, problem: `输入已中断${state.teleop !== "standby" ? ", 该路目标保持并停止跟随" : ""}.`, liveAge: true, ageMs: ms,
-      next: recordingLike(state) ? "检查手套连接与无线. 恢复后点击「重新跟随」, 长时间不恢复则一键收尾." : "检查手套连接与无线. 恢复后点击「重新跟随」, 长时间不恢复则复原.",
-      actions: recordingLike(state) ? [{ act: "ui", ui: "mark-open", label: "标记异常" }] : [] });
-  }
-  if (!state.publish) {
-    out.push({ id: "publish", level: "warn", object: "发布许可", problem: "已关闭, 目标不会发给机器人. 预览, 计时, 录制照常.", next: "需要机器人跟随时打开发布许可.", actions: [{ act: "cmd", cmd: "publish_toggle", label: "打开发布许可" }] });
-  }
-  if (state.aux.dj06 === "disconnected") {
-    out.push({ id: "dj06", level: "warn", object: "DJ06", problem: "连接断开. 页面按钮和键盘快捷键仍可用.", next: recordingLike(state) ? "如有进行中的录制, 先用页面停止并保存, 再重连设备." : "重连设备后重启遥操 (设置页)." });
-  }
-  if (state.disk.low) {
-    out.push({ id: "disk", level: "warn", object: "板端磁盘", problem: `剩余空间低 (${state.disk.board} GB, 约可再录 ${Math.floor(state.disk.board / state.disk.perSegGb)} 段). 空间不足会导致保存不完整.`, next: "先去数据页回传并清理, 再继续采集.", actions: [{ act: "nav-closed", label: "去数据页清理", target: "数据页" }] });
-  }
-  return out;
-}
 
 function reviewView(state) {
   const r = state.review;
   if (!r) return null;
-  let error = null;
-  if (r.result === "incomplete") error = { title: "保存不完整", reason: "写盘时 EGO 视频流中断, counts_final 为 false.", advice: "数据保留在板端, 默认不直接使用. 检查 EGO 连接与磁盘空间后, 建议标记需重采." };
-  else if (r.missingTopics.length) error = { title: "缺失话题", reason: `已保存, 但缺少 ${r.missingTopics.join(", ")}.`, advice: "检查推理是否开始, 发布许可是否开启, 输入与 DDS. 该段通常需要重采." };
+  const error = saveIssue(r.result, r.missingTopics);
   const pending = ["accept", "defer", "redo"].find((cmd) => state.pending[cmd]) || null;
   return { ...r, error, pending, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer, calibWord: state.device === "pico" ? "在头显内校准" : "标定" };
 }
@@ -172,10 +144,10 @@ export function buildView(state) {
     precheck: precheckView(state),
     beats: beatsView(state),
     seg: state.seg ? { seq: state.seg.seq, trial: state.seg.trial, sessionId: state.rec.sessionId } : null,
+    markedTags: state.seg ? state.seg.marks.map((m) => m.tag) : [], // 本段已标记的标签: "标记异常" 弹层按它显示多选状态
     recUnknown: state.rec.state === "unknown" && state.rec.wasRecording,
     resultUnknown: state.resultUnknown,
     review: reviewView(state),
-    banners: bannersView(state),
     statusbar: statusbarView(state),
     telemetry: telemetryView(state),
     preview: {
@@ -185,7 +157,7 @@ export function buildView(state) {
       publishOff: !state.publish,
       device: state.device ? DEVICES[state.device] : null,
     },
-    log: state.log.map((e) => ({ time: clock(e.t), who: e.who, text: e.text, level: e.level })),
+    log: logView(state),
     more: {
       wrap_up: guard(state, "wrap_up"), recalibrate: guard(state, "calib_open"), change_wearer: guard(state, "change_wearer"),
       recalibLabel: state.device === "pico" ? "重新校准 (头显内)" : "重新标定",
@@ -200,4 +172,15 @@ export function buildView(state) {
     wearers: WEARERS,
     lastWearer: state.lastWearer,
   };
+}
+
+// 告警只写进"最近操作": 仍在持续的告警, 其最新一条记录带上可执行的动作 (问题解除后动作消失, 记录保留).
+function logView(state) {
+  const active = new Map(alertsView(state).map((a) => [a.key, a]));
+  const seen = new Set();
+  return state.log.map((e) => {
+    const a = e.alert && !seen.has(e.alert) ? active.get(e.alert) : null;
+    if (e.alert) seen.add(e.alert);
+    return { time: clock(e.t), who: e.who, text: e.text, level: e.level, actions: a ? a.actions || [] : [] };
+  });
 }

@@ -1,7 +1,14 @@
 import { DEVICES, T } from "./config.js";
 import { log } from "./state.js";
 import { recordingLike } from "./teleop-state.js";
-import { mmss, now, sessionId } from "./time.js";
+import { hms, now, sessionId } from "./time.js";
+
+// 保存结果异常的说明 (段验收用其判断异常形态; 原因与建议只写入"最近操作", 卡内不重复).
+export function saveIssue(result, missingTopics) {
+  if (result === "incomplete") return { title: "保存不完整", reason: "写盘时 EGO 视频流中断, counts_final 为 false.", advice: "数据保留在板端, 默认不直接使用. 检查 EGO 连接与磁盘空间后, 建议标记需重采." };
+  if (missingTopics.length) return { title: "缺失话题", reason: `已保存, 但缺少 ${missingTopics.join(", ")}.`, advice: "检查推理是否开始, 发布许可是否开启, 输入与 DDS. 该段通常需要重采." };
+  return null;
+}
 
 export function beginStarting(state, later, who) {
   state.rec.state = "starting";
@@ -69,12 +76,13 @@ export function doStop(state, later, who) {
       missingTopics: result === "missing" ? ["/dexhand_right/cmd"] : [],
       device: state.device ? DEVICES[state.device] : "—",
       batch: state.batch.name, task: state.batch.task,
-      marks: seg.marks.map((m) => ({ tag: m.tag, at: mmss(m.at), note: m.note })),
+      marks: seg.marks.map((m) => ({ tag: m.tag, at: hms(m.at), note: m.note })),
       origin: seg.origin,
       opened: false, // 保存后不自动跳转: 由操作员选择复原或进入验收
     };
     state.seg = null;
     state.rec.sessionId = null;
-    log(state, "系统", result === "incomplete" ? "录制保存不完整" : result === "missing" ? "已保存, 但有缺失话题" : "录制已保存", result === "saved" ? "ok" : "error");
+    const issue = saveIssue(state.review.result, state.review.missingTopics);
+    log(state, "系统", issue ? `${issue.title}: ${issue.reason} ${issue.advice}` : "录制已保存", issue ? "error" : "ok");
   });
 }

@@ -1,4 +1,4 @@
-import { attr, esc, icon, spin, TONE, actionButton } from "./markup.js";
+import { attr, esc, icon, spin, TONE } from "./markup.js";
 
 function pill({ k, text, tone, cls = "", act, title, extra = "" }) { // 键 (.k) 为次文字, 值 (.v) 为正文色; 不加粗, 状态由颜色表达
   const tag = act ? "button" : "span";
@@ -31,15 +31,4 @@ export function renderStatusbar(v) {
     <button type="button" class="sb-pill sb-pill--nav" data-act="nav-closed" data-target="任务中心">${icon("list", "ico--sm")}任务中心</button>
     <button type="button" class="sb-pill sb-pill--nav" data-act="nav-closed" data-target="数据页的待处理标签" title="待回传 + 待质检 + 待补记 + 可清理">待办 <span class="sb-count">${sb.todo}</span></button>
   </div>`;
-}
-
-export function renderBanners(v) {
-  return v.banners.map((b) => `<div class="banner banner--${b.level}" role="${b.level === "error" ? "alert" : "status"}">
-    ${icon(b.level === "error" ? "error" : "alert", "ico--lg")}
-    <div class="banner__body">
-      <p class="banner__text"><b>${esc(b.object)}</b> ${esc(b.problem)}${b.liveAge ? ` <span class="tnum">(距今 <span data-live="fault-age">—</span>)</span>` : ""}</p>
-      <p class="banner__next">${esc(b.next)}</p>
-    </div>
-    ${b.actions && b.actions.length ? `<div class="banner__actions">${b.actions.map((a) => actionButton(a)).join("")}</div>` : ""}
-  </div>`).join("");
 }

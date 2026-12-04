@@ -22,6 +22,7 @@ export function initialState() {
     batch: null,
     review: null, // 待验收的段
     log: [],
+    alertsActive: new Set(), // 已写入日志且仍在持续的告警 (见 alerts.js)
     disk: { board: 186, local: 712, perSegGb: 4.2, low: false },
     oldBatch: { name: "20261201-下午", pending: 2 },
     lastWearer: "张三",

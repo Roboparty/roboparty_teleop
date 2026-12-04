@@ -69,8 +69,8 @@ export function renderBeats(v, menu) {
     : `<span class="tag">待录制</span>`;
   const mark = live && v.mode !== "saving" ? `<div class="menu menu--down">
     <button type="button" class="btn btn--secondary btn--sm" aria-haspopup="dialog" aria-expanded="${menu === "mark"}" data-act="ui" data-ui="menu" data-menu="mark" data-k="mark"${attr(!v.markEnabled, "disabled")} title="标记录制内当前时刻的异常">${icon("flag", "ico--sm")}标记异常</button>
-    ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">点一个标签立即记录, 自动带上录制内时刻</p>
-      <div class="chips">${v.markTags.map((t) => `<button type="button" class="chip" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>` : "";
+    ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">选择标签</p>
+      <div class="chips" role="group" aria-label="异常标签 (可多选)">${v.markTags.map((t) => `<button type="button" class="chip" aria-pressed="${v.markedTags.includes(t)}" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>` : "";
   const rec = section({
     ico: "timer", title: "录制", aside: `<div class="sec__aside">${recTag}${mark}</div>`, cls: v.recUnknown ? "is-stale" : "",
     body: `<div class="res-group res-group--rec">

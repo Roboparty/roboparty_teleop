@@ -161,17 +161,6 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .cp { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 
 /* 告警条: 对象 + 问题 + 下一步 */
-.cp-banners { display: flex; flex-direction: column; gap: 8px; }
-.cp-banners:empty { display: none; }
-.banner { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px 12px 14px; border: 1px solid; border-left-width: 4px; border-radius: var(--cp-radius-md); box-shadow: var(--cp-shadow); }
-.banner--warn { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); border-left-color: var(--cp-dot-warn); color: var(--rp-warn); }
-.banner--error { background: var(--rp-err-bg); border-color: var(--rp-err-line); border-left-color: var(--cp-dot-err); color: var(--rp-err); }
-.banner > .ico { margin-top: 3px; }
-.banner__body { flex: 1; min-width: 0; }
-.banner__text { margin: 0; }
-.banner__text b { font-weight: 600; }
-.banner__next { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text); }
-.banner__actions { display: flex; gap: 8px; flex-wrap: wrap; flex: none; }
 
 /* 批次条: "批次"是这一栏的标题, 按区块标题 (18 px / 600) 显示, 右侧竖线后是各字段. */
 .cp-batchbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 0; min-height: 56px; box-sizing: border-box; padding: 12px 20px; }
@@ -365,12 +354,13 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .sec__body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-left: 44px; }
 /* 批次前检查: 分隔线完全参照准备清单 — 只在标题下与主操作上各一条细线, 分区之间不画线, 以留白分组.
    各分区内容不随小标题缩进, 与图标左缘对齐, 占满整行. */
-/* 单段采集流程与批次前检查同一套分区排版: 小标题不带说明, 图标与标题垂直居中; 内容不缩进, 占满整行. */
-.panel--precheck .sec, .panel--beats .sec { padding: 0; }
-.panel--precheck .sec + .sec, .panel--beats .sec + .sec { margin-top: 18px; border-top: 0; }
-.panel--precheck .panel__body > .sec:first-child, .panel--beats .panel__body > .sec:first-child { padding-top: 0; margin-top: 16px; }
-.panel--precheck .sec:last-of-type, .panel--beats .sec:last-of-type { margin-bottom: 16px; }
-.panel--precheck .sec__body, .panel--beats .sec__body { padding-left: 0; }
+/* 单段采集流程, 段验收与批次前检查同一套分区排版: 小标题不带说明, 图标与标题垂直居中; 内容不缩进, 占满整行.
+   纵向节奏三卡一致: 标题细线 → 首个分区 16 px, 分区之间 18 px, 末个分区 → 主操作细线 16 px. */
+.panel--precheck .sec, .panel--beats .sec, .review .sec { padding: 0; }
+.panel--precheck .sec + .sec, .panel--beats .sec + .sec, .review .sec + .sec { margin-top: 18px; border-top: 0; }
+.panel--precheck .panel__body > .sec:first-child, .panel--beats .panel__body > .sec:first-child, .review .panel__body > .sec:first-child { padding-top: 0; margin-top: 16px; }
+.panel--precheck .sec:last-of-type, .panel--beats .sec:last-of-type, .review .sec:last-of-type { margin-bottom: 16px; }
+.panel--precheck .sec__body, .panel--beats .sec__body, .review .sec__body { padding-left: 0; }
 .panel--beats .panel__body > .unknown-card + .sec { margin-top: 18px; }
 /* 任务配置: 主组与补充组都按自然高度排布, 与准备清单一致 — 内容超出卡片时中间内容区上下滚动, 不裁掉任何字段. */
 .panel--precheck .sec:last-of-type > .sec__body { gap: 0; }
@@ -491,10 +481,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .btn--icon .ico { width: 18px; height: 18px; }
 
 /* 段验收 */
-.review { container-type: inline-size; }
-.review .panel__body { gap: 16px; padding-block: 16px; }
-.review .panel__body > .sec { padding-block: 0; border-top: 0; }
-.review .sec__body { padding-left: 0; }
+.review { container-type: inline-size; } /* 分区纵向间距与批次前检查 / 单段采集流程共用 (见"左栏任务卡: 公共结构"). */
 /* 自动核对沿用批次前检查的浅底资源组, 四项排成两行. */
 .review .rv-metrics { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; background: var(--rp-subtle-bg); box-shadow: none; }
 .review .rv-metrics > .res { padding-block: 8px; }
@@ -525,12 +512,15 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .menu__item span { display: block; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .menu__item[aria-disabled="true"] { cursor: not-allowed; }
 .menu__item[aria-disabled="true"] b { color: var(--rp-text-secondary); }
-.menu__head { padding: 6px 10px 4px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 6px; }
-.chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px; border: 1px solid var(--rp-control-border); border-radius: 15px; background: var(--rp-surface); font: inherit; font-size: 12px; color: var(--rp-text); cursor: pointer; }
-.chip:hover { background: var(--rp-nav-hover-bg); }
-.chip { transition: background-color 120ms ease, border-color 120ms ease; }
-.chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--rp-selected-bg); border-color: var(--rp-primary); color: var(--rp-primary); }
+/* 弹层标题 (如"标记异常"的"选择标签"): 去掉 <p> 默认外边距, 文字与下方标签片左对齐;
+   加上 .menu__pop 的 6 px 内边距, 内容四周留白 12 px, 标题与标签片相距 6 px (同标签片之间的间距). */
+.menu__head { margin: 0; padding: 4px 6px 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+/* 标签片 (可点的标签): 与状态标签 .tag 同一套尺寸与配色 — 22 px 高, 12 px 字, 6 px 圆角, 浅灰底;
+   选中态用 .tag--primary 的蓝底蓝框. 段验收的人工补充与单段采集流程的"标记异常"都用它. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; background: #f1f5f9; font: inherit; font-size: 12px; line-height: 18px; font-weight: 400; color: var(--rp-text-secondary); white-space: nowrap; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.chip:hover { background: #e9eef6; color: var(--rp-text); }
+.chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--rp-selected-bg); border-color: var(--rp-brand-200); color: var(--rp-primary); }
 
 /* 准备清单与复查弹窗共用的步骤基础样式. 主页面的布局和状态文字在下方单独定义. */
 .cl { --cl-gap: 6px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--cl-gap); }
@@ -728,7 +718,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .ios-input:disabled { color: var(--rp-text-secondary); }
 /* 数值行: 与上方文本行同一左缘 — 数字紧跟标签起排, 单位紧贴数字 (如 "20 段"), 不再被推到行尾.
    输入框按内容自适应宽度 (field-sizing), 单位随数字位数移动; 为空时只显示占位"不限", 隐藏单位. */
-.ios-num { flex: 1; display: flex; align-items: baseline; justify-content: flex-start; gap: 4px; min-width: 0; cursor: text; }
+.ios-num { flex: 1; display: flex; align-items: baseline; justify-content: flex-start; gap: 4px; min-width: 0; cursor: text; } /* 空白处点击由 events.js 转交给输入框聚焦 */
 .ios-input--num { flex: none; field-sizing: content; width: auto; min-width: 2ch; max-width: 10ch; text-align: left; -moz-appearance: textfield; }
 @supports not (field-sizing: content) { .ios-input--num { width: 6ch; } }
 .ios-input--num:placeholder-shown + .ios-num__unit { display: none; }
@@ -743,6 +733,8 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .ios-seg__opt:focus-visible { outline: 2px solid var(--rp-primary); outline-offset: 1px; }
 .ios-seg__opt:disabled { cursor: default; color: var(--rp-text-secondary); }
 .ios-row:has(.ios-seg):focus-within { background: transparent; box-shadow: none; }
+/* 批次前检查 · 操作手: 分段控件从标签后起排, 左右占满行内剩余宽度, 与上下行输入区同一左缘, 右缘对齐行内边距. */
+.pc-extra .ios-seg { max-width: none; margin-left: 0; }
 /* 行尾提示 (如任务名改动将重启遥操): 不换行, 不改变行高. */
 .ios-note { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; color: var(--rp-warn); white-space: nowrap; }
 .ios-note .ico { color: var(--cp-dot-warn); }
@@ -750,7 +742,6 @@ textarea.input { height: 64px; padding: 8px 10px; resize: vertical; }
 select.input { padding-right: 28px; }
 .ios-err { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 14px 8px 92px; font-size: 12px; line-height: 18px; color: var(--rp-err); }
 .ios-row.is-invalid { box-shadow: inset 0 0 0 1.5px var(--rp-err); }
-.applying { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--rp-primary); font-size: 12px; line-height: 18px; }
 
 /* 段验收 · 人工补充: 两组 iOS 分组列表, 所有行用同一套两列网格 —
    标签列 72 px, 控件列从同一条竖线开始 (分段控件, 弹出按钮, 录制标记, 标签, 备注, 行下说明都左对齐到这条线);
@@ -758,9 +749,6 @@ select.input { padding-right: 28px; }
 .rv-form > .ios-group + .ios-group { margin-top: 12px; }
 .rv-form .ios-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; column-gap: 12px; min-height: 44px; padding: 0 14px; }
 .rv-form .ios-row__k { width: auto; }
-/* 带说明的行: 第一行 44 px 放标签与控件, 说明在第二行的控件列. */
-.rv-form .ios-row:has(> .ios-hint) { grid-template-rows: 44px auto; }
-.rv-form .ios-row > .ios-hint { grid-column: 2; padding: 0 0 10px; }
 /* 分段控件占满控件列 (不再靠右), 左缘与其他控件对齐. */
 .rv-form .ios-seg { max-width: none; margin-left: 0; }
 /* 多行内容 (录制标记, 标签): 顶对齐, 上下各留 7 px — 30 px 的标签胶囊正好居中在 44 px 行内. */
@@ -772,6 +760,13 @@ select.input { padding-right: 28px; }
 .ios-hint.is-warn { color: var(--rp-warn); }
 .ios-hint.is-warn .ico { color: var(--cp-dot-warn); }
 .chips.ios-chips { min-width: 0; padding: 0; }
+/* 标签胶囊: 30 px 高, 首行中线与左侧标签同在距行顶 22 px; 换行后各行同高, 上下对齐. */
+.ios-chips .chip { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
+/* 点选标签不出现聚焦框: 不画胶囊描边, 整行也不高亮 (同分段控件); 键盘聚焦时只加深底色. */
+.ios-chips .chip:focus-visible { outline: none; background: #e9eef6; color: var(--rp-text); }
+.ios-chips .chip[aria-pressed="true"]:focus-visible { background: var(--rp-brand-100); color: var(--rp-primary); }
+.ios-row:has(.ios-chips):focus-within { background: transparent; box-shadow: none; }
+.ios-row:has(.ios-chips):focus-within::before, .ios-row:has(.ios-chips):focus-within + .ios-row::before { opacity: 1; }
 
 /* iOS 弹出按钮 (替代原生下拉): 行内显示当前值 + 上下箭头, 整个控件列可点. 点开为 iOS 上下文菜单样式:
    半透明毛玻璃底, 13 px 圆角, 44 px 选项行, 细分隔线, 当前项前打勾. */
@@ -797,8 +792,9 @@ select.input { padding-right: 28px; }
 .ios-list__sub { font-size: 12px; color: var(--rp-text-secondary); }
 .ios-list__check { display: inline-flex; margin-left: auto; color: var(--rp-primary); }
 .ios-list__check .ico { width: 18px; height: 18px; stroke-width: 2.6; }
-.rv-marks { min-width: 0; list-style: none; margin: 0; padding: 6px 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 18px; }
-.rv-marks li { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; }
+/* 最多显示 3 行 (3 × 18px 行高 + 2 × 4px 间距 + 上下内边距), 超出上下滚动. */
+.rv-marks { min-width: 0; list-style: none; margin: 0; padding: 6px 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 18px; max-height: calc(3 * 18px + 2 * 4px + 12px); overflow-y: auto; overscroll-behavior: contain; }
+.rv-marks li { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; }
 .rv-marks b { font-weight: 400; }
 .rv-marks .t { font-variant-numeric: tabular-nums; color: var(--rp-text-secondary); }
 @container (max-width: 230px) {
@@ -816,7 +812,6 @@ select.input { padding-right: 28px; }
 .lg-sum__n--warn { color: var(--rp-warn); }
 .lg-sum__n--error { color: var(--rp-err); }
 .lg-filter { display: flex; gap: 8px; margin-left: auto; }
-.lg-filter .chip { height: 28px; }
 /* 只露出最新 3 条: view/log.js (syncLog) 按前 3 条的实际高度写入 max-height, 这里的 105 px (3 × 35 px) 是脚本生效前的兜底.
    其余记录在列表内上下滑动查看, 滚动按行对齐; 下方还有记录时底部渐隐, 已向下滚动时顶部渐隐. */
 /* 列表区至少 3 行高 (3 × 36 px, 单行记录固定 36 px): 不足 3 条或为空时最近操作也占同样高度,
@@ -833,6 +828,8 @@ select.input { padding-right: 28px; }
 .lg-lv { font-size: 12px; color: var(--rp-text-secondary); }
 .lg-who { color: var(--rp-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg-text { color: var(--rp-text); overflow-wrap: anywhere; }
+/* 告警记录的动作 (原告警条的按钮): 跟在描述后, 告警解除后消失. */
+.lg-acts { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: 12px; vertical-align: middle; }
 .lg-row--ok .lg-lv { color: var(--rp-ok); }
 .lg-row--warn { border-left-color: var(--cp-dot-warn); background: var(--rp-warn-bg); }
 .lg-row--warn .lg-lv { color: var(--rp-warn); }
@@ -849,17 +846,22 @@ select.input { padding-right: 28px; }
 @media (max-width: 760px) { .modal-backdrop { padding: 16px; } }
 @media (prefers-reduced-motion: reduce) { .modal-backdrop, .modal { transition: none; } }
 .modal--wide { width: min(640px, 100%); }
-.modal__title { margin: 0 0 8px; font-size: 18px; line-height: 26px; font-weight: 600; }
+.modal__head { display: flex; align-items: center; gap: 8px; margin: -4px -8px 8px 0; }
+.modal__head .spacer { flex: 1; }
+.modal__head .modal__title { margin: 0; }
+/* 标题后的对象名 (如结束批次的批次名) 用标签, 与卡片标题 (段验收"第 N 段", 批次前检查"草稿") 同一写法. */
+.modal__title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 8px; font-size: 18px; line-height: 26px; font-weight: 600; }
+.modal__title .tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .modal__text { margin: 0 0 20px; }
 .modal__foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
 /* 结束批次向导 */
 .wz { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.wz-step { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 14px; border: 1px solid var(--cp-line); border-radius: var(--cp-radius-md); }
+.wz-step { --cl-dot: 28px; --cl-rail-ok: #4cb87a; --cl-rail-warn: #f2a541; --cl-rail-active: #3f6fc1; display: grid; grid-template-columns: var(--cl-dot) 1fr; gap: 12px; padding: 14px; border: 1px solid var(--cp-line); border-radius: var(--cp-radius-md); }
 .wz-step.is-locked { background: var(--rp-subtle-bg); color: var(--rp-text-secondary); }
 .wz-step.is-current { border-color: var(--rp-primary); box-shadow: var(--cp-shadow-raised); }
-.wz-step.is-done .beat__dot { border-color: var(--rp-ok); background: var(--rp-ok); color: #fff; }
-.wz-step.is-current .beat__dot { border-color: var(--rp-primary); color: var(--rp-primary); }
+/* 序号圈: 与准备清单相同 (.cl-status + .cl-tone--*); 锁定的步骤同清单中"等待前置"的样式. */
+.wz-step.is-locked .cl-status { background: #fffdf8; color: #b45309; font-weight: 600; }
 .wz-step h4 { margin: 3px 0 6px; font-size: 14px; line-height: 22px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .wz-step p { margin: 0 0 8px; }
 .wz-step > div > :last-child { margin-bottom: 0; }
@@ -939,7 +941,6 @@ select.input { padding-right: 28px; }
   .res-group .res__ico { display: none; }
   .cl-item:not(:last-child)::after { display: none; } /* 内容不再缩进到标题下, 连接线会穿过内容 */
   .dev { max-width: none; }
-  .rv-radios .chip { padding: 0 8px; }
   .wz-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .calib__body { flex-direction: column; gap: 24px; }
   .calib__steps li:not(.is-current) { display: none; }

@@ -1,5 +1,4 @@
 import { beatsView } from "./beats.js";
-import { DEVICES } from "./config.js";
 import { log } from "./state.js";
 import { deviceWho } from "./teleop-state.js";
 import { now, sessionId } from "./time.js";
@@ -29,7 +28,7 @@ export function createDemo({ getState, emit, command }) {
       if (!on) {
         state.rec.frozenAt = now();
         state.rec.state = "unknown";
-        log(state, "系统", "录制状态超过 3 秒未更新", "error");
+        if (!state.rec.wasRecording) log(state, "系统", "录制状态超过 3 秒未更新", "error"); // 录制中失联由告警写入日志
       } else {
         if (state.rec.wasRecording) { state.rec.state = "recording"; log(state, "系统", "连接已恢复, 板端仍在录制", "ok"); }
         else {
@@ -44,7 +43,6 @@ export function createDemo({ getState, emit, command }) {
       if (on) {
         if (state.deviceState !== "connected") return;
         state.inputFault = { ch: "right", at: now() };
-        log(state, "系统", `${DEVICES[state.device]} 右手输入中断`, "error");
       } else if (state.inputFault) {
         state.inputFault = null;
         if (state.teleop === "following") state.teleop = "hold";
@@ -55,7 +53,7 @@ export function createDemo({ getState, emit, command }) {
     dj06(on) {
       const state = getState();
       state.aux.dj06 = on ? "connected" : "disconnected";
-      log(state, "系统", on ? "DJ06 已重连" : "DJ06 连接断开", on ? "ok" : "warn");
+      if (on) log(state, "系统", "DJ06 已重连", "ok"); // 断开由告警写入日志
       emit();
     },
     diskLow(on) {
@@ -67,7 +65,6 @@ export function createDemo({ getState, emit, command }) {
     orphan() {
       const state = getState();
       state.orphan = { id: sessionId(now() - 95000), takeover: state.demo.orphanTakeover };
-      log(state, "系统", `发现进行中的录制 ${state.orphan.id}`, "warn");
       emit();
     },
     devicePress,

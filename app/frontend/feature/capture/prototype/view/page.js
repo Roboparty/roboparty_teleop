@@ -7,10 +7,9 @@ import { mountLog } from "./log.js";
 import { renderPrecheck } from "./precheck.js";
 import { renderPreview } from "./preview.js";
 import { renderReview } from "./review.js";
-import { renderBanners, renderStatusbar } from "./status.js";
+import { renderStatusbar } from "./status.js";
 
 export function createPageRenderer() {
-  const banners = $("#cp-banners");
   const status = $("#cp-statusbar");
   const batchBar = $("#cp-batchbar");
   const main = $("#cp-main");
@@ -28,7 +27,6 @@ export function createPageRenderer() {
     last = [view, ui, checklist, { previewOpen }];
     const opener = describeFocus(document.activeElement); // 重绘前记下焦点, 菜单项会在重绘中消失
     patch(status, renderStatusbar(view));
-    patch(banners, renderBanners(view));
     batchBar.classList.toggle("cp-batchbar--empty", !view.batch);
     patch(batchBar, renderBatchbar(view.batch, ui.nameDraft, ui.taskDraft, view.mode === "review" && view.review ? view.review.sessionId : ""));
     const hadMainFocus = main.contains(document.activeElement);

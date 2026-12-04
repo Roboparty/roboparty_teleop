@@ -1,4 +1,4 @@
-import { esc, icon, spin } from "./markup.js";
+import { esc, icon } from "./markup.js";
 
 // 批次名与任务名: 与"任务配置"的 iOS 行一致 — 直接可编辑, 无需点按钮进入编辑态, 两者同一种输入框.
 // 静止时看起来是普通文字, 悬停浮现浅底提示可编辑, 聚焦时描边; Enter / 失焦保存, Esc 还原. 输入框宽度随内容 (见 .bb-name).
@@ -18,7 +18,6 @@ export function renderBatchbar(b, nameDraft, taskDraft, segId = "") {
     <h3 class="bb-title">批次</h3>
     <div class="bb-item bb-item--edit"><label class="bb-k" for="bb-name">名称</label><input class="bb-name" id="bb-name" data-k="bb-name" data-input="bb-name" value="${esc(nameDraft ?? b.name)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="批次名称 (Enter 保存, Esc 还原)" title="${esc(b.name)} · 点击修改">${stateTag}</div>
     <div class="bb-item bb-item--edit">${task}</div>
-    ${b.applying ? `<div class="bb-item applying" style="margin:0">${spin}${esc(b.applying)}</div>` : ""}
     <div class="bb-item bb-item--wearer"><span class="bb-k">穿戴者</span><span class="bb-v">${esc(b.wearer)}</span></div>
     <div class="bb-item bb-item--device"><span class="bb-k">输入设备</span><span class="bb-v">${esc(b.device)}</span></div>
     ${segId ? `<div class="bb-item bb-item--seg"><span class="bb-k">录制编号</span><span class="bb-v res__code" title="${esc(segId)}"><span class="seg-t">${esc((segId.match(/^\d{8}_(\d{6}_)/) || ["", ""])[1])}</span>${esc(segId.slice(-8))}</span><button type="button" class="bb-copy" data-act="copy" data-text="${esc(segId)}" data-k="bb-copy" aria-label="复制录制编号" title="复制录制编号">${icon("copy", "ico--sm")}</button></div>` : ""}

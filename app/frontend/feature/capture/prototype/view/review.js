@@ -40,7 +40,7 @@ export function renderReview(v, form, menu) {
   const more = `<div class="menu menu--down">
     <button type="button" class="head-btn" aria-haspopup="menu" aria-expanded="${menu === "rv-more"}" aria-label="更多处理方式" title="${sidePending ? "处理中" : "更多处理方式"}" data-act="ui" data-ui="menu" data-menu="rv-more" data-k="rv-more"${attr(!!pending, "disabled")}>${sidePending ? spin : icon("more")}</button>
     ${menu === "rv-more" && !pending ? `<div class="menu__pop" role="menu" aria-label="更多处理方式">${items.join("")}</div>` : ""}</div>`;
-  // 自动核对: 时长 / 结果 / 完整性 / 缺失话题 为 2 × 2 图例, 通过为绿, 异常为红; 异常时下方一句说明 (含缺失的话题名).
+  // 自动核对: 时长 / 结果 / 完整性 / 缺失话题 为 2 × 2 图例, 通过为绿, 异常为红; 异常的原因与建议 (含缺失的话题名) 写在底部"最近操作", 卡内不重复.
   // 批次, 任务, 输入设备, 录制编号 等只读上下文统一在批次条展示, 这里不再重复.
   const tone = (cond) => (cond ? "ok" : "err");
   const missing = r.missingTopics.length;
@@ -52,36 +52,40 @@ export function renderReview(v, form, menu) {
         ${resItem("save", "结果", r.result === "saved" ? "已保存" : "不完整", { tone: tone(r.result === "saved"), sub: r.result === "saved" ? "saved" : "incomplete" })}
         ${resItem("database", "完整性", r.countsFinal ? "正常" : "未完成", { tone: tone(r.countsFinal) })}
         ${resItem("radio", "缺失话题", missing ? `${missing} 个` : "无", { tone: tone(!missing) })}
-      </div>
-      ${err ? `<p class="panel-note is-err" role="alert">${icon("error", "ico--sm")}<span><b>${esc(err.title)}</b> ${esc(err.reason)} ${esc(err.advice)}</span></p>` : ""}`,
+      </div>`,
   });
   // 人工补充: 与批次前检查的任务配置同一套 iOS 分组列表 (.ios-group / .ios-row), 标签列固定宽, 控件无边框嵌在行内.
-  // 主组 (完成情况, 穿戴者) 在前, 补充组 (录制标记, 标签, 备注) 在后; 行的说明写在该行下方 (.ios-hint, 与任务配置的校验错误同一缩进).
-  // 换了穿戴者: 与"更多 → 更换穿戴者"后果相同, 就近说明.
-  const wearerChanged = f.wearer && f.wearer !== r.wearerDefault;
-  const hint = (id, ico, text, tone = "") => `<p class="ios-hint${tone ? ` is-${tone}` : ""}" id="${id}">${icon(ico, "ico--sm")}<span>${text}</span></p>`;
+  // 主组 (完成情况, 穿戴者) 在前, 补充组 (录制内标记, 标签, 备注) 在后.
+  // 换了穿戴者: 与"更多 → 更换穿戴者"后果相同; 提醒 (提交后需重新标定并核对预览) 写入底部"最近操作", 卡内不另加提示行.
   const completion = `<div class="ios-seg" role="radiogroup" aria-labelledby="rv-completion-k" aria-required="true">
       ${COMPLETIONS.map((c, i) => `<button type="button" class="ios-seg__opt"${radioAttrs(f.completion === c, canConfirm ? f.completion === c : i === 0)} data-act="rv-completion" data-value="${c}" data-k="rv-c-${c}">${c}</button>`).join("")}</div>`;
-  const marks = r.marks.length
-    ? `<div class="ios-row ios-row--top"><span class="ios-row__k">录制标记</span>
-        <ul class="rv-marks">${r.marks.map((m) => `<li>${icon("flag", "ico--sm")}<span class="t">录制内 ${esc(m.at)}</span><b>${esc(m.tag)}</b></li>`).join("")}</ul></div>`
+  // 录制内标记与标签联动: 标签的初始选中来自录制内标记; 取消某个来源于标记的标签, 该标签的全部标记随之隐藏 (不计入提交),
+  // 再次选中即按原时间点恢复. 不是来源于标记的标签只是普通多选, 不影响标记列表.
+  const markTags = new Set(r.marks.map((m) => m.tag));
+  const keptMarks = r.marks.filter((m) => f.tags.includes(m.tag));
+  const marks = keptMarks.length
+    ? `<div class="ios-row ios-row--top"><span class="ios-row__k">录制内标记</span>
+        <ul class="rv-marks">${keptMarks.map((m) => `<li><span class="t">${esc(m.at)}</span><b>${esc(m.tag)}</b></li>`).join("")}</ul></div>`
     : "";
+  const chipHint = (t) => {
+    if (!markTags.has(t)) return "";
+    const at = r.marks.filter((m) => m.tag === t).map((m) => m.at).join(", ");
+    return ` title="${esc(f.tags.includes(t) ? `来自录制内标记 (${at}), 取消后该标记不计入` : `录制内标记 (${at}) 已移除, 选中可恢复`)}"`;
+  };
   const wearer = iosPopup({
     id: "rv-wearer", field: "rv-wearer", value: f.wearer, options: r.wearers, open: menu === "rv-wearer",
-    labelledby: "rv-wearer-k", describedby: wearerChanged ? "rv-wearer-note" : "", disabled: !!pending,
+    labelledby: "rv-wearer-k", disabled: !!pending,
   });
-  // 行的说明 (.ios-hint) 放在行内第二行, 与控件同列左对齐, 行间分隔线不被打断.
   const manual = section({
     ico: "clipboard", title: "人工补充",
     body: `<div class="rv-form"><div class="ios-group">
       <div class="ios-row"><span class="ios-row__k" id="rv-completion-k">完成情况<span class="req" aria-hidden="true">*</span></span>${completion}</div>
-      <div class="ios-row"><span class="ios-row__k" id="rv-wearer-k">穿戴者</span>${wearer}
-        ${wearerChanged ? hint("rv-wearer-note", "alert", `提交后穿戴者改为 ${esc(f.wearer)}, 下一段开始前需重新${esc(r.calibWord)}并核对预览.`, "warn") : ""}</div>
+      <div class="ios-row"><span class="ios-row__k" id="rv-wearer-k">穿戴者</span>${wearer}</div>
     </div>
     <div class="ios-group">
       ${marks}
       <div class="ios-row ios-row--top"><span class="ios-row__k" id="rv-tags-k">标签</span>
-        <div class="chips ios-chips" role="group" aria-labelledby="rv-tags-k" aria-description="常用标签, 可多选">${v.markTags.map((t) => `<button type="button" class="chip" aria-pressed="${f.tags.includes(t)}" data-act="rv-tag" data-value="${esc(t)}" data-k="rv-t-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>
+        <div class="chips ios-chips" role="group" aria-labelledby="rv-tags-k" aria-description="常用标签, 可多选">${v.markTags.map((t) => `<button type="button" class="chip" aria-pressed="${f.tags.includes(t)}"${chipHint(t)} data-act="rv-tag" data-value="${esc(t)}" data-k="rv-t-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>
       <div class="ios-row"><label class="ios-row__k" for="rv-note">备注</label>
         <input class="ios-input" id="rv-note" data-input="rv-note" data-k="rv-note" value="${esc(f.note)}" placeholder="可选, 补充说明" autocomplete="off"></div>
     </div></div>`,
