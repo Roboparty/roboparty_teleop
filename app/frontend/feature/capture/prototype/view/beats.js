@@ -70,11 +70,11 @@ export function renderBeats(v, menu) {
   const mark = live && v.mode !== "saving" ? `<div class="menu menu--down">
     <button type="button" class="btn btn--secondary btn--sm" aria-haspopup="dialog" aria-expanded="${menu === "mark"}" data-act="ui" data-ui="menu" data-menu="mark" data-k="mark"${attr(!v.markEnabled, "disabled")} title="标记录制内当前时刻的异常">${icon("flag", "ico--sm")}标记异常</button>
     ${menu === "mark" ? `<div class="menu__pop" role="dialog" aria-label="标记异常"><p class="menu__head">点一个标签立即记录, 自动带上录制内时刻</p>
-      <div class="mark-opts">${v.markTags.map((t) => `<button type="button" class="btn btn--secondary btn--sm" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${icon("flag", "ico--sm")}${esc(t)}</button>`).join("")}</div></div>` : ""}</div>` : "";
+      <div class="chips">${v.markTags.map((t) => `<button type="button" class="chip" data-act="mark" data-tag="${esc(t)}" data-k="mark-${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}</div>` : "";
   const rec = section({
     ico: "timer", title: "录制", aside: `<div class="sec__aside">${recTag}${mark}</div>`, cls: v.recUnknown ? "is-stale" : "",
     body: `<div class="res-group res-group--rec">
-        ${resItem("timer", "录制时长", live ? `<b data-live="rec-elapsed">00:00</b>` : saved ? `<b>${esc(saved.durationText)}</b>` : `<b>—</b>`, { tone: live && !v.recUnknown ? "rec" : "" })}
+        ${resItem("hourglass", "录制时长", live ? `<b data-live="rec-elapsed">00:00</b>` : saved ? `<b>${esc(saved.durationText)}</b>` : `<b>—</b>`, { tone: live && !v.recUnknown ? "rec" : "" })}
         ${resItem("hash", "录制编号", seg && seg.sessionId ? `<span class="res__code">${esc(seg.sessionId)}</span>` : saved ? `<span class="res__code">${esc(saved.sessionId)}</span>` : `<span class="muted">开录后生成</span>`)}
       </div>
       ${v.recUnknown ? `<div class="sec-alert">${icon("alert", "ico--sm")}<span>板端可能仍在录制</span></div>` : ""}`,
