@@ -1,4 +1,4 @@
-import { attr, esc, icon, spin } from "./markup.js";
+import { attr, esc, icon, radioAttrs, spin } from "./markup.js";
 import { renderChecklist } from "./checklist.js";
 import { renderCalib } from "./calibration.js";
 
@@ -32,8 +32,9 @@ function renderWearer(v, d) {
   return modal({
     title: "更换穿戴者",
     body: `<p class="modal__text">更换穿戴者后需重新${v.demo.device === "pico" ? "在头显内校准" : "标定"}, 并重新核对预览.</p>
-    <label class="rv-label" for="dlg-wearer" style="display:block;margin-bottom:6px;font-size:12px;color:var(--rp-text-secondary)">新的穿戴者</label>
-    <select class="input" id="dlg-wearer" data-input="dlg-wearer" data-k="dlg-wearer" data-autofocus>${v.wearers.map((w) => `<option${attr(w === d.value, "selected")}>${esc(w)}</option>`).join("")}</select>`,
+    <p class="ios-list__head" id="dlg-wearer-k">新的穿戴者</p>
+    <div class="ios-group ios-list" role="radiogroup" aria-labelledby="dlg-wearer-k">${v.wearers.map((w) => `<button type="button" class="ios-row ios-list__opt"${radioAttrs(w === d.value, w === d.value)} data-act="pick" data-field="dlg-wearer" data-value="${esc(w)}" data-k="dlg-wearer-${esc(w)}"${attr(w === d.value, "data-autofocus")}>
+      <span>${esc(w)}</span>${w === v.lastWearer ? `<span class="ios-list__sub">当前</span>` : ""}<span class="ios-list__check" aria-hidden="true">${w === d.value ? icon("check") : ""}</span></button>`).join("")}</div>`,
     foot: `${cancelBtn()}
     <button type="button" class="btn btn--primary" data-act="ui" data-ui="wearer-ok" data-k="dlg-ok"${attr(d.value === v.lastWearer, "disabled")}>更换</button>`,
   });

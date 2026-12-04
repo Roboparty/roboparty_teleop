@@ -181,32 +181,56 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .bb-item + .bb-item { margin-left: 16px; padding-left: 16px; border-left: 1px solid var(--cp-line); }
 .bb-k { color: var(--rp-text-secondary); font-size: 12px; line-height: 18px; }
 .bb-v { color: var(--rp-text); overflow: hidden; text-overflow: ellipsis; }
-/* 批次名: 行内输入, 交互同任务配置的 .ios-row — 无边框嵌在行内, 悬停浅底, 聚焦白底 + 主色描边.
-   定宽, 不随名称长短变化, 批次条其余字段位置保持稳定; 超长名称以省略号截断, 聚焦时可滚动查看. */
-.bb-name { flex: none; width: 200px; height: 28px; box-sizing: border-box; margin: 0 -2px 0 -6px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; color: var(--rp-text); text-overflow: ellipsis; cursor: text; outline: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
+/* 批次名 / 任务名: 行内输入, 交互同任务配置的 .ios-row — 无边框嵌在行内, 悬停浅底, 聚焦白底 + 主色描边.
+   宽度随内容 (field-sizing, 与 .ios-input--num 同法), 不留大段空白; 最宽 200 px, 超长以省略号截断, 聚焦时可滚动查看.
+   任务名不可改时不是输入框, 而是纯文字 .bb-ro (点击无反应, 原因见悬停提示), 宽度规则同输入框. */
+.bb-name { flex: none; field-sizing: content; width: auto; min-width: 4em; max-width: 200px; height: 28px; box-sizing: border-box; margin: 0 -2px 0 -6px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; color: var(--rp-text); text-overflow: ellipsis; cursor: text; outline: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .bb-name:hover { background: var(--rp-subtle-bg); box-shadow: inset 0 0 0 1px var(--cp-line); }
-.bb-name[readonly] { cursor: default; }
-.bb-name[readonly]:hover { background: transparent; box-shadow: none; }
-.bb-name[readonly]:focus-visible { box-shadow: inset 0 0 0 1.5px var(--rp-control-border); } /* 只读也要可见焦点, 但不用编辑态的主色描边 */
-.bb-lock { display: inline-flex; align-items: center; margin-left: -4px; color: var(--rp-text-secondary); cursor: help; }
-.bb-name:not([readonly]):focus { background: var(--rp-surface); box-shadow: inset 0 0 0 1.5px var(--rp-primary), var(--cp-ring); text-overflow: clip; }
+.bb-name:focus { background: var(--rp-surface); box-shadow: inset 0 0 0 1.5px var(--rp-primary), var(--cp-ring); text-overflow: clip; }
+@supports not (field-sizing: content) { .bb-name { width: 200px; } }
+.bb-ro { max-width: 200px; font-size: 14px; }
 .bb-spacer { flex: 1; min-width: 16px; }
+.bb-v.res__code { white-space: nowrap; overflow-wrap: normal; }
+.bb-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--rp-text-secondary); cursor: pointer; }
+.bb-copy:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
 .bb-progress { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .bb-progress b { font-size: 16px; font-weight: 400; color: var(--rp-primary); }
 .bb-bar { width: 112px; height: 8px; border-radius: 4px; background: #e8edf3; overflow: hidden; }
 .bb-bar > span { display: block; height: 100%; background: var(--rp-primary); border-radius: 4px; }
 .bb-counts { display: inline-flex; gap: 6px; margin: 0 16px; }
 /* 双栏布局 (> 1100 px) 下批次条保持一行, 与无批次时同高 (56 px), 主区高度不随批次出现而变化:
-   空间不足时名称 / 任务输入框 (最窄 96 px), 穿戴者 / 设备值与进度条依次收窄并省略, 标题, 计数与"结束批次"不收窄. */
+   空间不足时先收窄名称 / 任务输入框 (最窄 96 px), 穿戴者 / 设备值与进度条, 标题, 计数, 录制编号与"结束批次"不收窄
+   (录制编号靠时间与随机串区分, 截断后无法辨认); 仍放不下时按优先级依次隐藏:
+   进度条图形 (文字"已完成 x / 目标 y"保留) → 输入设备 (状态栏已显示) → 穿戴者. */
 @media (min-width: 1101px) {
-  .cp-batchbar { flex-wrap: nowrap; }
+  .cp-batchbar { flex-wrap: nowrap; container-type: inline-size; }
   .bb-title, .bb-counts, .cp-batchbar > .btn { flex: none; }
-  .bb-name { flex: 0 1 200px; min-width: 96px; }
-  .bb-item > .bb-k, .bb-item > .tag, .bb-lock { flex: none; }
-  .bb-v { min-width: 2em; }
-  .bb-progress { flex: 0 1 auto; min-width: 0; }
+  /* 字段项拆平 (display: contents): 输入框 / 值 / 进度条直接作为批次条的弹性项, 各自用显式 min-width 定下限.
+     不要改回嵌套的 inline-flex 项 + min-width: min-content — 定宽输入框的 min-content 就是 200 px, 项永远收不窄,
+     整条溢出; 值若用 width: 2em 压住, 有空余时也只显示 2em ("P…"). */
+  .bb-item, .bb-progress { display: contents; }
+  .bb-item > *, .bb-progress > * { flex: none; }
+  .bb-item > .bb-k { margin-right: 8px; }
+  .bb-item + .bb-item > :first-child { margin-left: 16px; padding-left: 16px; border-left: 1px solid var(--cp-line); } /* 字段间竖线 (原在项上) */
+  .bb-item > .tag, .bb-copy { margin-left: 8px; }
+  .bb-progress > * + * { margin-left: 10px; }
+  /* 依次收窄: 名称 / 任务收缩权重远大于其余项, 先从内容宽度 (最宽 200 px) 收到 4em, 之后穿戴者 / 设备值 (最窄 2em) 与进度条 (最窄 40 px) 才收窄;
+     空间够时都按完整内容显示. */
+  .bb-item:not(.bb-item--seg) > .bb-v { flex: 0 1 auto; min-width: 2em; }
+  .bb-name, .bb-item > .bb-v.bb-ro { flex: 0 1000 auto; min-width: 4em; } /* 在 .bb-v 规则之后, 同优先级时覆盖它 */
   .bb-bar { flex: 0 1 112px; min-width: 40px; }
 }
+/* 阈值按实测宽度定, 每档隐藏后其余项都能在一行内放下.
+   段验收 (条内多出录制编号, 约 227 px) 时提前进入下一档: 用 :has 只在录制编号存在时生效. */
+@container (max-width: 1449px) { .cp-batchbar:has(.bb-item--seg) .bb-bar { display: none; } }
+@container (max-width: 1299px) { .cp-batchbar:has(.bb-item--seg) .bb-item--device { display: none; } }
+@container (max-width: 1199px) { .cp-batchbar:has(.bb-item--seg) .bb-item--wearer { display: none; } }
+@container (max-width: 1159px) { .bb-bar { display: none; } }
+@container (max-width: 1039px) { .bb-item--device { display: none; } }
+@container (max-width: 1039px) { .bb-item--wearer { display: none; } }
+@container (max-width: 1150px) { .seg-t { display: none; } } /* 录制编号只留随机串 (仍能区分各段, 完整编号见悬停提示与复制) */
+@container (max-width: 1150px) { .bb-name, .bb-ro { max-width: 80px; } } /* 名称 / 任务随之再让一步 */
+@container (max-width: 1150px) { .bb-spacer { min-width: 0; } }
 .cp-batchbar--empty .bb-empty { display: inline-flex; align-items: center; gap: 8px; color: var(--rp-text-secondary); }
 .cp-batchbar--empty .bb-empty .ico { color: var(--rp-primary); }
 
@@ -317,7 +341,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
      标题下方与准备清单一样用一条浅色细线和内容分开.
    - 分区 (.sec): 图标块 + 小标题 (14 px / 600) + 一句说明 (12 px 次文字); 内容与小标题文字左对齐 (缩进 = 图标 32 + 间距 12).
      分区之间用浅色细线分开.
-   - 资源图例 (.res): 小图标 + 名称 + 数值, 横排成一条浮起的白色条 (.res-group) 或 2 × 2 网格 (.res-grid).
+   - 资源图例 (.res): 小图标 + 名称 + 数值, 放在资源组 (.res-group) 内.
    - 主操作 (.panel__foot): 固定在卡片底部. 卡片与右侧预览等高时, 主操作始终在同一高度. */
 .panel { display: flex; flex-direction: column; }
 .panel-hero { padding: 0 0 12px; border-bottom: 1px solid var(--rp-divider-soft); }
@@ -379,11 +403,6 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .res-group.is-warn { border-color: var(--rp-warn-line); }
 /* 批次前检查: 资源条用纯色浅底, 不浮起. */
 .panel--precheck .res-group, .panel--beats .res-group { background: var(--rp-subtle-bg); box-shadow: none; }
-/* 网格: 每项一块浅底小卡. */
-.res-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.res-grid > .res { padding: 8px 10px; border: 1px solid var(--cp-line); border-radius: 10px; background: var(--rp-subtle-bg); }
-.res-grid > .res.is-err { border-color: var(--rp-err-line); background: #fffafa; }
-
 /* 分区内的辅助元素 */
 .res__name { font-weight: 600; }
 .sec-alert { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--cp-radius-sm); background: var(--rp-warn-bg); color: var(--rp-warn); font-size: 12px; line-height: 18px; }
@@ -447,6 +466,8 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .panel-note .ico { margin-top: 2px; }
 .panel-note.is-warn { background: var(--rp-warn-bg); color: var(--rp-warn); }
 .panel-note.is-muted { background: #f1f5f9; color: var(--rp-text-secondary); }
+.panel-note.is-err { background: var(--rp-err-bg); color: var(--rp-err); }
+.panel-note b { font-weight: 600; }
 .beats + .panel-note, .panel-note + .panel-note { margin: 0; }
 .btn--xl { height: 56px; width: 100%; padding: 0 16px; border-radius: var(--cp-radius-md); font-size: 18px; line-height: 26px; justify-content: space-between; }
 .btn--xl.btn--center { justify-content: center; }
@@ -470,25 +491,20 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .btn--icon .ico { width: 18px; height: 18px; }
 
 /* 段验收 */
-.rv-state { display: flex; align-items: center; gap: 12px; margin: 4px 0 10px; padding: 10px 14px; border: 1px solid var(--rp-ok-line); border-radius: var(--cp-radius-md); background: var(--rp-ok-bg); color: var(--rp-ok); }
-.rv-state__ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--cp-dot-ok); color: #fff; box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.14); }
-.rv-state__ico .ico { width: 16px; height: 16px; stroke-width: 2.6; }
-.rv-state p { margin: 0; }
-.rv-state b { font-weight: 600; }
-.rv-state .help { color: var(--rp-text); margin-top: 2px; }
-.rv-state--error { border-color: var(--rp-err-line); background: var(--rp-err-bg); color: var(--rp-err); }
-.rv-state--error .rv-state__ico { background: var(--cp-dot-err); box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.14); }
-.rv-state--error .rv-state__ico .ico { stroke-width: 2.2; }
+.review { container-type: inline-size; }
+.review .panel__body { gap: 16px; padding-block: 16px; }
+.review .panel__body > .sec { padding-block: 0; border-top: 0; }
+.review .sec__body { padding-left: 0; }
+/* 自动核对沿用批次前检查的浅底资源组, 四项排成两行. */
+.review .rv-metrics { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; background: var(--rp-subtle-bg); box-shadow: none; }
+.review .rv-metrics > .res { padding-block: 8px; }
+.rv-metrics > .res:nth-child(odd) { border-left: 0; }
+.rv-metrics > .res:nth-child(n+3) { border-top: 1px solid var(--cp-line); }
+.review .rv-metrics .res__ico { display: inline-flex; }
+.rv-metrics .res__v { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.rv-metrics .res__sub { margin-left: 0; }
+.sec__body > .panel-note { margin: 0; }
 .review--error { border-color: var(--rp-err-line); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.08), var(--cp-shadow); }
-.rv-trial { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 4px; padding: 10px 12px; border-radius: var(--cp-radius-sm); background: var(--rp-selected-bg); color: var(--rp-primary); font-size: 12px; line-height: 18px; }
-.rv-trial .ico { margin-top: 1px; }
-.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 2px 0 0; font-size: 12px; line-height: 20px; }
-.kv dt { color: var(--rp-text-secondary); }
-.kv dd { margin: 0; min-width: 0; display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.kv dd.is-err { color: var(--rp-err); }
-.rv-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--rp-text-secondary); cursor: pointer; }
-.rv-copy:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
-.sec .rv-field { margin: 0; }
 
 /* 结果未知卡 */
 .unknown-card { padding: 16px; border: 1px solid var(--rp-warn-line); border-left: 4px solid var(--cp-dot-warn); border-radius: var(--cp-radius-md); background: var(--rp-warn-bg); color: var(--rp-warn); }
@@ -734,22 +750,61 @@ textarea.input { height: 64px; padding: 8px 10px; resize: vertical; }
 select.input { padding-right: 28px; }
 .ios-err { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 14px 8px 92px; font-size: 12px; line-height: 18px; color: var(--rp-err); }
 .ios-row.is-invalid { box-shadow: inset 0 0 0 1.5px var(--rp-err); }
-.field-note { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
-.field-note.is-warn { color: var(--rp-warn); }
-.field-note .ico { margin-top: 2px; }
 .applying { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--rp-primary); font-size: 12px; line-height: 18px; }
 
-.rv-field { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
-.rv-field > legend, .rv-field > .rv-label { display: block; margin-bottom: 6px; padding: 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
-.rv-radios { display: flex; gap: 8px; }
-.rv-radios .chip { height: 36px; padding: 0 18px; border-radius: 8px; font-size: 14px; flex: 1; justify-content: center; }
-.rv-marks { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 18px; }
-.rv-marks li { display: flex; gap: 8px; align-items: center; }
+/* 段验收 · 人工补充: 两组 iOS 分组列表, 所有行用同一套两列网格 —
+   标签列 72 px, 控件列从同一条竖线开始 (分段控件, 弹出按钮, 录制标记, 标签, 备注, 行下说明都左对齐到这条线);
+   行高统一 44 px (iOS 标准行高); 多行内容的行, 标签与首行内容垂直居中对齐 (中线距行顶 22 px). */
+.rv-form > .ios-group + .ios-group { margin-top: 12px; }
+.rv-form .ios-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; column-gap: 12px; min-height: 44px; padding: 0 14px; }
+.rv-form .ios-row__k { width: auto; }
+/* 带说明的行: 第一行 44 px 放标签与控件, 说明在第二行的控件列. */
+.rv-form .ios-row:has(> .ios-hint) { grid-template-rows: 44px auto; }
+.rv-form .ios-row > .ios-hint { grid-column: 2; padding: 0 0 10px; }
+/* 分段控件占满控件列 (不再靠右), 左缘与其他控件对齐. */
+.rv-form .ios-seg { max-width: none; margin-left: 0; }
+/* 多行内容 (录制标记, 标签): 顶对齐, 上下各留 7 px — 30 px 的标签胶囊正好居中在 44 px 行内. */
+.rv-form .ios-row--top { align-items: start; padding-block: 7px; }
+.rv-form .ios-row--top > .ios-row__k { padding-top: 4px; }
+/* 行下说明: 中性灰 / 提醒色, 图标与首行文字居中. */
+.ios-hint { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.ios-hint .ico { flex: none; margin-top: 2px; }
+.ios-hint.is-warn { color: var(--rp-warn); }
+.ios-hint.is-warn .ico { color: var(--cp-dot-warn); }
+.chips.ios-chips { min-width: 0; padding: 0; }
+
+/* iOS 弹出按钮 (替代原生下拉): 行内显示当前值 + 上下箭头, 整个控件列可点. 点开为 iOS 上下文菜单样式:
+   半透明毛玻璃底, 13 px 圆角, 44 px 选项行, 细分隔线, 当前项前打勾. */
+.ios-pop { min-width: 0; }
+.ios-pop__btn { display: flex; align-items: center; gap: 4px; width: 100%; height: 36px; padding: 0; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 14px; line-height: 22px; color: var(--rp-text); text-align: left; cursor: pointer; }
+.ios-pop__btn:focus-visible { outline: none; } /* 聚焦时整行高亮 (.ios-row:focus-within), 不再叠加按钮描边 */
+.ios-pop__btn:disabled { cursor: default; color: var(--rp-text-secondary); }
+.ios-pop__v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ios-pop__ico { flex: none; width: 14px; height: 14px; color: #8e8e93; stroke-width: 2.2; }
+.ios-pop__btn:hover:not(:disabled) .ios-pop__ico { color: var(--rp-text); }
+.menu__pop.ios-menu, .menu--down.ios-pop .menu__pop { top: calc(100% + 2px); bottom: auto; left: -10px; right: auto; min-width: 200px; padding: 0; overflow: hidden; border: 0; border-radius: 13px; background: rgba(249, 249, 249, 0.94); -webkit-backdrop-filter: blur(20px) saturate(1.8); backdrop-filter: blur(20px) saturate(1.8); box-shadow: 0 12px 36px -6px rgba(15, 23, 42, 0.22), 0 0 0 0.5px rgba(15, 23, 42, 0.12); }
+.ios-menu__item { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; height: 44px; padding: 0 16px 0 12px; border: 0; background: transparent; font: inherit; font-size: 15px; color: var(--rp-text); text-align: left; cursor: pointer; }
+.ios-menu__item + .ios-menu__item::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 0.5px; background: rgba(60, 60, 67, 0.29); }
+.ios-menu__item:hover, .ios-menu__item:focus-visible { outline: none; background: rgba(120, 120, 128, 0.16); }
+.ios-menu__check { display: inline-flex; color: var(--rp-primary); }
+.ios-menu__check .ico { width: 16px; height: 16px; stroke-width: 2.6; }
+
+/* iOS 选择列表 (更换穿戴者弹窗): 分组列表, 每行一人, 选中行尾打勾 (iOS 设置中的单选列表). */
+.ios-list__head { margin: 0 0 6px 14px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.ios-list .ios-list__opt { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border: 0; background: transparent; font: inherit; font-size: 15px; color: var(--rp-text); text-align: left; cursor: pointer; }
+.ios-list .ios-list__opt:hover { background: rgba(120, 120, 128, 0.08); }
+.ios-list .ios-list__opt:focus-visible { outline: none; }
+.ios-list__sub { font-size: 12px; color: var(--rp-text-secondary); }
+.ios-list__check { display: inline-flex; margin-left: auto; color: var(--rp-primary); }
+.ios-list__check .ico { width: 18px; height: 18px; stroke-width: 2.6; }
+.rv-marks { min-width: 0; list-style: none; margin: 0; padding: 6px 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 18px; }
+.rv-marks li { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; }
 .rv-marks b { font-weight: 400; }
 .rv-marks .t { font-variant-numeric: tabular-nums; color: var(--rp-text-secondary); }
-.rv-field .chips { padding: 0 0 8px; }
-.rv-actions { display: flex; flex-direction: column; gap: 8px; }
-.rv-actions__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@container (max-width: 230px) {
+  .rv-metrics > .res { flex-direction: column; align-items: flex-start; }
+  .rv-metrics .res__sub { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* 最近操作: 日志列表, 新记录在上. 时间戳 / 级别 / 来源 / 描述四列对齐, 级别用颜色 + 文字双重表达. */
 .cp-log { overflow: hidden; }
@@ -890,10 +945,6 @@ select.input { padding-right: 28px; }
   .calib__steps li:not(.is-current) { display: none; }
 }
 
-/* 段验收: 机器人仍在跟随时的复原提示 (停录不会停止跟随). */
-.rv-restore { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--rp-warn-bg); border: 1px solid var(--rp-warn-line); color: var(--rp-warn); }
-.rv-restore > div { flex: 1; min-width: 0; }
-.rv-restore p { margin: 0; }
 
 /* 段号胶囊 (第 N 段 / 试采): 单段采集流程与段验收的标题栏共用 segTags, 同一 iOS 风格柔和胶囊. 录制区右侧状态与操作统一高度. */
 .tag.tag--seg { height: 30px; border: 0; border-radius: 999px; padding-inline: 12px; background: #f2f2f7; color: #3a3a3c; font-size: 13px; font-weight: 500; }

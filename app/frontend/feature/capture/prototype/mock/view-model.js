@@ -128,15 +128,8 @@ function reviewView(state) {
   let error = null;
   if (r.result === "incomplete") error = { title: "保存不完整", reason: "写盘时 EGO 视频流中断, counts_final 为 false.", advice: "数据保留在板端, 默认不直接使用. 检查 EGO 连接与磁盘空间后, 建议标记需重采." };
   else if (r.missingTopics.length) error = { title: "缺失话题", reason: `已保存, 但缺少 ${r.missingTopics.join(", ")}.`, advice: "检查推理是否开始, 发布许可是否开启, 输入与 DDS. 该段通常需要重采." };
-  // 停录不会停止跟随: 机器人还在跟随时, 验收卡顶部提示建议复原 (不强制, 不锁定验收操作).
-  let restore = null;
-  if (state.teleop !== "standby") {
-    const busy = state.teleop === "restoring" || !!state.pending.restore;
-    const g = guard(state, "restore");
-    restore = { busy, enabled: !busy && !(g && g.hard), keys: keysOf(state, "restore") };
-  }
   const pending = ["accept", "defer", "redo"].find((cmd) => state.pending[cmd]) || null;
-  return { ...r, error, restore, pending, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer, calibWord: state.device === "pico" ? "在头显内校准" : "标定" };
+  return { ...r, error, pending, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer, calibWord: state.device === "pico" ? "在头显内校准" : "标定" };
 }
 
 function wizardView(state) {

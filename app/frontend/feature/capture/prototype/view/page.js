@@ -30,7 +30,7 @@ export function createPageRenderer() {
     patch(status, renderStatusbar(view));
     patch(banners, renderBanners(view));
     batchBar.classList.toggle("cp-batchbar--empty", !view.batch);
-    patch(batchBar, renderBatchbar(view.batch, ui.nameDraft, ui.taskDraft));
+    patch(batchBar, renderBatchbar(view.batch, ui.nameDraft, ui.taskDraft, view.mode === "review" && view.review ? view.review.sessionId : ""));
     const hadMainFocus = main.contains(document.activeElement);
     if (patch(main, renderTask(view, ui, checklist)) && hadMainFocus && !main.contains(document.activeElement)) {
       // 获得焦点的控件在重绘中消失 (清单项自动收起, 菜单项执行后菜单收起等): 焦点留在任务卡内, 不丢到页面开头.
@@ -102,7 +102,7 @@ function focusFirst(selectors, root) {
 
 function renderTask(view, ui, checklist) {
   if (checklist) return renderChecklist(view, checklist);
-  if (view.mode === "review") return renderReview(view, ui.review);
+  if (view.mode === "review") return renderReview(view, ui.review, ui.menu);
   if (view.precheck) return renderPrecheck(view, ui.precheck);
   return renderBeats(view, ui.menu);
 }

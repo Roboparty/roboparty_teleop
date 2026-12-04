@@ -8,6 +8,7 @@ export const ICON = {
   error: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  chevronsUpDown: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
   edit: '<path d="M12 20h9"/><path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   expand: '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="M9 21H3v-6"/><path d="m3 21 7-7"/>',
@@ -60,6 +61,17 @@ export const keyShortcut = (keys) => {
 
 // 单选 (radiogroup 内的 role=radio 按钮): roving tabindex, 只有选中项 (无选中时为第一项) 在 Tab 序列中; 方向键切换见 controller/events.js.
 export const radioAttrs = (checked, isTabStop) => ` role="radio" aria-checked="${checked}" tabindex="${isTabStop ? 0 : -1}"`;
+
+// iOS 弹出按钮 (pop-up button): 行内显示当前值 + 上下箭头, 点开为圆角菜单, 当前项前打勾. 替代原生 <select>.
+// 菜单的开合, 键盘与焦点沿用"更多"菜单 (data-act="ui" data-ui="menu"); 选中项为 data-act="pick", data-field 区分字段.
+export function iosPopup({ id, field, value, options, open, labelledby, describedby = "", disabled = false }) {
+  const items = options.map((o) => `<button type="button" class="ios-menu__item" role="menuitemradio" aria-checked="${o === value}" tabindex="-1" data-act="pick" data-field="${esc(field)}" data-value="${esc(o)}" data-k="${esc(id)}-opt-${esc(o)}">
+      <span class="ios-menu__check" aria-hidden="true">${o === value ? icon("check") : ""}</span><span>${esc(o)}</span></button>`).join("");
+  return `<div class="menu ios-pop">
+    <button type="button" class="ios-pop__btn" id="${esc(id)}" aria-haspopup="menu" aria-expanded="${open}" aria-labelledby="${esc(labelledby)} ${esc(id)}"${attr(describedby, "aria-describedby", describedby)} data-act="ui" data-ui="menu" data-menu="${esc(id)}" data-k="${esc(id)}"${attr(disabled, "disabled")}>
+      <span class="ios-pop__v">${esc(value)}</span>${icon("chevronsUpDown", "ios-pop__ico")}</button>
+    ${open ? `<div class="menu__pop ios-menu" role="menu" aria-labelledby="${esc(labelledby)}">${items}</div>` : ""}</div>`;
+}
 
 export function actionButton(a, cls = "btn btn--secondary btn--sm") {
   if (a.act === "cmd") return `<button type="button" class="${cls}" data-act="cmd" data-cmd="${esc(a.cmd)}"${a.confirm ? ' data-confirm="1"' : ""} data-k="act-${esc(a.cmd)}"${keyShortcut(a.keys)}>${esc(a.label)}${keyHint(a.keys)}</button>`;

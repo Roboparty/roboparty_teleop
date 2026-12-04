@@ -30,10 +30,13 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   const nav = (target) => toast(`原型仅包含采集页, 未跳转到${target}.`);
 
   // ---------- 弹出菜单 ("更多" 菜单, "标记异常" 弹层): 打开时焦点进入第一项, Esc 收起并回到触发按钮 ----------
+  // 选择型菜单 (iOS 弹出按钮) 打开时焦点落在当前选中项. 菜单在可滚动的卡片内容里时, 只把菜单滚进可见范围 (nearest), 不跳动.
   function openMenu(name) {
     ui.menu = name;
     render();
-    $(".menu__pop [role='menuitem'], .menu__pop button")?.focus();
+    const pop = $(".menu__pop");
+    pop?.scrollIntoView({ block: "nearest" });
+    (pop?.querySelector("[aria-checked='true']") || pop?.querySelector("[role='menuitem'], button"))?.focus({ preventScroll: true });
   }
   function closeMenu({ restoreFocus = false } = {}) {
     const name = ui.menu;
@@ -129,6 +132,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         return render();
       }
       case "review": {
+        ui.menu = null;
         const f = ui.review;
         const note = [f.tags.join(", "), f.note.trim()].filter(Boolean).join("; ");
         run(el.dataset.cmd, { completion: f.completion, wearer: f.wearer, tags: f.tags, note }).then((r) => {
@@ -137,6 +141,19 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         return render();
       }
       case "copy": return copyText(el.dataset.text);
+      // iOS 弹出按钮 / 选择列表的选项 (段验收的穿戴者, 更换穿戴者弹窗).
+      case "pick": {
+        const { field, value } = el.dataset;
+        if (field === "rv-wearer") {
+          ui.review.wearer = value;
+          ui.menu = null;
+          render();
+          $('[data-k="rv-wearer"]')?.focus({ preventScroll: true }); // 菜单收起后回到弹出按钮
+          return;
+        }
+        if (field === "dlg-wearer") { ui.dialog.value = value; return render(); }
+        return;
+      }
       default:
     }
   }
@@ -261,8 +278,6 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     if (act === "check") return run("set_check", { field: el.dataset.field, value: el.checked });
     if (act === "calib-ready") return run("calib_ready", { value: el.checked });
     if (act === "wizard") return run("wizard_set", { field: el.dataset.field, value: el.checked });
-    if (el.dataset.input === "rv-wearer") { ui.review.wearer = el.value; return render(); }
-    if (el.dataset.input === "dlg-wearer") { ui.dialog.value = el.value; return render(); }
   }
   // 批次前检查: 修改出错的字段即清除该字段的错误.
   const PC_INPUTS = { "pc-task": "task", "pc-target": "target", "pc-instr": "instruction", "pc-scene": "scene", "pc-maxsec": "maxSec", "pc-note": "note" };
@@ -279,7 +294,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     }
     switch (key) {
       case "bb-name": ui.nameDraft = el.value; break;
-      case "bb-task": if (!el.readOnly) ui.taskDraft = el.value; break;
+      case "bb-task": ui.taskDraft = el.value; break;
       case "rv-note": ui.review.note = el.value; break;
       default:
     }
