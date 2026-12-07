@@ -5,15 +5,16 @@ import { attr, icon, spin } from "./markup.js";
 
 // 卡片外壳: 标题 / 内容 (.panel__body) / 主操作 (.panel__foot) 三段.
 // 卡片与右侧预览等高, 内容超高时只有 .panel__body 上下滚动, 主操作始终在卡片底部同一位置.
+// foot 为空时不渲染底部 (如未就绪的准备清单: 没有主按钮, 各项自带操作).
 export function taskPanel({ cls, labelledby, attrs = "", head, body, foot, footCls = "" }) {
   return `<section class="card ${cls}" aria-labelledby="${labelledby}"${attrs}>
     ${head}
     <div class="panel__body">${body}</div>
-    <footer class="panel__foot${footCls ? ` ${footCls}` : ""}">${foot}</footer>
+    ${foot ? `<footer class="panel__foot${footCls ? ` ${footCls}` : ""}">${foot}</footer>` : ""}
   </section>`;
 }
 
-// 顶部标题带 (浅蓝渐变底, 标题 + 状态标签 + 一句说明), 用于批次前检查, 单段采集流程, 段验收.
+// 顶部标题 (标题 + 状态标签, 卡片纯白底), 用于准备清单, 批次前检查, 单段采集流程, 段验收. sub 为可选的一句说明, 目前各卡都不使用.
 export function panelHero({ id, title, tags = "", aside = "", sub = "" }) {
   return `<header class="panel-hero">
     <div class="panel-hero__row"><h3 class="card__title" id="${id}">${title}</h3>${tags}${aside ? `<span class="spacer"></span>${aside}` : ""}</div>
@@ -31,7 +32,7 @@ export function segTags(seq, trial) {
   return `<span class="tag tag--seg">第 ${seq} 段</span>${trial ? `<span class="tag tag--seg tag--primary" title="每个批次的第一段默认为试采">试采</span>` : ""}`;
 }
 
-// 内容分区: 图标 + 小标题 + 一句说明开头, 内容与小标题文字左对齐.
+// 内容分区: 图标 + 小标题开头 (sub 为可选的一句说明, 目前各卡都不使用, 保持简洁), 内容与小标题文字左对齐.
 export function section({ ico, title, sub = "", aside = "", body, cls = "" }) {
   return `<section class="sec ${cls}">
     <header class="sec__head${sub ? "" : " sec__head--solo"}"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span>

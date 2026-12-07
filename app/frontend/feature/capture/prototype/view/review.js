@@ -1,12 +1,12 @@
-import { attr, esc, icon, iosPopup, radioAttrs, spin } from "./markup.js";
+import { attr, esc, icon, radioAttrs, spin } from "./markup.js";
 import { panelHero, resItem, section, segTags, taskPanel, xlButton } from "./task-card.js";
 
 const COMPLETIONS = ["成功", "失败", "中断"];
 
 // 段验收的布局与单段采集流程一致 (按"操作发生在哪里"分区):
 // - 标题栏右上角 "更多": 非主路径的处理方式 (稍后补记, 标记需重采; 异常形态为 仍然确认, 稍后补记).
-// - 主按钮不可用时只在按钮提示中说明原因; 完成情况已标必填, 不另加提示行.
-// - 底部 (.panel__foot): 只放一个主按钮, 占满整行. 正常形态为"确认, 准备下一段", 异常形态为"标记需重采".
+// - 底部 (.panel__foot): 一个主按钮, 占满整行. 正常形态为"确认, 准备下一段", 异常形态为"标记需重采".
+//   主按钮不可用时, 原因写在按钮上方一行 (DESIGN.md §5 就近说明), 并用 aria-describedby 关联到按钮.
 // 保存结果与复原提示属于上一流程 (单段采集流程的录制分区与第 4 步), 这里不再重复.
 function menuItem({ cmd, title, sub, reason = "" }) {
   return `<button type="button" class="menu__item" role="menuitem" tabindex="-1" data-act="review" data-cmd="${cmd}" data-k="rv-more-${cmd}"${attr(reason, "aria-disabled", "true")}>
@@ -20,12 +20,13 @@ export function renderReview(v, form, menu) {
   const canConfirm = !!f.completion;
   // 点击即反馈: 任一验收命令处理中时主按钮与"更多"都锁定, 处理中的那个转圈.
   const pending = r.pending;
-  const needCompletion = "请先选择任务完成情况";
+  const blocked = !err && !canConfirm;
+  const reason = blocked ? `<p class="reason" id="rv-reason">${icon("info", "ico--sm")}<span>请先选择任务完成情况</span></p>` : "";
   const primary = err
     ? xlButton({ label: "标记需重采", lead: icon("refresh", "ico--lead"), busy: pending === "redo", disabled: !!pending, attrs: ` data-act="review" data-cmd="redo" data-k="rv-redo"` })
     : xlButton({
       label: "确认, 准备下一段", lead: icon("next", "ico--lead"), busy: pending === "accept", disabled: !canConfirm || !!pending,
-      attrs: ` data-act="review" data-cmd="accept" data-k="rv-accept"${attr(!canConfirm, "title", needCompletion)}`,
+      attrs: ` data-act="review" data-cmd="accept" data-k="rv-accept"${attr(blocked, "aria-describedby", "rv-reason")}`,
     });
   const items = err
     ? [
@@ -49,14 +50,14 @@ export function renderReview(v, form, menu) {
     aside: err ? `<span class="tag tag--err">有异常</span>` : `<span class="tag tag--ok">${icon("check", "ico--sm")}通过</span>`,
     body: `<div class="res-group rv-metrics">
         ${resItem("timer", "时长", `<b>${esc(r.durationText)}</b>`)}
-        ${resItem("save", "结果", r.result === "saved" ? "已保存" : "不完整", { tone: tone(r.result === "saved"), sub: r.result === "saved" ? "saved" : "incomplete" })}
+        ${resItem("save", "结果", r.result === "saved" ? "已保存" : "不完整", { tone: tone(r.result === "saved") })}
         ${resItem("database", "完整性", r.countsFinal ? "正常" : "未完成", { tone: tone(r.countsFinal) })}
         ${resItem("radio", "缺失话题", missing ? `${missing} 个` : "无", { tone: tone(!missing) })}
       </div>`,
   });
   // 人工补充: 与批次前检查的任务配置同一套 iOS 分组列表 (.ios-group / .ios-row), 标签列固定宽, 控件无边框嵌在行内.
   // 主组 (完成情况, 穿戴者) 在前, 补充组 (录制内标记, 标签, 备注) 在后.
-  // 换了穿戴者: 与"更多 → 更换穿戴者"后果相同; 提醒 (提交后需重新标定并核对预览) 写入底部"最近操作", 卡内不另加提示行.
+  // 穿戴者只读: 本段由谁穿戴已经确定. 穿戴者在批次前检查的任务配置中选定, 批次中途换人用单段采集流程的"更多 → 更换穿戴者".
   const completion = `<div class="ios-seg" role="radiogroup" aria-labelledby="rv-completion-k" aria-required="true">
       ${COMPLETIONS.map((c, i) => `<button type="button" class="ios-seg__opt"${radioAttrs(f.completion === c, canConfirm ? f.completion === c : i === 0)} data-act="rv-completion" data-value="${c}" data-k="rv-c-${c}">${c}</button>`).join("")}</div>`;
   // 录制内标记与标签联动: 标签的初始选中来自录制内标记; 取消某个来源于标记的标签, 该标签的全部标记随之隐藏 (不计入提交),
@@ -72,15 +73,11 @@ export function renderReview(v, form, menu) {
     const at = r.marks.filter((m) => m.tag === t).map((m) => m.at).join(", ");
     return ` title="${esc(f.tags.includes(t) ? `来自录制内标记 (${at}), 取消后该标记不计入` : `录制内标记 (${at}) 已移除, 选中可恢复`)}"`;
   };
-  const wearer = iosPopup({
-    id: "rv-wearer", field: "rv-wearer", value: f.wearer, options: r.wearers, open: menu === "rv-wearer",
-    labelledby: "rv-wearer-k", disabled: !!pending,
-  });
   const manual = section({
     ico: "clipboard", title: "人工补充",
     body: `<div class="rv-form"><div class="ios-group">
       <div class="ios-row"><span class="ios-row__k" id="rv-completion-k">完成情况<span class="req" aria-hidden="true">*</span></span>${completion}</div>
-      <div class="ios-row"><span class="ios-row__k" id="rv-wearer-k">穿戴者</span>${wearer}</div>
+      <div class="ios-row"><span class="ios-row__k">穿戴者</span><span class="ios-row__v" data-k="rv-wearer">${esc(r.wearer)}</span></div>
     </div>
     <div class="ios-group">
       ${marks}
@@ -94,6 +91,6 @@ export function renderReview(v, form, menu) {
     cls: `panel review${err ? " review--error" : ""}`, labelledby: "rv-title",
     head: panelHero({ id: "rv-title", title: "段验收", aside: `${segTags(r.seq, r.trial)}${more}` }),
     body: `${auto}${manual}`,
-    foot: primary,
+    foot: `${reason}${primary}`,
   });
 }

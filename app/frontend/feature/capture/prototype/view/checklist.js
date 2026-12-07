@@ -103,6 +103,7 @@ export function renderChecklist(v, { open = null, active = null, inDialog = fals
       </div>`,
     }),
     body: `<ol class="cl">${items}</ol>`,
-    foot: xlButton({ label: "进入批次前检查", lead: icon("next", "ico--lead"), disabled: !canContinue, attrs: ' data-act="ui" data-ui="cl-continue" data-k="cl-continue"' }),
+    // 未就绪时没有主按钮 (各项自带操作); 全部通过后底部出现"进入批次前检查".
+    foot: canContinue ? xlButton({ label: "进入批次前检查", lead: icon("next", "ico--lead"), attrs: ' data-act="ui" data-ui="cl-continue" data-k="cl-continue"' }) : "",
   });
 }

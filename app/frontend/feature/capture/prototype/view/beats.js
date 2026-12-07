@@ -34,10 +34,11 @@ function flowButton(p, { secondary = false, k }) {
   });
 }
 // 菜单项不可用时用 aria-disabled: 仍可用方向键聚焦并读到原因 (原因替换说明文字显示).
-function menuItem(cmd, title, sub, g) {
+// key: 有键盘快捷键时在标题后标出按键 (与准备清单中的同一操作一致).
+function menuItem(cmd, title, sub, g, key = "") {
   const disabled = g && g.hard;
-  return `<button type="button" class="menu__item" role="menuitem" tabindex="-1" data-act="cmd" data-cmd="${cmd}" data-k="more-${cmd}"${attr(disabled, "aria-disabled", "true")}>
-    <b>${esc(title)}</b><span>${esc(disabled ? g.hard : sub)}</span></button>`;
+  return `<button type="button" class="menu__item" role="menuitem" tabindex="-1" data-act="cmd" data-cmd="${cmd}" data-k="more-${cmd}"${attr(disabled, "aria-disabled", "true")}${attr(key, "aria-keyshortcuts", key)}>
+    <b>${esc(title)}${key ? ` <kbd aria-hidden="true">${esc(key)}</kbd>` : ""}</b><span>${esc(disabled ? g.hard : sub)}</span></button>`;
 }
 
 export function renderBeats(v, menu) {
@@ -52,7 +53,7 @@ export function renderBeats(v, menu) {
     <button type="button" class="head-btn" aria-haspopup="menu" aria-expanded="${menu === "more"}" aria-label="更多段操作" title="更多段操作" data-act="ui" data-ui="menu" data-menu="more" data-k="more">${icon("more")}</button>
     ${menu === "more" ? `<div class="menu__pop" role="menu" aria-label="更多段操作">
       ${menuItem("wrap_up", "一键收尾", "停止并保存 → 复原, 不等保存结果. 不等于停机, 紧急情况请用板端手柄", m.wrap_up)}
-      ${menuItem("recalibrate", m.recalibLabel, "重新标定后需重新核对预览. 该段 (如在录) 通常不合格", m.recalibrate)}
+      ${menuItem("recalibrate", m.recalibLabel, "重新标定后需重新核对预览. 该段 (如在录) 通常不合格", m.recalibrate, v.demo.device === "pico" ? "" : "C")}
       ${menuItem("change_wearer", "更换穿戴者", "更换后需重新标定并核对预览", m.change_wearer)}
     </div>` : ""}</div>`;
   const hero = panelHero({ id: "beats-title", title: "单段采集流程", aside: `${tags}${more}` });

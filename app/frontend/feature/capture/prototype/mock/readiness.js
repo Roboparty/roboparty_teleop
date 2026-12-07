@@ -81,7 +81,7 @@ export function checklist(state) {
   };
   if (!state.publish) {
     pubItem.problem = { object: "发布许可", text: "已关闭. 请打开发布许可." };
-    pubItem.actions = [{ act: "cmd", cmd: "publish_toggle", label: "打开发布许可", primary: true }];
+    pubItem.actions = [{ act: "cmd", cmd: "publish_toggle", label: "打开发布许可", primary: true, keys: [{ dev: "键盘", key: "E" }] }];
   } else if (!stance) {
     pubItem.problem = { object: "目标", text: state.teleop === "restoring" ? "正在复原…" : "不在站姿." };
     if (state.teleop !== "restoring") {

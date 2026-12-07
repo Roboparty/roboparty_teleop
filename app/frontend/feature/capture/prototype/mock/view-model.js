@@ -43,7 +43,8 @@ function precheckView(state) {
   return {
     disk: { board: state.disk.board, local: state.disk.local, segs: Math.floor(free / state.disk.perSegGb), low: state.disk.low },
     old: state.oldBatch.pending > 0 ? { name: state.oldBatch.name, pending: state.oldBatch.pending } : null,
-    task: b.task, target: b.target, meta: b.meta || {},
+    task: b.task, target: b.target, meta: b.meta || {}, wearer: state.lastWearer, wearers: WEARERS,
+    calibWord: state.device === "pico" ? "在头显内校准" : "标定",
     applying: state.batchApplying,
   };
 }
@@ -63,7 +64,7 @@ function recordingText(state) {
   if (r === "starting") return { text: "开始中…", tone: "busy" };
   if (r === "recording") return { text: "录制中", tone: "primary", timer: true };
   if (r === "saving") return { text: "保存中…", tone: "busy", timer: true };
-  if (state.review && state.review.result === "saved" && !state.review.missingTopics.length) return { text: "待录制 · 上一段已保存", tone: "success" };
+  if (state.review && state.review.result === "saved" && !state.review.missingTopics.length) return { text: "上一段已保存", tone: "success" }; // 短文案: 1280 px 宽度下状态栏仍排一行
   if (state.review && state.review.result === "saved") return { text: "已保存 · 缺失话题", tone: "error" };
   if (state.review) return { text: "保存不完整", tone: "error" };
   return { text: "待录制", tone: "neutral" };
@@ -101,7 +102,8 @@ function reviewView(state) {
   if (!r) return null;
   const error = saveIssue(r.result, r.missingTopics);
   const pending = ["accept", "defer", "redo"].find((cmd) => state.pending[cmd]) || null;
-  return { ...r, error, pending, durationText: mmss(r.duration), wearers: WEARERS, wearerDefault: state.lastWearer, calibWord: state.device === "pico" ? "在头显内校准" : "标定" };
+  // 穿戴者只读: 本段的穿戴者即当前穿戴者 (批次前检查选定, 或"更多 → 更换穿戴者"之后的人).
+  return { ...r, error, pending, durationText: mmss(r.duration), wearer: state.lastWearer };
 }
 
 function wizardView(state) {

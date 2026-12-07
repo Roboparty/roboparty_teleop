@@ -48,7 +48,7 @@ const PRESETS = {
     readyBase(state);
     state.batch = { name: batchName(), task: "pick_cup", target: 20, state: "open", wearer: "张三", segments: [] };
     const id = sessionId(now() - 70000);
-    state.review = { seq: 1, trial: true, sessionId: id, path: `/home/rp/recordings/${id}`, duration: 63.4, result: "saved", countsFinal: true, missingTopics: [], device: "PN-Link", batch: state.batch.name, task: "pick_cup", marks: [{ tag: "抖动", at: "00:00:31", note: "" }], origin: "穿戴者 (DJ06)", opened: true };
+    state.review = { seq: 1, trial: true, sessionId: id, path: `/home/rp/recordings/${id}`, duration: 63.4, result: "saved", countsFinal: true, missingTopics: [], device: "PN-Link", batch: state.batch.name, task: "pick_cup", marks: [{ tag: "抖动", at: "00:31", note: "" }], origin: "穿戴者 (DJ06)", opened: true };
     seedLog(state, [[3, "系统", "录制已保存", "ok"], [6, "穿戴者 (DJ06)", "停止并保存"], [9, "穿戴者 (DJ06)", "复原"], [33, "操作员 (页面)", "标记异常: 抖动 (录制内 00:31)", "warn"], [64, "穿戴者 (DJ06)", "开始录制"], [72, "穿戴者 (DJ06)", "开始跟随"], [98, "操作员 (页面)", `开始本批次 ${state.batch.name}, 任务 pick_cup`], [121, "系统", "标定完成", "ok"]]);
   } },
   reviewBad: { label: "待验收 · 保存不完整", apply(state) {

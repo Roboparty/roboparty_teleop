@@ -19,7 +19,7 @@ export function alertsView(state) {
       actions: recordingLike(state) ? [{ act: "ui", ui: "mark-open", label: "标记异常" }] : [] });
   }
   if (!state.publish) {
-    out.push({ id: "publish", level: "warn", object: "发布许可", problem: "已关闭, 目标不会发给机器人. 预览, 计时, 录制照常.", next: "需要机器人跟随时打开发布许可.", actions: [{ act: "cmd", cmd: "publish_toggle", label: "打开发布许可" }] });
+    out.push({ id: "publish", level: "warn", object: "发布许可", problem: "已关闭, 目标不会发给机器人. 预览, 计时, 录制照常.", next: "需要机器人跟随时打开发布许可.", actions: [{ act: "cmd", cmd: "publish_toggle", label: "打开发布许可", keys: [{ dev: "键盘", key: "E" }] }] });
   }
   if (state.aux.dj06 === "disconnected") {
     out.push({ id: "dj06", level: "warn", object: "DJ06", problem: "连接断开. 页面按钮和键盘快捷键仍可用.", next: recordingLike(state) ? "如有进行中的录制, 先用页面停止并保存, 再重连设备." : "重连设备后重启遥操 (设置页)." });

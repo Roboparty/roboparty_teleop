@@ -101,6 +101,6 @@ function focusFirst(selectors, root) {
 function renderTask(view, ui, checklist) {
   if (checklist) return renderChecklist(view, checklist);
   if (view.mode === "review") return renderReview(view, ui.review, ui.menu);
-  if (view.precheck) return renderPrecheck(view, ui.precheck);
+  if (view.precheck) return renderPrecheck(view, ui.precheck, ui.menu);
   return renderBeats(view, ui.menu);
 }

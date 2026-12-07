@@ -4,7 +4,8 @@ import { canEnterPrecheck, toggleCheck } from "./state.js";
 
 // 键盘快捷键沿用电脑端终端键位 (4.4.4 规则 7). 只在页面获得焦点且不在输入框内时生效.
 const SHORTCUTS = { b: "record_start", a: "follow", x: "restore", s: "stop_save", e: "publish_toggle", c: "calib_open" };
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// 排除 tabindex="-1": 单选组的 roving tabindex (只有选中项在 Tab 序列中) 在模态框内同样生效.
+const FOCUSABLE = ':is(button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]):not([tabindex="-1"])';
 
 export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   // 发送命令: 硬限制提示原因, 软限制弹一次确认后带确认重发 (5.8 软限制的确认流程).
@@ -93,6 +94,8 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     const el = ev.target.closest("[data-act]");
     // 点击菜单外部时收起菜单.
     if (ui.menu && !ev.target.closest(".menu")) { ui.menu = null; render(); }
+    // 只读的任务名 (批次条): 点击 / 轻触时提示原因 — 键盘与触屏也能读到, 不只靠悬停提示.
+    if (ev.target.matches?.(".bb-name[readonly]")) { toast(ev.target.dataset.lock, "warn", { dedupe: true }); return; }
     if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
     if (el.dataset.self && ev.target !== el) return; // 对话框背景: 只响应点在背景本身
     const act = el.dataset.act;
@@ -139,20 +142,21 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         // 结果已写入"最近操作" (并体现在批次条计数), 不再弹提示.
         // 只提交标签仍选中的录制内标记 (取消标签 = 移除对应标记).
         const marks = (getView().review?.marks || []).filter((m) => f.tags.includes(m.tag));
-        run(el.dataset.cmd, { completion: f.completion, wearer: f.wearer, tags: f.tags, marks, note });
+        run(el.dataset.cmd, { completion: f.completion, tags: f.tags, marks, note });
         return render();
       }
       case "copy": return copyText(el.dataset.text);
-      // iOS 弹出按钮 / 选择列表的选项 (段验收的穿戴者, 更换穿戴者弹窗).
+      // iOS 弹出按钮 / 选择列表的选项 (批次前检查的穿戴者, 更换穿戴者弹窗).
       case "pick": {
         const { field, value } = el.dataset;
-        if (field === "rv-wearer") {
-          // 换了穿戴者: 提醒写入底部"最近操作" (提交后需重新标定并核对预览), 段验收卡内不再显示.
-          if (value !== ui.review.wearer) run("rv_wearer", { wearer: value });
-          ui.review.wearer = value;
+        if (field === "pc-wearer") {
+          // 只改草稿; 选了别人时行尾提示"需重新标定", 开始本批次时才生效.
+          ui.precheck.wearer = value;
           ui.menu = null;
           render();
-          $('[data-k="rv-wearer"]')?.focus({ preventScroll: true }); // 菜单收起后回到弹出按钮
+          const trigger = $("#pc-wearer");
+          trigger?.closest(".ios-row")?.scrollIntoView({ block: "nearest" });
+          trigger?.focus({ preventScroll: true });
           return;
         }
         if (field === "dlg-wearer") { ui.dialog.value = value; return render(); }
@@ -228,7 +232,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
           $(`#${first[1]}`)?.focus();
           return;
         }
-        run("batch_start", { task: p.task, target: p.target, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => {
+        run("batch_start", { task: p.task, target: p.target, wearer: p.wearer, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => {
           if (r.field) { p.errors = { [r.field]: r.error }; render(); }
         });
         return render();
@@ -306,6 +310,12 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   function onKey(ev) {
     const view = getView();
     const inline = INLINE[ev.target.dataset?.input];
+    // 只读的任务名: 试图输入时 (可打印字符, 删除) 提示不能修改的原因, 与点击只读输入框相同.
+    if (inline && ev.target.readOnly && !ev.isComposing && (ev.key.length === 1 || ev.key === "Backspace" || ev.key === "Delete") && !ev.ctrlKey && !ev.metaKey) {
+      ev.preventDefault();
+      if (!ev.repeat) toast(ev.target.dataset.lock, "warn", { dedupe: true });
+      return;
+    }
     if (inline) {
       if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); ev.target.blur(); return; }
       if (ev.key === "Escape") { ui[inline.draft] = null; ev.target.value = view.batch?.[inline.field] ?? ""; ev.target.blur(); return; }
@@ -337,8 +347,13 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     if (ui.dialog || view.calib || view.wizard) return;
     const cmd = SHORTCUTS[ev.key.toLowerCase()];
     if (!cmd) return;
-    // C 只对 PN-Link 生效 (PICO 在头显内校准); 守卫与准备清单, 更多菜单的标定入口相同.
-    if (cmd === "calib_open" && view.checks.find((check) => check.deviceSelect)?.deviceSelect.value !== "pnlink") return;
+    // C 只对 PN-Link 生效 (PICO 在头显内校准), 用 PICO 时与其他被拒绝的快捷键一样提示原因;
+    // 未选设备等情况交给守卫 (与准备清单, 更多菜单的标定入口相同), 被拒绝时同样弹出原因.
+    if (cmd === "calib_open" && view.demo.device === "pico") {
+      ev.preventDefault();
+      toast("快捷键 C 仅用于 PN-Link 标定. PICO 请在头显内校准", "warn");
+      return;
+    }
     ev.preventDefault();
     run(cmd, { who: "操作员 (键盘)" });
   }

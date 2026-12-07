@@ -4,15 +4,14 @@ function renderLinks(telemetry) {
   return telemetry.map((t) => `<span class="link-pill link-pill--${t.state}"><span class="sb-dot" aria-hidden="true"></span><b>${esc(t.name)}</b> <span class="tnum" data-live="tele-${t.ch}">—</span></span>`).join("");
 }
 
-function previewSvg(p) {
-  return `<svg viewBox="76 0 360 270" role="img" aria-label="人体骨架与机器人目标示意">
+function previewFigures(p) {
+  return `<div class="pv-diagram"><div class="pv-figures"><svg viewBox="76 0 360 246" role="img" aria-label="人体骨架与机器人目标示意">
     <g class="pv-fig pv-human">
       <circle cx="150" cy="62" r="18"/>
       <path d="M150 80v86"/>
       <path class="arm-l" d="M150 96l-44 40"/>
       <path class="arm-r" d="M150 96l44 40"/>
       <path d="M150 166l-26 68M150 166l26 68"/>
-      <text class="pv-caption" x="150" y="258" text-anchor="middle">人体骨架${p.human ? "" : " (无数据)"}</text>
     </g>
     <g class="pv-fig pv-robot">
       <rect class="solid" x="324" y="40" width="32" height="30" rx="7"/>
@@ -20,12 +19,11 @@ function previewSvg(p) {
       <path class="arm-l" d="M314 100l-30 46"/>
       <path class="arm-r" d="M366 100l30 46"/>
       <path d="M328 160l-4 74M352 160l4 74"/>
-      <text class="pv-caption pv-caption--robot" x="340" y="258" text-anchor="middle">机器人目标</text>
     </g>
-  </svg>`;
+  </svg><div class="pv-captions"><span class="pv-caption">人体骨架${p.human ? "" : " (无数据)"}</span><span class="pv-caption pv-caption--robot">机器人目标</span></div></div></div>`;
 }
 function previewStageInner(p) {
-  return `${previewSvg(p)}
+  return `${previewFigures(p)}
       ${p.publishOff ? `<div class="pv-overlay" role="status">${icon("alert")}发布许可已关闭: 目标不会发给机器人</div>` : ""}
       ${!p.human ? `<div class="pv-empty">尚未连接输入设备, 暂无人体数据</div>` : ""}`;
 }

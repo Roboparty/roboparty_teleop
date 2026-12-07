@@ -1,7 +1,7 @@
 import { DEVICES, T } from "./config.js";
 import { log } from "./state.js";
 import { recordingLike } from "./teleop-state.js";
-import { hms, now, sessionId } from "./time.js";
+import { mmss, now, sessionId } from "./time.js";
 
 // 保存结果异常的说明 (段验收用其判断异常形态; 原因与建议只写入"最近操作", 卡内不重复).
 export function saveIssue(result, missingTopics) {
@@ -76,7 +76,7 @@ export function doStop(state, later, who) {
       missingTopics: result === "missing" ? ["/dexhand_right/cmd"] : [],
       device: state.device ? DEVICES[state.device] : "—",
       batch: state.batch.name, task: state.batch.task,
-      marks: seg.marks.map((m) => ({ tag: m.tag, at: hms(m.at), note: m.note })),
+      marks: seg.marks.map((m) => ({ tag: m.tag, at: mmss(m.at), note: m.note })), // 录制内时刻统一为 分:秒, 与录制时长, 最近操作一致
       origin: seg.origin,
       opened: false, // 保存后不自动跳转: 由操作员选择复原或进入验收
     };

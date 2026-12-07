@@ -44,10 +44,12 @@ export function patch(el, html) {
   return true;
 }
 
-export function toast(text, tone) {
+export function toast(text, tone, { dedupe = false } = {}) {
   const host = $("#cp-toasts");
+  const cls = `toast${tone === "warn" ? " toast--warn" : ""}`;
+  if (dedupe && [...host.children].some((el) => el.className === cls && el.textContent === text)) return;
   const el = document.createElement("div");
-  el.className = `toast${tone === "warn" ? " toast--warn" : ""}`;
+  el.className = cls;
   el.textContent = text;
   host.append(el);
   setTimeout(() => el.remove(), 3600);

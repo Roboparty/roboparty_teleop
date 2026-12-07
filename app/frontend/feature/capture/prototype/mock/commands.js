@@ -7,7 +7,7 @@ import { log } from "./state.js";
 import { elapsed } from "./teleop-state.js";
 import { mmss } from "./time.js";
 
-// 更换穿戴者 (更多菜单, 段验收卡的穿戴者两个入口共用): 新穿戴者需重新标定并核对预览.
+// 更换穿戴者 (批次前检查的任务配置, 更多菜单两个入口共用; 段验收中只读): 新穿戴者需重新标定并核对预览.
 function changeWearer(state, wearer) {
   state.lastWearer = wearer;
   if (state.batch) state.batch.wearer = wearer;
@@ -159,6 +159,8 @@ export function executeCommand(runtime, cmd, args = {}) {
           b.meta = { instruction: (m.instruction || "").trim(), scene: (m.scene || "").trim(), hands: m.hands || "both", maxSec: n(m.maxSec), note: (m.note || "").trim() };
         }
         log(state, who, `开始本批次 ${b.name}, 任务 ${task}`);
+        // 任务配置里选了别的穿戴者: 开始后回到准备清单, 重新标定并核对预览.
+        if (args.wearer && args.wearer !== state.lastWearer) changeWearer(state, args.wearer);
         resolve({ ok: true });
       }));
     }
@@ -182,21 +184,11 @@ export function executeCommand(runtime, cmd, args = {}) {
         const r = state.review;
         if (!r) return;
         const status = { accept: "accepted", defer: "deferred", redo: "redo" }[cmd];
-        const wearer = args.wearer || state.lastWearer;
-        state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer, note: args.note || "", tags: args.tags || [], marks: args.marks || [] });
+        // 穿戴者在段验收中只读: 记录为当前穿戴者.
+        state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer: state.lastWearer, note: args.note || "", tags: args.tags || [], marks: args.marks || [] });
         state.review = null;
         log(state, who, { accept: `确认第 ${r.seq} 段`, defer: `第 ${r.seq} 段稍后补记`, redo: `第 ${r.seq} 段标记需重采` }[cmd], { accept: "ok", defer: "info", redo: "warn" }[cmd]);
-        // 验收卡里换了穿戴者: 与"更多 → 更换穿戴者"后果相同, 下一段前需重新标定并核对预览.
-        if (wearer !== state.lastWearer) changeWearer(state, wearer);
       });
-    // 段验收卡里选了穿戴者 (尚未提交): 只记日志, 提醒提交后的后果; 真正更换在 accept / defer / redo 时生效.
-    case "rv_wearer": {
-      const calib = state.device === "pico" ? "在头显内校准" : "标定";
-      if (args.wearer !== state.lastWearer) log(state, who, `段验收穿戴者改为 ${args.wearer}, 提交后下一段开始前需重新${calib}并核对预览`, "warn");
-      else log(state, who, `段验收穿戴者改回 ${args.wearer}, 无需重新${calib}`);
-      emit();
-      return Promise.resolve({ ok: true });
-    }
     case "wizard_open": state.wizard = { robotSupported: false, exited: false, boardClosed: false, batchName: state.batch.name }; emit(); return Promise.resolve({ ok: true });
     case "wizard_set": state.wizard[args.field] = args.value; emit(); return Promise.resolve({ ok: true });
     case "exit_teleop":
