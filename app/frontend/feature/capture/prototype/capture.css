@@ -152,20 +152,19 @@ button.sb-pill:hover { border-color: var(--rp-divider); background: #f1f5f9; }
 .switch[aria-checked="true"] { background: var(--rp-primary); }
 .switch[aria-checked="true"]::after { transform: translateX(16px); }
 .switch[disabled] { opacity: 0.6; cursor: progress; }
-/* 入口 (任务中心, 待办): 靠右, 无底色的轻按钮, 与状态区分. */
+/* 入口 (待办): 靠右, 无底色的轻按钮, 与状态区分. */
 .sb-pill--nav { background: transparent; border-color: transparent; color: var(--rp-text-secondary); }
 button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: transparent; color: var(--rp-text); }
 /* 发布许可的快捷键 E: 与状态文字同色的小号按键. */
 .sb-switch kbd { height: 18px; padding: 0 5px; line-height: 16px; color: var(--rp-text-secondary); }
 .sb-switch.is-off kbd { color: var(--rp-warn); }
-/* 1280 px 级宽度也排成一行 (主区与最近操作的高度更宝贵): 收紧间距与胶囊内边距, "任务中心"只留图标 (名称见悬停提示与读屏). */
+/* 1280 px 级宽度也排成一行 (主区与最近操作的高度更宝贵): 收紧间距与胶囊内边距. */
 .cp-statusbar { container-type: inline-size; }
 @container (max-width: 1360px) {
   .sb { column-gap: 4px; }
   .sb-pill { gap: 4px; padding-inline: 7px; }
   .sb-switch { gap: 6px; padding-inline: 8px; }
   .sb-sep { margin: 0 2px; }
-  .sb-pill--nav .sb-nav__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 .sb-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--rp-primary); color: #fff; font-size: 12px; }
 
@@ -922,11 +921,6 @@ select.input { padding-right: 28px; }
 .calib__result--ok { color: var(--rp-ok); }
 .calib__result--err { color: var(--rp-err); }
 .calib__foot { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: var(--rp-surface); border-top: 1px solid var(--rp-divider-soft); }
-
-/* 提示 */
-.cp-toasts { position: fixed; left: 50%; bottom: 24px; z-index: 80; display: flex; flex-direction: column; align-items: center; gap: 8px; transform: translateX(-50%); pointer-events: none; }
-.toast { display: flex; align-items: center; gap: 8px; max-width: 520px; padding: 10px 16px; border-radius: 10px; background: #1f2937; color: #fff; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2); }
-.toast--warn { background: var(--rp-warn-bg); color: var(--rp-warn); border: 1px solid var(--rp-warn-line); }
 
 /* ===================== 原型演示面板 (不属于设计) ===================== */
 .demo { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: 280px; max-height: calc(100vh - 96px); overflow: auto; box-sizing: border-box; padding: 12px 14px; background: #fff; border: 1.5px dashed #a855f7; border-radius: 12px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14); font-size: 12px; line-height: 18px; }

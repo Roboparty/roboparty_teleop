@@ -1,6 +1,6 @@
 import { bindCaptureEvents } from "./controller/events.js";
 import { canEnterPrecheck, checklistSelection, createUiState, resetTransientState, syncUiState } from "./controller/state.js";
-import { $, toast } from "./view/dom.js";
+import { $ } from "./view/dom.js";
 import { createLiveUpdater, LIVE_INTERVAL } from "./view/live.js";
 import { createPageRenderer } from "./view/page.js";
 import { createPreviewDialog } from "./view/preview-dialog.js";

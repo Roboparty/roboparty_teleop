@@ -1,4 +1,4 @@
-import { patch, toast } from "../view/dom.js";
+import { patch } from "../view/dom.js";
 import { attr, esc } from "../view/markup.js";
 
 export function mountDemoPanel(host, { backend, collapsed, onPreset }) {
@@ -35,7 +35,7 @@ export function mountDemoPanel(host, { backend, collapsed, onPreset }) {
     if (t.hasAttribute("data-demo-toggle")) { collapsed = !collapsed; render(); return; }
     const k = t.dataset.demo;
     if (ev.type === "click" && t.tagName === "BUTTON") {
-      if (k === "press") backend.demo.devicePress().then((r) => r.error && toast(r.error, "warn"));
+      if (k === "press") backend.demo.devicePress().then((r) => r.error && backend.note(r.error, "warn"));
       if (k === "orphan") backend.demo.orphan();
       return;
     }

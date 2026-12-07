@@ -28,7 +28,6 @@ export function renderStatusbar(v) {
       <span class="sb-switch__note" id="sb-publish-note">不等于停机</span>
     </span>
     <span class="sb-spacer" aria-hidden="true"></span>
-    <button type="button" class="sb-pill sb-pill--nav" data-act="nav-closed" data-target="任务中心" title="任务中心">${icon("list", "ico--sm")}<span class="sb-nav__label">任务中心</span></button>
     <button type="button" class="sb-pill sb-pill--nav" data-act="nav-closed" data-target="数据页的待处理标签" title="待回传 + 待质检 + 待补记 + 可清理">待办 <span class="sb-count">${sb.todo}</span></button>
   </div>`;
 }

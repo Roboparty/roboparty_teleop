@@ -1,4 +1,4 @@
-import { $, toast } from "../view/dom.js";
+import { $ } from "../view/dom.js";
 import { PRECHECK_FIELDS, validatePrecheck } from "../view/precheck.js";
 import { canEnterPrecheck, toggleCheck } from "./state.js";
 
@@ -8,11 +8,14 @@ const SHORTCUTS = { b: "record_start", a: "follow", x: "restore", s: "stop_save"
 const FOCUSABLE = ':is(button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]):not([tabindex="-1"])';
 
 export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
-  // 发送命令: 硬限制提示原因, 软限制弹一次确认后带确认重发 (5.8 软限制的确认流程), 需先处理的阻塞项弹窗给出处理命令.
+  // 页面提示一律写入"最近操作" (不弹浮动提示).
+  const note = (text, level) => backend.note(text, level);
+
+  // 发送命令: 硬限制把原因写入"最近操作", 软限制弹一次确认后带确认重发 (5.8 软限制的确认流程), 需先处理的阻塞项弹窗给出处理命令.
   // 弹窗关闭后焦点统一由 view/page.js 送回打开它的控件.
   async function run(cmd, args = {}) {
     const res = await backend.command(cmd, args);
-    if (res.error) toast(res.error, "warn");
+    if (res.error) note(res.error, "warn");
     else if (res.confirm) {
       ui.dialog = {
         type: "confirm", title: res.confirm.title || "请确认", text: res.confirm.text, confirmLabel: res.confirm.confirmLabel,
@@ -33,7 +36,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     render();
   }
 
-  const nav = (target) => toast(`原型仅包含采集页, 未跳转到${target}.`);
+  const nav = (target) => note(`原型仅包含采集页, 未跳转到${target}`);
 
   // ---------- 弹出菜单 ("更多" 菜单, "标记异常" 弹层): 打开时焦点进入第一项, Esc 收起并回到触发按钮 ----------
   // 选择型菜单 (iOS 弹出按钮) 打开时焦点落在当前选中项. 菜单在可滚动的卡片内容里时, 只把菜单滚进可见范围 (nearest), 不跳动.
@@ -99,8 +102,8 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     const el = ev.target.closest("[data-act]");
     // 点击菜单外部时收起菜单.
     if (ui.menu && !ev.target.closest(".menu")) { ui.menu = null; render(); }
-    // 只读的任务名 (批次条): 点击 / 轻触时提示原因 — 键盘与触屏也能读到, 不只靠悬停提示.
-    if (ev.target.matches?.(".bb-name[readonly]")) { toast(ev.target.dataset.lock, "warn", { dedupe: true }); return; }
+    // 只读的任务名 (批次条): 点击 / 轻触时把原因写入"最近操作" — 键盘与触屏也能读到, 不只靠悬停提示.
+    if (ev.target.matches?.(".bb-name[readonly]")) { note(`任务名不可修改: ${ev.target.dataset.lock}`); return; }
     if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
     if (el.dataset.self && ev.target !== el) return; // 对话框背景: 只响应点在背景本身
     const act = el.dataset.act;
@@ -181,9 +184,9 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
       ta.remove();
       back?.focus?.({ preventScroll: true });
-      toast(ok ? "已复制录制编号" : "复制失败, 请手动选择编号", ok ? undefined : "warn");
+      note(ok ? "已复制录制编号" : "复制录制编号失败, 请手动选择编号", ok ? "info" : "warn");
     };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast("已复制录制编号"), fallback);
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => note("已复制录制编号"), fallback);
     else fallback();
   }
 
@@ -269,7 +272,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     // 草稿不触发重绘, patch() 可能判定标记未变而跳过 — 直接把输入框写回最终值 (空值或未改动即还原).
     const input = document.getElementById(key);
     if (input) input.value = value || prev || "";
-    if (!value) toast(`${f.field === "name" ? "批次名" : "任务名"}不能为空, 已还原`, "warn");
+    if (!value) note(`${f.field === "name" ? "批次名" : "任务名"}不能为空, 已还原`, "warn");
     if (value && value !== prev) f.save(value);
     render();
   }
@@ -311,10 +314,10 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   function onKey(ev) {
     const view = getView();
     const inline = INLINE[ev.target.dataset?.input];
-    // 只读的任务名: 试图输入时 (可打印字符, 删除) 提示不能修改的原因, 与点击只读输入框相同.
+    // 只读的任务名: 试图输入时 (可打印字符, 删除) 把不能修改的原因写入"最近操作", 与点击只读输入框相同.
     if (inline && ev.target.readOnly && !ev.isComposing && (ev.key.length === 1 || ev.key === "Backspace" || ev.key === "Delete") && !ev.ctrlKey && !ev.metaKey) {
       ev.preventDefault();
-      if (!ev.repeat) toast(ev.target.dataset.lock, "warn", { dedupe: true });
+      if (!ev.repeat) note(`任务名不可修改: ${ev.target.dataset.lock}`);
       return;
     }
     if (inline) {
@@ -327,7 +330,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       if (ui.dialog) { closeDialog(); return; }
       if (view.calib) {
         // 标定进行中 (倒计时, 采集, 等待结果) 不用 Esc 中止, 避免误触作废本次标定; 取消需点右上角叉号.
-        if (view.calib.stage > 1 && view.calib.stage < 5) { toast("标定进行中, 如需中止请点右上角「取消标定」", "warn"); return; }
+        if (view.calib.stage > 1 && view.calib.stage < 5) { note("标定进行中, 如需中止请点右上角「取消标定」"); return; }
         run("calib_close");
         return;
       }
@@ -348,11 +351,11 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     if (ui.dialog || view.calib || view.wizard) return;
     const cmd = SHORTCUTS[ev.key.toLowerCase()];
     if (!cmd) return;
-    // C 只对 PN-Link 生效 (PICO 在头显内校准), 用 PICO 时与其他被拒绝的快捷键一样提示原因;
-    // 未选设备等情况交给守卫 (与准备清单, 更多菜单的标定入口相同), 被拒绝时同样弹出原因.
+    // C 只对 PN-Link 生效 (PICO 在头显内校准), 用 PICO 时与其他被拒绝的快捷键一样把原因写入"最近操作";
+    // 未选设备等情况交给守卫 (与准备清单, 更多菜单的标定入口相同), 被拒绝时同样写入原因.
     if (cmd === "calib_open" && view.demo.device === "pico") {
       ev.preventDefault();
-      toast("快捷键 C 仅用于 PN-Link 标定. PICO 请在头显内校准", "warn");
+      note("快捷键 C 仅用于 PN-Link 标定. PICO 请在头显内校准", "warn");
       return;
     }
     ev.preventDefault();

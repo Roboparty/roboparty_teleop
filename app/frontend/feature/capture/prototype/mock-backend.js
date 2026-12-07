@@ -3,7 +3,7 @@ import { executeCommand } from "./mock/commands.js";
 import { createDemo } from "./mock/demo.js";
 import { applyPreset, presets } from "./mock/presets.js";
 import { ensureBatch } from "./mock/readiness-transitions.js";
-import { initialState } from "./mock/state.js";
+import { initialState, log } from "./mock/state.js";
 import { telemetryReadings } from "./mock/telemetry.js";
 import { elapsed } from "./mock/teleop-state.js";
 import { clock, mmss } from "./mock/time.js";
@@ -34,6 +34,15 @@ export function createMockBackend() {
     return executeCommand({ state, emit, later }, cmd, args);
   }
 
+  // 页面自己的提示 (被拒绝的命令, 输入被还原, 只读原因等) 写入"最近操作", 不再弹浮动提示. 与最新一条相同时不重复写.
+  function note(text, level = "info") {
+    if (!text) return;
+    const last = state.log[0];
+    if (last && last.text === text && last.level === level) return;
+    log(state, "页面", text, level);
+    emit();
+  }
+
   function reset(presetId = "initial") {
     for (const id of timers) clearTimeout(id);
     timers.clear();
@@ -45,6 +54,7 @@ export function createMockBackend() {
   return {
     view: () => buildView(state),
     command,
+    note,
     telemetryReadings: () => telemetryReadings(state),
     elapsed: () => elapsed(state),
     subscribe(listener) {
