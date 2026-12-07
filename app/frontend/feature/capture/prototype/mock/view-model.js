@@ -1,5 +1,4 @@
 import { beatsView } from "./beats.js";
-import { alertsView } from "./alerts.js";
 import { DEVICES, MARK_TAGS, RESTORE_NOTE, WEARERS } from "./config.js";
 import { guard } from "./guards.js";
 import { saveIssue } from "./recording.js";
@@ -176,13 +175,7 @@ export function buildView(state) {
   };
 }
 
-// 告警只写进"最近操作": 仍在持续的告警, 其最新一条记录带上可执行的动作 (问题解除后动作消失, 记录保留).
+// 最近操作只是文本提示, 不带动作按钮.
 function logView(state) {
-  const active = new Map(alertsView(state).map((a) => [a.key, a]));
-  const seen = new Set();
-  return state.log.map((e) => {
-    const a = e.alert && !seen.has(e.alert) ? active.get(e.alert) : null;
-    if (e.alert) seen.add(e.alert);
-    return { time: clock(e.t), who: e.who, text: e.text, level: e.level, actions: a ? a.actions || [] : [] };
-  });
+  return state.log.map((e) => ({ time: clock(e.t), who: e.who, text: e.text, level: e.level }));
 }

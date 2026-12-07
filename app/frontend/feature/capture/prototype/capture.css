@@ -853,8 +853,6 @@ select.input { padding-right: 28px; }
 .lg-lv { font-size: 12px; color: var(--rp-text-secondary); }
 .lg-who { font-size: 12px; color: var(--rp-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg-text { color: var(--rp-text); overflow-wrap: anywhere; }
-/* 告警记录的动作 (原告警条的按钮): 跟在描述后, 告警解除后消失. */
-.lg-acts { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: 12px; vertical-align: middle; }
 .lg-row--ok .lg-lv { color: var(--rp-ok); }
 .lg-row--warn { border-left-color: var(--cp-dot-warn); background: var(--rp-warn-bg); }
 .lg-row--warn .lg-lv { color: var(--rp-warn); }
@@ -878,7 +876,8 @@ select.input { padding-right: 28px; }
 .modal__title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 8px; font-size: 18px; line-height: 26px; font-weight: 600; }
 .modal__title .tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .modal__text { margin: 0 0 20px; }
-.modal__foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+/* 底部只放一个主按钮, 居中; 取消 / 关闭在右上角叉号. */
+.modal__foot { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
 
 /* 结束批次向导 */
 .wz { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }

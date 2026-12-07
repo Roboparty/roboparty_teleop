@@ -8,16 +8,21 @@ const SHORTCUTS = { b: "record_start", a: "follow", x: "restore", s: "stop_save"
 const FOCUSABLE = ':is(button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]):not([tabindex="-1"])';
 
 export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
-  // 发送命令: 硬限制提示原因, 软限制弹一次确认后带确认重发 (5.8 软限制的确认流程).
+  // 发送命令: 硬限制提示原因, 软限制弹一次确认后带确认重发 (5.8 软限制的确认流程), 需先处理的阻塞项弹窗给出处理命令.
   // 弹窗关闭后焦点统一由 view/page.js 送回打开它的控件.
   async function run(cmd, args = {}) {
     const res = await backend.command(cmd, args);
     if (res.error) toast(res.error, "warn");
     else if (res.confirm) {
       ui.dialog = {
-        type: "confirm", title: "请确认", text: res.confirm.text, confirmLabel: res.confirm.confirmLabel,
+        type: "confirm", title: res.confirm.title || "请确认", text: res.confirm.text, confirmLabel: res.confirm.confirmLabel,
         onOk: () => run(cmd, { ...args, confirmed: true }),
       };
+      render();
+    } else if (res.resolve) {
+      // 先处理阻塞项 (如孤立录制): 确认后发送处理命令, 不重发原命令.
+      const r = res.resolve;
+      ui.dialog = { type: "confirm", title: r.title, text: r.text, confirmLabel: r.confirmLabel, onOk: () => run(r.cmd) };
       render();
     }
     return res;
@@ -105,10 +110,6 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         ui.menu = null;
         if (cmd === "change_wearer") {
           ui.dialog = { type: "wearer", value: view.lastWearer };
-          return render();
-        }
-        if (el.dataset.confirm) {
-          ui.dialog = { type: "confirm", title: "停止并保存这段录制?", text: "页面将接管这段录制并发送停止请求, 再等待最终保存结果. 保存后机器人可能仍在跟随, 请先复原, 并在数据页补记.", confirmLabel: "停止并保存", onOk: () => run(cmd) };
           return render();
         }
         run(cmd);
@@ -325,8 +326,8 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       if (ui.menu) { closeMenu({ restoreFocus: true }); return; }
       if (ui.dialog) { closeDialog(); return; }
       if (view.calib) {
-        // 标定进行中 (倒计时, 采集, 等待结果) 不用 Esc 中止, 避免误触作废本次标定; 取消需点"取消标定".
-        if (view.calib.stage > 1 && view.calib.stage < 5) { toast("标定进行中, 如需中止请点「取消标定」", "warn"); return; }
+        // 标定进行中 (倒计时, 采集, 等待结果) 不用 Esc 中止, 避免误触作废本次标定; 取消需点右上角叉号.
+        if (view.calib.stage > 1 && view.calib.stage < 5) { toast("标定进行中, 如需中止请点右上角「取消标定」", "warn"); return; }
         run("calib_close");
         return;
       }

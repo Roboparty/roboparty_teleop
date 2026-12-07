@@ -14,13 +14,14 @@ function changeWearer(state, wearer) {
   resetChecks(state, `更换穿戴者为 ${wearer}, 需重新${state.device === "pico" ? "在头显内校准" : "标定"}并核对预览`);
 }
 
-// 返回 Promise<{ok} | {confirm:{code,text,confirmLabel}} | {error}>. 与 5.14 的命令回执一致: 先回执, 状态由推送更新.
+// 返回 Promise<{ok} | {confirm:{code,title,text,confirmLabel}} | {resolve:{code,title,text,confirmLabel,cmd}} | {error}>. 与 5.14 的命令回执一致: 先回执, 状态由推送更新.
 export function executeCommand(runtime, cmd, args = {}) {
   const { state, emit, later } = runtime;
   const who = args.who || "操作员 (页面)";
-  const g = guard(state, cmd);
+  const g = guard(state, cmd, args);
   if (g && g.hard) return Promise.resolve({ error: g.hard, code: g.code });
   if (g && g.soft && !args.confirmed) return Promise.resolve({ confirm: g.soft });
+  if (g && g.resolve) return Promise.resolve({ resolve: g.resolve });
 
   const ack = (fn, ms = T.ack) => new Promise((resolve) => {
     state.pending[cmd] = true;

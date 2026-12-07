@@ -1,10 +1,11 @@
-import { attr, esc, icon, radioAttrs, spin } from "./markup.js";
+import { attr, closeBtn, esc, icon, radioAttrs, spin } from "./markup.js";
 import { renderChecklist } from "./checklist.js";
 import { renderCalib } from "./calibration.js";
 
 // 模态框外壳: 遮罩 + 标题 + 内容 + 底部按钮. dismissible 时点遮罩等同取消; 结束批次向导必须走完或点取消, 不响应遮罩点击.
 // title / body / foot 均为已转义的 HTML.
-// close: 右上角叉号按钮 (已转义的 HTML), 外观与展开预览的"收起预览"相同; 有叉号时标题与按钮放在同一标题栏. foot 为空时不渲染底部.
+// close: 右上角叉号按钮 (已转义的 HTML, 用 closeBtn 生成), 外观与展开预览的"收起预览"相同; 有叉号时标题与按钮放在同一标题栏.
+// 所有弹窗同一种写法 (同结束批次): 取消 / 关闭只在右上角叉号 (同 Esc), 底部只放一个主按钮并居中. foot 为空时不渲染底部.
 function modal({ title, body, foot = "", close = "", role = "dialog", wide = false, describedby = "", dismissible = true }) {
   const heading = `<h3 class="modal__title" id="dlg-title">${title}</h3>`;
   return `<div class="modal-backdrop"${dismissible ? ' data-act="ui" data-ui="dialog-cancel" data-self="1"' : ""}><div class="modal${wide ? " modal--wide" : ""}" role="${role}" aria-modal="true" aria-labelledby="dlg-title"${attr(describedby, "aria-describedby", describedby)}>
@@ -12,33 +13,30 @@ function modal({ title, body, foot = "", close = "", role = "dialog", wide = fal
     ${body}
     ${foot ? `<div class="modal__foot">${foot}</div>` : ""}</div></div>`;
 }
-const cancelBtn = (extra = "") => `<button type="button" class="btn btn--secondary" data-act="ui" data-ui="dialog-cancel" data-k="dlg-cancel"${extra}>取消</button>`;
+const dialogClose = (label, autofocus) => closeBtn('data-act="ui" data-ui="dialog-cancel" data-k="dlg-cancel"', { label, autofocus });
 
 function renderConfirm(d) {
   return modal({
-    role: "alertdialog", describedby: "dlg-text", title: esc(d.title || "请确认"),
+    role: "alertdialog", describedby: "dlg-text", title: esc(d.title || "请确认"), close: dialogClose(),
     body: `<p class="modal__text" id="dlg-text">${esc(d.text)}</p>`,
-    foot: `${cancelBtn(" data-autofocus")}
-    <button type="button" class="btn btn--primary" data-act="ui" data-ui="dialog-ok" data-k="dlg-ok">${esc(d.confirmLabel || "确认")}</button>`,
+    foot: `<button type="button" class="btn btn--primary" data-act="ui" data-ui="dialog-ok" data-k="dlg-ok">${esc(d.confirmLabel || "确认")}</button>`,
   });
 }
 function renderRecheck(v) {
   return modal({
-    wide: true, title: "就绪检查 · 复查",
+    wide: true, title: "就绪检查 · 复查", close: dialogClose("关闭"),
     body: `<p class="help" style="margin-bottom:12px">只读. 每段开始跟随前, 系统自动复核机器人链路, 输入设备, 发布许可与站姿, 人工项不需要重做. 需要重做标定或换人时, 用单段采集流程右上角"更多"中的重新标定 / 更换穿戴者.</p>
     ${renderChecklist(v, { inDialog: true })}`,
-    foot: `<button type="button" class="btn btn--primary" data-act="ui" data-ui="dialog-cancel" data-k="dlg-close" data-autofocus>关闭</button>`,
   });
 }
 function renderWearer(v, d) {
   return modal({
-    title: "更换穿戴者",
+    title: "更换穿戴者", close: dialogClose("取消", false), // 选择类弹窗: 焦点留给当前选项
     body: `<p class="modal__text">更换穿戴者后需重新${v.demo.device === "pico" ? "在头显内校准" : "标定"}, 并重新核对预览.</p>
     <p class="ios-list__head" id="dlg-wearer-k">新的穿戴者</p>
     <div class="ios-group ios-list" role="radiogroup" aria-labelledby="dlg-wearer-k">${v.wearers.map((w) => `<button type="button" class="ios-row ios-list__opt"${radioAttrs(w === d.value, w === d.value)} data-act="pick" data-field="dlg-wearer" data-value="${esc(w)}" data-k="dlg-wearer-${esc(w)}"${attr(w === d.value, "data-autofocus")}>
       <span>${esc(w)}</span>${w === v.lastWearer ? `<span class="ios-list__sub">当前</span>` : ""}<span class="ios-list__check" aria-hidden="true">${w === d.value ? icon("check") : ""}</span></button>`).join("")}</div>`,
-    foot: `${cancelBtn()}
-    <button type="button" class="btn btn--primary" data-act="ui" data-ui="wearer-ok" data-k="dlg-ok"${attr(d.value === v.lastWearer, "disabled")}>更换</button>`,
+    foot: `<button type="button" class="btn btn--primary" data-act="ui" data-ui="wearer-ok" data-k="dlg-ok"${attr(d.value === v.lastWearer, "disabled")}>更换</button>`,
   });
 }
 function renderWizard(v) {
@@ -73,7 +71,7 @@ function renderWizard(v) {
           <button type="button" class="btn btn--primary" data-act="ui" data-ui="wizard-finish" data-k="wz-go">去回传本批次</button>` : `<p class="help">完成前面各步后显示.</p>`}</div></li>
     </ol>`,
     // 退出遥操前可取消 (右上角叉号, 同 Esc); 退出后不能再取消, 只能完成.
-    close: w.exited ? "" : `<button type="button" class="head-btn" data-act="cmd" data-cmd="wizard_close" data-k="wz-cancel" aria-label="取消 (Esc)" title="取消 (Esc)" data-autofocus>${icon("close")}</button>`,
+    close: w.exited ? "" : closeBtn('data-act="cmd" data-cmd="wizard_close" data-k="wz-cancel"'),
     foot: w.exited ? `<button type="button" class="btn btn--secondary" data-act="cmd" data-cmd="wizard_close" data-k="wz-close">完成, 留在采集页</button>` : "",
   });
 }

@@ -429,18 +429,21 @@ sequenceDiagram
     participant RB as 板端 capture_recorder
     Note over RL,RB: 探针看到 state=recording, 其 request_id 不属于当前遥操
     RL->>WF: 事实 orphan_recording(session_id)
-    WF-->>FE: 显示 "发现一段进行中的录制 编号"
-    FE->>WF: 命令 takeover_stop (需确认)
+    WF-->>FE: 最近操作写入 "发现一段进行中的录制 编号"
+    FE->>WF: 命令 record_start
+    WF-->>FE: ORPHAN_RECORDING, 弹窗给出处理命令
+    FE->>WF: 命令 takeover_stop (弹窗中确认)
     WF->>RL: takeover_stop(session_id)
     RL->>RB: /recording/stop (新 request_id, session_id)
     RB-->>RL: /recording/status = saving → idle + result
     RL->>WF: recording_finished
-    WF-->>FE: 段验收卡 (标注 "经接管停止, 机器人可能仍在跟随, 请复原")
+    WF-->>FE: 最近操作写入 "该录制已保存, 请在数据页补记" (不进入段验收)
 ```
 
 - 判定孤立: 状态为 `starting / recording / saving`, 且其 `request_id` 不是当前遥操的录制客户端所发起(遥操未运行, 或遥操重启过).
 - 守卫: 只允许操作端发起; 需用户确认; 同一时刻只处理一个; 超时视为结果未知, **不重试开始**, 先刷新状态. 确认仍在录制后, 只有 B3 仍持有该请求时才经 B3 停止; 请求已孤立时才经 B4 尝试接管停止. 接管未经验证或失败时, 停止入口置灰并提示在板端处理.
-- 记录: 段事件中写入 `takeover`, 验收卡标注"机器人可能仍在跟随, 请复原"(3.6.3 #7).
+- 处置入口只有开录: `record_start` 在本页录制状态, 就绪与批次检查通过后, 若有孤立录制则返回处置信息 (弹窗内容和处理命令), 不开始录制.
+- 记录: 段事件中写入 `takeover`. 这段录制不进入本页的段验收, 由操作员在数据页补记(3.6.3 #7). 处理后不会自动开始新的一段, 需再按开录.
 - **待现场验证**: 板端 `/recording/stop` 是否接受非发起方以 `session_id` 发起的停止, 目前依据是 3.6.3 #7 的人工做法. 若板端拒绝, 接管按钮置灰并给出"在板端处理"的指引(4.4.7 的既定降级).
 
 #### 能知道与不能知道
@@ -594,6 +597,7 @@ stateDiagram-v2
 | `RECORD_BEFORE_FOLLOW` | 尚未跟随就点开始录制 | **软** | "尚未跟随, 开录后到开始跟随之间录到的是站姿静止数据. 仍要开始录制?" |
 | `RECORD_IN_TRANSITION` | 跟随过渡未结束就点开始录制 | 硬 | "跟随过渡中, 请保持站稳, 过渡结束后再开始录制" |
 | `PUBLISH_OFF` | 发布许可关闭时跟随 | 软 | "发布许可已关闭, 目标不会发给机器人" |
+| `ORPHAN_RECORDING` | 板端有孤立录制时开录、切换设备、更换穿戴者、应用任务名, 或在 `batch_start` 中提交不同的任务名或穿戴者 | 硬(开录时附处理命令) | 开录: 弹窗说明录制编号, 能接管时给出 `takeover_stop`, 否则提示在板端处理后刷新状态; 处理后不重发开录. 其余操作被拒绝时说明按开录时可处理 |
 
 **软限制的确认流程**: 命令返回 `409 confirm_required {code, text, token}`; 前端展示一次确认后, 带 `confirm_token` 重发同一命令. 令牌**单次有效**(60 秒), 并绑定命令与状态版本 `rev`, 状态变化后失效, 防止过期确认. 前端不持有任何规则.
 

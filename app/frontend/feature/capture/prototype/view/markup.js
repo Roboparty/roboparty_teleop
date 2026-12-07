@@ -73,8 +73,14 @@ export function iosPopup({ id, field, value, options, open, labelledby, describe
     ${open ? `<div class="menu__pop ios-menu" role="menu" aria-labelledby="${esc(labelledby)}">${items}</div>` : ""}</div>`;
 }
 
+// 弹窗 / 全屏流程右上角的叉号 (取消 / 关闭), 与 Esc 等效时标出 (Esc). 默认获得焦点: 确认类弹窗打开时 Enter 不会直接执行主操作.
+export function closeBtn(attrs, { label = "取消", esc: viaEsc = true, autofocus = true } = {}) {
+  const t = esc(viaEsc ? `${label} (Esc)` : label);
+  return `<button type="button" class="head-btn" ${attrs} aria-label="${t}" title="${t}"${autofocus ? " data-autofocus" : ""}>${icon("close")}</button>`;
+}
+
 export function actionButton(a, cls = "btn btn--secondary btn--sm") {
-  if (a.act === "cmd") return `<button type="button" class="${cls}" data-act="cmd" data-cmd="${esc(a.cmd)}"${a.confirm ? ' data-confirm="1"' : ""} data-k="act-${esc(a.cmd)}"${keyShortcut(a.keys)}>${esc(a.label)}${keyHint(a.keys)}</button>`;
+  if (a.act === "cmd") return `<button type="button" class="${cls}" data-act="cmd" data-cmd="${esc(a.cmd)}" data-k="act-${esc(a.cmd)}"${keyShortcut(a.keys)}>${esc(a.label)}${keyHint(a.keys)}</button>`;
   if (a.act === "nav-closed") return `<button type="button" class="${cls}" data-act="nav-closed" data-target="${esc(a.target)}">${esc(a.label)}</button>`;
   if (a.act === "ui") return `<button type="button" class="${cls}" data-act="ui" data-ui="${esc(a.ui)}">${esc(a.label)}</button>`;
   return "";

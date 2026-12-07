@@ -1,4 +1,4 @@
-import { attr, esc, icon, spin } from "./markup.js";
+import { attr, closeBtn, esc, icon, spin } from "./markup.js";
 
 const POSE_IMG = (name) => `../../../../../rp_teleop/docs/assets/pnlink_sop/${name}.webp`;
 function poseFigure(name, title, caption) {
@@ -36,10 +36,15 @@ export function renderCalib(v) {
   } else {
     body = `<div class="calib__panel" role="status"><div class="calib__result calib__result--ok">${icon("check", "ico--lg")}<h3 style="margin:0">标定完成</h3></div><p style="margin-top:12px">即将回到准备清单, 请核对预览.</p></div>`;
   }
+  // 取消 / 返回在右上角叉号 (与其他弹窗相同). 标定进行中 (倒计时, 采集, 等待结果) Esc 不生效, 只能点叉号, 提示写明本次作废.
+  const running = c.stage > 1 && c.stage < 5;
+  const close = closeBtn('data-act="cmd" data-cmd="calib_close" data-k="cal-close"', {
+    label: c.stage === 5 && !c.failed ? "返回准备清单" : running ? "取消标定, 本次标定作废" : "取消标定",
+    esc: !running, autofocus: false,
+  });
   return `<div class="calib" role="dialog" aria-modal="true" aria-labelledby="cal-title">
-    <header class="calib__head"><h2 class="calib__title" id="cal-title">PN-Link 标定</h2><ol class="calib__steps" aria-label="标定步骤">${steps}</ol></header>
+    <header class="calib__head"><h2 class="calib__title" id="cal-title">PN-Link 标定</h2><ol class="calib__steps" aria-label="标定步骤">${steps}</ol>${close}</header>
     <div class="calib__body">${body}</div>
-    <footer class="calib__foot"><span class="help">设备要求其他动作 (T-Pose, A-Pose 等) 时, 以设备返回的动作名为准. 标定成功后不要提前跟随.</span>
-      <button type="button" class="btn btn--secondary" data-act="cmd" data-cmd="calib_close" data-k="cal-close">${c.stage === 5 && !c.failed ? "返回准备清单" : "取消标定"}</button></footer>
+    <footer class="calib__foot"><span class="help">设备要求其他动作 (T-Pose, A-Pose 等) 时, 以设备返回的动作名为准. 标定成功后不要提前跟随.</span></footer>
   </div>`;
 }

@@ -4,9 +4,23 @@ import { inTransition, recordingLike } from "./teleop-state.js";
 
 // ---------- 守卫 (5.8): 硬限制返回 hard, 软限制返回 soft ----------
 const hard = (text, code) => ({ hard: text, code });
-const soft = (code, text, confirmLabel) => ({ soft: { code, text, confirmLabel } });
+const soft = (code, title, text, confirmLabel) => ({ soft: { code, title, text, confirmLabel } });
+// 需要先处理别的事: 弹窗给出处理命令, 处理后不自动重发原命令.
+const resolve = (code, title, text, confirmLabel, cmd) => ({ resolve: { code, title, text, confirmLabel, cmd } });
 
-export function guard(state, cmd) {
+// 孤立录制 (4.4.7 #7): 板端有一段不是本页发起的录制. 检测持续进行 (告警写入日志), 处理只放在开录.
+function orphanResolve(state) {
+  if (state.pending.orphan_stop || state.pending.orphan_refresh) return hard("正在处理板端录制, 请等待结果");
+  const o = state.orphan;
+  const head = `板端有一段进行中的录制 ${o.id}, 不是本页发起的.`;
+  return o.takeover
+    ? resolve("ORPHAN_RECORDING", "板端已有进行中的录制", `${head} 需先处理才能开录. 停止并保存后不会开始新的一段, 这段录制请到数据页补记. 保存完成后再按开录.`, "停止并保存这段录制", "orphan_stop")
+    : resolve("ORPHAN_RECORDING", "板端已有进行中的录制", `${head} 页面无法接管这段录制: 请在板端停止并确认保存结果, 再刷新状态. 刷新后不会开始新的一段, 需要再按开录.`, "已在板端处理, 刷新状态", "orphan_refresh");
+}
+// 重启遥操的操作 (5.16) 要求无进行中的录制.
+const orphanHard = (state, what) => state.orphan ? hard(`板端有一段进行中的录制 ${state.orphan.id}, ${what}. 按开录时可处理这段录制`, "ORPHAN_RECORDING") : null;
+
+export function guard(state, cmd, args = {}) {
   const r = state.rec.state;
   if (state.pending[cmd]) return hard("处理中, 请等待结果");
   switch (cmd) {
@@ -21,16 +35,17 @@ export function guard(state, cmd) {
       if (fail) return hard(`尚未就绪: ${fail.name}未通过`, "NOT_READY");
       if (!state.batch || state.batch.state !== "open") return hard("请先开始本批次");
       if (state.batchApplying) return hard("正在应用任务名");
+      if (state.orphan) return orphanResolve(state);
       if (state.teleop === "restoring") return hard("正在复原, 请等待过渡结束");
       if (inTransition(state)) return hard("跟随过渡中, 请保持站稳, 过渡结束后再开始录制");
-      if (state.teleop !== "following") return soft("RECORD_BEFORE_FOLLOW", "尚未跟随, 开录后到开始跟随之间录到的是站姿静止数据. 仍要开始录制?", "仍要开始录制");
+      if (state.teleop !== "following") return soft("RECORD_BEFORE_FOLLOW", "尚未跟随", "尚未跟随, 开录后到开始跟随之间录到的是站姿静止数据. 仍要开始录制?", "仍要开始录制");
       return null;
     }
     case "robot_enable": {
       if (!state.robotLink || r === "unknown") return hard("未连接到机器人, 无法下发使能");
       if (state.robotEnable === "enabled") return hard("机器人已使能");
       if (state.robotEnable === "enabling") return hard("正在使能");
-      return soft("ROBOT_ENABLE", "机器人将使能并启动推理, 随后会进入站姿. 请确认机器人周围无人, 吊架或支撑已就位.", "确认并使能");
+      return soft("ROBOT_ENABLE", "网页使能", "机器人将使能并启动推理, 随后会进入站姿. 请确认机器人周围无人, 吊架或支撑已就位.", "确认并使能");
     }
     case "follow": {
       if (state.deviceState !== "connected") return hard("尚未连接输入设备");
@@ -48,7 +63,7 @@ export function guard(state, cmd) {
         if (!state.batch || state.batch.state !== "open") return hard("请先开始本批次");
         if (state.batchApplying) return hard("正在应用任务名");
       }
-      if (!state.publish) return soft("PUBLISH_OFF", "发布许可已关闭, 目标不会发给机器人. 仍要跟随?", "仍要跟随");
+      if (!state.publish) return soft("PUBLISH_OFF", "发布许可已关闭", "发布许可已关闭, 目标不会发给机器人. 仍要跟随?", "仍要跟随");
       return null;
     }
     case "restore": {
@@ -77,6 +92,7 @@ export function guard(state, cmd) {
       if (r !== "idle" && r !== "error") return hard("录制期间不可执行, 请先停止并保存", "RECORDING_ACTIVE");
       if (state.review) return hard("请先确认上一段", "PENDING_ACCEPT");
       if (state.teleop !== "standby" && cmd === "change_wearer") return hard("目标仍在跟随, 请先复原");
+      if (cmd === "change_wearer") return orphanHard(state, "处理后才能更换穿戴者");
       if (cmd !== "change_wearer" && !state.device) return hard("请先选择输入设备");
       return null;
     case "accept":
@@ -85,6 +101,25 @@ export function guard(state, cmd) {
       // 停录不会停止跟随. 复原是建议 (下一段从站姿开始), 不强制: 验收不受跟随状态限制.
       if (!state.review) return hard("没有待验收的段");
       if (state.pending.accept || state.pending.defer || state.pending.redo) return hard("处理中, 请等待结果");
+      return null;
+    case "select_device":
+      return orphanHard(state, "处理后才能更换输入设备");
+    case "task_apply":
+      return orphanHard(state, "处理后才能应用任务名");
+    case "batch_start": {
+      if (!state.orphan) return null;
+      const task = (args.task || "").trim();
+      if (!task) return null; // 由批次命令返回任务名字段错误.
+      if (task !== state.batch?.task) return orphanHard(state, "处理后才能应用新任务名并开始本批次");
+      if (args.wearer && args.wearer !== state.lastWearer) return orphanHard(state, "处理后才能更换穿戴者并开始本批次");
+      return null;
+    }
+    case "orphan_stop":
+      if (!state.orphan) return hard("板端已无进行中的录制");
+      if (!state.orphan.takeover) return hard("页面无法接管这段录制, 请在板端处理");
+      return null;
+    case "orphan_refresh":
+      if (!state.orphan) return hard("板端已无进行中的录制");
       return null;
     case "end_batch":
       if (!state.batch) return hard("当前没有批次");
