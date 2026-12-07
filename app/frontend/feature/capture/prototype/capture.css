@@ -878,6 +878,8 @@ select.input { padding-right: 28px; }
 .modal__text { margin: 0 0 20px; }
 /* 底部只放一个主按钮, 居中; 取消 / 关闭在右上角叉号. */
 .modal__foot { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
+/* 唯一的主按钮撑满内容宽度, 与上方正文, 列表左右对齐, 比例和弹窗一致; 按钮略高于普通 36 px, 便于点按. */
+.modal__foot > .btn:only-child { flex: 1 1 auto; height: 40px; }
 
 /* 结束批次向导 */
 .wz { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }

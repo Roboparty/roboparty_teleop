@@ -5,7 +5,7 @@ import { renderCalib } from "./calibration.js";
 // 模态框外壳: 遮罩 + 标题 + 内容 + 底部按钮. dismissible 时点遮罩等同取消; 结束批次向导必须走完或点取消, 不响应遮罩点击.
 // title / body / foot 均为已转义的 HTML.
 // close: 右上角叉号按钮 (已转义的 HTML, 用 closeBtn 生成), 外观与展开预览的"收起预览"相同; 有叉号时标题与按钮放在同一标题栏.
-// 所有弹窗同一种写法 (同结束批次): 取消 / 关闭只在右上角叉号 (同 Esc), 底部只放一个主按钮并居中. foot 为空时不渲染底部.
+// 所有弹窗同一种写法 (同结束批次): 取消 / 关闭只在右上角叉号 (同 Esc), 底部只放一个主按钮, 撑满内容宽度. foot 为空时不渲染底部.
 function modal({ title, body, foot = "", close = "", role = "dialog", wide = false, describedby = "", dismissible = true }) {
   const heading = `<h3 class="modal__title" id="dlg-title">${title}</h3>`;
   return `<div class="modal-backdrop"${dismissible ? ' data-act="ui" data-ui="dialog-cancel" data-self="1"' : ""}><div class="modal${wide ? " modal--wide" : ""}" role="${role}" aria-modal="true" aria-labelledby="dlg-title"${attr(describedby, "aria-describedby", describedby)}>
