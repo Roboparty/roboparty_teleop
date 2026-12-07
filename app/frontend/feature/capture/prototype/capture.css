@@ -1,5 +1,5 @@
 /* 采集页 prototype. 色值, 字号来自 app/frontend/DESIGN.md; 变量 --rp-* 来自 side-nav.css 与 fonts.css.
-   页面与 app/README.md 4.4 对应. 本文件分三部分: 外壳 (与 side-nav 原型相同), 采集页, 原型演示面板. */
+   页面与 Part IV 4.4 对应. 本文件分三部分: 外壳 (与 side-nav 原型相同), 采集页, 原型演示面板. */
 
 :root {
   --rp-primary-active: #062b66;
@@ -144,7 +144,7 @@ button.sb-pill:hover { border-color: var(--rp-divider); background: #f1f5f9; }
 .sb-switch__state { color: var(--rp-primary); }
 .sb-switch.is-off { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
 .sb-switch.is-off .sb-switch__state { color: var(--rp-warn); }
-/* 如实表达边界: 发布许可旁常显"不等于停机" (README 4.1), 不只放在悬停提示里. */
+/* 如实表达边界: 发布许可旁常显"不等于停机" (Part IV 4.3, 4.4.4), 不只放在悬停提示里. */
 .sb-switch__note { padding-left: 6px; border-left: 1px solid var(--cp-line); color: var(--rp-text-secondary); }
 .sb-switch.is-off .sb-switch__note { border-left-color: var(--rp-warn-line); color: var(--rp-warn); }
 .switch { position: relative; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 10px; background: var(--rp-control-border); cursor: pointer; flex: none; transition: background-color 150ms ease; }

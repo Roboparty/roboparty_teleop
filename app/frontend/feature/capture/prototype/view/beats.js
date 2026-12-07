@@ -87,7 +87,7 @@ export function renderBeats(v, menu) {
   actions.forEach((p) => { if (p.cmd in BEAT_OF) keysAt[BEAT_OF[p.cmd]] = p.keys; });
   const beatKeys = (i) => keysAt[i] ? `<span class="beat__keys" aria-label="快捷键 ${esc(keysText(keysAt[i]))}">${keysAt[i].map((k) => `<kbd>${esc(k.dev)} ${esc(k.key)}</kbd>`).join("")}</span>` : "";
   const reason = !v.resultUnknown && bt.primary && bt.primary.reason;
-  // 复原按钮可用时, 旁边标明"不等于停机" (README 4.1 如实表达边界).
+  // 复原按钮可用时, 旁边标明"不等于停机" (Part IV 4.4.4 安全边界就近说明).
   const restoreShown = [bt.primary, bt.alt].some((p) => p && p.cmd === "restore" && p.enabled && !p.processing);
   const hints = [
     bt.note ? `<p class="panel-note${v.recUnknown || bt.noteWarn || /恢复/.test(bt.note) ? " is-warn" : ""}">${icon("info", "ico--sm")}<span>${esc(bt.note)}</span></p>` : "",
