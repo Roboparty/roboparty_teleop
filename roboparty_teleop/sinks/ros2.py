@@ -31,6 +31,15 @@ def resolve_ros2_qos(qos: Any) -> Any:
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.VOLATILE,
         )
+    if qos == "reliable_latest":
+        from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+        return QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.VOLATILE,
+        )
     return qos
 
 
@@ -193,6 +202,75 @@ class Ros2FloatArraySink(_Ros2Sink):
             self._sparse5_publisher.publish(sparse_message)
             if self._sparse5_viewer is not None:
                 self._sparse5_viewer.update_pose(poses)
+
+
+DEFAULT_DEXHAND_TOPICS: dict[str, str] = {
+    "left": "/dexhand_left/cmd",
+    "right": "/dexhand_right/cmd",
+}
+
+
+def _validate_dexhand_counts(values: Any) -> list[int]:
+    if isinstance(values, (str, bytes)) or not hasattr(values, "__len__"):
+        raise ValueError("dexhand payload must contain 6 integer counts in [0, 10000]")
+    raw = list(values)
+    if len(raw) != 6:
+        raise ValueError(f"dexhand payload must contain 6 integer counts, got {len(raw)}")
+    counts: list[int] = []
+    for value in raw:
+        if isinstance(value, bool):
+            raise ValueError("dexhand counts must be integers, not bool")
+        numeric = float(value)
+        if not math.isfinite(numeric):
+            raise ValueError("dexhand count contains a non-finite value")
+        rounded = int(round(numeric))
+        if numeric != float(rounded):
+            raise ValueError(f"dexhand count must be an integer, got {value!r}")
+        if not 0 <= rounded <= 10000:
+            raise ValueError(f"dexhand count {rounded} outside [0, 10000]")
+        counts.append(rounded)
+    return counts
+
+
+class Ros2DexHandSink(_Ros2Sink):
+    """Publish six RP-Hand motor counts in [0, 10000] as ``std_msgs/Int32MultiArray``."""
+
+    message_module = "std_msgs.msg"
+    message_name = "Int32MultiArray"
+    node_name = "roboparty_teleop_dexhand_sink"
+
+    def __init__(
+        self,
+        topic: str | None = None,
+        *,
+        side: str | None = None,
+        node: Any = None,
+        qos: Any = "reliable_latest",
+    ) -> None:
+        if topic is None:
+            if side not in DEFAULT_DEXHAND_TOPICS:
+                raise ValueError("Ros2DexHandSink requires topic or side in {'left', 'right'}")
+            topic = DEFAULT_DEXHAND_TOPICS[side]
+        super().__init__(topic, node=node, qos=qos)
+        self.side = side
+        if side in DEFAULT_DEXHAND_TOPICS:
+            self.node_name = f"roboparty_teleop_dexhand_{side}_sink"
+
+    def _publish(self, payload: Mapping[str, Any]) -> None:
+        raw = payload.get("counts")
+        if raw is None:
+            metadata = payload.get("metadata")
+            if isinstance(metadata, Mapping) and metadata.get("counts") is not None:
+                raw = metadata["counts"]
+        if raw is None:
+            raw = payload.get("joint_position")
+        if raw is None:
+            raw = payload.get("data")
+        if raw is None:
+            raise ValueError("dexhand payload requires counts, joint_position, or data")
+        message = self._message_type()
+        message.data = _validate_dexhand_counts(raw)
+        self._publisher.publish(message)
 
 
 class Ros2UFOLatentSink(_Ros2Sink):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import threading
 import time
 from typing import Any, Callable, Mapping
@@ -10,6 +11,7 @@ from .supervisor import ReferenceHealthSnapshot, ReferenceState, ReferenceSuperv
 
 
 VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
+_AUXILIARY_HAND_PROCESSORS = frozenset({"rp_hand_left", "rp_hand_right"})
 
 
 class SupervisedOutputWorker:
@@ -26,6 +28,7 @@ class SupervisedOutputWorker:
         observers: list[Any] | None = None,
         deploy_policy: Any | None = None,
         deploy_services: Any | None = None,
+        primary_processor: str | None = None,
     ) -> None:
         if output_rate_hz <= 0:
             raise ValueError("output_rate_hz must be positive")
@@ -43,6 +46,16 @@ class SupervisedOutputWorker:
         self.observers = list(observers or ())
         self.deploy_policy = deploy_policy
         self.deploy_services = deploy_services
+        if primary_processor is None:
+            if deploy_policy is not None:
+                primary_processor = getattr(deploy_policy, "processor", None)
+            elif len(routes) > 1:
+                non_hand = [p for p in routes if p not in _AUXILIARY_HAND_PROCESSORS]
+                primary_processor = non_hand[0] if non_hand else next(iter(routes))
+        self.primary_processor = primary_processor
+        self._aux_lock = threading.Lock()
+        self._aux_references: dict[str, Any] = {}
+        self._aux_dirty: list[str] = []
         self._stop = threading.Event()
         self._wakeup = threading.Event()
         self._ready = threading.Event()
@@ -79,6 +92,15 @@ class SupervisedOutputWorker:
         *,
         input_observed_monotonic_ns: int | None = None,
     ) -> bool:
+        processor = getattr(reference, "processor", None)
+        if self.primary_processor is not None and processor != self.primary_processor:
+            with self._aux_lock:
+                self._aux_references[processor] = deepcopy(reference)
+                if processor not in self._aux_dirty:
+                    self._aux_dirty.append(processor)
+            if self.publish_mode == "event_driven" and self.deploy_policy is None:
+                self._wakeup.set()
+            return True
         accepted = self.supervisor.observe(
             reference,
             input_observed_monotonic_ns=input_observed_monotonic_ns,
@@ -90,6 +112,20 @@ class SupervisedOutputWorker:
     def mark_stale(self) -> None:
         with self._output_lock:
             self.supervisor.mark_stale()
+            with self._aux_lock:
+                self._aux_dirty.clear()
+
+    def _drain_aux_references(self) -> list[Any]:
+        with self._aux_lock:
+            if not self._aux_dirty:
+                return []
+            refs = [
+                self._aux_references[name]
+                for name in self._aux_dirty
+                if name in self._aux_references
+            ]
+            self._aux_dirty.clear()
+            return refs
 
     def observe_buttons(
         self,
@@ -209,6 +245,13 @@ class SupervisedOutputWorker:
                             payload = self.encoder(reference)
                             for sink in self.routes.get(reference.processor, ()):
                                 sink.publish(payload)
+                    if health.state in {ReferenceState.LIVE, ReferenceState.DELAYED}:
+                        for aux_reference in self._drain_aux_references():
+                            aux_sinks = self.routes.get(aux_reference.processor, ())
+                            if aux_sinks:
+                                aux_payload = self.encoder(aux_reference)
+                                for sink in aux_sinks:
+                                    sink.publish(aux_payload)
                     if self.deploy_services is not None:
                         self.deploy_services.spin_once()
                 if event_driven:

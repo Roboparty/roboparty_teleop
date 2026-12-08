@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from .arm_targets import CalibratedArmTargetMapper
-from .config import RP1_BODY_PROCESSORS, TeleopConfig, body_processor_names, resolve_retargeter
+from .config import (
+    RP1_BODY_PROCESSORS,
+    RP_HAND_PROCESSORS,
+    TeleopConfig,
+    body_processor_names,
+    resolve_retargeter,
+)
 from .integrations import create_roboparty_arm_ik, create_rp1_gmr
 from .normalizer import PNLinkFrameNormalizer, XRobotFrameNormalizer
 from .paths import DEFAULT_PN_CALIBRATION
@@ -20,6 +26,7 @@ from .processors import (
     PNMinkBodyRetargeter,
     PassthroughBodyRetargeter,
     RP1BodyProcessor,
+    RPHandProcessor,
     RobopartyArmIKProcessor,
 )
 from .processors.rp1_fk import (
@@ -44,7 +51,14 @@ from .runtime.component_delta import (
 )
 from .runtime.interrupt import restore_default_signals, run_with_timeout
 from .selector import FrameSelector
-from .sinks import Ros2FloatArraySink, Ros2JointStateSink, Sim2RealMotionZmqSink, ZmqSink
+from .sinks import (
+    DEFAULT_DEXHAND_TOPICS,
+    Ros2DexHandSink,
+    Ros2FloatArraySink,
+    Ros2JointStateSink,
+    Sim2RealMotionZmqSink,
+    ZmqSink,
+)
 from .sources import (
     PNLinkNetworkConfig,
     PNLinkPollingSource,
@@ -223,6 +237,9 @@ def build_processors(
                     **shared,
                 )
             )
+        elif name in RP_HAND_PROCESSORS:
+            side = "left" if name == "rp_hand_left" else "right"
+            processors.append(RPHandProcessor(side=side, name=name, **options))
         elif name == "roboparty_arm_ik":
             calibration_keys = ("robot_R_source", "waist_offset_m", "recenter_head_translation", "left_local_rotation", "right_local_rotation", "wrist_source")
             calibration = {key: options.pop(key) for key in calibration_keys if key in options}
@@ -269,6 +286,12 @@ def build_sinks(config: TeleopConfig) -> tuple[dict[str, list[Any]], list[Any]]:
 
                     values["sparse5_viewer"] = Sparse5Viewer()
             sink = Ros2FloatArraySink(**values)
+        elif kind == "ros2_dexhand":
+            if "side" not in values and processor in RP_HAND_PROCESSORS:
+                values["side"] = "left" if processor == "rp_hand_left" else "right"
+            if "topic" not in values and values.get("side") in DEFAULT_DEXHAND_TOPICS:
+                values["topic"] = DEFAULT_DEXHAND_TOPICS[values["side"]]
+            sink = Ros2DexHandSink(**values)
         elif kind in {"ros2", "ros2_joint_state"}:
             values.setdefault("joint_names", ARM_JOINT_NAMES)
             sink = Ros2JointStateSink(**values)
@@ -457,6 +480,7 @@ class UnifiedTeleopRunner:
                         start_service=deploy["start_service"],
                         stop_service=deploy["stop_service"],
                     )
+            body_names = body_processor_names(config.processors)
             self._supervisor_worker = SupervisedOutputWorker(
                 supervisor,
                 routes,
@@ -466,6 +490,7 @@ class UnifiedTeleopRunner:
                 observers=self._observers,
                 deploy_policy=deploy_policy,
                 deploy_services=deploy_services,
+                primary_processor=body_names[0] if body_names else None,
             )
         self._buffer: LatestFrameBuffer[Any] = LatestFrameBuffer()
         self._source: Any = None

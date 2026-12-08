@@ -372,6 +372,8 @@ def _extract_avatar_joints(api: Any, avatar_handle: Any) -> list[PNJointRecord]:
     def visit(joint: Any, parent_name: str | None) -> None:
         name = str(joint.get_name())
         pos = joint.get_local_position()
+        if pos is None and hasattr(joint, "get_default_local_position"):
+            pos = joint.get_default_local_position()
         if pos is None:
             return
         # mocap_api.MCPJoint.get_local_rotation() returns (w, x, y, z).
@@ -393,6 +395,27 @@ def _extract_avatar_joints(api: Any, avatar_handle: Any) -> list[PNJointRecord]:
     if root is not None:
         visit(root, None)
     return records
+
+
+def _extract_pn_hand_joints(
+    records: Sequence[PNJointRecord],
+    side: str,
+) -> dict[str, dict[str, Any]]:
+    """Extract local PN-native hand joints for ``side`` with wrist rooted at ``parent=None``."""
+    prefix = side.capitalize()
+    root_name = prefix + "Hand"
+    hand_prefix = root_name
+    inhand_prefix = prefix + "InHand"
+    joints: dict[str, dict[str, Any]] = {}
+    for rec in records:
+        if not (rec.name.startswith(hand_prefix) or rec.name.startswith(inhand_prefix)):
+            continue
+        joints[rec.name] = {
+            "parent": None if rec.name == root_name else rec.parent,
+            "position": list(rec.position),
+            "wxyz": list(rec.quaternion_wxyz),
+        }
+    return joints
 
 
 class PNLinkPollingSource(Source):
@@ -662,20 +685,10 @@ class PNLinkPollingSource(Source):
                     for name in PN_BODY_JOINT_NAMES
                 }
             if self._hands_enabled():
-                left = {
-                    name: pose
-                    for name, pose in all_world.items()
-                    if name.startswith("LeftHand") and name != "LeftHand"
-                }
-                right = {
-                    name: pose
-                    for name, pose in all_world.items()
-                    if name.startswith("RightHand") and name != "RightHand"
-                }
-                if left:
-                    hands_payload["left"] = left
-                if right:
-                    hands_payload["right"] = right
+                for side in ("left", "right"):
+                    hand_joints = _extract_pn_hand_joints(joint_records, side)
+                    if hand_joints:
+                        hands_payload[side] = hand_joints
 
         if world_body is None and not hands_payload:
             return None

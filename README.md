@@ -573,6 +573,19 @@ Body 参考的新鲜度只由 Body 更新决定，手柄或手部更新不会延
 
 辅助组件使用 payload 变化检测：完全静止与 SDK 缓存冻结可能无法区分。`/pico/*` 是 VOLATILE，晚加入的订阅者可能要等到组件下一次变化；Hand 明确 inactive 时发布 `active=false` 和空 pose，未知状态或 Controller 消失不伪造零姿态。下游需要按接收时间使过期状态失效。
 
+## 模块化架构（PN-Link / RP-Hand / Execution Lanes）
+
+`roboparty_teleop` 支持按通道独立组合输入源、重定向后端、执行通道与 ROS 2 输出：
+
+- **PN-Link + `pn_mink`**：`input.source: pnlink` 接入 100 Hz PN-Link SDK 或 JSONL 回放，`rp1_body` 配置 `retargeter: pn_mink` 运行约束 QP 全身重定向（标定与配置见 `configs/teleop_ros2_pnlink_28dof.yaml`）。
+- **RP-Hand 插件（`rp_hand_left` / `rp_hand_right`）**：支持三种模式——`controller`（进程内将手柄 trigger/grip 映射为 6 路 `[0, 10000]` 整数计数）、`dexpilot`（将 PICO 26 关节或 PN 20 关节转为腕部局部 6 点，经懒加载的 Pinocchio/NLopt DexPilot 求解并映射为 6 路计数；依赖可通过 `uv sync --extra dexpilot` 安装）以及 `none`（无求解器直通空操作）。配套 `ros2_dexhand` 输出以 `std_msgs/Int32MultiArray`（QoS `RELIABLE / KEEP_LAST(1) / VOLATILE`）默认发布至 `/dexhand_left/cmd` 与 `/dexhand_right/cmd`。
+- **`retargeter: none` 透传模式**：全身（`rp1_body`）与手部（`rp_hand_left` / `rp_hand_right`）均支持 `retargeter: none`，在不加载任何 IK/DexPilot 求解器的情况下联调采集与链路。
+- **执行通道（Execution Lanes）**：`pn_mink` 与 `rp_hand_*`（`dexpilot` 模式）均支持 `execution: inproc | spawn | external_python`。`spawn` 与 `external_python` 基于零拷贝/二进制 IPC 管道运行，其中 `external_python` 自动清理 `PYTHONPATH`（隔离 ROS Humble 系统 Python 与求解器虚拟环境）。
+- **事件驱动发布**：`supervision.publish_mode: event_driven` 在非 deploy 模式下于每次新参考到达时立即唤醒输出线程发布，避免固定频率轮询带来的额外延迟。
+- **模块化示例配置**：
+  - `configs/teleop_modular_pico_body_hands.yaml`：PICO + GMR 全身 + 左右手 `controller` + `event_driven` ROS 2 全身与灵巧手输出。
+  - `configs/teleop_modular_pnlink_body_hands.yaml`：PN-Link 100 Hz + `pn_mink`（`spawn`）+ 左右手 `dexpilot`（`spawn` / `external_python`）+ `event_driven` ROS 2 全身与灵巧手输出。
+
 ## 常见问题
 
 | 现象                                               | 检查与处理                                                                                                                   |

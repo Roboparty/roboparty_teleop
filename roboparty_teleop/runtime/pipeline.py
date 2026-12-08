@@ -439,7 +439,8 @@ class TeleopPipeline:
                             callback(duration_ms)
             self._mark_processor_success(processor, now)
             self._report_processor_runtime_errors(processor, frame)
-            processor_references.append((processor, reference))
+            if reference is not None:
+                processor_references.append((processor, reference))
         references = [reference for _, reference in processor_references]
         submitted = False
         for processor, reference in processor_references:

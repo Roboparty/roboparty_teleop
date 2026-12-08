@@ -204,11 +204,36 @@ class PNLinkFrameNormalizer:
                 )
             body = BodyState(tuple(poses), body_timestamp, joint_names=tuple(joint_names))
 
+        hands: dict[str, HandState] = {}
+        hand_timestamp = int(raw.component_timestamps.get("hands", timestamp))
+        for side, state in (raw.hands or {}).items():
+            if side not in ("left", "right"):
+                continue
+            if isinstance(state, HandState):
+                hands[side] = state
+            elif isinstance(state, Mapping):
+                active_raw = state.get("active", state.get("is_active", True))
+                active = None if active_raw is None else bool(active_raw)
+                pn_joints = state.get("pn_joints")
+                if pn_joints is None:
+                    pn_joints = {
+                        k: v
+                        for k, v in state.items()
+                        if k not in ("active", "is_active", "timestamp_ns", "generation")
+                    }
+                hands[side] = HandState(
+                    joints=None,
+                    active=active,
+                    timestamp_ns=int(state.get("timestamp_ns", hand_timestamp)),
+                    pn_joints=pn_joints or None,
+                    generation=state.get("generation"),
+                )
+
         return TeleopFrame(
             timestamp_ns=timestamp,
             body=body,
             controllers={},
-            hands={},
+            hands=hands,
             headset=None,
             motion_trackers={},
             sequence=self._sequence,

@@ -16,9 +16,11 @@ from .paths import resolve_config_environment
 from .pico_topics_names import resolve_topic_names
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
-VALID_PROCESSORS = RP1_BODY_PROCESSORS | {"roboparty_arm_ik"}
+RP_HAND_PROCESSORS = frozenset({"rp_hand_left", "rp_hand_right"})
+VALID_PROCESSORS = RP1_BODY_PROCESSORS | RP_HAND_PROCESSORS | {"roboparty_arm_ik"}
 VALID_SOURCES = frozenset({"xrobot", "pnlink"})
 VALID_RETARGETERS = frozenset({"gmr", "soma", "frax", "pn_mink", "none"})
+VALID_HAND_RETARGETERS = frozenset({"controller", "dexpilot", "none"})
 VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
 VALID_CHANNEL_NAMES = frozenset({"body", "left_hand", "right_hand"})
 VALID_CHANNEL_RETARGETERS = frozenset(
@@ -56,7 +58,9 @@ _VALID_PN_MINK_FIELDS = frozenset(
         "startup_timeout_ms",
     }
 )
-RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array", "ros2_ufo_latent"})
+RETARGET_OUTPUT_TYPES = frozenset(
+    {"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array", "ros2_ufo_latent", "ros2_dexhand"}
+)
 DEFAULT_PICO_VISUALIZATION_LAYERS = {
     "pico_body": True,
     "pico_hands": True,
@@ -72,6 +76,10 @@ _RETARGET_ASSET_KEYS = frozenset({"robot_xml", "ik_config"})
 
 def body_processor_names(processors: Sequence[str]) -> tuple[str, ...]:
     return tuple(name for name in processors if name in RP1_BODY_PROCESSORS)
+
+
+def hand_processor_names(processors: Sequence[str]) -> tuple[str, ...]:
+    return tuple(name for name in processors if name in RP_HAND_PROCESSORS)
 
 
 def _config_bool(value: Any, name: str) -> bool:
@@ -339,6 +347,27 @@ def _validate_configured_retargeter(
             if options.get("robot_height_target") is not None and (options.get("align_pelvis_xy_yaw", False)
                     or options.get("height_strategy", "none") != "none"):
                 raise TeleopValidationError("robot_height_target owns height alignment; use align_pelvis_xy_yaw: false and height_strategy: none")
+    for name in hand_processor_names(processors):
+        raw_options = processor_options.get(name) or {}
+        if not isinstance(raw_options, Mapping):
+            raise TeleopValidationError(f"{name} options must be a mapping")
+        options = dict(raw_options)
+        retargeter = str(options.get("retargeter", "controller")).strip().lower()
+        if retargeter not in VALID_HAND_RETARGETERS:
+            raise TeleopValidationError(
+                f"{name}.retargeter must be one of {sorted(VALID_HAND_RETARGETERS)}, got {options.get('retargeter')!r}"
+            )
+        execution = str(options.get("execution", "inproc")).strip().lower()
+        if execution not in VALID_CHANNEL_EXECUTIONS:
+            raise TeleopValidationError(
+                f"{name}.execution must be one of {sorted(VALID_CHANNEL_EXECUTIONS)}, got {options.get('execution')!r}"
+            )
+        if retargeter == "dexpilot" and execution == "external_python":
+            python = options.get("python")
+            if python is None or (isinstance(python, str) and not python.strip()):
+                raise TeleopValidationError(
+                    f"{name}.execution 'external_python' requires {name}.python"
+                )
 
 
 def parse_teleop_visualization_layers(raw: Any) -> dict[str, bool] | None:
@@ -403,6 +432,31 @@ def _validate_processor_components(
         _require_acquisition_fields(
             acquisition_plan, "body", ("pose",), name
         )
+    for name in hand_processor_names(processors):
+        options = dict(processor_options.get(name) or {})
+        retargeter = str(options.get("retargeter", "controller")).strip().lower()
+        if retargeter == "controller":
+            if "controllers" not in selected:
+                raise TeleopValidationError(
+                    f"{name} (retargeter='controller') requires 'controllers' in input.components"
+                )
+            _require_acquisition_fields(
+                acquisition_plan,
+                "controllers",
+                ("trigger", "grip"),
+                f"{name} controller retargeter",
+            )
+        elif retargeter == "dexpilot":
+            if "hands" not in selected:
+                raise TeleopValidationError(
+                    f"{name} (retargeter='dexpilot') requires 'hands' in input.components"
+                )
+            _require_acquisition_fields(
+                acquisition_plan,
+                "hands",
+                ("pose",),
+                f"{name} dexpilot retargeter",
+            )
     if "roboparty_arm_ik" not in processors:
         return
     raw_options = processor_options.get("roboparty_arm_ik") or {}
@@ -712,7 +766,10 @@ class TeleopConfig:
         if supervision.get("enabled", False):
             if not retarget:
                 raise TeleopValidationError("retarget: false cannot enable supervision")
-            if len(self.processors) != 1 or len(body_processor_names(self.processors)) != 1:
+            non_hand_processors = [
+                name for name in self.processors if name not in RP_HAND_PROCESSORS
+            ]
+            if len(non_hand_processors) != 1 or len(body_processor_names(self.processors)) != 1:
                 raise TeleopValidationError(
                     "same-process supervision currently requires exactly one RP1 body processor"
                 )

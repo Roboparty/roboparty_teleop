@@ -1,0 +1,85 @@
+input:
+  source: xrobot
+  mode: polling
+  rate_hz: 50
+  components: [body, controllers]
+  head:
+    pose: false
+  controllers:
+    pose: true
+    trigger: true
+    grip: true
+    axis: false
+    axis_click: false
+    primary: true
+    secondary: true
+  hands:
+    pose: false
+    active: false
+  body:
+    pose: true
+    velocity: false
+    acceleration: false
+  motion_trackers:
+    pose: false
+    velocity: false
+    acceleration: false
+
+processing:
+  retarget: true
+  processors: [rp1_gmr, rp_hand_left, rp_hand_right]
+  options:
+    rp1_gmr:
+      retargeter: gmr
+      target_robot: rp1_3_28dof
+      joint_count: 28
+      actual_human_height: 1.75
+      build_fk_reference: true
+      align_pelvis_xy_yaw: true
+      min_link_height_m: -0.15
+      height_strategy: bootstrap
+      height_bootstrap_frames: 30
+      robot_xml: "${RP1_28DOF_ROBOT_XML}"
+      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"
+    rp_hand_left:
+      retargeter: controller
+      execution: inproc
+      controller_config: "${RPHAND_CONTROLLER_CONFIG}"
+    rp_hand_right:
+      retargeter: controller
+      execution: inproc
+      controller_config: "${RPHAND_CONTROLLER_CONFIG}"
+
+outputs:
+  - type: ros2_float_array
+    processor: rp1_gmr
+    topic: /tracking/current_reference
+    qos: best_effort_latest
+  - type: ros2_dexhand
+    processor: rp_hand_left
+    topic: /dexhand_left/cmd
+    qos: reliable_latest
+  - type: ros2_dexhand
+    processor: rp_hand_right
+    topic: /dexhand_right/cmd
+    qos: reliable_latest
+
+safety:
+  startup_timeout_ms: 60000
+  freshness_timeout_ms: 200
+  command_gate: always
+
+supervision:
+  enabled: true
+  publish_mode: event_driven
+  output_rate_hz: 50
+  delayed_after_ms: 100
+  stale_after_ms: 200
+  rate_window_s: 1.0
+  stale_action: stop
+
+visualization:
+  enabled: false
+
+pico_topics:
+  enabled: false

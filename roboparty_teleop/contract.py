@@ -85,6 +85,8 @@ class HandState:
     joints: tuple[PoseState, ...] | None = None
     active: bool | None = None
     timestamp_ns: int = 0
+    pn_joints: Mapping[str, Any] | None = None
+    generation: int | None = None
 
     def __post_init__(self) -> None:
         if self.joints is not None:
@@ -99,6 +101,12 @@ class HandState:
         timestamp = int(self.timestamp_ns)
         if timestamp < 0: raise TeleopValidationError("hand timestamp must be non-negative")
         object.__setattr__(self, "timestamp_ns", timestamp)
+        if self.pn_joints is not None:
+            if not isinstance(self.pn_joints, Mapping):
+                raise TeleopValidationError("hand pn_joints must be a mapping")
+            object.__setattr__(self, "pn_joints", dict(self.pn_joints))
+        if self.generation is not None:
+            object.__setattr__(self, "generation", int(self.generation))
 
     @property
     def wrist(self) -> PoseState | None:

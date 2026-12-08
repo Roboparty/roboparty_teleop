@@ -1,0 +1,9 @@
+# Legacy dexhand controller presets, normalized to [0, 1].
+open: [0.8, 0, 0, 0, 0, 0]
+grasp: [0.8, 1, 1, 1, 1, 1]
+pinch: [0.8, 0.8, 0.8, 0, 0, 0]
+deadzone: 0.05
+scale: 1.0
+# Each side inherits the values above. Override only the differing fields.
+left: {}
+right: {}
