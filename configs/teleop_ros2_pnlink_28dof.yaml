@@ -1,0 +1,81 @@
+input:
+  source: pnlink
+  mode: polling
+  rate_hz: 100
+  components: [body]
+  pn:
+    provider: sdk
+    sdk_dir: "${PN_RP1_SDK_DIR}"
+    local_ip: "10.42.0.101"
+    local_port: 8002
+    server_ip: "10.42.0.202"
+    server_port: 8080
+  head:
+    pose: false
+  controllers:
+    pose: false
+    trigger: false
+    grip: false
+    axis: false
+    axis_click: false
+    primary: false
+    secondary: false
+  hands:
+    pose: false
+    active: false
+  body:
+    pose: true
+    velocity: false
+    acceleration: false
+  motion_trackers:
+    pose: false
+    velocity: false
+    acceleration: false
+
+processing:
+  retarget: true
+  processors: [rp1_body]
+  options:
+    rp1_body:
+      retargeter: pn_mink
+      target_robot: rp1_3_28dof
+      joint_count: 28
+      build_fk_reference: true
+      align_pelvis_xy_yaw: false
+      height_strategy: none
+      robot_xml: "${RP1_28DOF_ROBOT_XML}"
+      pn_mink:
+        calibration: "${PN_CALIBRATION}"
+        execution: spawn
+        dt: 0.02
+        solver_backend: daqp
+        verify_sha256: true
+        timeout_ms: 500
+        startup_timeout_ms: 30000
+
+outputs:
+  - type: ros2_float_array
+    processor: rp1_body
+    topic: /tracking/current_reference
+    qos: best_effort_latest
+
+safety:
+  startup_timeout_ms: 60000
+  freshness_timeout_ms: 200
+  command_gate: always
+
+supervision:
+  enabled: true
+  publish_mode: event_driven
+  output_rate_hz: 50
+  delayed_after_ms: 100
+  stale_after_ms: 200
+  rate_window_s: 1.0
+  stale_action: stop
+  controller_stop: false
+
+visualization:
+  enabled: false
+
+pico_topics:
+  enabled: false

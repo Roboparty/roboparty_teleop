@@ -60,8 +60,8 @@ def _copy_pose_dict(body: Mapping[str, Sequence[Sequence[float]]]) -> PoseDict:
         if position.shape != (3,) or not np.all(np.isfinite(position)):
             raise ValueError(f"body position {name!r} must contain three finite values")
         copied[str(name)] = [position.copy(), _quat_normalize(pose[1])]
-    if "Pelvis" not in copied:
-        raise ValueError("body data must contain Pelvis for live alignment")
+    if "Pelvis" not in copied and "Hips" not in copied:
+        raise ValueError("body data must contain Pelvis or Hips for live alignment")
     return copied
 
 
@@ -119,7 +119,8 @@ class LiveBodyAligner:
 
     @staticmethod
     def _pelvis_xy_yaw(body: PoseDict) -> tuple[np.ndarray, np.ndarray]:
-        position, quaternion = body["Pelvis"]
+        root_key = "Pelvis" if "Pelvis" in body else "Hips"
+        position, quaternion = body[root_key]
         xy = np.asarray((position[0], position[1], 0.0), dtype=np.float64)
         return xy, _yaw_quat(quaternion)
 

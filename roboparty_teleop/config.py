@@ -17,7 +17,8 @@ from .pico_topics_names import resolve_topic_names
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
 VALID_PROCESSORS = RP1_BODY_PROCESSORS | {"roboparty_arm_ik"}
-VALID_RETARGETERS = frozenset({"gmr", "soma", "frax"})
+VALID_SOURCES = frozenset({"xrobot", "pnlink"})
+VALID_RETARGETERS = frozenset({"gmr", "soma", "frax", "pn_mink", "none"})
 VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
 VALID_CHANNEL_NAMES = frozenset({"body", "left_hand", "right_hand"})
 VALID_CHANNEL_RETARGETERS = frozenset(
@@ -26,6 +27,34 @@ VALID_CHANNEL_RETARGETERS = frozenset(
 VALID_CHANNEL_EXECUTIONS = frozenset({"inproc", "spawn", "external_python"})
 _VALID_CHANNEL_FIELDS = frozenset(
     {"enabled", "retargeter", "execution", "timeout_ms", "options"}
+)
+_VALID_PN_INPUT_FIELDS = frozenset(
+    {
+        "local_ip",
+        "local_port",
+        "server_ip",
+        "server_port",
+        "network",
+        "sdk_dir",
+        "provider",
+        "replay_path",
+        "loop_replay",
+        "position_scale",
+        "native_axes",
+    }
+)
+_VALID_PN_MINK_FIELDS = frozenset(
+    {
+        "calibration",
+        "robot_xml",
+        "execution",
+        "python",
+        "dt",
+        "solver_backend",
+        "verify_sha256",
+        "timeout_ms",
+        "startup_timeout_ms",
+    }
 )
 RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array", "ros2_ufo_latent"})
 DEFAULT_PICO_VISUALIZATION_LAYERS = {
@@ -56,13 +85,15 @@ def _config_bool(value: Any, name: str) -> bool:
 
 
 def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = None) -> str:
-    """Return ``gmr``, ``soma`` or ``frax`` for one configured body processor."""
+    """Return ``gmr``, ``soma``, ``frax``, ``pn_mink`` or ``none`` for one body processor."""
 
     options = dict(options or {})
     explicit = options.get("retargeter")
     kind = None if explicit is None else str(explicit).strip().lower()
     if kind is not None and kind not in VALID_RETARGETERS:
-        raise TeleopValidationError(f"retargeter must be gmr, soma or frax, got {explicit!r}")
+        raise TeleopValidationError(
+            f"retargeter must be gmr, soma, frax, pn_mink or none, got {explicit!r}"
+        )
     if processor_name == "rp1_soma":
         if kind is not None and kind != "soma":
             raise TeleopValidationError("rp1_soma requires retargeter: soma")
@@ -124,6 +155,103 @@ def validate_frax_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
     return frax
 
 
+def validate_pn_mink_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Validate options for the ``pn_mink`` body retargeter."""
+
+    options = dict(options or {})
+    raw = options.get("pn_mink")
+    if raw is None:
+        pn_mink: dict[str, Any] = {}
+    elif isinstance(raw, Mapping):
+        pn_mink = dict(raw)
+    else:
+        raise TeleopValidationError("pn_mink retargeter requires a pn_mink options mapping")
+
+    unknown = set(pn_mink) - _VALID_PN_MINK_FIELDS
+    if unknown:
+        raise TeleopValidationError(
+            f"unsupported pn_mink options: {sorted(unknown)}"
+        )
+
+    execution = pn_mink.get("execution", "inproc")
+    if not isinstance(execution, str) or execution not in VALID_CHANNEL_EXECUTIONS:
+        raise TeleopValidationError(
+            f"pn_mink.execution must be one of {sorted(VALID_CHANNEL_EXECUTIONS)}, got {execution!r}"
+        )
+    pn_mink["execution"] = execution
+
+    if execution == "external_python":
+        py = pn_mink.get("python")
+        if py is None or (isinstance(py, str) and not py.strip()):
+            raise TeleopValidationError(
+                "pn_mink.execution 'external_python' requires pn_mink.python"
+            )
+
+    if "calibration" in pn_mink:
+        cal = pn_mink["calibration"]
+        if cal is None or (isinstance(cal, str) and not cal.strip()):
+            raise TeleopValidationError("pn_mink.calibration must be a non-empty path")
+
+    if "dt" in pn_mink:
+        raw_dt = pn_mink["dt"]
+        if isinstance(raw_dt, bool):
+            raise TeleopValidationError("pn_mink.dt must be a number in [0.001, 0.1]")
+        try:
+            dt = float(raw_dt)
+        except (TypeError, ValueError) as exc:
+            raise TeleopValidationError("pn_mink.dt must be a number in [0.001, 0.1]") from exc
+        if not math.isfinite(dt) or not 0.001 <= dt <= 0.1:
+            raise TeleopValidationError("pn_mink.dt must be in [0.001, 0.1]")
+        pn_mink["dt"] = dt
+
+    for timeout_key in ("timeout_ms", "startup_timeout_ms"):
+        if timeout_key in pn_mink:
+            raw_val = pn_mink[timeout_key]
+            if isinstance(raw_val, bool):
+                raise TeleopValidationError(f"pn_mink.{timeout_key} must be a positive number")
+            try:
+                val = float(raw_val)
+            except (TypeError, ValueError) as exc:
+                raise TeleopValidationError(
+                    f"pn_mink.{timeout_key} must be a positive number"
+                ) from exc
+            if not math.isfinite(val) or val <= 0:
+                raise TeleopValidationError(f"pn_mink.{timeout_key} must be positive")
+            pn_mink[timeout_key] = val
+
+    if "verify_sha256" in pn_mink:
+        pn_mink["verify_sha256"] = _config_bool(
+            pn_mink["verify_sha256"], "pn_mink.verify_sha256"
+        )
+    return pn_mink
+
+
+def _validate_pn_input_options(raw_pn: Any) -> dict[str, Any]:
+    if raw_pn is None:
+        return {}
+    if not isinstance(raw_pn, Mapping):
+        raise TeleopValidationError("input.pn must be a mapping")
+    pn = dict(raw_pn)
+    unknown = set(pn) - _VALID_PN_INPUT_FIELDS
+    if unknown:
+        raise TeleopValidationError(f"unsupported input.pn options: {sorted(unknown)}")
+    provider = str(pn.get("provider", "sdk")).strip().lower()
+    if provider not in {"sdk", "jsonl"}:
+        raise TeleopValidationError(
+            f"input.pn.provider must be 'sdk' or 'jsonl', got {pn.get('provider')!r}"
+        )
+    pn["provider"] = provider
+    if provider == "jsonl":
+        replay_path = pn.get("replay_path")
+        if replay_path is None or (isinstance(replay_path, str) and not replay_path.strip()):
+            raise TeleopValidationError(
+                "input.pn.provider 'jsonl' requires input.pn.replay_path"
+            )
+    if "network" in pn and pn["network"] is not None and not isinstance(pn["network"], Mapping):
+        raise TeleopValidationError("input.pn.network must be a mapping")
+    return pn
+
+
 def expand_config_value(value: Any, environ: Mapping[str, str] | None = None) -> Any:
     """Expand ``${VAR}`` placeholders using the resolved config environment."""
 
@@ -182,6 +310,7 @@ def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
         "kind": kind,
         "soma": dict(options.get("soma") or {}),
         "frax": dict(options.get("frax") or {}),
+        "pn_mink": dict(options.get("pn_mink") or {}),
         "robot_xml": options.get("robot_xml"),
         "ik_config": options.get("ik_config"),
     }
@@ -201,6 +330,10 @@ def _validate_configured_retargeter(
             validate_soma_options(options)
         elif kind == "frax":
             validate_frax_options(options)
+        elif kind == "pn_mink":
+            validate_pn_mink_options(options)
+        elif kind == "none":
+            continue
         elif kind == "gmr":
             validate_gmr_options(options)
             if options.get("robot_height_target") is not None and (options.get("align_pelvis_xy_yaw", False)
@@ -430,8 +563,14 @@ class TeleopConfig:
     pico_topics: Mapping[str, Any] = None
     deploy: Mapping[str, Any] = None
     channels: Mapping[str, Mapping[str, Any]] = None
+    pn: Mapping[str, Any] = None
 
     def __post_init__(self) -> None:
+        if self.source not in VALID_SOURCES:
+            raise TeleopValidationError(
+                f"input.source must be one of {sorted(VALID_SOURCES)}, got {self.source!r}"
+            )
+        object.__setattr__(self, "pn", _validate_pn_input_options(self.pn))
         if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
             raise TeleopValidationError("rate_hz and safety timeouts must be positive")
         if self.position_units != "m":
@@ -581,7 +720,9 @@ class TeleopConfig:
                 raise TeleopValidationError(
                     "same-process supervision owns recovery gating and requires command_gate: always"
                 )
-            if "body" not in self.components or "controllers" not in self.components:
+            if "body" not in self.components or (
+                self.source == "xrobot" and "controllers" not in self.components
+            ):
                 raise TeleopValidationError(
                     "same-process supervision requires body and controllers components"
                 )
@@ -591,12 +732,13 @@ class TeleopConfig:
                 ("pose",),
                 "same-process supervision",
             )
-            _require_acquisition_fields(
-                self.acquisition_plan,
-                "controllers",
-                ("primary",) if deploy_enabled else ("primary", "secondary"),
-                "same-process supervision",
-            )
+            if "controllers" in self.components:
+                _require_acquisition_fields(
+                    self.acquisition_plan,
+                    "controllers",
+                    ("primary",) if deploy_enabled else ("primary", "secondary"),
+                    "same-process supervision",
+                )
             output_rate = float(supervision.get("output_rate_hz", self.rate_hz))
             delayed = float(supervision.get("delayed_after_ms", self.freshness_timeout_ms / 2.0))
             stale = float(supervision.get("stale_after_ms", self.freshness_timeout_ms))
@@ -807,6 +949,7 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
             "mode",
             "rate_hz",
             "components",
+            "pn",
             *COMPONENT_FIELDS,
         }
         if unknown_input:
@@ -817,6 +960,8 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         values["source_mode"] = source_config.get("mode", values.get("source_mode", "polling"))
         values["rate_hz"] = source_config.get("rate_hz", values.get("rate_hz", 50.0))
         values["components"] = tuple(source_config.get("components", values.get("components", ("head", "controllers", "hands", "body"))))
+        if "pn" in source_config:
+            values["pn"] = source_config.get("pn")
         configured_fields = {
             component: source_config[component]
             for component in COMPONENT_FIELDS

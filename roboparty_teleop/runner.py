@@ -12,10 +12,13 @@ from typing import Any
 from .arm_targets import CalibratedArmTargetMapper
 from .config import RP1_BODY_PROCESSORS, TeleopConfig, body_processor_names, resolve_retargeter
 from .integrations import create_roboparty_arm_ik, create_rp1_gmr
-from .normalizer import XRobotFrameNormalizer
+from .normalizer import PNLinkFrameNormalizer, XRobotFrameNormalizer
+from .paths import DEFAULT_PN_CALIBRATION
 from .processors import (
     GMRBodyRetargeter,
     MuJoCoFKReferenceBuilder,
+    PNMinkBodyRetargeter,
+    PassthroughBodyRetargeter,
     RP1BodyProcessor,
     RobopartyArmIKProcessor,
 )
@@ -43,6 +46,8 @@ from .runtime.interrupt import restore_default_signals, run_with_timeout
 from .selector import FrameSelector
 from .sinks import Ros2FloatArraySink, Ros2JointStateSink, Sim2RealMotionZmqSink, ZmqSink
 from .sources import (
+    PNLinkNetworkConfig,
+    PNLinkPollingSource,
     PollingCallbackAdapter,
     SourceFrame,
     XRobotNativeCallbackSource,
@@ -83,7 +88,33 @@ def _build_body_backend(
     options.pop("retargeter", None)
     soma_options = dict(options.pop("soma", {}) or {})
     frax_options = dict(options.pop("frax", {}) or {})
+    pn_mink_options = dict(options.pop("pn_mink", {}) or {})
     joint_names = options.pop("joint_names", None)
+    if kind == "none":
+        joint_count = len(joint_names) if joint_names else 28
+        return PassthroughBodyRetargeter(joint_count=joint_count)
+    if kind == "pn_mink":
+        calibration = pn_mink_options.pop("calibration", None) or DEFAULT_PN_CALIBRATION
+        robot_xml = pn_mink_options.pop("robot_xml", None) or options.pop("robot_xml", None)
+        execution = str(pn_mink_options.pop("execution", "inproc"))
+        python = pn_mink_options.pop("python", None)
+        dt = float(pn_mink_options.pop("dt", 1.0 / max(float(config.rate_hz), 10.0)))
+        dt = min(max(dt, 0.001), 0.1)
+        solver_backend = pn_mink_options.pop("solver_backend", None)
+        verify_sha256 = bool(pn_mink_options.pop("verify_sha256", True))
+        timeout_ms = float(pn_mink_options.pop("timeout_ms", max(config.freshness_timeout_ms, 500.0)))
+        startup_timeout_ms = float(pn_mink_options.pop("startup_timeout_ms", config.startup_timeout_ms))
+        return PNMinkBodyRetargeter(
+            calibration=calibration,
+            robot_xml=robot_xml,
+            dt=dt,
+            execution=execution,  # type: ignore[arg-type]
+            python=python,
+            solver_backend=solver_backend,
+            verify_sha256=verify_sha256,
+            timeout_ms=timeout_ms,
+            startup_timeout_ms=startup_timeout_ms,
+        )
     if kind == "gmr":
         factory_kwargs = _pop_known(options, _GMR_FACTORY_OPTION_KEYS)
         factory_kwargs.update(options)
@@ -379,8 +410,13 @@ class UnifiedTeleopRunner:
         routes, self._sinks = build_sinks(config)
         self._source_sinks = [sink for sink in self._sinks if hasattr(sink, "on_source_sample")]
         self._controller_stop = config.supervision.get("controller_stop", True)
+        normalizer = (
+            PNLinkFrameNormalizer()
+            if config.source == "pnlink"
+            else XRobotFrameNormalizer()
+        )
         self.pipeline = TeleopPipeline(
-            XRobotFrameNormalizer(), self._input_selector, self._processors,
+            normalizer, self._input_selector, self._processors,
             {} if self._supervision_enabled else routes,
             freshness_timeout_ms=config.freshness_timeout_ms,
             command_gate="always" if self._supervision_enabled else config.command_gate,
@@ -718,18 +754,42 @@ class UnifiedTeleopRunner:
             routed = frozenset(token for token in routed if token != "body")
         return routed, primary_changed, primary_key
 
+    def _build_polling_source(self) -> Any:
+        if self.config.source == "pnlink":
+            pn = dict(self.config.pn or {})
+            raw_network = pn.get("network") if isinstance(pn.get("network"), Mapping) else {}
+            network_fields = {
+                key: pn[key]
+                for key in ("local_ip", "local_port", "server_ip", "server_port")
+                if key in pn
+            }
+            network_fields.update(raw_network)
+            network = PNLinkNetworkConfig(**network_fields) if network_fields else PNLinkNetworkConfig()
+            return PNLinkPollingSource(
+                network,
+                sdk_dir=pn.get("sdk_dir"),
+                rate_hz=self.config.rate_hz,
+                acquisition_plan=self._input_selector.acquisition_plan,
+                provider=str(pn.get("provider", "sdk")),
+                replay_path=pn.get("replay_path"),
+                loop_replay=bool(pn.get("loop_replay", False)),
+                position_scale=float(pn.get("position_scale", 0.01)),
+                native_axes=bool(pn.get("native_axes", True)),
+            )
+        return XRobotPollingSource(
+            self.sdk,
+            require_body="body" in self.config.components,
+            emit_without_body=True,
+            acquisition_plan=self._input_selector.acquisition_plan,
+        )
+
     def _run_polling(self) -> None:
         if self._supervision_enabled:
             # Supervised polling uses a dedicated input thread so a slow GMR
             # solve cannot prevent PICO A/B edges from reaching Supervisor.
             self._run_supervised_callback(native=False)
             return
-        source = XRobotPollingSource(
-            self.sdk,
-            require_body="body" in self.config.components,
-            emit_without_body=True,
-            acquisition_plan=self._input_selector.acquisition_plan,
-        )
+        source = self._build_polling_source()
         self._source = source
         source.start()
         period = 1.0 / self.config.rate_hz
@@ -840,12 +900,7 @@ class UnifiedTeleopRunner:
                 acquisition_plan=self._input_selector.acquisition_plan,
             )
         else:
-            polling = XRobotPollingSource(
-                self.sdk,
-                require_body="body" in self.config.components,
-                emit_without_body=True,
-                acquisition_plan=self._input_selector.acquisition_plan,
-            )
+            polling = self._build_polling_source()
             self._source = PollingCallbackAdapter(
                 polling, self._buffer.put, period_s=1.0/self.config.rate_hz,
                 sample_callback=self._observe_source_sample,
@@ -956,12 +1011,7 @@ class UnifiedTeleopRunner:
                 acquisition_plan=self._input_selector.acquisition_plan,
             )
         else:
-            polling = XRobotPollingSource(
-                self.sdk,
-                require_body="body" in self.config.components,
-                emit_without_body=True,
-                acquisition_plan=self._input_selector.acquisition_plan,
-            )
+            polling = self._build_polling_source()
             self._source = PollingCallbackAdapter(
                 polling,
                 self._buffer.put,

@@ -160,3 +160,57 @@ class XRobotFrameNormalizer:
                 tracker_timestamp,
             )
         return TeleopFrame(timestamp_ns=timestamp, body=body, controllers=controllers, hands=hands, headset=headset, motion_trackers=trackers, sequence=self._sequence, received_timestamp_ns=time.time_ns())
+
+
+class PNLinkFrameNormalizer:
+    """Convert PN-Link canonical world-pose SourceFrames into TeleopFrames."""
+
+    def __init__(self) -> None:
+        self._sequence = 0
+        self._body_fallback_identity: Any = None
+        self._body_fallback_timestamp_ns = 0
+
+    def normalize(self, raw: SourceFrame) -> TeleopFrame:
+        self._sequence += 1
+        timestamp = int(raw.timestamp_ns)
+        body_timestamp = int(raw.component_timestamps.get("body", raw.body_timestamp_ns or 0))
+        if raw.body is not None and body_timestamp == 0:
+            identity = _freeze_body_value(raw.body)
+            if identity != self._body_fallback_identity:
+                self._body_fallback_identity = identity
+                self._body_fallback_timestamp_ns = max(
+                    self._body_fallback_timestamp_ns + 1,
+                    time.monotonic_ns(),
+                )
+            body_timestamp = self._body_fallback_timestamp_ns
+
+        body = None
+        if raw.body is not None:
+            if not isinstance(raw.body, Mapping):
+                raise ValueError("PN-Link SourceFrame.body must be a joint-name mapping")
+            joint_names: list[str] = []
+            poses: list[PoseState] = []
+            for name, pose in raw.body.items():
+                if len(pose) != 2:
+                    raise ValueError(f"PN-Link joint {name!r} must contain (position, quaternion_wxyz)")
+                joint_names.append(str(name))
+                poses.append(
+                    PoseState(
+                        tuple(float(v) for v in pose[0]),
+                        tuple(float(v) for v in pose[1]),
+                        "pn_canonical",
+                        body_timestamp,
+                    )
+                )
+            body = BodyState(tuple(poses), body_timestamp, joint_names=tuple(joint_names))
+
+        return TeleopFrame(
+            timestamp_ns=timestamp,
+            body=body,
+            controllers={},
+            hands={},
+            headset=None,
+            motion_trackers={},
+            sequence=self._sequence,
+            received_timestamp_ns=time.time_ns(),
+        )

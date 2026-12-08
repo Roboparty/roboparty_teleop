@@ -32,6 +32,70 @@ class BodyRetargeter(Protocol):
         """Release worker or native solver resources."""
 
 
+class PassthroughBodyRetargeter:
+    """Zero-dependency ``retargeter: none`` backend that bypasses IK solvers."""
+
+    def __init__(
+        self,
+        *,
+        joint_count: int = 28,
+        default_qpos: Any | None = None,
+    ) -> None:
+        self._joint_count = int(joint_count)
+        if self._joint_count < 0:
+            raise ValueError("joint_count must be non-negative")
+        if default_qpos is not None:
+            q = np.asarray(default_qpos, dtype=np.float64).reshape(-1)
+            if q.size != self._joint_count + 7 or not np.all(np.isfinite(q)):
+                raise ValueError(
+                    f"default_qpos must have {self._joint_count + 7} finite values"
+                )
+            self._base_qpos = q.copy()
+        else:
+            self._base_qpos = np.zeros(self._joint_count + 7, dtype=np.float64)
+            self._base_qpos[2] = 0.78
+            self._base_qpos[3] = 1.0
+        self._last_duration_ms: float | None = 0.0
+
+    @property
+    def last_gmr_duration_ms(self) -> float | None:
+        return self._last_duration_ms
+
+    def start(self) -> None:
+        pass
+
+    def retarget(self, aligned_poses: Mapping[str, Any]) -> np.ndarray:
+        qpos = self._base_qpos.copy()
+        root_pose = aligned_poses.get("Pelvis") or aligned_poses.get("Hips")
+        if root_pose is not None and len(root_pose) == 2:
+            pos = np.asarray(root_pose[0], dtype=np.float64).reshape(-1)
+            quat = np.asarray(root_pose[1], dtype=np.float64).reshape(-1)
+            if pos.shape == (3,) and np.all(np.isfinite(pos)):
+                qpos[:3] = pos
+            if quat.shape == (4,) and np.all(np.isfinite(quat)):
+                norm = float(np.linalg.norm(quat))
+                if norm >= 1e-8:
+                    qpos[3:7] = quat / norm
+        return qpos
+
+    def scaled_human_poses(self, aligned_poses: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        del aligned_poses
+        return None
+
+    def scale_for_anchor(self, anchor: str) -> float:
+        del anchor
+        return 1.0
+
+    def on_tracking_lost(self) -> None:
+        pass
+
+    def visualization_source(self) -> Any:
+        return None
+
+    def close(self) -> None:
+        pass
+
+
 def human_visualization_layer(
     body: Mapping[str, Any],
     *,

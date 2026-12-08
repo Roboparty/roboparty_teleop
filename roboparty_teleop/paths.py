@@ -25,6 +25,9 @@ DEFAULT_RP1_28DOF_URDF = ROBOT_ASSETS_DIR / "rp1_description" / "urdf" / "rp1.ur
 DEFAULT_RP1_28DOF_FRAX_SPHERES = ASSETS_DIR / "frax" / "rp1_28dof_spheres.yml"
 # Separate Python >= 3.11 environment from scripts/setup_frax_env.sh.
 DEFAULT_FRAX_PYTHON = PROJECT_ROOT / ".venv-frax" / "bin" / "python"
+DEFAULT_PN_CALIBRATION = ASSETS_DIR / "pn" / "pn_axis_to_rp1_28dof_current.json"
+DEFAULT_PN_NEUTRAL_CALIBRATION = ASSETS_DIR / "pn" / "pn_axis_to_rp1_28dof_neutral.json"
+DEFAULT_PN_RP1_SDK_DIR = ""
 
 
 def asset_environment_defaults() -> dict[str, str]:
@@ -41,6 +44,9 @@ def asset_environment_defaults() -> dict[str, str]:
         "RP1_28DOF_URDF": str(DEFAULT_RP1_28DOF_URDF),
         "RP1_28DOF_FRAX_SPHERES": str(DEFAULT_RP1_28DOF_FRAX_SPHERES),
         "FRAX_PYTHON": str(DEFAULT_FRAX_PYTHON),
+        "PN_CALIBRATION": str(DEFAULT_PN_CALIBRATION),
+        "PN_NEUTRAL_CALIBRATION": str(DEFAULT_PN_NEUTRAL_CALIBRATION),
+        "PN_RP1_SDK_DIR": DEFAULT_PN_RP1_SDK_DIR,
     }
 
 

@@ -131,11 +131,24 @@ class BodyState:
     velocities: tuple[tuple[float, ...], ...] | None = None
     accelerations: tuple[tuple[float, ...], ...] | None = None
     imu_timestamps: tuple[int, ...] | None = None
+    joint_names: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         poses = tuple(self.poses)
-        if len(poses) != len(BODY_JOINT_NAMES):
-            raise TeleopValidationError("body must contain 24 poses")
+        if self.joint_names is None:
+            expected_count = len(BODY_JOINT_NAMES)
+            if len(poses) != expected_count:
+                raise TeleopValidationError("body must contain 24 poses")
+        else:
+            names = tuple(str(name) for name in self.joint_names)
+            if not names or len(set(names)) != len(names):
+                raise TeleopValidationError("body joint_names must be non-empty and unique")
+            if len(poses) != len(names):
+                raise TeleopValidationError(
+                    f"body must contain {len(names)} poses to match joint_names, got {len(poses)}"
+                )
+            object.__setattr__(self, "joint_names", names)
+            expected_count = len(names)
         if not all(isinstance(pose, PoseState) for pose in poses):
             raise TeleopValidationError("body entries must be PoseState instances")
         object.__setattr__(self, "poses", poses)
@@ -146,24 +159,26 @@ class BodyState:
             value = getattr(self, attr)
             if value is not None:
                 rows = tuple(_vector(row, 6, attr) for row in value)
-                if len(rows) != 24:
-                    raise TeleopValidationError(f"{attr} must contain 24 rows")
+                if len(rows) != expected_count:
+                    raise TeleopValidationError(f"{attr} must contain {expected_count} rows")
                 object.__setattr__(self, attr, rows)
         if self.imu_timestamps is not None:
             values = tuple(int(value) for value in self.imu_timestamps)
-            if len(values) != 24:
-                raise TeleopValidationError("imu_timestamps must contain 24 values")
+            if len(values) != expected_count:
+                raise TeleopValidationError(f"imu_timestamps must contain {expected_count} values")
             if any(value < 0 for value in values): raise TeleopValidationError("imu_timestamps must be non-negative")
             object.__setattr__(self, "imu_timestamps", values)
 
     def to_named_pose_dict(self) -> dict[str, list[list[float]]]:
-        return {name: [list(pose.position), list(pose.quaternion_wxyz)] for name, pose in zip(BODY_JOINT_NAMES, self.poses)}
+        names = BODY_JOINT_NAMES if self.joint_names is None else self.joint_names
+        return {name: [list(pose.position), list(pose.quaternion_wxyz)] for name, pose in zip(names, self.poses)}
 
     def __len__(self) -> int:
         return len(self.poses)
 
     def pose(self, name: str) -> PoseState:
-        return self.poses[BODY_JOINT_NAMES.index(name)]
+        names = BODY_JOINT_NAMES if self.joint_names is None else self.joint_names
+        return self.poses[names.index(name)]
 
     @property
     def root_position(self):
@@ -236,7 +251,12 @@ class TeleopFrame:
         ):
             return hand.wrist
         if source in {"auto", "body"} and self.body is not None:
-            return self.body.pose(body_name)
+            names = BODY_JOINT_NAMES if self.body.joint_names is None else self.body.joint_names
+            if body_name in names:
+                return self.body.pose(body_name)
+            pn_name = "LeftHand" if side == "left" else "RightHand"
+            if pn_name in names:
+                return self.body.pose(pn_name)
         return None
 
     @property
