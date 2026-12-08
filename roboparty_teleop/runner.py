@@ -426,6 +426,7 @@ class UnifiedTeleopRunner:
                 routes,
                 self.pipeline.encoder,
                 output_rate_hz=config.supervision["output_rate_hz"],
+                publish_mode=config.supervision.get("publish_mode", "fixed_rate"),
                 observers=self._observers,
                 deploy_policy=deploy_policy,
                 deploy_services=deploy_services,

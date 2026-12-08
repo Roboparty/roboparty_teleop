@@ -9,6 +9,9 @@ from typing import Any, Callable, Mapping
 from .supervisor import ReferenceHealthSnapshot, ReferenceState, ReferenceSupervisor
 
 
+VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
+
+
 class SupervisedOutputWorker:
     """Run supervision independently from GMR and own all final sinks."""
 
@@ -19,20 +22,29 @@ class SupervisedOutputWorker:
         encoder: Callable[[Any], dict[str, Any]],
         *,
         output_rate_hz: float,
+        publish_mode: str = "fixed_rate",
         observers: list[Any] | None = None,
         deploy_policy: Any | None = None,
         deploy_services: Any | None = None,
     ) -> None:
         if output_rate_hz <= 0:
             raise ValueError("output_rate_hz must be positive")
+        if publish_mode not in VALID_PUBLISH_MODES:
+            raise ValueError(
+                f"publish_mode must be one of {sorted(VALID_PUBLISH_MODES)}, got {publish_mode!r}"
+            )
+        if publish_mode == "event_driven" and deploy_policy is not None:
+            raise ValueError("event_driven publish_mode is not allowed with deploy_policy")
         self.supervisor = supervisor
         self.routes = routes
         self.encoder = encoder
         self.output_rate_hz = float(output_rate_hz)
+        self.publish_mode = str(publish_mode)
         self.observers = list(observers or ())
         self.deploy_policy = deploy_policy
         self.deploy_services = deploy_services
         self._stop = threading.Event()
+        self._wakeup = threading.Event()
         self._ready = threading.Event()
         self._output_lock = threading.RLock()
         self._thread: threading.Thread | None = None
@@ -47,6 +59,7 @@ class SupervisedOutputWorker:
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop.clear()
+        self._wakeup.clear()
         self._ready.clear()
         self._error = None
         self._last_reported_state = None
@@ -66,10 +79,13 @@ class SupervisedOutputWorker:
         *,
         input_observed_monotonic_ns: int | None = None,
     ) -> bool:
-        return self.supervisor.observe(
+        accepted = self.supervisor.observe(
             reference,
             input_observed_monotonic_ns=input_observed_monotonic_ns,
         )
+        if accepted and self.publish_mode == "event_driven" and self.deploy_policy is None:
+            self._wakeup.set()
+        return accepted
 
     def mark_stale(self) -> None:
         with self._output_lock:
@@ -139,6 +155,9 @@ class SupervisedOutputWorker:
 
     def _run(self) -> None:
         period_s = 1.0 / self.output_rate_hz
+        event_driven = (
+            self.publish_mode == "event_driven" and self.deploy_policy is None
+        )
         deadline = time.monotonic()
         opened: list[Any] = []
         try:
@@ -158,6 +177,10 @@ class SupervisedOutputWorker:
                         break
             self._ready.set()
             while not self._stop.is_set():
+                if event_driven:
+                    # Clear before reading supervisor state so any concurrent observe()
+                    # during encode/publish immediately schedules another pass.
+                    self._wakeup.clear()
                 for observer in self.observers:
                     checker = getattr(observer, "raise_if_failed", None)
                     if checker is not None:
@@ -188,12 +211,17 @@ class SupervisedOutputWorker:
                                 sink.publish(payload)
                     if self.deploy_services is not None:
                         self.deploy_services.spin_once()
-                deadline += period_s
-                delay = deadline - time.monotonic()
-                if delay <= 0:
-                    deadline = time.monotonic()
-                    continue
-                self._stop.wait(delay)
+                if event_driven:
+                    if self._stop.is_set():
+                        break
+                    self._wakeup.wait(period_s)
+                else:
+                    deadline += period_s
+                    delay = deadline - time.monotonic()
+                    if delay <= 0:
+                        deadline = time.monotonic()
+                        continue
+                    self._stop.wait(delay)
         except BaseException as exc:
             self._error = exc
             self._stop.set()
@@ -214,6 +242,7 @@ class SupervisedOutputWorker:
 
     def stop(self, *, timeout_s: float = 1.0) -> None:
         self._stop.set()
+        self._wakeup.set()
         # Control shutdown must not wait for encoding or the output lock.
         for sinks in self.routes.values():
             for sink in sinks:

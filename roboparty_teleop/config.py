@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 import os
 from pathlib import Path
 import re
@@ -17,6 +18,15 @@ from .pico_topics_names import resolve_topic_names
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
 VALID_PROCESSORS = RP1_BODY_PROCESSORS | {"roboparty_arm_ik"}
 VALID_RETARGETERS = frozenset({"gmr", "soma", "frax"})
+VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
+VALID_CHANNEL_NAMES = frozenset({"body", "left_hand", "right_hand"})
+VALID_CHANNEL_RETARGETERS = frozenset(
+    {"gmr", "pn_mink", "frax", "soma", "dexpilot", "controller", "none"}
+)
+VALID_CHANNEL_EXECUTIONS = frozenset({"inproc", "spawn", "external_python"})
+_VALID_CHANNEL_FIELDS = frozenset(
+    {"enabled", "retargeter", "execution", "timeout_ms", "options"}
+)
 RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array", "ros2_ufo_latent"})
 DEFAULT_PICO_VISUALIZATION_LAYERS = {
     "pico_body": True,
@@ -310,6 +320,92 @@ def _validate_processor_components(
         )
 
 
+def _validate_channels_config(
+    raw_channels: Any,
+    *,
+    default_timeout_ms: float,
+) -> dict[str, dict[str, Any]]:
+    if raw_channels is None:
+        return {}
+    if not isinstance(raw_channels, Mapping):
+        raise TeleopValidationError("channels must be a mapping")
+    normalized: dict[str, dict[str, Any]] = {}
+    for channel_name, raw_entry in raw_channels.items():
+        if channel_name not in VALID_CHANNEL_NAMES:
+            raise TeleopValidationError(
+                f"unsupported channel {channel_name!r}; expected one of "
+                f"{sorted(VALID_CHANNEL_NAMES)}"
+            )
+        if raw_entry is None:
+            entry: dict[str, Any] = {}
+        elif isinstance(raw_entry, Mapping):
+            entry = dict(raw_entry)
+        else:
+            raise TeleopValidationError(
+                f"channels.{channel_name} must be a mapping"
+            )
+        unknown_fields = set(entry) - _VALID_CHANNEL_FIELDS
+        if unknown_fields:
+            raise TeleopValidationError(
+                f"unsupported channels.{channel_name} options: {sorted(unknown_fields)}"
+            )
+        enabled = entry.get("enabled", True)
+        if type(enabled) is not bool:
+            raise TeleopValidationError(
+                f"channels.{channel_name}.enabled must be a boolean"
+            )
+        retargeter = entry.get("retargeter", "none")
+        if (
+            not isinstance(retargeter, str)
+            or retargeter not in VALID_CHANNEL_RETARGETERS
+        ):
+            raise TeleopValidationError(
+                f"channels.{channel_name}.retargeter must be one of "
+                f"{sorted(VALID_CHANNEL_RETARGETERS)}, got {retargeter!r}"
+            )
+        execution = entry.get("execution", "inproc")
+        if (
+            not isinstance(execution, str)
+            or execution not in VALID_CHANNEL_EXECUTIONS
+        ):
+            raise TeleopValidationError(
+                f"channels.{channel_name}.execution must be one of "
+                f"{sorted(VALID_CHANNEL_EXECUTIONS)}, got {execution!r}"
+            )
+        raw_timeout = entry.get("timeout_ms", default_timeout_ms)
+        if isinstance(raw_timeout, bool):
+            raise TeleopValidationError(
+                f"channels.{channel_name}.timeout_ms must be a positive number"
+            )
+        try:
+            timeout_ms = float(raw_timeout)
+        except (TypeError, ValueError) as exc:
+            raise TeleopValidationError(
+                f"channels.{channel_name}.timeout_ms must be a positive number"
+            ) from exc
+        if not math.isfinite(timeout_ms) or timeout_ms <= 0:
+            raise TeleopValidationError(
+                f"channels.{channel_name}.timeout_ms must be positive"
+            )
+        raw_options = entry.get("options")
+        if raw_options is None:
+            options: dict[str, Any] = {}
+        elif isinstance(raw_options, Mapping):
+            options = dict(raw_options)
+        else:
+            raise TeleopValidationError(
+                f"channels.{channel_name}.options must be a mapping"
+            )
+        normalized[channel_name] = {
+            "enabled": enabled,
+            "retargeter": retargeter,
+            "execution": execution,
+            "timeout_ms": timeout_ms,
+            "options": options,
+        }
+    return normalized
+
+
 @dataclass(frozen=True, slots=True)
 class TeleopConfig:
     source: str = "xrobot"
@@ -333,6 +429,7 @@ class TeleopConfig:
     visualization: Mapping[str, Any] = None
     pico_topics: Mapping[str, Any] = None
     deploy: Mapping[str, Any] = None
+    channels: Mapping[str, Mapping[str, Any]] = None
 
     def __post_init__(self) -> None:
         if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
@@ -450,6 +547,7 @@ class TeleopConfig:
             "stale_action",
             "rate_window_s",
             "controller_stop",
+            "publish_mode",
         }
         if unknown_supervision:
             raise TeleopValidationError(
@@ -457,6 +555,21 @@ class TeleopConfig:
             )
         if type(supervision.get("controller_stop", True)) is not bool:
             raise TeleopValidationError("supervision.controller_stop must be a boolean")
+        publish_mode = supervision.get("publish_mode", "fixed_rate")
+        if not isinstance(publish_mode, str) or publish_mode not in VALID_PUBLISH_MODES:
+            raise TeleopValidationError(
+                f"supervision.publish_mode must be one of {sorted(VALID_PUBLISH_MODES)}"
+            )
+        deploy_enabled = (
+            isinstance(self.deploy, Mapping)
+            and _config_bool(
+                self.deploy.get("enabled", False), "deploy.enabled"
+            )
+        )
+        if publish_mode == "event_driven" and deploy_enabled:
+            raise TeleopValidationError(
+                "supervision.publish_mode 'event_driven' cannot be used when deploy.enabled is true"
+            )
         if supervision.get("enabled", False):
             if not retarget:
                 raise TeleopValidationError("retarget: false cannot enable supervision")
@@ -477,12 +590,6 @@ class TeleopConfig:
                 "body",
                 ("pose",),
                 "same-process supervision",
-            )
-            deploy_enabled = (
-                isinstance(self.deploy, Mapping)
-                and _config_bool(
-                    self.deploy.get("enabled", False), "deploy.enabled"
-                )
             )
             _require_acquisition_fields(
                 self.acquisition_plan,
@@ -664,6 +771,14 @@ class TeleopConfig:
                 outputs=self.outputs,
                 supervision_enabled=bool(supervision.get("enabled", False)),
                 joint_count=joint_count,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "channels",
+            _validate_channels_config(
+                self.channels,
+                default_timeout_ms=float(self.freshness_timeout_ms),
             ),
         )
 
