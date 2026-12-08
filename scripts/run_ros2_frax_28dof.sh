@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+config_path="${project_root}/configs/teleop_ros2_frax_28dof.yaml"
+# shellcheck disable=SC1091
+source "${project_root}/scripts/lib/source_ros.sh" required
+
+export XR_SOURCE_MODE="${XR_SOURCE_MODE:-polling}"
+export TELEOP_ASSETS="${TELEOP_ASSETS:-${project_root}/assets}"
+export RP1_28DOF_ROBOT_XML="${RP1_28DOF_ROBOT_XML:-${TELEOP_ASSETS}/robots/rp1_description/mjcf/robot_28dof.teleop.xml}"
+export RP1_28DOF_GMR_IK_CONFIG="${RP1_28DOF_GMR_IK_CONFIG:-${TELEOP_ASSETS}/gmr/xrobot_to_rp1_28dof.json}"
+export RP1_28DOF_VISUALIZATION_CONFIG="${RP1_28DOF_VISUALIZATION_CONFIG:-${project_root}/configs/robots/rp1_28dof.yaml}"
+export RP1_28DOF_URDF="${RP1_28DOF_URDF:-${TELEOP_ASSETS}/robots/rp1_description/urdf/rp1.urdf}"
+export RP1_28DOF_FRAX_SPHERES="${RP1_28DOF_FRAX_SPHERES:-${TELEOP_ASSETS}/frax/rp1_28dof_spheres.yml}"
+export FRAX_PYTHON="${FRAX_PYTHON:-${project_root}/.venv-frax/bin/python}"
+export PYTHONPATH="${project_root}${TELEOP_PYTHON_SITE:+:${TELEOP_PYTHON_SITE}}${PYTHONPATH:+:${PYTHONPATH}}"
+
+# shellcheck disable=SC1091
+source "${project_root}/scripts/lib/resolve_teleop_python.sh"
+
+if [[ ! -x "${FRAX_PYTHON}" ]]; then
+  echo "FRAX interpreter not found: ${FRAX_PYTHON}. Run ./scripts/setup_frax_env.sh" >&2
+  exit 1
+fi
+
+for required_path in "${RP1_28DOF_ROBOT_XML}" "${RP1_28DOF_GMR_IK_CONFIG}" "${RP1_28DOF_VISUALIZATION_CONFIG}" "${RP1_28DOF_URDF}" "${RP1_28DOF_FRAX_SPHERES}"; do
+  if [[ ! -e "${required_path}" ]]; then
+    echo "Required path not found: ${required_path}" >&2
+    exit 1
+  fi
+done
+
+required_modules=(yaml numpy mujoco viser mjviser xrobotoolkit_sdk rclpy std_msgs.msg)
+for module in "${required_modules[@]}"; do
+  if ! "${teleop_python}" -c "import ${module}" >/dev/null 2>&1; then
+    echo "Missing Python module '${module}' in ${teleop_python}" >&2
+    exit 1
+  fi
+done
+
+"${teleop_python}" "${project_root}/scripts/preflight_body_retarget.py" \
+  --config "${config_path}" \
+  --teleop-python "${teleop_python}"
+
+echo "Starting RP1 28-DoF FRAX ROS 2 teleop. Viewer: http://localhost:8080."
+exec "${teleop_python}" -m unified_teleop \
+  --config "${config_path}" --check-sdk --run

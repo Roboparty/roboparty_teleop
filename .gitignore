@@ -9,3 +9,5 @@ data/pico/raw/*
 data/pico/npz/*
 !data/pico/**/README.md
 !data/pico/**/.gitkeep
+.venv-frax/
+output/

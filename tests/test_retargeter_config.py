@@ -122,7 +122,7 @@ def test_visualization_accepts_rp1_soma_alias():
 
 
 def test_unknown_retargeter_is_rejected():
-    with pytest.raises(TeleopValidationError, match="gmr or soma"):
+    with pytest.raises(TeleopValidationError, match="gmr, soma or frax"):
         TeleopConfig(
             processors=("rp1_gmr",),
             processor_options={"rp1_gmr": {"retargeter": "official_soma"}},

@@ -400,15 +400,18 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 24 DoF GMR + ROS 2    | `scripts/run_ros2.sh`                  | 31-D，普通 Supervisor 门控                    |
 | RP1 28 DoF GMR + ROS 2    | `scripts/run_ros2_28dof.sh`            | 35-D，普通 Supervisor 门控                    |
 | RP1 28 DoF SOMA + ROS 2   | `scripts/run_ros2_soma_28dof.sh`       | 35-D，需要独立 HHTools 环境                   |
+| RP1 28 DoF FRAX + ROS 2   | `scripts/run_ros2_frax_28dof.sh`       | 35-D，需要独立 `.venv-frax` 环境              |
 | RP1 24 DoF GMR + ZMQ      | `scripts/run_zmq.sh`                   | sim2real JSON                                 |
 | UFO RP1 24 DoF + ROS 2 | `bash scripts/run_ros2.sh ufo` | 自动加载本机配置；GMR + encoder；z 与按键两个话题，actor 在 deploy |
 | RP1 28 DoF GMR + ZMQ      | `scripts/run_zmq_28dof.sh`             | sim2real JSON，可选 PICO ROS 话题             |
 | RP1 28 DoF GMR + 手部显示 | `scripts/run_zmq_gmr_hands.sh`         | ZMQ 全身参考和手部叠加显示；不做双臂 IK       |
 | RP1 24 DoF SOMA + ZMQ     | `scripts/run_zmq_soma.sh`              | 需要独立 HHTools 环境                         |
 | RP1 28 DoF SOMA + ZMQ     | `scripts/run_zmq_soma_28dof.sh`        | 需要独立 HHTools 环境                         |
+| RP1 28 DoF FRAX + ZMQ     | `scripts/run_zmq_frax_28dof.sh`        | sim2real JSON，需要独立 `.venv-frax` 环境     |
 | rp1_deploy_new 推理，GMR  | `scripts/rp1_deploy/run_local.sh`      | 28 DoF，50 Hz，持续站姿/实时参考混合          |
 | rp1_deploy_new 推理，SOMA | `scripts/rp1_deploy/run_local_soma.sh` | 同一推理协议，后端为 HHTools                  |
 | 只发布 PICO 数据          | `scripts/run_pico_topics.sh`           | `/pico/*` 与 viser；不加载 GMR 或机器人模型 |
+| 回放对比 GMR / FRAX       | `scripts/replay_retarget_viewer.py`    | 浏览器播放器（默认 http://localhost:8090）    |
 | 录制标定 / 动作片段       | `scripts/record_pico_npz.sh`           | 本地原始 NPZ 和 HHTools NPZ                   |
 
 ### 可选依赖
@@ -423,6 +426,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | ZeroMQ 输出        | `--extra zmq`            | 与下游约定 endpoint                                                     |
 | ROS 2 / PICO 话题  | 系统 ROS 包                | `ros2` extra 是空列表，不安装 ROS                                     |
 | SOMA 重定向        | 主环境保留 viewer 等依赖   | 单独的 HHTools Python 3.12 环境与 RP1 preset、SMPL 标定                 |
+| FRAX 重定向        | 主环境保留 viewer 等依赖   | `scripts/setup_frax_env.sh` 创建的 `.venv-frax`（Python 3.12）          |
 | 双臂 IK            | 主环境与 ROS 2             | Roboparty 外部仓库、CasADi、Pinocchio、Meshcat、Atom/RPO 资源及实测标定 |
 
 ### SOMA / HHTools
@@ -444,6 +448,34 @@ export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_sm
 ```
 
 默认先等待 5 秒摆好姿势，再录制 5 秒。输出为 `data/pico/raw/calib_stand.npz` 和 `data/pico/npz/calib_stand.npz`，后者用于 HHTools；这些录制文件不提交到 Git。
+
+### FRAX
+
+FRAX 后端沿用 GMR 的 IK JSON（`xrobot_to_rp1_28dof.json`），目标位姿与 GMR 逐项相同，只替换求解器：每个 tick 解一次微分 IK QP（ElastiQP），关节限位、地面和自碰撞作为约束放进 QP；跟踪丢失后的第一帧迭代到收敛。`frax.ik` 依赖 jax ≥ 0.9.1，需要 Python ≥ 3.11，所以和 HHTools 一样运行在独立解释器里：
+
+```bash
+./scripts/setup_frax_env.sh        # 创建 .venv-frax（Python 3.12 + frax[ik]）
+./scripts/run_zmq_frax_28dof.sh    # 或 ./scripts/run_ros2_frax_28dof.sh
+```
+
+- 机器人模型用 `assets/robots/rp1_description/urdf/rp1.urdf`（FRAX 只读 URDF，与 28 DoF teleop MJCF 的正运动学一致）。
+- 碰撞球 `assets/frax/rp1_28dof_spheres.yml` 由 MJCF 胶囊体生成；改了 MJCF 后重新运行 `.venv/bin/python scripts/generate_rp1_frax_spheres.py`。
+- `floor: auto` 把第一次收敛帧里最低碰撞球的高度当作地面，之后任何碰撞球都不低于它；要求启动时站立。也可以填一个固定高度（目标坐标系，米）或 `none`。
+- 求解参数（`regularization`、`iterations`、`self_collision` 等）在 YAML 的 `frax:` 下修改，未知参数会让 worker 启动失败。
+
+用同一段录制比较 GMR 和 FRAX（跟踪误差、限位、地面、自碰撞、平滑度、耗时）：
+
+```bash
+.venv/bin/python scripts/compare_body_retargeters.py --clip data/pico/raw/walk_001.npz --config configs/teleop_zmq_28dof.yaml --config configs/teleop_zmq_frax_28dof.yaml
+```
+
+在浏览器里并排播放同一段录制的人体骨架、GMR 和 FRAX（播放 / 暂停 / 拖动帧，逐帧显示脚底相对站立地面的高度、最差朝向误差、自碰撞；脚底低于地面时脚下出现红点）：
+
+```bash
+.venv/bin/python scripts/replay_retarget_viewer.py --clip data/pico/raw/walk_001.npz --config configs/teleop_zmq_28dof.yaml --config configs/teleop_zmq_frax_28dof.yaml
+```
+
+结果缓存在 `output/retarget_replay/`（不进 Git），同一段录制第二次打开不用重新计算。
 
 ### 双臂 IK
 
@@ -498,6 +530,7 @@ ROS 两端需使用相同 `ROS_DOMAIN_ID`，跨机器通信需两端允许网络
 | `RP1_28DOF_ROBOT_XML` / `RP1_28DOF_GMR_IK_CONFIG` / `RP1_28DOF_VISUALIZATION_CONFIG` | 28 DoF 对应资源；不要与 24 DoF 混用                                         |
 | `RP1_ZMQ_ENDPOINT`                                                                       | 普通 ZMQ profile 的绑定地址，默认 `tcp://*:28701`；UFO profile 使用 ROS 2 话题 |
 | `HHTOOLS_PYTHON` / `RP1_SOMA_CALIBRATION`                                              | SOMA 独立解释器及标定文件                                                   |
+| `FRAX_PYTHON` / `RP1_28DOF_URDF` / `RP1_28DOF_FRAX_SPHERES`                            | FRAX 独立解释器（默认 `.venv-frax/bin/python`）、URDF、碰撞球               |
 | `RP1_DEPLOY_CONFIG`                                                                      | 覆盖 deploy 启动脚本的 YAML                                                 |
 | `PICO_TOPICS_CONFIG`                                                                     | 覆盖 PICO-only 启动脚本的 YAML                                              |
 

@@ -32,8 +32,43 @@ def _expand_optional(value: object) -> str | None:
     return str(expanded)
 
 
+def _check_frax(info: dict) -> int:
+    frax = dict(info.get("frax") or {})
+    python = _expand_optional(frax.get("python") or os.environ.get("FRAX_PYTHON"))
+    if not python:
+        return _fail("frax retargeter requires frax.python or FRAX_PYTHON")
+    if not Path(python).is_file():
+        return _fail(
+            f"FRAX python interpreter not found: {python}. Create it with ./scripts/setup_frax_env.sh"
+        )
+    for label, value in (
+        ("frax.urdf", frax.get("urdf")),
+        ("frax.spheres", frax.get("spheres")),
+        ("ik_config", frax.get("ik_config") or info.get("ik_config")),
+    ):
+        path = _expand_optional(value)
+        if not path:
+            return _fail(f"frax retargeter requires {label}")
+        if not Path(path).is_file():
+            return _fail(f"{label} not found: {path}")
+    result = subprocess.run(
+        [python, "-E", "-c", "import elastiqp.jax, frax.ik"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=hhtools_worker_env(),
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "import frax.ik failed").strip()
+        return _fail(
+            f"FRAX_PYTHON cannot import frax.ik ({python}): {detail[-500:]}. "
+            "Run ./scripts/setup_frax_env.sh"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check GMR / SOMA launch prerequisites")
+    parser = argparse.ArgumentParser(description="Check GMR / SOMA / FRAX launch prerequisites")
     parser.add_argument("--config", required=True)
     parser.add_argument("--teleop-python", default=sys.executable)
     args = parser.parse_args(argv)
@@ -70,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
             if not Path(path).is_file():
                 return _fail(f"{label} not found: {path}")
         return 0
+    if kind == "frax":
+        return _check_frax(info)
     if kind != "soma":
         return _fail(f"unsupported retargeter {kind!r}")
 

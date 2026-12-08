@@ -20,6 +20,11 @@ DEFAULT_RP1_28DOF_ROBOT_XML = (
 )
 DEFAULT_RP1_28DOF_GMR_IK_CONFIG = ASSETS_DIR / "gmr" / "xrobot_to_rp1_28dof.json"
 DEFAULT_RP1_28DOF_VISUALIZATION_CONFIG = PROJECT_ROOT / "configs" / "robots" / "rp1_28dof.yaml"
+# FRAX reads URDF only; rp1.urdf has the same kinematics as robot_28dof.teleop.xml.
+DEFAULT_RP1_28DOF_URDF = ROBOT_ASSETS_DIR / "rp1_description" / "urdf" / "rp1.urdf"
+DEFAULT_RP1_28DOF_FRAX_SPHERES = ASSETS_DIR / "frax" / "rp1_28dof_spheres.yml"
+# Separate Python >= 3.11 environment from scripts/setup_frax_env.sh.
+DEFAULT_FRAX_PYTHON = PROJECT_ROOT / ".venv-frax" / "bin" / "python"
 
 
 def asset_environment_defaults() -> dict[str, str]:
@@ -33,6 +38,9 @@ def asset_environment_defaults() -> dict[str, str]:
         "RP1_28DOF_ROBOT_XML": str(DEFAULT_RP1_28DOF_ROBOT_XML),
         "RP1_28DOF_GMR_IK_CONFIG": str(DEFAULT_RP1_28DOF_GMR_IK_CONFIG),
         "RP1_28DOF_VISUALIZATION_CONFIG": str(DEFAULT_RP1_28DOF_VISUALIZATION_CONFIG),
+        "RP1_28DOF_URDF": str(DEFAULT_RP1_28DOF_URDF),
+        "RP1_28DOF_FRAX_SPHERES": str(DEFAULT_RP1_28DOF_FRAX_SPHERES),
+        "FRAX_PYTHON": str(DEFAULT_FRAX_PYTHON),
     }
 
 

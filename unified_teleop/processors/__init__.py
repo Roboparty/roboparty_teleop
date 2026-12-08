@@ -3,6 +3,7 @@ from .base import ProcessorFrameError, RobotReference, TeleopProcessor
 from .body_retarget import RP1BodyProcessor
 from .gmr import GMRBodyRetargeter, RP1GMRProcessor
 from .body_alignment import BodyAlignmentResult, LiveBodyAligner
+from .frax import FraxBodyRetargeter
 from .rp1_fk import (
     MuJoCoFKReferenceBuilder,
     RP1_24DOF_BODY_NAMES,
@@ -15,6 +16,7 @@ from .soma import SomaBodyRetargeter
 
 __all__ = [
     "BodyAlignmentResult",
+    "FraxBodyRetargeter",
     "GMRBodyRetargeter",
     "LiveBodyAligner",
     "MuJoCoFKReferenceBuilder",

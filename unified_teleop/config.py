@@ -16,7 +16,7 @@ from .pico_topics_names import resolve_topic_names
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
 VALID_PROCESSORS = RP1_BODY_PROCESSORS | {"roboparty_arm_ik"}
-VALID_RETARGETERS = frozenset({"gmr", "soma"})
+VALID_RETARGETERS = frozenset({"gmr", "soma", "frax"})
 RETARGET_OUTPUT_TYPES = frozenset({"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array", "ros2_ufo_latent"})
 DEFAULT_PICO_VISUALIZATION_LAYERS = {
     "pico_body": True,
@@ -26,6 +26,7 @@ DEFAULT_PICO_VISUALIZATION_LAYERS = {
     "robot_reference": False,
 }
 _SOMA_REQUIRED_KEYS = ("robot", "calibration", "python")
+_FRAX_REQUIRED_KEYS = ("python", "urdf", "spheres")
 _ENV_VARIABLE_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _RETARGET_ASSET_KEYS = frozenset({"robot_xml", "ik_config"})
 
@@ -45,13 +46,13 @@ def _config_bool(value: Any, name: str) -> bool:
 
 
 def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = None) -> str:
-    """Return ``gmr`` or ``soma`` for one configured body processor."""
+    """Return ``gmr``, ``soma`` or ``frax`` for one configured body processor."""
 
     options = dict(options or {})
     explicit = options.get("retargeter")
     kind = None if explicit is None else str(explicit).strip().lower()
     if kind is not None and kind not in VALID_RETARGETERS:
-        raise TeleopValidationError(f"retargeter must be gmr or soma, got {explicit!r}")
+        raise TeleopValidationError(f"retargeter must be gmr, soma or frax, got {explicit!r}")
     if processor_name == "rp1_soma":
         if kind is not None and kind != "soma":
             raise TeleopValidationError("rp1_soma requires retargeter: soma")
@@ -91,6 +92,26 @@ def validate_soma_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
             "soma retargeter requires " + ", ".join(f"soma.{key}" for key in missing)
         )
     return soma
+
+
+def validate_frax_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
+    """FRAX reuses the GMR IK JSON (``ik_config``) and adds its own worker paths."""
+
+    options = dict(options or {})
+    raw = options.get("frax")
+    if not isinstance(raw, Mapping):
+        raise TeleopValidationError("frax retargeter requires a frax options mapping")
+    frax = dict(raw)
+
+    def blank(value: Any) -> bool:
+        return value is None or (isinstance(value, str) and not value.strip())
+
+    missing = [f"frax.{key}" for key in _FRAX_REQUIRED_KEYS if blank(frax.get(key))]
+    if blank(frax.get("ik_config")) and blank(options.get("ik_config")):
+        missing.append("ik_config")
+    if missing:
+        raise TeleopValidationError("frax retargeter requires " + ", ".join(missing))
+    return frax
 
 
 def expand_config_value(value: Any, environ: Mapping[str, str] | None = None) -> Any:
@@ -150,6 +171,7 @@ def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
         "processor": name,
         "kind": kind,
         "soma": dict(options.get("soma") or {}),
+        "frax": dict(options.get("frax") or {}),
         "robot_xml": options.get("robot_xml"),
         "ik_config": options.get("ik_config"),
     }
@@ -167,6 +189,8 @@ def _validate_configured_retargeter(
         kind = resolve_retargeter(name, options)
         if kind == "soma":
             validate_soma_options(options)
+        elif kind == "frax":
+            validate_frax_options(options)
         elif kind == "gmr":
             validate_gmr_options(options)
             if options.get("robot_height_target") is not None and (options.get("align_pelvis_xy_yaw", False)

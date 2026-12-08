@@ -24,6 +24,7 @@ from .processors.rp1_fk import (
     assert_rp1_visualization_layout,
     resolve_rp1_layout,
 )
+from .processors.frax import FraxBodyRetargeter
 from .processors.soma import SomaBodyRetargeter
 from .runtime import (
     KeyboardButtons,
@@ -81,12 +82,31 @@ def _build_body_backend(
     kind = resolve_retargeter(name, options)
     options.pop("retargeter", None)
     soma_options = dict(options.pop("soma", {}) or {})
+    frax_options = dict(options.pop("frax", {}) or {})
     joint_names = options.pop("joint_names", None)
     if kind == "gmr":
         factory_kwargs = _pop_known(options, _GMR_FACTORY_OPTION_KEYS)
         factory_kwargs.update(options)
         options.clear()
         return GMRBodyRetargeter(factory=create_rp1_gmr, **factory_kwargs)
+    if kind == "frax":
+        # Same IK JSON as GMR, so targets match; frax.ik_config overrides it.
+        ik_config = frax_options.pop("ik_config", None) or options.pop("ik_config", None)
+        human_height = float(frax_options.pop("human_height", options.pop("actual_human_height", 1.75)))
+        for key in ("ik_config", "target_robot", "verbose", "robot_xml"):
+            options.pop(key, None)
+        return FraxBodyRetargeter(
+            python=str(frax_options.pop("python")),
+            urdf=str(frax_options.pop("urdf")),
+            spheres=str(frax_options.pop("spheres")),
+            ik_config=str(ik_config),
+            human_height=human_height,
+            framerate=float(frax_options.pop("framerate", config.rate_hz)),
+            timeout_ms=float(frax_options.pop("timeout_ms", config.freshness_timeout_ms)),
+            startup_timeout_ms=float(frax_options.pop("startup_timeout_ms", config.startup_timeout_ms)),
+            joint_names=joint_names,
+            **frax_options,
+        )
     options.pop("target_robot", None)
     options.pop("ik_config", None)
     options.pop("verbose", None)
