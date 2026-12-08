@@ -3,6 +3,7 @@ import { DEVICES, MARK_TAGS, RESTORE_NOTE, WEARERS } from "./config.js";
 import { guard } from "./guards.js";
 import { saveIssue } from "./recording.js";
 import { allPass, checklist } from "./readiness.js";
+import { batchDone, openTasks, taskById } from "./tasks.js";
 import { telemetryView } from "./telemetry.js";
 import { inTransition, keysOf, recordingLike } from "./teleop-state.js";
 import { clock, mmss } from "./time.js";
@@ -17,32 +18,42 @@ function mode(state) {
   return allPass(state) ? "ready" : "not_ready";
 }
 
+// 批次条: 标题为"任务" (一批任务); 任务下拉在前, 批次名在后. 进度显示任务的累计进度, 旁边写本批次的段数.
 function batchView(state) {
   const b = state.batch;
   if (!b) return null;
   const segs = b.segments;
   const count = (st) => segs.filter((x) => x.status === st).length;
+  const done = batchDone(b);
+  const t = b.taskId ? taskById(state, b.taskId) : null;
+  const draft = b.state === "draft";
+  const busy = !!state.batchApplying;
   return {
-    name: b.name, state: b.state, task: b.task, wearer: b.wearer, target: b.target,
+    name: b.name, state: b.state, wearer: b.wearer,
+    task: b.task, taskId: b.taskId, trial: b.trial,
+    plan: b.target, // 本批次计划段数 (体验批次为 1)
     device: state.device ? DEVICES[state.device] : "—",
-    done: segs.filter((x) => x.status === "accepted" || x.status === "deferred").length,
-    redo: count("redo"), deferred: count("deferred"), total: segs.length,
-    canEditTask: state.rec.state === "idle" && !state.review && !state.batchApplying,
-    // 任务名只读时的原因: 草稿批次在批次前检查里改; 其余为录制状态或正在应用.
-    taskLock: b.state === "draft" ? "草稿批次的任务名在批次前检查中修改"
-      : state.batchApplying ? "正在应用任务名"
-      : state.rec.state === "idle" && !state.review ? "" : "仅在待录制时可改",
+    done, redo: count("redo"), deferred: count("deferred"), total: segs.length,
+    // 任务累计进度 = 此前各批次 + 本批次 (正式版由后端按任务汇总已确认的段).
+    taskDone: t ? Math.min(t.target, t.done + done) : null, taskTarget: t ? t.target : null,
+    // 下拉: 草稿期间可选 / 改选, 只列没采完的任务; 开始本批次 (或开始体验) 后锁定.
+    taskOptions: draft ? openTasks(state).map((x) => ({ id: x.id, name: x.name, done: x.done, target: x.target })) : [],
+    taskEditable: draft && !busy,
+    taskLock: draft ? (busy ? (b.trial ? "正在开始体验" : "正在开始本批次") : "") : b.trial ? "体验批次不绑定任务" : "本批次已绑定该任务, 不可更换",
+    endBlocked: guard(state, "wizard_open")?.hard,
   };
 }
 
 function precheckView(state) {
   const b = state.batch;
-  if (!b || b.state !== "draft") return null;
+  if (!b || b.state !== "draft" || b.trial || !b.taskId) return null;
+  const t = taskById(state, b.taskId);
   const free = Math.min(state.disk.board, state.disk.local);
   return {
     disk: { board: state.disk.board, local: state.disk.local, segs: Math.floor(free / state.disk.perSegGb), low: state.disk.low },
     old: state.oldBatch.pending > 0 ? { name: state.oldBatch.name, pending: state.oldBatch.pending } : null,
-    task: b.task, target: b.target, meta: b.meta || {}, wearer: state.lastWearer, wearers: WEARERS,
+    taskId: b.taskId, task: b.task, taskDone: t ? t.done : 0, taskTarget: t ? t.target : null,
+    target: b.target, meta: b.meta || {}, wearer: state.lastWearer, wearers: WEARERS,
     calibWord: state.device === "pico" ? "在头显内校准" : "标定",
     applying: state.batchApplying,
   };
@@ -102,7 +113,8 @@ function reviewView(state) {
   const error = saveIssue(r.result, r.missingTopics);
   const pending = ["accept", "defer", "redo"].find((cmd) => state.pending[cmd]) || null;
   // 穿戴者只读: 本段的穿戴者即当前穿戴者 (批次前检查选定, 或"更多 → 更换穿戴者"之后的人).
-  return { ...r, error, pending, durationText: mmss(r.duration), wearer: state.lastWearer };
+  // trialBatch: 体验批次只含一段, 验收后结束体验 (主按钮文案随之改变).
+  return { ...r, error, pending, durationText: mmss(r.duration), wearer: state.lastWearer, trialBatch: !!(state.batch && state.batch.trial) };
 }
 
 function wizardView(state) {
@@ -124,6 +136,7 @@ function wizardView(state) {
     boardClosed: w.boardClosed,
     summary: {
       batch: state.batch ? state.batch.name : w.batchName,
+      task: state.batch ? state.batch.task : null, trial: !!(state.batch && state.batch.trial),
       segments: segs.length,
       success: by("completion", "成功"), failed: by("completion", "失败"), interrupted: by("completion", "中断"),
       deferred: by("status", "deferred"), redo: by("status", "redo"),
@@ -143,6 +156,7 @@ export function buildView(state) {
     focusPreview: m === "not_ready" && firstFail && firstFail.id === "preview",
     batch: batchView(state),
     precheck: precheckView(state),
+    batchApplying: state.batchApplying, // 正在开始本批次 / 体验 (含重启遥操)
     beats: beatsView(state),
     seg: state.seg ? { seq: state.seg.seq, trial: state.seg.trial, sessionId: state.rec.sessionId } : null,
     markedTags: state.seg ? state.seg.marks.map((m) => m.tag) : [], // 本段已标记的标签: "标记异常" 弹层按它显示多选状态
@@ -168,7 +182,6 @@ export function buildView(state) {
     markTags: MARK_TAGS,
     calib: state.calib ? { ...state.calib } : null,
     wizard: wizardView(state),
-    endBatch: guard(state, "end_batch"),
     demo: { ...state.demo, robotLink: state.robotLink, inputFault: !!state.inputFault, dj06: state.aux.dj06 === "connected", diskLow: state.disk.low, device: state.device },
     wearers: WEARERS,
     lastWearer: state.lastWearer,

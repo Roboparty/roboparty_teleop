@@ -52,7 +52,7 @@ function renderWizard(v) {
   const s1 = st(1), s2 = st(2), s3 = st(3), s4 = st(4), s5 = st(5);
   const sm = w.summary;
   return modal({
-    wide: true, dismissible: false, title: `结束批次 <span class="tag tag--seg">${esc(sm.batch)}</span>`,
+    wide: true, dismissible: false, title: `${sm.trial ? "结束体验" : "结束批次"} <span class="tag tag--seg">${esc(sm.batch)}</span>`,
     body: `<p class="help">按固定顺序执行, 前一步未完成时后一步锁定. 退出顺序不能颠倒.</p>
     <ol class="wz">
       <li class="wz-step ${s1.cls}">${dot(1, s1)}<div><h4>核对录制 <span class="tag">自动</span></h4><p>${esc(w.step1.text)}</p>
@@ -66,12 +66,12 @@ function renderWizard(v) {
         <label class="check"><input type="checkbox" data-act="wizard" data-field="boardClosed" data-k="wz-4"${attr(w.boardClosed, "checked")}${attr(!s4.unlocked, "disabled")}>板端已关闭遥操并退出采集服务</label></div></li>
       <li class="wz-step ${s5.cls}">${dot(5, s5)}<div><h4>本批次摘要</h4>
         ${s5.unlocked ? `<dl class="wz-sum">
-          <div><dt>段数</dt><dd>${sm.segments}</dd></div><div><dt>成功 / 失败 / 中断</dt><dd>${sm.success} / ${sm.failed} / ${sm.interrupted}</dd></div><div><dt>待回传</dt><dd>${sm.upload}</dd></div>
+          ${sm.task ? `<div><dt>任务</dt><dd>${esc(sm.task)}${sm.trial ? " (体验)" : ""}</dd></div>` : ""}<div><dt>段数</dt><dd>${sm.segments}</dd></div><div><dt>成功 / 失败 / 中断</dt><dd>${sm.success} / ${sm.failed} / ${sm.interrupted}</dd></div><div><dt>待回传</dt><dd>${sm.upload}</dd></div>
           <div><dt>待补记</dt><dd>${sm.deferred}</dd></div><div><dt>待重采</dt><dd>${sm.redo}</dd></div></dl>
           <button type="button" class="btn btn--primary" data-act="ui" data-ui="wizard-finish" data-k="wz-go">去回传本批次</button>` : `<p class="help">完成前面各步后显示.</p>`}</div></li>
     </ol>`,
     // 退出遥操前可取消 (右上角叉号, 同 Esc); 退出后不能再取消, 只能完成.
-    close: w.exited ? "" : closeBtn('data-act="cmd" data-cmd="wizard_close" data-k="wz-cancel"'),
+    close: w.exited || w.exiting ? "" : closeBtn('data-act="cmd" data-cmd="wizard_close" data-k="wz-cancel"'),
     foot: w.exited ? `<button type="button" class="btn btn--secondary" data-act="cmd" data-cmd="wizard_close" data-k="wz-close">完成, 留在采集页</button>` : "",
   });
 }

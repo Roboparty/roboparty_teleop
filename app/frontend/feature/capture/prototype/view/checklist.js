@@ -46,7 +46,7 @@ function auxList(aux) {
     ${aux.map((a) => `<span class="dev-aux__item ${tone[a.state] || ""}"><i class="dev__dot" aria-hidden="true"></i><b>${esc(a.name)}</b><span>${word[a.state] || "未连接"}</span></span>`).join("")}</div>`;
 }
 
-export function renderChecklist(v, { open = null, active = null, inDialog = false, canContinue = false } = {}) {
+export function renderChecklist(v, { open = null, active = null, inDialog = false, canContinue = false, next = null, busy = false } = {}) {
   const tone = (c) => (c.pass ? "ok" : active === c.id ? "active" : "warn");
   const tones = v.checks.map(tone);
   const STATUS_TEXT = { ok: "已通过", active: "进行中", warn: "待处理" };
@@ -103,7 +103,10 @@ export function renderChecklist(v, { open = null, active = null, inDialog = fals
       </div>`,
     }),
     body: `<ol class="cl">${items}</ol>`,
-    // 未就绪时没有主按钮 (各项自带操作); 全部通过后底部出现"进入批次前检查".
-    foot: canContinue ? xlButton({ label: "进入批次前检查", lead: icon("next", "ico--lead"), attrs: ' data-act="ui" data-ui="cl-continue" data-k="cl-continue"' }) : "",
+    // 未就绪时没有主按钮 (各项自带操作); 全部通过后底部出现"进入批次前检查",
+    // 体验一段时为"开始体验" (跳过批次前检查, 开始后直接进入单段采集流程).
+    foot: !canContinue ? ""
+      : next === "trial" ? xlButton({ label: "开始体验", lead: icon("play", "ico--fill"), busy, disabled: busy, attrs: ' data-act="ui" data-ui="trial-start" data-k="cl-continue"' })
+      : xlButton({ label: "进入批次前检查", lead: icon("next", "ico--lead"), attrs: ' data-act="ui" data-ui="cl-continue" data-k="cl-continue"' }),
   });
 }

@@ -1,5 +1,6 @@
 import { DEVICES, T } from "./config.js";
 import { log } from "./state.js";
+import { diskCheck } from "./tasks.js";
 import { recordingLike } from "./teleop-state.js";
 import { mmss, now, sessionId } from "./time.js";
 
@@ -84,5 +85,6 @@ export function doStop(state, later, who) {
     state.rec.sessionId = null;
     const issue = saveIssue(state.review.result, state.review.missingTopics);
     log(state, "系统", issue ? `${issue.title}: ${issue.reason} ${issue.advice}` : "录制已保存", issue ? "error" : "ok");
+    diskCheck(state); // 每段保存后检查一次磁盘空间
   });
 }

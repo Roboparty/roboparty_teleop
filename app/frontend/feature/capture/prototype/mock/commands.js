@@ -4,6 +4,7 @@ import { guard } from "./guards.js";
 import { resetChecks } from "./readiness-transitions.js";
 import { beginStarting, confirmRecording, doFollow, doRestore, doStop } from "./recording.js";
 import { log } from "./state.js";
+import { diskCheck, settleBatch, taskById, trialTaskName } from "./tasks.js";
 import { elapsed } from "./teleop-state.js";
 import { mmss } from "./time.js";
 
@@ -12,6 +13,10 @@ function changeWearer(state, wearer) {
   state.lastWearer = wearer;
   if (state.batch) state.batch.wearer = wearer;
   resetChecks(state, `更换穿戴者为 ${wearer}, 需重新${state.device === "pico" ? "在头显内校准" : "标定"}并核对预览`);
+}
+
+function openWizard(state) {
+  state.wizard = { robotSupported: false, exited: false, boardClosed: false, batchName: state.batch.name };
 }
 
 // 返回 Promise<{ok} | {confirm:{code,title,text,confirmLabel}} | {resolve:{code,title,text,confirmLabel,cmd}} | {error}>. 与 5.14 的命令回执一致: 先回执, 状态由推送更新.
@@ -144,36 +149,53 @@ export function executeCommand(runtime, cmd, args = {}) {
       if (state.batch && name && name !== state.batch.name) { state.batch.name = name; log(state, who, `批次名改为 ${name}`); emit(); }
       return Promise.resolve({ ok: true });
     }
+    // 选择任务 (只在批次条的下拉): 草稿期间可改选, 不弹确认; 开始本批次时锁定. 本批次计划段数默认为任务剩余段数.
+    case "task_select": {
+      const b = state.batch;
+      const t = taskById(state, args.taskId);
+      if (!t) return Promise.resolve({ error: "该任务不存在或已下线" });
+      if (t.done >= t.target) return Promise.resolve({ error: `任务 ${t.name} 已采完` });
+      if (b.taskId === t.id) return Promise.resolve({ ok: true });
+      Object.assign(b, { taskId: t.id, task: t.name, trial: false, target: t.target - t.done });
+      log(state, who, `为本批次选择任务 ${t.name}`);
+      emit();
+      return Promise.resolve({ ok: true });
+    }
+    // 体验一段 (准备清单第 1 步): 不绑定任务, 自动生成任务名, 只录一段, 跳过批次前检查.
+    case "trial_select": {
+      const b = state.batch;
+      Object.assign(b, { taskId: null, task: trialTaskName(), trial: true, target: 1 });
+      log(state, who, `体验一段, 不绑定任务 (任务名 ${b.task})`);
+      emit();
+      return Promise.resolve({ ok: true });
+    }
+    case "trial_cancel": {
+      const b = state.batch;
+      Object.assign(b, { taskId: null, task: null, trial: false, target: null });
+      log(state, who, "取消体验, 请在任务栏为本批次选择任务");
+      emit();
+      return Promise.resolve({ ok: true });
+    }
+    // 开始本批次 (批次前检查) / 开始体验 (准备清单): 任务在此锁定. 任务名与遥操当前生效的不同时重启遥操.
     case "batch_start": {
       const b = state.batch;
-      const task = (args.task || "").trim();
-      if (!task) return Promise.resolve({ error: "任务名不能为空", field: "task" });
-      const changed = task !== b.task;
       if ("target" in args) b.target = Math.max(0, parseInt(args.target, 10) || 0) || null;
-      state.batchApplying = changed ? "正在应用任务名并重启遥操…" : "正在开始本批次…";
+      diskCheck(state);
+      const restart = b.task !== state.teleopTask;
+      const what = b.trial ? "体验" : "本批次";
+      state.batchApplying = restart ? `正在应用任务名并重启遥操…` : `正在开始${what}…`;
       emit();
-      return new Promise((resolve) => later(changed ? T.teleopRestart : T.batchStart, () => {
-        b.task = task; b.state = "open"; state.batchApplying = null;
+      return new Promise((resolve) => later(restart ? T.teleopRestart : T.batchStart, () => {
+        state.teleopTask = b.task;
+        b.state = "open"; state.batchApplying = null;
         if (args.meta) {
           const m = args.meta;
           const n = (v) => Math.max(0, parseInt(v, 10) || 0) || null;
           b.meta = { instruction: (m.instruction || "").trim(), scene: (m.scene || "").trim(), hands: m.hands || "both", maxSec: n(m.maxSec), note: (m.note || "").trim() };
         }
-        log(state, who, `开始本批次 ${b.name}, 任务 ${task}`);
+        log(state, who, b.trial ? `开始体验 ${b.name}, 任务 ${b.task} (只录一段)` : `开始本批次 ${b.name}, 绑定任务 ${b.task}`);
         // 任务配置里选了别的穿戴者: 开始后回到准备清单, 重新标定并核对预览.
         if (args.wearer && args.wearer !== state.lastWearer) changeWearer(state, args.wearer);
-        resolve({ ok: true });
-      }));
-    }
-    case "task_apply": {
-      const b = state.batch;
-      const task = (args.task || "").trim();
-      if (!task || task === b.task) return Promise.resolve({ ok: true });
-      state.batchApplying = "正在应用任务名…";
-      emit();
-      return new Promise((resolve) => later(T.teleopRestart, () => {
-        b.task = task; state.batchApplying = null;
-        log(state, who, `任务名改为 ${task}`);
         resolve({ ok: true });
       }));
     }
@@ -189,8 +211,10 @@ export function executeCommand(runtime, cmd, args = {}) {
         state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer: state.lastWearer, note: args.note || "", tags: args.tags || [], marks: args.marks || [] });
         state.review = null;
         log(state, who, { accept: `确认第 ${r.seq} 段`, defer: `第 ${r.seq} 段稍后补记`, redo: `第 ${r.seq} 段标记需重采` }[cmd], { accept: "ok", defer: "info", redo: "warn" }[cmd]);
+        // 体验批次只含一段: 验收后直接打开结束批次向导, 不回到下一段的"开始跟随".
+        if (state.batch.trial) openWizard(state);
       });
-    case "wizard_open": state.wizard = { robotSupported: false, exited: false, boardClosed: false, batchName: state.batch.name }; emit(); return Promise.resolve({ ok: true });
+    case "wizard_open": openWizard(state); emit(); return Promise.resolve({ ok: true });
     case "wizard_set": state.wizard[args.field] = args.value; emit(); return Promise.resolve({ ok: true });
     case "exit_teleop":
       return ack(() => { state.wizard.exited = true; state.teleop = "standby"; log(state, who, "退出遥操"); }, T.exitTeleop);
@@ -198,7 +222,8 @@ export function executeCommand(runtime, cmd, args = {}) {
       const done = state.wizard && state.wizard.exited;
       if (done) {
         const segs = state.batch.segments;
-        log(state, who, `结束批次 ${state.batch.name}`);
+        log(state, who, state.batch.trial ? `结束体验 ${state.batch.name}` : `结束批次 ${state.batch.name}`);
+        settleBatch(state);
         state.oldBatch = { name: state.batch.name, pending: segs.filter((x) => x.result === "saved").length };
         state.batch = null;
         state.robotReady = false;

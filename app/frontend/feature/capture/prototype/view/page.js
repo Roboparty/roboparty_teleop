@@ -28,7 +28,7 @@ export function createPageRenderer() {
     const opener = describeFocus(document.activeElement); // 重绘前记下焦点, 菜单项会在重绘中消失
     patch(status, renderStatusbar(view));
     batchBar.classList.toggle("cp-batchbar--empty", !view.batch);
-    patch(batchBar, renderBatchbar(view.batch, ui.nameDraft, ui.taskDraft, view.mode === "review" && view.review ? view.review.sessionId : ""));
+    patch(batchBar, renderBatchbar(view.batch, ui.nameDraft, view.mode === "review" && view.review ? view.review.sessionId : "", ui.menu));
     const hadMainFocus = main.contains(document.activeElement);
     if (patch(main, renderTask(view, ui, checklist)) && hadMainFocus && !main.contains(document.activeElement)) {
       // 获得焦点的控件在重绘中消失 (清单项自动收起, 菜单项执行后菜单收起等): 焦点留在任务卡内, 不丢到页面开头.

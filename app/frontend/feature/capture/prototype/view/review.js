@@ -5,7 +5,8 @@ const COMPLETIONS = ["成功", "失败", "中断"];
 
 // 段验收的布局与单段采集流程一致 (按"操作发生在哪里"分区):
 // - 标题栏右上角 "更多": 非主路径的处理方式 (稍后补记, 标记需重采; 异常形态为 仍然确认, 稍后补记).
-// - 底部 (.panel__foot): 一个主按钮, 占满整行. 正常形态为"确认, 准备下一段", 异常形态为"标记需重采".
+// - 底部 (.panel__foot): 一个主按钮, 占满整行. 正常形态为"确认, 准备下一段", 异常形态为"标记需重采";
+//   体验批次 (只含一段) 分别为"确认, 结束体验"与"标记需重采, 结束体验".
 //   主按钮不可用时, 原因写在按钮上方一行 (DESIGN.md §5 就近说明), 并用 aria-describedby 关联到按钮.
 // 保存结果与复原提示属于上一流程 (单段采集流程的录制分区与第 4 步), 这里不再重复.
 function menuItem({ cmd, title, sub, reason = "" }) {
@@ -23,19 +24,22 @@ export function renderReview(v, form, menu) {
   const blocked = !err && !canConfirm;
   const reason = blocked ? `<p class="reason" id="rv-reason">${icon("info", "ico--sm")}<span>请先选择任务完成情况</span></p>` : "";
   const primary = err
-    ? xlButton({ label: "标记需重采", lead: icon("refresh", "ico--lead"), busy: pending === "redo", disabled: !!pending, attrs: ` data-act="review" data-cmd="redo" data-k="rv-redo"` })
+    ? xlButton({ label: r.trialBatch ? "标记需重采, 结束体验" : "标记需重采", lead: icon("refresh", "ico--lead"), busy: pending === "redo", disabled: !!pending, attrs: ` data-act="review" data-cmd="redo" data-k="rv-redo"` })
     : xlButton({
-      label: "确认, 准备下一段", lead: icon("next", "ico--lead"), busy: pending === "accept", disabled: !canConfirm || !!pending,
+      label: r.trialBatch ? "确认, 结束体验" : "确认, 准备下一段", lead: icon("next", "ico--lead"), busy: pending === "accept", disabled: !canConfirm || !!pending,
       attrs: ` data-act="review" data-cmd="accept" data-k="rv-accept"${attr(blocked, "aria-describedby", "rv-reason")}`,
     });
+  // 体验批次只含一段: 任一处理方式之后都结束体验 (打开结束批次向导), 说明文字随之改变.
+  const next = r.trialBatch ? "结束体验" : "准备下一段";
+  const deferSub = r.trialBatch ? "先结束体验, 之后在数据页补填验收信息" : "先进入下一段, 之后在数据页补填验收信息";
   const items = err
     ? [
-      menuItem({ cmd: "accept", title: "仍然确认", sub: "判断本段可用时, 按正常段确认并准备下一段", reason: canConfirm ? "" : "先选择任务完成情况后可确认" }),
-      menuItem({ cmd: "defer", title: "稍后补记", sub: "先进入下一段, 之后在数据页补填验收信息" }),
+      menuItem({ cmd: "accept", title: "仍然确认", sub: `判断本段可用时, 按正常段确认并${next}`, reason: canConfirm ? "" : "先选择任务完成情况后可确认" }),
+      menuItem({ cmd: "defer", title: "稍后补记", sub: deferSub }),
     ]
     : [
-      menuItem({ cmd: "defer", title: "稍后补记", sub: "先进入下一段, 之后在数据页补填验收信息" }),
-      menuItem({ cmd: "redo", title: "标记需重采", sub: "本段不计入有效数据, 批次条待重采 +1" }),
+      menuItem({ cmd: "defer", title: "稍后补记", sub: deferSub }),
+      menuItem({ cmd: "redo", title: "标记需重采", sub: r.trialBatch ? "本段不计入有效数据, 结束体验" : "本段不计入有效数据, 批次条待重采 +1" }),
     ];
   const sidePending = pending && !(err ? pending === "redo" : pending === "accept");
   const more = `<div class="menu menu--down">

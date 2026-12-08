@@ -8,7 +8,6 @@ export function createUiState() {
     precheck: null,
     precheckEntered: false,
     nameDraft: null,
-    taskDraft: null,
     dialog: null,
     lastMode: null,
     lastBatchState: null,
@@ -16,7 +15,7 @@ export function createUiState() {
 }
 
 export function resetTransientState(ui) {
-  Object.assign(ui, { dialog: null, menu: null, nameDraft: null, taskDraft: null, checklist: null, precheck: null, precheckEntered: false, lastMode: null, lastBatchState: null });
+  Object.assign(ui, { dialog: null, menu: null, nameDraft: null, checklist: null, precheck: null, precheckEntered: false, lastMode: null, lastBatchState: null });
 }
 
 export function syncUiState(ui, view) {
@@ -41,10 +40,12 @@ export function syncUiState(ui, view) {
       // 录制中"标记异常"选的标签带入验收: 作为人工补充的标签预选 (同一标签只出现一次).
       ui.review = { key: review.sessionId, completion: null, tags: [...new Set(review.marks.map((m) => m.tag))], note: "" };
     }
-  } else if (view.mode !== "not_ready" && view.precheck && !ui.precheck) {
-    const { task, target, wearer, meta = {} } = view.precheck;
-    ui.precheck = {
-      task, target: target ? String(target) : "", wearer,
+  } else if (view.mode !== "not_ready" && view.precheck && (!ui.precheck || ui.precheck.taskId !== view.precheck.taskId)) {
+    // 任务在批次条下拉中改选时, 计划段数换成新任务的剩余段数; 其余已填内容保留.
+    const { taskId, target, wearer, meta = {} } = view.precheck;
+    const prev = ui.precheck;
+    ui.precheck = prev ? { ...prev, taskId, target: target ? String(target) : "", errors: {} } : {
+      taskId, target: target ? String(target) : "", wearer,
       instruction: meta.instruction || "", scene: meta.scene || "", hands: meta.hands || "both",
       maxSec: meta.maxSec ? String(meta.maxSec) : "", note: meta.note || "", errors: {},
     };
@@ -54,6 +55,13 @@ export function syncUiState(ui, view) {
 
 export function canEnterPrecheck(view) {
   return view.mode === "ready" && !!view.precheck;
+}
+
+// 准备清单全部通过后的去向: 绑定了任务 → 批次前检查; 体验一段 → 跳过批次前检查, 直接开始体验 (进入单段采集流程).
+export function checklistNext(view) {
+  if (view.mode !== "ready" || !view.batch || view.batch.state !== "draft") return null;
+  if (view.batch.trial) return "trial";
+  return view.precheck ? "precheck" : null;
 }
 
 function firstPending(checks) {

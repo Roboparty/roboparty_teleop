@@ -8,17 +8,19 @@ const soft = (code, title, text, confirmLabel) => ({ soft: { code, title, text, 
 // 需要先处理别的事: 弹窗给出处理命令, 处理后不自动重发原命令.
 const resolve = (code, title, text, confirmLabel, cmd) => ({ resolve: { code, title, text, confirmLabel, cmd } });
 
-// 孤立录制 (4.4.7 #7): 板端有一段不是本页发起的录制. 检测持续进行 (告警写入日志), 处理只放在开录.
-function orphanResolve(state) {
+// 孤立录制 (4.4.7 #7): 在拦住采集流程的操作上提供处理入口, 处理后由操作员重试.
+function orphanResolve(state, action) {
   if (state.pending.orphan_stop || state.pending.orphan_refresh) return hard("正在处理板端录制, 请等待结果");
   const o = state.orphan;
-  const head = `板端有一段进行中的录制 ${o.id}, 不是本页发起的.`;
+  const head = `板端有一段进行中的录制 ${o.id}, 需先处理才能${action}.`;
   return o.takeover
-    ? resolve("ORPHAN_RECORDING", "板端已有进行中的录制", `${head} 需先处理才能开录. 停止并保存后不会开始新的一段, 这段录制请到数据页补记. 保存完成后再按开录.`, "停止并保存这段录制", "orphan_stop")
-    : resolve("ORPHAN_RECORDING", "板端已有进行中的录制", `${head} 页面无法接管这段录制: 请在板端停止并确认保存结果, 再刷新状态. 刷新后不会开始新的一段, 需要再按开录.`, "已在板端处理, 刷新状态", "orphan_refresh");
+    ? resolve("ORPHAN_RECORDING", "板端已有进行中的录制", `${head} 这段录制请到数据页补记. 保存完成后, 请再次点击「${action}」.`, "停止并保存这段录制", "orphan_stop")
+    : resolve("ORPHAN_RECORDING", "板端已有进行中的录制", `${head} 页面无法接管. 请在板端停止并确认保存结果, 刷新状态后再点击「${action}」.`, "已在板端处理, 刷新状态", "orphan_refresh");
 }
 // 重启遥操的操作 (5.16) 要求无进行中的录制.
 const orphanHard = (state, what) => state.orphan ? hard(`板端有一段进行中的录制 ${state.orphan.id}, ${what}. 按开录时可处理这段录制`, "ORPHAN_RECORDING") : null;
+
+const trialDone = (state) => !!(state.batch && state.batch.trial && state.batch.segments.length > 0);
 
 export function guard(state, cmd, args = {}) {
   const r = state.rec.state;
@@ -35,7 +37,8 @@ export function guard(state, cmd, args = {}) {
       if (fail) return hard(`尚未就绪: ${fail.name}未通过`, "NOT_READY");
       if (!state.batch || state.batch.state !== "open") return hard("请先开始本批次");
       if (state.batchApplying) return hard("正在应用任务名");
-      if (state.orphan) return orphanResolve(state);
+      if (trialDone(state)) return hard("体验批次只含一段, 请结束体验", "TRIAL_DONE");
+      if (state.orphan) return orphanResolve(state, "开录");
       if (state.teleop === "restoring") return hard("正在复原, 请等待过渡结束");
       if (inTransition(state)) return hard("跟随过渡中, 请保持站稳, 过渡结束后再开始录制");
       if (state.teleop !== "following") return soft("RECORD_BEFORE_FOLLOW", "尚未跟随", "尚未跟随, 开录后到开始跟随之间录到的是站姿静止数据. 仍要开始录制?", "仍要开始录制");
@@ -62,6 +65,7 @@ export function guard(state, cmd, args = {}) {
         if (fail) return hard(`尚未就绪: ${fail.name}未通过`, "NOT_READY");
         if (!state.batch || state.batch.state !== "open") return hard("请先开始本批次");
         if (state.batchApplying) return hard("正在应用任务名");
+        if (trialDone(state)) return hard("体验批次只含一段, 请结束体验", "TRIAL_DONE");
       }
       if (!state.publish) return soft("PUBLISH_OFF", "发布许可已关闭", "发布许可已关闭, 目标不会发给机器人. 仍要跟随?", "仍要跟随");
       return null;
@@ -103,15 +107,25 @@ export function guard(state, cmd, args = {}) {
       if (state.pending.accept || state.pending.defer || state.pending.redo) return hard("处理中, 请等待结果");
       return null;
     case "select_device":
+      if (state.orphan && state.batch?.state === "draft") return orphanResolve(state, "选择输入设备");
       return orphanHard(state, "处理后才能更换输入设备");
-    case "task_apply":
-      return orphanHard(state, "处理后才能应用任务名");
+    // 任务只能在草稿批次中选择 / 改选; 开始本批次 (或开始体验) 后锁定.
+    case "task_select":
+    case "trial_select":
+    case "trial_cancel":
+      if (!state.batch) return hard("当前没有批次");
+      if (state.batch.state !== "draft") return hard(state.batch.trial ? "体验已开始, 不可再选择任务. 结束体验后在新批次中选择" : "本批次已绑定任务, 不可更换");
+      if (state.batchApplying) return hard("正在开始本批次, 请等待结果");
+      return null;
     case "batch_start": {
-      if (!state.orphan) return null;
-      const task = (args.task || "").trim();
-      if (!task) return null; // 由批次命令返回任务名字段错误.
-      if (task !== state.batch?.task) return orphanHard(state, "处理后才能应用新任务名并开始本批次");
-      if (args.wearer && args.wearer !== state.lastWearer) return orphanHard(state, "处理后才能更换穿戴者并开始本批次");
+      const b = state.batch;
+      if (!b || b.state !== "draft") return hard("本批次已开始");
+      if (state.batchApplying) return hard("正在开始本批次, 请等待结果");
+      if (state.wizard) return hard("结束批次向导已打开, 请先关闭向导");
+      if (!b.taskId && !b.trial) return hard("请先在任务栏为本批次选择任务");
+      const restart = b.task !== state.teleopTask;
+      const wearerChanged = args.wearer && args.wearer !== state.lastWearer;
+      if (state.orphan && (restart || wearerChanged)) return orphanResolve(state, b.trial ? "开始体验" : "开始本批次");
       return null;
     }
     case "orphan_stop":
@@ -121,8 +135,12 @@ export function guard(state, cmd, args = {}) {
     case "orphan_refresh":
       if (!state.orphan) return hard("板端已无进行中的录制");
       return null;
-    case "end_batch":
+    case "wizard_open":
       if (!state.batch) return hard("当前没有批次");
+      if (state.batchApplying) return hard(state.batchApplying);
+      return null;
+    case "wizard_close":
+      if (state.pending.exit_teleop) return hard("正在退出遥操, 请等待结果");
       return null;
     default:
       return null;

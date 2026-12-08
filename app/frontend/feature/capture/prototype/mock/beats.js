@@ -33,7 +33,20 @@ export function beatsView(state) {
   let primaryFirst = false;
 
   const rv = state.review;
-  if (rv && !rv.opened) {
+  const b = state.batch;
+  if (b && b.trial && b.segments.length && !rv && r === "idle" && !state.pending.record_start) {
+    // 体验批次只含一段, 已验收: 不回到下一段的"开始跟随", 主按钮为"结束体验" (打开结束批次向导).
+    // 结束批次向导在验收后自动打开; 这里是关掉向导后的入口. 机器人仍在跟随时并排保留"直接复原".
+    steps.forEach((st) => { st.state = "done"; st.meta = "完成"; });
+    step = 4;
+    primary = { cmd: "wizard_open", label: "结束体验", enabled: true, keys: [] };
+    if (state.teleop !== "standby") {
+      steps[3].state = state.teleop === "restoring" ? "processing" : "next";
+      steps[3].meta = state.teleop === "restoring" ? "复原中…" : "";
+      alt = state.teleop === "restoring" ? null : primaryAction(state, "restore", "直接复原");
+    }
+    note = "体验批次只含一段, 已录完. 结束体验后, 可在任务栏选择任务开始正式批次.";
+  } else if (rv && !rv.opened) {
     // 已保存, 尚未进入验收: 不自动跳转. 机器人仍在跟随时, 复原 (提醒色) 与进入验收并排, 由操作员决定;
     // 已回站姿时只剩"进入验收".
     const ok = rv.result === "saved" && !rv.missingTopics.length;

@@ -2,7 +2,7 @@ import { syncAlerts } from "./mock/alerts.js";
 import { executeCommand } from "./mock/commands.js";
 import { createDemo } from "./mock/demo.js";
 import { applyPreset, presets } from "./mock/presets.js";
-import { ensureBatch } from "./mock/readiness-transitions.js";
+import { ensureBatch, watchReady } from "./mock/readiness-transitions.js";
 import { initialState, log } from "./mock/state.js";
 import { telemetryReadings } from "./mock/telemetry.js";
 import { elapsed } from "./mock/teleop-state.js";
@@ -17,6 +17,7 @@ export function createMockBackend() {
 
   function emit() {
     ensureBatch(state);
+    watchReady(state);
     syncAlerts(state);
     for (const listener of listeners) listener();
   }

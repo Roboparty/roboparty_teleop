@@ -222,6 +222,9 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
      空间够时都按完整内容显示. */
   .bb-item:not(.bb-item--seg) > .bb-v { flex: 0 1 auto; min-width: 2em; }
   .bb-name { flex: 0 1000 auto; min-width: 4em; }
+  /* 任务是批次条的首要信息: 不参与收窄 (过长的名字由 .ios-pop__v 的 200 px 上限截断), 批次名先让. */
+  .bb-task { flex: none; }
+  .bb-task__v { flex: 0 1 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis; }
   .bb-bar { flex: 0 1 112px; min-width: 40px; }
 }
 /* 阈值按实测宽度定, 每档隐藏后其余项都能在一行内放下.
@@ -235,6 +238,23 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 @container (max-width: 1150px) { .seg-t { display: none; } } /* 录制编号只留随机串 (仍能区分各段, 完整编号见悬停提示与复制) */
 @container (max-width: 1150px) { .bb-name { max-width: 80px; } } /* 名称 / 任务随之再让一步 */
 @container (max-width: 1150px) { .bb-spacer { min-width: 0; } }
+/* 任务下拉 (iOS 弹出按钮, 草稿期间): 与批次名同高 (28 px), 静止时为加粗文字 + 上下箭头, 悬停浮现浅底. 未选择时为占位色.
+   锁定后为只读文字 (按钮外观同文字, 点击把原因写入最近操作) + 锁图标. */
+.bb-task .ios-pop__btn { width: auto; height: 28px; margin: 0 -2px 0 -6px; padding: 0 6px; border-radius: 8px; font-weight: 600; transition: background-color 120ms ease, box-shadow 120ms ease; }
+.bb-task .ios-pop__btn:hover { background: var(--rp-subtle-bg); box-shadow: inset 0 0 0 1px var(--cp-line); }
+.bb-task .ios-pop__btn:focus-visible { background: var(--rp-surface); box-shadow: inset 0 0 0 1.5px var(--rp-primary), var(--cp-ring); }
+.bb-task .ios-pop__btn.is-empty { font-weight: 400; color: var(--rp-primary); }
+.bb-task .ios-pop__v { max-width: 200px; }
+.bb-task__menu { z-index: 30; min-width: 260px; }
+.bb-task-opt { height: auto; min-height: 52px; padding-block: 6px; }
+.bb-task-opt__txt { display: grid; gap: 2px; min-width: 0; }
+.bb-task-opt__txt b { font-weight: 600; }
+.bb-task-opt__txt span { font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.bb-task-empty { margin: 0; padding: 12px 16px; max-width: 260px; font-size: 13px; line-height: 20px; color: var(--rp-text-secondary); white-space: normal; }
+.bb-task__v { padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; cursor: default; }
+.bb-task__v:focus-visible { outline: none; border-radius: 4px; box-shadow: var(--cp-ring); }
+.bb-item--task > .tag { margin-left: 8px; }
+.bb-this { color: var(--rp-text-secondary); font-size: 12px; }
 .cp-batchbar--empty .bb-empty { display: inline-flex; align-items: center; gap: 8px; color: var(--rp-text-secondary); }
 .cp-batchbar--empty .bb-empty .ico { color: var(--rp-primary); }
 
@@ -772,6 +792,8 @@ select.input { padding-right: 28px; }
 .rv-form > .ios-group + .ios-group { margin-top: 12px; }
 .rv-form .ios-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; column-gap: 12px; min-height: 44px; padding: 0 14px; }
 .rv-form .ios-row__k { width: auto; }
+.ios-row > .ios-row__v { flex: 1; }
+.ios-hint { flex: none; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); white-space: nowrap; } /* 行尾说明 (中性色; 需要留意的用 .ios-note) */
 .ios-row__v { min-width: 0; color: var(--rp-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 只读值 (如段验收的穿戴者) */
 /* 分段控件占满控件列 (不再靠右), 左缘与其他控件对齐. */
 .rv-form .ios-seg { max-width: none; margin-left: 0; }

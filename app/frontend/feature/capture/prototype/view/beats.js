@@ -15,6 +15,7 @@ const LEAD = {
   stop_save: icon("save", "ico--lead"),
   refresh_status: icon("refresh", "ico--lead"),
   open_review: icon("next", "ico--lead"),
+  wizard_open: icon("next", "ico--lead"), // 体验批次录完: 结束体验
 };
 // 命令落在第几步 (0 起), 快捷键标在这一步上.
 const BEAT_OF = { follow: 0, record_start: 1, stop_save: 2, restore: 3 };

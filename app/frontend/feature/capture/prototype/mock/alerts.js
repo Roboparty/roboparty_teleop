@@ -7,8 +7,8 @@ export function alertsView(state) {
   const out = [];
   if (state.orphan) {
     out.push(state.orphan.takeover
-      ? { id: "orphan", key: "orphan-takeover", level: "error", object: "进行中的录制", problem: `发现一段进行中的录制 ${state.orphan.id}, 不是本页发起的.`, next: "开录前需先停止并保存这段录制, 按开录时会弹窗处理." }
-      : { id: "orphan", key: "orphan-board", level: "error", object: "进行中的录制", problem: `发现一段进行中的录制 ${state.orphan.id}, 页面无法接管.`, next: "请在板端停止并确认保存结果, 按开录时可刷新状态." });
+      ? { id: "orphan", key: "orphan-takeover", level: "error", object: "进行中的录制", problem: `发现一段进行中的录制 ${state.orphan.id}, 不是本页发起的.`, next: "采集操作受阻时, 可按弹窗提示停止并保存." }
+      : { id: "orphan", key: "orphan-board", level: "error", object: "进行中的录制", problem: `发现一段进行中的录制 ${state.orphan.id}, 页面无法接管.`, next: "请在板端停止并确认保存结果, 再按弹窗提示刷新状态." });
   }
   if (state.rec.state === "unknown" && state.rec.wasRecording) {
     out.push({ id: "recunknown", level: "warn", object: "录制状态", problem: "超过 3 秒未更新, 无法确认当前状态. 板端可能仍在录制.", next: "检查机器人网线与连接. 恢复后读取状态再决定, 不要重启采集." });

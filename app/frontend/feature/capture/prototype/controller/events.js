@@ -102,8 +102,6 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     const el = ev.target.closest("[data-act]");
     // 点击菜单外部时收起菜单.
     if (ui.menu && !ev.target.closest(".menu")) { ui.menu = null; render(); }
-    // 只读的任务名 (批次条): 点击 / 轻触时把原因写入"最近操作" — 键盘与触屏也能读到, 不只靠悬停提示.
-    if (ev.target.matches?.(".bb-name[readonly]")) { note(`任务名不可修改: ${ev.target.dataset.lock}`); return; }
     if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
     if (el.dataset.self && ev.target !== el) return; // 对话框背景: 只响应点在背景本身
     const act = el.dataset.act;
@@ -150,6 +148,8 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         return render();
       }
       case "copy": return copyText(el.dataset.text);
+      // 只读信息 (批次条已锁定的任务): 点击 / Enter 时把原因写入"最近操作" — 键盘与触屏也能读到, 不只靠悬停提示.
+      case "note": return note(el.dataset.text);
       // iOS 弹出按钮 / 选择列表的选项 (批次前检查的穿戴者, 更换穿戴者弹窗).
       case "pick": {
         const { field, value } = el.dataset;
@@ -164,6 +164,14 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
           return;
         }
         if (field === "dlg-wearer") { ui.dialog.value = value; return render(); }
+        // 批次条的任务下拉: 草稿期间选择 / 改选, 开始本批次时锁定 (后端守卫).
+        if (field === "bb-task") {
+          ui.menu = null;
+          run("task_select", { taskId: value });
+          render();
+          $("#bb-task")?.focus({ preventScroll: true });
+          return;
+        }
         return;
       }
       default:
@@ -195,6 +203,10 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     switch (el.dataset.ui) {
       case "cl-toggle":
         toggleCheck(ui, view, el.dataset.id);
+        return render();
+      // 体验一段: 跳过批次前检查, 开始体验 (锁定) 后直接进入单段采集流程.
+      case "trial-start":
+        run("batch_start", {});
         return render();
       case "cl-continue":
         if (!canEnterPrecheck(view)) return;
@@ -236,7 +248,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
           $(`#${first[1]}`)?.focus();
           return;
         }
-        run("batch_start", { task: p.task, target: p.target, wearer: p.wearer, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => {
+        run("batch_start", { target: p.target, wearer: p.wearer, meta: { instruction: p.instruction, scene: p.scene, hands: p.hands, maxSec: p.maxSec, note: p.note } }).then((r) => {
           if (r.field) { p.errors = { [r.field]: r.error }; render(); }
         });
         return render();
@@ -258,10 +270,10 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     }
   }
 
-  // 批次条行内编辑 (批次名, 任务名): 草稿存在 ui.nameDraft / ui.taskDraft, 渲染时保留; 保存只在值真的变了时发命令.
+  // 批次条行内编辑 (批次名): 草稿存在 ui.nameDraft, 渲染时保留; 保存只在值真的变了时发命令.
+  // 任务不在这里编辑: 用批次条的任务下拉选择, 开始本批次后锁定.
   const INLINE = {
     "bb-name": { draft: "nameDraft", field: "name", save: (name) => run("batch_rename", { name }) },
-    "bb-task": { draft: "taskDraft", field: "task", save: (task) => run("task_apply", { task }) },
   };
   function commitInline(key) {
     const f = INLINE[key];
@@ -272,7 +284,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     // 草稿不触发重绘, patch() 可能判定标记未变而跳过 — 直接把输入框写回最终值 (空值或未改动即还原).
     const input = document.getElementById(key);
     if (input) input.value = value || prev || "";
-    if (!value) note(`${f.field === "name" ? "批次名" : "任务名"}不能为空, 已还原`, "warn");
+    if (!value) note("批次名不能为空, 已还原", "warn");
     if (value && value !== prev) f.save(value);
     render();
   }
@@ -291,7 +303,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
     if (act === "wizard") return run("wizard_set", { field: el.dataset.field, value: el.checked });
   }
   // 批次前检查: 修改出错的字段即清除该字段的错误.
-  const PC_INPUTS = { "pc-task": "task", "pc-target": "target", "pc-instr": "instruction", "pc-scene": "scene", "pc-maxsec": "maxSec", "pc-note": "note" };
+  const PC_INPUTS = { "pc-target": "target", "pc-instr": "instruction", "pc-scene": "scene", "pc-maxsec": "maxSec", "pc-note": "note" };
   function onInput(ev) {
     const el = ev.target;
     const key = el.dataset.input;
@@ -299,13 +311,12 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
       const field = PC_INPUTS[key];
       ui.precheck[field] = el.value;
       const errors = ui.precheck.errors || {};
-      // 任务名改动时行尾显示"将重启遥操"; 清除错误时需要重绘.
-      if (errors[field]) { ui.precheck.errors = { ...errors, [field]: null }; render(); } else if (field === "task") render();
+      // 清除错误时需要重绘.
+      if (errors[field]) { ui.precheck.errors = { ...errors, [field]: null }; render(); }
       return;
     }
     switch (key) {
       case "bb-name": ui.nameDraft = el.value; break;
-      case "bb-task": ui.taskDraft = el.value; break;
       case "rv-note": ui.review.note = el.value; break;
       default:
     }
@@ -314,12 +325,6 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
   function onKey(ev) {
     const view = getView();
     const inline = INLINE[ev.target.dataset?.input];
-    // 只读的任务名: 试图输入时 (可打印字符, 删除) 把不能修改的原因写入"最近操作", 与点击只读输入框相同.
-    if (inline && ev.target.readOnly && !ev.isComposing && (ev.key.length === 1 || ev.key === "Backspace" || ev.key === "Delete") && !ev.ctrlKey && !ev.metaKey) {
-      ev.preventDefault();
-      if (!ev.repeat) note(`任务名不可修改: ${ev.target.dataset.lock}`);
-      return;
-    }
     if (inline) {
       if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); ev.target.blur(); return; }
       if (ev.key === "Escape") { ui[inline.draft] = null; ev.target.value = view.batch?.[inline.field] ?? ""; ev.target.blur(); return; }
@@ -334,7 +339,7 @@ export function bindCaptureEvents({ backend, ui, getView, render, preview }) {
         run("calib_close");
         return;
       }
-      if (view.wizard && !view.wizard.exited) { run("wizard_close"); return; }
+      if (view.wizard && !view.wizard.exiting && !view.wizard.exited) { run("wizard_close"); return; }
       return;
     }
     if (ev.key === "Tab") {
