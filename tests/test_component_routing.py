@@ -5,15 +5,15 @@ import time
 
 import pytest
 
-from unified_teleop.config import TeleopConfig
-from unified_teleop.contract import TeleopValidationError
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.processors import RobotReference
-from unified_teleop.runner import UnifiedTeleopRunner
-from unified_teleop.runtime import TeleopPipeline
-from unified_teleop.runtime.component_delta import SourceComponentTracker
-from unified_teleop.selector import FrameSelector
-from unified_teleop.sources import SourceFrame
+from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.contract import TeleopValidationError
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.processors import RobotReference
+from roboparty_teleop.runner import UnifiedTeleopRunner
+from roboparty_teleop.runtime import TeleopPipeline
+from roboparty_teleop.runtime.component_delta import SourceComponentTracker
+from roboparty_teleop.selector import FrameSelector
+from roboparty_teleop.sources import SourceFrame
 
 
 def _pose(x: float = 0.0) -> list[float]:
@@ -517,7 +517,7 @@ def test_supervised_runner_observes_aux_changes_without_rerunning_body(
     worker = FakeWorker()
     runner._supervisor_worker = worker
     monkeypatch.setattr(
-        "unified_teleop.runner.XRobotNativeCallbackSource", FakeNativeSource
+        "roboparty_teleop.runner.XRobotNativeCallbackSource", FakeNativeSource
     )
 
     errors = []

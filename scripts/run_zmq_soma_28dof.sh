@@ -63,5 +63,5 @@ done
 echo "Starting RP1 28-DoF SOMA/HHTools ZMQ teleop at ${RP1_ZMQ_ENDPOINT}. Viewer: http://localhost:8080."
 echo "HHTools python: ${HHTOOLS_PYTHON}"
 echo "Calibration: ${RP1_SOMA_CALIBRATION}"
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

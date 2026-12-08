@@ -84,7 +84,7 @@ done
 
 if [[ "${check_only}" == true ]]; then
   echo "RP1 deploy preflight passed with ROS 2 ${ROS_DISTRO}." >&2
-  exec "${teleop_python}" -m unified_teleop --config "${config_path}" --check-sdk "${mode_args[@]}"
+  exec "${teleop_python}" -m roboparty_teleop --config "${config_path}" --check-sdk "${mode_args[@]}"
 fi
 
 echo "Starting RP1 28-DoF deploy teleop for rp1_deploy_new inference."
@@ -101,5 +101,5 @@ if [[ "${publish_sparse5}" == true ]]; then
 else
   echo "Viewer: http://localhost:8080"
 fi
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run "${mode_args[@]}"

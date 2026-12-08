@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from unified_teleop.paths import DEFAULT_RP1_28DOF_ROBOT_XML
-from unified_teleop.processors.rp1_fk import (
+from roboparty_teleop.paths import DEFAULT_RP1_28DOF_ROBOT_XML
+from roboparty_teleop.processors.rp1_fk import (
     RP1_SPARSE5_BODY_NAMES,
     RP1Sparse5ReferenceBuilder,
 )

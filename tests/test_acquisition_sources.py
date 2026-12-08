@@ -4,8 +4,8 @@ from collections import Counter
 
 import pytest
 
-from unified_teleop.acquisition import AcquisitionPlan
-from unified_teleop.sources import XRobotNativeCallbackSource, XRobotPollingSource
+from roboparty_teleop.acquisition import AcquisitionPlan
+from roboparty_teleop.sources import XRobotNativeCallbackSource, XRobotPollingSource
 
 
 def _pose(x: float = 0.0) -> list[float]:

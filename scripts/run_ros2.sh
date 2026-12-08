@@ -69,5 +69,5 @@ fi
 
 echo "Starting RP1 ROS 2 teleop with ${teleop_config}. Viewer: http://localhost:8080."
 echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Web/terminal X=stop reference; A=resume/re-arm. PICO policy buttons follow the selected profile. Ctrl-C=exit."
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${teleop_config}" --check-sdk --run

@@ -48,7 +48,7 @@ class PicoViserBackend:
         self.layers = layers
         name = getattr(config, "name", "pico")
         port = getattr(config, "port", None)
-        server_options = {"label": f"unified-teleop-{name}"}
+        server_options = {"label": f"roboparty-teleop-{name}"}
         if port is not None:
             server_options["port"] = int(port)
         self.server = viser.ViserServer(**server_options)

@@ -38,7 +38,7 @@ for path in (PROJECT_ROOT, SCRIPTS_DIR):
         sys.path.insert(0, str(path))
 
 from compare_body_retargeters import load_clip, run_config  # noqa: E402
-from unified_teleop.visualization.pico_hand_style import PICO_BODY_COLOR, body_bone_segments  # noqa: E402
+from roboparty_teleop.visualization.pico_hand_style import PICO_BODY_COLOR, body_bone_segments  # noqa: E402
 
 _ARRAY_KEYS = ("qpos", "human", "targets", "sole_series", "rot_err_series", "contact_series", "step_ms_series")
 _META_KEYS = ("config", "retargeter", "robot_xml", "target_links", "rot_err_deg", "sole_drop_mm", "joint_acc_rms", "step_ms_mean")

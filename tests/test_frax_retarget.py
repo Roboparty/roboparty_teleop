@@ -10,27 +10,27 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from unified_teleop.config import (
+from roboparty_teleop.config import (
     TeleopConfig,
     TeleopValidationError,
     inspect_yaml_body_retarget,
     load_config,
     resolve_retargeter,
 )
-from unified_teleop.contract import BODY_JOINT_NAMES
-from unified_teleop.paths import (
+from roboparty_teleop.contract import BODY_JOINT_NAMES
+from roboparty_teleop.paths import (
     DEFAULT_FRAX_PYTHON,
     DEFAULT_RP1_28DOF_FRAX_SPHERES,
     DEFAULT_RP1_28DOF_GMR_IK_CONFIG,
     DEFAULT_RP1_28DOF_ROBOT_XML,
     DEFAULT_RP1_28DOF_URDF,
 )
-from unified_teleop.processors import FraxBodyRetargeter, RP1BodyProcessor
-from unified_teleop.processors.rp1_fk import RP1_28DOF_JOINT_NAMES
-from unified_teleop.runner import build_processors
-from unified_teleop.runtime import frax_client
-from unified_teleop.runtime.frax_client import FraxWorkerClient
-from unified_teleop.runtime.frax_worker import GMRTargetMapper, urdf_structure
+from roboparty_teleop.processors import FraxBodyRetargeter, RP1BodyProcessor
+from roboparty_teleop.processors.rp1_fk import RP1_28DOF_JOINT_NAMES
+from roboparty_teleop.runner import build_processors
+from roboparty_teleop.runtime import frax_client
+from roboparty_teleop.runtime.frax_client import FraxWorkerClient
+from roboparty_teleop.runtime.frax_worker import GMRTargetMapper, urdf_structure
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FRAX_CONFIGS = (
@@ -123,7 +123,7 @@ def test_rp1_urdf_matches_28dof_joint_order():
 def test_target_mapper_matches_official_gmr():
     pytest.importorskip("mink")
     pytest.importorskip("mujoco")
-    from unified_teleop.integrations import create_rp1_gmr
+    from roboparty_teleop.integrations import create_rp1_gmr
 
     gmr = create_rp1_gmr(
         target_robot="rp1_3_28dof",
@@ -238,7 +238,7 @@ def _human_body_for_robot_pose(qpos: np.ndarray, mapper: GMRTargetMapper) -> dic
     data = mujoco.MjData(model)
     data.qpos[:] = qpos
     mujoco.mj_kinematics(model, data)
-    from unified_teleop.runtime.frax_worker import _quat_mul, _quat_to_rmat
+    from roboparty_teleop.runtime.frax_worker import _quat_mul, _quat_to_rmat
 
     scaled = {}
     for link, body in zip(mapper.links, mapper.bodies):

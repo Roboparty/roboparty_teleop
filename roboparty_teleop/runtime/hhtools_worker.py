@@ -2,7 +2,7 @@
 """Standalone HHTools live retarget worker.
 
 This file must run under the HHTools Python 3.12 environment and must not
-import ``unified_teleop``. The teleop process talks to it with one JSON object
+import ``roboparty_teleop``. The teleop process talks to it with one JSON object
 per line on stdin/stdout.
 
 Live PICO rest defaults to a bind T-pose reconstructed from bone lengths, not
@@ -100,7 +100,7 @@ CANONICAL_PARENTS = {
     "right_foot": "right_ankle",
 }
 
-# Keep in sync with unified_teleop.processors.rp1_fk.RP1_*DOF_JOINT_NAMES.
+# Keep in sync with roboparty_teleop.processors.rp1_fk.RP1_*DOF_JOINT_NAMES.
 RP1_24DOF_JOINT_NAMES = (
     "left_hip_pitch_joint",
     "left_hip_roll_joint",

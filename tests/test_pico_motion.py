@@ -1,7 +1,7 @@
 import numpy as np
 
-from unified_teleop.contract import BODY_JOINT_NAMES
-from unified_teleop.processors.pico_motion import (
+from roboparty_teleop.contract import BODY_JOINT_NAMES
+from roboparty_teleop.processors.pico_motion import (
     CANONICAL_JOINT_ORDER,
     CANONICAL_TO_PICO,
     PICO_TO_CANONICAL,

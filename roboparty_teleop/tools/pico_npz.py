@@ -187,7 +187,7 @@ def save_hhtools_npz(path: str | Path, clip: RecordedPicoClip) -> Path:
     meta = {
         "frame_id": FRAME_ID,
         "operator": clip.operator,
-        "source": "unified_teleop.record_pico",
+        "source": "roboparty_teleop.record_pico",
         "pico_joint_names": list(BODY_JOINT_NAMES),
         "frame_count": clip.frame_count,
         "duration_s": clip.duration_s,

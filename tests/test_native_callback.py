@@ -1,5 +1,5 @@
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.sources import XRobotNativeCallbackSource
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.sources import XRobotNativeCallbackSource
 
 
 class FakeCallbackSdk:
@@ -117,8 +117,8 @@ def test_native_callback_rejects_official_polling_only_sdk():
 def test_ufo_snapshot_preserves_buttons_and_zero_clock_body(monkeypatch):
     from pathlib import Path
     from types import SimpleNamespace
-    from unified_teleop.config import load_config
-    from unified_teleop.sinks.ros2 import Ros2UFOLatentSink
+    from roboparty_teleop.config import load_config
+    from roboparty_teleop.sinks.ros2 import Ros2UFOLatentSink
 
     monkeypatch.setenv("XR_SOURCE_MODE", "polling")
     monkeypatch.setenv("RP1_HUMAN_HEIGHT", "1.75")

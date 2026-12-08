@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 import yaml
 
-from unified_teleop.config import load_config
-from unified_teleop.paths import DEFAULT_RP1_28DOF_ROBOT_XML
-from unified_teleop.processors.rp1_fk import RP1_SPARSE5_BODY_NAMES
-import unified_teleop.runner as runtime
-import unified_teleop.sinks.ros2 as ros2
-from unified_teleop.sources import XRobotPollingSource
+from roboparty_teleop.config import load_config
+from roboparty_teleop.paths import DEFAULT_RP1_28DOF_ROBOT_XML
+from roboparty_teleop.processors.rp1_fk import RP1_SPARSE5_BODY_NAMES
+import roboparty_teleop.runner as runtime
+import roboparty_teleop.sinks.ros2 as ros2
+from roboparty_teleop.sources import XRobotPollingSource
 
 
 DEPLOY_PROFILE = Path(__file__).resolve().parents[1] / "configs/rp1_deploy/teleop_ros2_28dof.yaml"
@@ -152,7 +152,7 @@ def test_sparse5_and_dense_reference_follow_the_same_deploy_tick(monkeypatch, tm
 
     monkeypatch.setitem(
         sys.modules,
-        "unified_teleop.visualization.sparse5",
+        "roboparty_teleop.visualization.sparse5",
         SimpleNamespace(Sparse5Viewer=create_viewer),
     )
 

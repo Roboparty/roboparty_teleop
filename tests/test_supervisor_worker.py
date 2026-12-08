@@ -5,16 +5,16 @@ import time
 
 import pytest
 
-from unified_teleop.config import TeleopConfig
-from unified_teleop.deploy import DeployReferencePolicy
-from unified_teleop.processors import RobotReference
-from unified_teleop.runner import UnifiedTeleopRunner
-from unified_teleop.runtime import (
+from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.deploy import DeployReferencePolicy
+from roboparty_teleop.processors import RobotReference
+from roboparty_teleop.runner import UnifiedTeleopRunner
+from roboparty_teleop.runtime import (
     ReferenceState,
     ReferenceSupervisor,
     SupervisedOutputWorker,
 )
-from unified_teleop.sources import SourceFrame
+from roboparty_teleop.sources import SourceFrame
 
 
 def _reference(sequence: int) -> RobotReference:

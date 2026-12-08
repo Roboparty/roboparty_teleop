@@ -36,5 +36,5 @@ done
 
 echo "Starting RP1 body-only ZMQ teleop at ${RP1_ZMQ_ENDPOINT}. Viewer: http://localhost:8080."
 echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Left X=stop output; right A=resume/re-arm. Ctrl-C=exit."
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${project_root}/configs/teleop_zmq.yaml" --check-sdk --run

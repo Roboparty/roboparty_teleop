@@ -17,7 +17,7 @@ def main() -> int:
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
     parser = argparse.ArgumentParser(description="Unified teleop configuration checker")
-    parser.add_argument("--config", default="unified_teleop/default.yaml")
+    parser.add_argument("--config", default="roboparty_teleop/default.yaml")
     parser.add_argument("--check-sdk", action="store_true")
     parser.add_argument("--run", action="store_true", help="run live teleoperation until interrupted")
     parser.add_argument("--sparse5", action="store_true", help="publish 28-DoF RP1 references and sparse5 poses")

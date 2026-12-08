@@ -89,7 +89,7 @@ done
 
 if [[ "${1:-}" == --check ]]; then
   echo "RP1 deploy SOMA preflight passed with ROS 2 ${ROS_DISTRO}." >&2
-  exec "${teleop_python}" -m unified_teleop --config "${config_path}" --check-sdk
+  exec "${teleop_python}" -m roboparty_teleop --config "${config_path}" --check-sdk
 fi
 
 echo "Starting RP1 28-DoF SOMA deploy teleop for rp1_deploy_new inference."
@@ -105,5 +105,5 @@ echo "Stop:  ros2 service call /stop_teleop std_srvs/srv/Trigger '{}'"
 echo "PICO: right primary rising = start; left primary rising = stop."
 echo "Keyboard: A = start, X = stop (same edges as the PICO pads)."
 echo "Viewer: http://localhost:8080"
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

@@ -6,15 +6,15 @@ import sys
 
 import pytest
 
-from unified_teleop.config import (
+from roboparty_teleop.config import (
     TeleopConfig,
     TeleopValidationError,
     inspect_yaml_body_retarget,
     load_config,
     resolve_retargeter,
 )
-from unified_teleop.runner import build_processors
-from unified_teleop.processors import GMRBodyRetargeter, RP1BodyProcessor, SomaBodyRetargeter
+from roboparty_teleop.runner import build_processors
+from roboparty_teleop.processors import GMRBodyRetargeter, RP1BodyProcessor, SomaBodyRetargeter
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -210,7 +210,7 @@ def test_ros2_launcher_checks_selected_assets(tmp_path, profile, missing_selecte
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        "if sys.argv[1:3] == ['-m', 'unified_teleop']:\n"
+        "if sys.argv[1:3] == ['-m', 'roboparty_teleop']:\n"
         "    Path(os.environ['LAUNCH_ARGS']).write_text(json.dumps(sys.argv[1:]))\n"
         "elif sys.argv[1:2] != ['-c']:\n"
         "    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n"
@@ -245,7 +245,7 @@ def test_ros2_launcher_checks_selected_assets(tmp_path, profile, missing_selecte
     else:
         assert result.returncode == 0, result.stderr
         assert json.loads(launch_args.read_text()) == [
-            "-m", "unified_teleop", "--config", str(config), "--check-sdk", "--run"]
+            "-m", "roboparty_teleop", "--config", str(config), "--check-sdk", "--run"]
 
 
 @pytest.mark.parametrize("present", [True, False])
@@ -268,7 +268,7 @@ def test_shared_ros_setup_supports_custom_installation(tmp_path, present):
 
 def _ufo_rp1_poses():
     import numpy as np
-    from unified_teleop.contract import BODY_JOINT_NAMES as XR_BODY_JOINT_NAMES
+    from roboparty_teleop.contract import BODY_JOINT_NAMES as XR_BODY_JOINT_NAMES
     positions = {
         "Pelvis": (0.0, 1.0, 0.0),
         "Left_Hip": (-0.12, 0.92, 0.0),
@@ -310,9 +310,9 @@ def test_ufo_rp1_matches_legacy_rp1_reference_and_keeps_viewer(monkeypatch):
 
     import numpy as np
     pytest.importorskip("mink")
-    from unified_teleop.normalizer import XRobotFrameNormalizer
-    from unified_teleop.sources import SourceFrame
-    from unified_teleop.sinks import build_sim2real_motion_payload
+    from roboparty_teleop.normalizer import XRobotFrameNormalizer
+    from roboparty_teleop.sources import SourceFrame
+    from roboparty_teleop.sinks import build_sim2real_motion_payload
 
     config = TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": {
         **UFO_RP1_OPTIONS, "build_fk_reference": True}}, visualization={})
@@ -380,9 +380,9 @@ def test_ufo_rp1_rejects_corrupt_input_before_updating_height():
     import copy
     import numpy as np
     pytest.importorskip("mink")
-    from unified_teleop.normalizer import XRobotFrameNormalizer
-    from unified_teleop.sources import SourceFrame
-    from unified_teleop.processors.body_alignment import LiveBodyAligner
+    from roboparty_teleop.normalizer import XRobotFrameNormalizer
+    from roboparty_teleop.sources import SourceFrame
+    from roboparty_teleop.processors.body_alignment import LiveBodyAligner
     config = TeleopConfig(processors=("rp1_body",), processor_options={"rp1_body": UFO_RP1_OPTIONS})
     backend = build_processors(config)[0]._backend
     aligner = LiveBodyAligner(align_pelvis_xy_yaw=False, height_strategy="none")

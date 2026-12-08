@@ -57,7 +57,7 @@ class MjviserBackend:
         self.model = mujoco.MjModel.from_xml_path(str(config.mjcf_path))
         self.data = mujoco.MjData(self.model)
         self._validate_model()
-        server_options = {"label": f"unified-teleop-{config.name}"}
+        server_options = {"label": f"roboparty-teleop-{config.name}"}
         if config.port is not None:
             server_options["port"] = int(config.port)
         self.server = viser.ViserServer(**server_options)

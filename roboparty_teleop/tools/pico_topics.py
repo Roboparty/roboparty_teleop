@@ -1081,7 +1081,7 @@ def main(
 
         if args.view_only:
             raise ValueError(
-                "teleop YAML visualization is in-process; use unified_teleop --run "
+                "teleop YAML visualization is in-process; use roboparty_teleop --run "
                 "instead of --view-only"
             )
         config = load_config(args.config)
@@ -1091,7 +1091,7 @@ def main(
             config = replace(config, visualization=visualization)
         print(
             "Starting unified teleop Pico path from "
-            f"{args.config}. Prefer: python -m unified_teleop --config {args.config} --run",
+            f"{args.config}. Prefer: python -m roboparty_teleop --config {args.config} --run",
             file=sys.stderr,
         )
         UnifiedTeleopRunner(config, sdk=sdk).run()

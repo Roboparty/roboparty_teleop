@@ -5,8 +5,8 @@ import threading
 import numpy as np
 import pytest
 
-from unified_teleop.processors import RobotReference
-from unified_teleop.runtime import ReferenceState, ReferenceSupervisor
+from roboparty_teleop.processors import RobotReference
+from roboparty_teleop.runtime import ReferenceState, ReferenceSupervisor
 
 
 class FakeClock:

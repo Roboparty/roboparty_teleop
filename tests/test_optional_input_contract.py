@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from unified_teleop.acquisition import AcquisitionPlan
-from unified_teleop.contract import ControllerState, HandState, TeleopFrame
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.runtime import TeleopPipeline
-from unified_teleop.runtime.component_delta import SourceComponentTracker
-from unified_teleop.sources import SourceFrame
+from roboparty_teleop.acquisition import AcquisitionPlan
+from roboparty_teleop.contract import ControllerState, HandState, TeleopFrame
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.runtime import TeleopPipeline
+from roboparty_teleop.runtime.component_delta import SourceComponentTracker
+from roboparty_teleop.sources import SourceFrame
 
 
 def _pose(x: float = 0.0) -> list[float]:

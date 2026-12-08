@@ -3,7 +3,7 @@
 #
 # frax.ik needs jax >= 0.9.1, which needs Python >= 3.11, while the teleop
 # venv stays on the ROS 2 system Python. The teleop process starts this
-# interpreter as a JSON-line worker (unified_teleop/runtime/frax_worker.py).
+# interpreter as a JSON-line worker (roboparty_teleop/runtime/frax_worker.py).
 set -euo pipefail
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

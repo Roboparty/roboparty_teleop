@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from unified_teleop.contract import (
+from roboparty_teleop.contract import (
     BODY_JOINT_NAMES,
     HAND_JOINT_NAMES,
     BodyState,
@@ -15,7 +15,7 @@ from unified_teleop.contract import (
 from pathlib import Path
 from types import SimpleNamespace
 
-from unified_teleop.tools.pico_topics import (
+from roboparty_teleop.tools.pico_topics import (
     HAND_PARENT_INDICES,
     TOPICS,
     PicoTopicObserver,
@@ -242,7 +242,7 @@ def test_pico_topic_observer_publishes_selected_frames_without_spinning(monkeypa
         def close(self) -> None:
             created["closed"] = True
 
-    monkeypatch.setattr("unified_teleop.tools.pico_topics.PicoTopicBridge", FakeBridge)
+    monkeypatch.setattr("roboparty_teleop.tools.pico_topics.PicoTopicBridge", FakeBridge)
     observer = PicoTopicObserver()
     observer.start()
     joints = tuple(PoseState((0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 0.0), timestamp_ns=3) for _ in range(26))
@@ -273,7 +273,7 @@ def test_pico_topic_observer_forwards_component_delta(monkeypatch):
         def close(self):
             pass
 
-    monkeypatch.setattr("unified_teleop.tools.pico_topics.PicoTopicBridge", FakeBridge)
+    monkeypatch.setattr("roboparty_teleop.tools.pico_topics.PicoTopicBridge", FakeBridge)
     observer = PicoTopicObserver()
     observer.start()
     observer.on_component_frame(
@@ -304,7 +304,7 @@ def test_pico_topic_observer_legacy_hook_respects_configured_components(
         def close(self):
             pass
 
-    monkeypatch.setattr("unified_teleop.tools.pico_topics.PicoTopicBridge", FakeBridge)
+    monkeypatch.setattr("roboparty_teleop.tools.pico_topics.PicoTopicBridge", FakeBridge)
     observer = PicoTopicObserver(components=("hands",))
     observer.start()
     observer.on_selected_frame(TeleopFrame(timestamp_ns=3))
@@ -314,7 +314,7 @@ def test_pico_topic_observer_legacy_hook_respects_configured_components(
 
 
 def test_pico_bridge_routes_only_changed_component_tokens():
-    from unified_teleop.tools.pico_topics import PicoStreamPayload, PicoTopicBridge
+    from roboparty_teleop.tools.pico_topics import PicoStreamPayload, PicoTopicBridge
 
     bridge = PicoTopicBridge(publish=True, subscribe=False)
     calls = []
@@ -338,8 +338,8 @@ def test_pico_bridge_routes_only_changed_component_tokens():
 
 
 def test_pico_bridge_does_not_publish_unknown_hand_as_inactive(monkeypatch):
-    from unified_teleop.tools import pico_topics as pico_topics_module
-    from unified_teleop.tools.pico_topics import (
+    from roboparty_teleop.tools import pico_topics as pico_topics_module
+    from roboparty_teleop.tools.pico_topics import (
         HandPayload,
         PicoStreamPayload,
         PicoTopicBridge,
@@ -386,7 +386,7 @@ def test_pico_bridge_does_not_publish_unknown_hand_as_inactive(monkeypatch):
 
 
 def test_hand_subscriber_preserves_active_without_pose():
-    from unified_teleop.tools.pico_topics import PicoTopicBridge
+    from roboparty_teleop.tools.pico_topics import PicoTopicBridge
 
     bridge = PicoTopicBridge(publish=False, subscribe=True)
     bridge._on_hand_active("left", SimpleNamespace(data=True))
@@ -412,7 +412,7 @@ def test_hand_subscriber_preserves_active_without_pose():
 
 
 def test_stale_hand_pose_cannot_reactivate_explicit_inactive_state():
-    from unified_teleop.tools.pico_topics import PicoTopicBridge
+    from roboparty_teleop.tools.pico_topics import PicoTopicBridge
 
     bridge = PicoTopicBridge(publish=False, subscribe=True)
     bridge._on_hand_active("left", SimpleNamespace(data=False))
@@ -444,7 +444,7 @@ def test_pico_topic_observer_optional_start_failure(monkeypatch):
         def open(self) -> None:
             raise RuntimeError("no rclpy")
 
-    monkeypatch.setattr("unified_teleop.tools.pico_topics.PicoTopicBridge", Boom)
+    monkeypatch.setattr("roboparty_teleop.tools.pico_topics.PicoTopicBridge", Boom)
     observer = PicoTopicObserver(required=False)
     observer.start()
     observer.on_selected_frame(TeleopFrame(timestamp_ns=1))
@@ -457,7 +457,7 @@ def test_conflicting_modes_are_rejected():
 
 
 def test_teleop_pico_yaml_is_retarget_free_pico_path():
-    from unified_teleop.config import load_config
+    from roboparty_teleop.config import load_config
 
     config = load_config(PROJECT_ROOT / "configs/teleop_pico.yaml")
     assert config.retarget is False

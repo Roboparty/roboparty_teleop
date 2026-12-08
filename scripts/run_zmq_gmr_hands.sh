@@ -42,5 +42,5 @@ echo "Viewer: http://localhost:8080  (MjviserBackend: gray raw Pico body+bones, 
 echo "ZMQ is the 35-D GMR reference. Optional /pico/* sidecar if ROS 2 is available."
 echo "Hands are usually inactive while holding controllers; put them down and enable hand tracking."
 echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Left X=stop; right A=resume. Ctrl-C=exit."
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

@@ -7,7 +7,7 @@ _teleop_source_ros() {
 
   if [[ -z "${distro}" ]]; then
     if [[ -f /opt/ros/humble/setup.bash && -f /opt/ros/jazzy/setup.bash ]]; then
-      local python="${UNIFIED_TELEOP_PYTHON:-${project_root}/.venv/bin/python}"
+      local python="${ROBOPARTY_TELEOP_PYTHON:-${UNIFIED_TELEOP_PYTHON:-${project_root}/.venv/bin/python}}"
       local version
       [[ -x "${python}" ]] || python=/usr/bin/python3
       version="$("${python}" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')" || return 1

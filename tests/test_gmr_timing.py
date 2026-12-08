@@ -2,13 +2,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from unified_teleop.processors.gmr import GMRBodyRetargeter
+from roboparty_teleop.processors.gmr import GMRBodyRetargeter
 
 
 def test_gmr_timing_measures_solver_only_and_preserves_result(monkeypatch):
     now = [0]
     monkeypatch.setattr(
-        "unified_teleop.processors.gmr.time.perf_counter_ns", lambda: now[0]
+        "roboparty_teleop.processors.gmr.time.perf_counter_ns", lambda: now[0]
     )
     result = object()
     poses = {"Pelvis": object()}
@@ -31,7 +31,7 @@ def test_gmr_timing_measures_solver_only_and_preserves_result(monkeypatch):
 def test_gmr_timing_includes_failed_attempt_and_preserves_exception(monkeypatch):
     now = [0]
     monkeypatch.setattr(
-        "unified_teleop.processors.gmr.time.perf_counter_ns", lambda: now[0]
+        "roboparty_teleop.processors.gmr.time.perf_counter_ns", lambda: now[0]
     )
     failure = RuntimeError("solver failed")
 

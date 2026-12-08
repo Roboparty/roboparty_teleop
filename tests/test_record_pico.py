@@ -7,10 +7,10 @@ import time
 import numpy as np
 import pytest
 
-from unified_teleop.contract import BODY_JOINT_NAMES
-from unified_teleop.processors.pico_motion import CANONICAL_JOINT_ORDER, wxyz_to_xyzw
-from unified_teleop.sources import XRobotPollingSource
-from unified_teleop.tools.pico_npz import (
+from roboparty_teleop.contract import BODY_JOINT_NAMES
+from roboparty_teleop.processors.pico_motion import CANONICAL_JOINT_ORDER, wxyz_to_xyzw
+from roboparty_teleop.sources import XRobotPollingSource
+from roboparty_teleop.tools.pico_npz import (
     RecordedPicoClip,
     estimate_framerate,
     load_raw_pico_clip,
@@ -18,7 +18,7 @@ from unified_teleop.tools.pico_npz import (
     save_hhtools_npz,
     save_raw_pico_clip,
 )
-from unified_teleop.tools.record_pico import (
+from roboparty_teleop.tools.record_pico import (
     close_source,
     main,
     record_pico_body,

@@ -48,5 +48,5 @@ done
 echo "Starting RP1 28-DoF FRAX ZMQ teleop at ${RP1_ZMQ_ENDPOINT}. Viewer: http://localhost:8080."
 echo "Pico hands overlay the existing normalized/scaled/FK layers. Optional /pico/* topics if ROS 2 is available."
 echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Left X=stop output; right A=resume/re-arm. Ctrl-C=exit."
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

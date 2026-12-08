@@ -4,9 +4,9 @@ import math
 
 import pytest
 
-from unified_teleop.deploy import DeployReferencePolicy, DeployTeleopServices
-from unified_teleop.deploy.frames import apply_local_pitch_wxyz
-from unified_teleop.processors.rp1_fk import RP1_28DOF_JOINT_NAMES
+from roboparty_teleop.deploy import DeployReferencePolicy, DeployTeleopServices
+from roboparty_teleop.deploy.frames import apply_local_pitch_wxyz
+from roboparty_teleop.processors.rp1_fk import RP1_28DOF_JOINT_NAMES
 
 
 IDLE_JOINTS = (

@@ -3,12 +3,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from unified_teleop.contract import BODY_JOINT_NAMES
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.processors import RP1BodyProcessor, SomaBodyRetargeter
-from unified_teleop.processors.rp1_fk import RP1_24DOF_JOINT_NAMES
-from unified_teleop.runtime.hhtools_client import hhtools_worker_env, parse_worker_line
-from unified_teleop.runtime.hhtools_worker import (
+from roboparty_teleop.contract import BODY_JOINT_NAMES
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.processors import RP1BodyProcessor, SomaBodyRetargeter
+from roboparty_teleop.processors.rp1_fk import RP1_24DOF_JOINT_NAMES
+from roboparty_teleop.runtime.hhtools_client import hhtools_worker_env, parse_worker_line
+from roboparty_teleop.runtime.hhtools_worker import (
     _attach_live_persistent_ik,
     _canonical_arrays,
     _clear_live_persistent_ik,

@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from unified_teleop.config import TeleopConfig, TeleopValidationError, load_config
-from unified_teleop.contract import (
+from roboparty_teleop.config import TeleopConfig, TeleopValidationError, load_config
+from roboparty_teleop.contract import (
     BODY_JOINT_NAMES,
     HAND_JOINT_NAMES,
     BodyState,
@@ -12,14 +12,14 @@ from unified_teleop.contract import (
     PoseState,
     TeleopFrame,
 )
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.pico_topics_names import TOPICS
-from unified_teleop.runner import UnifiedTeleopRunner, build_processors
-from unified_teleop.runtime import TeleopPipeline
-from unified_teleop.selector import FrameSelector
-from unified_teleop.sources import SourceFrame
-from unified_teleop.visualization import PicoViserBackend, VisualizationSnapshot
-from unified_teleop.visualization.mjviser import AsyncMjviserObserver
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.pico_topics_names import TOPICS
+from roboparty_teleop.runner import UnifiedTeleopRunner, build_processors
+from roboparty_teleop.runtime import TeleopPipeline
+from roboparty_teleop.selector import FrameSelector
+from roboparty_teleop.sources import SourceFrame
+from roboparty_teleop.visualization import PicoViserBackend, VisualizationSnapshot
+from roboparty_teleop.visualization.mjviser import AsyncMjviserObserver
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -164,7 +164,7 @@ def test_retarget_true_pico_only_layers_does_not_load_robot_or_force_fk(monkeypa
         raise AssertionError("robot visualization YAML must not be loaded")
 
     monkeypatch.setattr(
-        "unified_teleop.visualization.load_robot_visualization_config",
+        "roboparty_teleop.visualization.load_robot_visualization_config",
         fake_load,
     )
     config = TeleopConfig(

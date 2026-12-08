@@ -57,5 +57,5 @@ done
   --teleop-python "${teleop_python}"
 
 echo "Starting RP1 28-DoF SOMA/HHTools ROS 2 teleop. Viewer: http://localhost:8080."
-exec "${teleop_python}" -m unified_teleop \
+exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from unified_teleop.contract import (
+from roboparty_teleop.contract import (
     BODY_JOINT_NAMES,
     HAND_JOINT_NAMES,
     BodyState,
@@ -10,7 +10,7 @@ from unified_teleop.contract import (
     PoseState,
     TeleopFrame,
 )
-from unified_teleop.processors import LiveBodyAligner, RP1GMRProcessor
+from roboparty_teleop.processors import LiveBodyAligner, RP1GMRProcessor
 
 
 DIRECT_GMR_NAMES = {

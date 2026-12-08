@@ -2,7 +2,7 @@
 """Standalone FRAX live retarget worker.
 
 This file runs under a Python >= 3.11 interpreter with ``frax[ik]`` installed
-(see ``scripts/setup_frax_env.sh``) and must not import ``unified_teleop``.
+(see ``scripts/setup_frax_env.sh``) and must not import ``roboparty_teleop``.
 The teleop process talks to it with one JSON object per line on stdin/stdout,
 using the same messages as the HHTools worker (ready / retarget / result /
 reset / error / shutdown).
@@ -77,7 +77,7 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "converge_iters": 200,  # first frame after a reset
     "converge_tol": 1e-3,
     "nominal_base_height": 0.78,
-    "compilation_cache": str(Path.home() / ".cache" / "unified_teleop" / "frax_jax"),
+    "compilation_cache": str(Path.home() / ".cache" / "roboparty_teleop" / "frax_jax"),
 }
 
 

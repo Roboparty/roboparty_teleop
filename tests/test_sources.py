@@ -4,9 +4,9 @@ import time
 
 import pytest
 
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.sources import PollingCallbackAdapter, XRobotPollingSource
-from unified_teleop.sources.body_fields import OptionalBodyFieldFilter
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.sources import PollingCallbackAdapter, XRobotPollingSource
+from roboparty_teleop.sources.body_fields import OptionalBodyFieldFilter
 
 
 class FakeSdk:

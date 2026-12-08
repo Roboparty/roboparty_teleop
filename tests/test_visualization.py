@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from unified_teleop.contract import BODY_JOINT_NAMES, HAND_JOINT_NAMES, HandState, PoseState, TeleopFrame
-from unified_teleop.visualization import (
+from roboparty_teleop.contract import BODY_JOINT_NAMES, HAND_JOINT_NAMES, HandState, PoseState, TeleopFrame
+from roboparty_teleop.visualization import (
     AsyncMjviserObserver,
     GMRHealthConfig,
     GMRHealthMonitor,
@@ -576,8 +576,8 @@ def test_pico_age_accumulates_peak_at_arrival_even_without_viewer_ticks():
 
 
 def test_pico_max_is_observed_before_latest_frame_buffer_discards_samples(tmp_path):
-    from unified_teleop.runner import UnifiedTeleopRunner
-    from unified_teleop.runtime.latest_frame import LatestFrameBuffer
+    from roboparty_teleop.runner import UnifiedTeleopRunner
+    from roboparty_teleop.runtime.latest_frame import LatestFrameBuffer
 
     config = RobotVisualizationConfig(
         name="rp1", mjcf_path=tmp_path / "rp1.xml",

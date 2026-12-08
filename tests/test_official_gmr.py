@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from unified_teleop.integrations import create_rp1_gmr, import_gmr_solver
+from roboparty_teleop.integrations import create_rp1_gmr, import_gmr_solver
 
 
 def _install_fake_gmr(monkeypatch, *, captured: dict, xml_dict: dict, ik_dict: dict):

@@ -4,15 +4,15 @@ import threading
 import time
 import pytest
 
-from unified_teleop.config import TeleopConfig
-from unified_teleop.contract import BODY_JOINT_NAMES
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.processors import RP1GMRProcessor
-from unified_teleop.processors.base import RobotReference
-from unified_teleop.runner import UnifiedTeleopRunner
-from unified_teleop.runtime import HealthState, TeleopPipeline
-from unified_teleop.selector import FrameSelector
-from unified_teleop.sources import SourceFrame
+from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.contract import BODY_JOINT_NAMES
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.processors import RP1GMRProcessor
+from roboparty_teleop.processors.base import RobotReference
+from roboparty_teleop.runner import UnifiedTeleopRunner
+from roboparty_teleop.runtime import HealthState, TeleopPipeline
+from roboparty_teleop.selector import FrameSelector
+from roboparty_teleop.sources import SourceFrame
 
 
 class PlannedStop(RuntimeError):
@@ -340,7 +340,7 @@ def test_polling_runner_requires_release_then_a_and_rejects_same_timestamp_cache
         def close(self):
             self.closed = True
 
-    monkeypatch.setattr("unified_teleop.runner.XRobotPollingSource", FakePollingSource)
+    monkeypatch.setattr("roboparty_teleop.runner.XRobotPollingSource", FakePollingSource)
     runner = UnifiedTeleopRunner(runner_config("polling"))
     processor, sink, observer = install_recording_pipeline(runner)
     thread, errors = run_in_thread(runner)
@@ -393,7 +393,7 @@ def test_callback_runner_requires_release_then_a_and_freezes_without_confirmatio
             self.closed = True
 
     monkeypatch.setattr(
-        "unified_teleop.runner.XRobotNativeCallbackSource", FakeCallbackSource
+        "roboparty_teleop.runner.XRobotNativeCallbackSource", FakeCallbackSource
     )
     runner = UnifiedTeleopRunner(runner_config("callback"), sdk=object())
     processor, sink, observer = install_recording_pipeline(runner)
@@ -451,7 +451,7 @@ def test_polling_callback_requires_release_then_a_and_rejects_old_cache(
         def close(self):
             self.closed = True
 
-    monkeypatch.setattr("unified_teleop.runner.XRobotPollingSource", FakePollingSource)
+    monkeypatch.setattr("roboparty_teleop.runner.XRobotPollingSource", FakePollingSource)
     runner = UnifiedTeleopRunner(runner_config("polling_callback"))
     processor, sink, observer = install_recording_pipeline(runner)
     thread, errors = run_in_thread(runner)

@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from unified_teleop.acquisition import AcquisitionPlan, COMPONENT_FIELDS
-from unified_teleop.config import TeleopConfig, load_config
-from unified_teleop.contract import TeleopValidationError
+from roboparty_teleop.acquisition import AcquisitionPlan, COMPONENT_FIELDS
+from roboparty_teleop.config import TeleopConfig, load_config
+from roboparty_teleop.contract import TeleopValidationError
 
 
 GMR_OPTIONS = {
@@ -453,7 +453,7 @@ def test_shipped_teleop_profiles_explicitly_select_every_input_field():
     import yaml
 
     root = Path(__file__).resolve().parents[1]
-    candidates = [root / "unified_teleop" / "default.yaml"]
+    candidates = [root / "roboparty_teleop" / "default.yaml"]
     candidates.extend(sorted((root / "configs").rglob("*.yaml")))
     checked = []
 

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from unified_teleop.config import TeleopConfig
-from unified_teleop.deploy import DeployReferencePolicy
-from unified_teleop.runner import UnifiedTeleopRunner
-from unified_teleop.runtime import KeyboardButtons
-from unified_teleop.sources import SourceFrame
-from unified_teleop.visualization.keyboard_gui import attach_keyboard_gui
+from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.deploy import DeployReferencePolicy
+from roboparty_teleop.runner import UnifiedTeleopRunner
+from roboparty_teleop.runtime import KeyboardButtons
+from roboparty_teleop.sources import SourceFrame
+from roboparty_teleop.visualization.keyboard_gui import attach_keyboard_gui
 
 IDLE_JOINTS = (
     -0.1, 0.0, 0.0, -0.3, -0.2, 0.0,

@@ -208,7 +208,7 @@ def parse_teleop_visualization_layers(raw: Any) -> dict[str, bool] | None:
     try:
         from .visualization.config import TELEOP_LAYER_DEFAULTS, visualization_layers_from_mapping
     except ImportError as exc:  # pragma: no cover - package layout
-        raise TeleopValidationError("visualization layers require unified_teleop.visualization") from exc
+        raise TeleopValidationError("visualization layers require roboparty_teleop.visualization") from exc
     try:
         layers = visualization_layers_from_mapping(raw, defaults=TELEOP_LAYER_DEFAULTS)
     except ValueError as exc:

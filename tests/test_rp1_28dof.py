@@ -4,26 +4,26 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from unified_teleop.config import (
+from roboparty_teleop.config import (
     TeleopConfig,
     TeleopValidationError,
     inspect_yaml_body_retarget,
     load_config,
     resolve_retargeter,
 )
-from unified_teleop.paths import (
+from roboparty_teleop.paths import (
     DEFAULT_RP1_28DOF_GMR_IK_CONFIG,
     DEFAULT_RP1_28DOF_ROBOT_XML,
     DEFAULT_RP1_28DOF_VISUALIZATION_CONFIG,
 )
-from unified_teleop.processors.rp1_fk import (
+from roboparty_teleop.processors.rp1_fk import (
     RP1_24DOF_JOINT_NAMES,
     RP1_28DOF_BODY_NAMES,
     RP1_28DOF_JOINT_NAMES,
     resolve_rp1_layout,
 )
-from unified_teleop.runtime.hhtools_worker import _remap_qpos
-from unified_teleop.visualization.config import load_robot_visualization_config
+from roboparty_teleop.runtime.hhtools_worker import _remap_qpos
+from roboparty_teleop.visualization.config import load_robot_visualization_config
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]

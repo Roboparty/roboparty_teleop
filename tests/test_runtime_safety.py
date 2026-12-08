@@ -10,11 +10,11 @@ from types import MappingProxyType
 
 import pytest
 
-from unified_teleop.config import TeleopConfig
-from unified_teleop.runner import UnifiedTeleopRunner, build_sinks
-from unified_teleop.runtime.interrupt import run_with_timeout
-from unified_teleop.sources import PollingCallbackAdapter
-from unified_teleop.sources.base import SourceFrame
+from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.runner import UnifiedTeleopRunner, build_sinks
+from roboparty_teleop.runtime.interrupt import run_with_timeout
+from roboparty_teleop.sources import PollingCallbackAdapter
+from roboparty_teleop.sources.base import SourceFrame
 
 
 class LifecycleSink:
@@ -94,7 +94,7 @@ def test_runner_stops_output_before_waiting_for_keyboard(monkeypatch, capsys):
         raise TimeoutError('reference supervisor worker did not stop')
     runner._supervisor_worker = SimpleNamespace(stop=stop)
     runner._keyboard = SimpleNamespace(close=lambda: events.append('keyboard'))
-    monkeypatch.setattr('unified_teleop.runner.restore_default_signals', lambda: None)
+    monkeypatch.setattr('roboparty_teleop.runner.restore_default_signals', lambda: None)
     runner._close()
     assert events == ['stop', 'keyboard']
     assert len(runner._close_errors) == 1
@@ -109,12 +109,12 @@ def test_cli_signal_runs_cleanup_and_restores_force_exit(signal_name):
         [sys.executable, "-c", """
 import signal
 import sys
-from unified_teleop import __main__ as cli
-from unified_teleop.config import TeleopConfig
-from unified_teleop.runner import UnifiedTeleopRunner
+from roboparty_teleop import __main__ as cli
+from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.runner import UnifiedTeleopRunner
 
 signum = getattr(signal, sys.argv[1])
-sys.argv = ["unified_teleop", "--run"]
+sys.argv = ["roboparty_teleop", "--run"]
 cli.load_config = lambda *_, **__: TeleopConfig(processors=(), outputs=(), components=("body",))
 original_close = UnifiedTeleopRunner._close
 

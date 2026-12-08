@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from unified_teleop.paths import DEFAULT_RP1_ROBOT_XML
-from unified_teleop.processors.rp1_fk import RP1_24DOF_JOINT_NAMES, RP1_24DOF_BODY_NAMES
-from unified_teleop.processors.ufo_encoder import UFOReferenceEncoder
+from roboparty_teleop.paths import DEFAULT_RP1_ROBOT_XML
+from roboparty_teleop.processors.rp1_fk import RP1_24DOF_JOINT_NAMES, RP1_24DOF_BODY_NAMES
+from roboparty_teleop.processors.ufo_encoder import UFOReferenceEncoder
 
 
 @pytest.fixture
@@ -95,9 +95,9 @@ def test_reject_wrong_model_order_and_invalid_outputs(encoder):
 
 
 def test_ufo_pipeline_shares_float64_fk_without_changing_encoder_or_preview(encoder):
-    from unified_teleop.config import TeleopConfig
-    from unified_teleop.runner import build_processors
-    from unified_teleop.processors.rp1_fk import MuJoCoFKReferenceBuilder
+    from roboparty_teleop.config import TeleopConfig
+    from roboparty_teleop.runner import build_processors
+    from roboparty_teleop.processors.rp1_fk import MuJoCoFKReferenceBuilder
 
     enc, _ = encoder
     config = TeleopConfig(processors=('rp1_body',), processor_options={'rp1_body': {
@@ -145,7 +145,7 @@ def test_reject_invalid_or_stale_shared_fk(encoder, corruption):
 @pytest.mark.parametrize('resumed_body_ns', [1_000_000_000, 100_040_000_000])
 def test_ros_encoder_reseeds_after_supervisor_pause(encoder, monkeypatch, resumed_body_ns):
     import time
-    from unified_teleop.sinks.ros2 import Ros2UFOLatentSink
+    from roboparty_teleop.sinks.ros2 import Ros2UFOLatentSink
 
     enc, path = encoder
     now = [1_000_000_000]

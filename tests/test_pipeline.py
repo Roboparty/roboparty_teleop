@@ -2,20 +2,20 @@ import time
 
 import pytest
 
-from unified_teleop.contract import BODY_JOINT_NAMES
-from unified_teleop.arm_targets import CalibratedArmTargetMapper
-from unified_teleop.normalizer import XRobotFrameNormalizer
-from unified_teleop.processors import (
+from roboparty_teleop.contract import BODY_JOINT_NAMES
+from roboparty_teleop.arm_targets import CalibratedArmTargetMapper
+from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.processors import (
     GMRBodyRetargeter,
     ProcessorFrameError,
     RP1BodyProcessor,
     RP1GMRProcessor,
     RobopartyArmIKProcessor,
 )
-from unified_teleop.runtime import FreshnessWatchdog, HealthState, TeleopPipeline
-from unified_teleop.selector import FrameSelector
-from unified_teleop.sinks import Sink
-from unified_teleop.sources import SourceFrame
+from roboparty_teleop.runtime import FreshnessWatchdog, HealthState, TeleopPipeline
+from roboparty_teleop.selector import FrameSelector
+from roboparty_teleop.sinks import Sink
+from roboparty_teleop.sources import SourceFrame
 
 
 def raw_pose(x=0.0, y=0.0, z=0.0):
@@ -87,7 +87,7 @@ def test_pipeline_reports_solver_timing_even_on_failure_and_excludes_fk(monkeypa
     from types import SimpleNamespace
 
     now_ns = [0]
-    monkeypatch.setattr("unified_teleop.processors.gmr.time.perf_counter_ns", lambda: now_ns[0])
+    monkeypatch.setattr("roboparty_teleop.processors.gmr.time.perf_counter_ns", lambda: now_ns[0])
     fail = [False]
 
     class Solver:

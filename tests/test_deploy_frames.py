@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from unified_teleop.deploy.frames import (
+from roboparty_teleop.deploy.frames import (
     apply_local_pitch_wxyz,
     pitch_quat_wxyz,
     rotate_vector_wxyz,

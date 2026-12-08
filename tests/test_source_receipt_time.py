@@ -1,13 +1,13 @@
 from dataclasses import replace
 
-from unified_teleop.acquisition import AcquisitionPlan
-from unified_teleop.sources import SourceFrame, XRobotNativeCallbackSource, XRobotPollingSource
-from unified_teleop.sources.polling_callback import PollingCallbackAdapter
+from roboparty_teleop.acquisition import AcquisitionPlan
+from roboparty_teleop.sources import SourceFrame, XRobotNativeCallbackSource, XRobotPollingSource
+from roboparty_teleop.sources.polling_callback import PollingCallbackAdapter
 
 
 def test_polling_captures_wall_time_after_source_read(monkeypatch):
     now = [1_800_000_000_000_000_000]
-    monkeypatch.setattr("unified_teleop.sources.xrobot.time.time_ns", lambda: now[0])
+    monkeypatch.setattr("roboparty_teleop.sources.xrobot.time.time_ns", lambda: now[0])
 
     class Sdk:
         def init(self):
@@ -32,7 +32,7 @@ def test_polling_captures_wall_time_after_source_read(monkeypatch):
 
 def test_native_captures_wall_time_before_snapshot_parsing(monkeypatch):
     now = [1_800_000_000_000_000_000]
-    monkeypatch.setattr("unified_teleop.sources.native_callback.time.time_ns", lambda: now[0])
+    monkeypatch.setattr("roboparty_teleop.sources.native_callback.time.time_ns", lambda: now[0])
 
     class Snapshot(dict):
         def get(self, key, default=None):

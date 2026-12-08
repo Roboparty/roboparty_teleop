@@ -5,8 +5,8 @@ import types
 
 import pytest
 
-from unified_teleop.processors import RobotReference
-from unified_teleop.sinks import (
+from roboparty_teleop.processors import RobotReference
+from roboparty_teleop.sinks import (
     Ros2FloatArraySink,
     Ros2JointStateSink,
     Sim2RealMotionZmqSink,
@@ -297,8 +297,8 @@ def test_ros2_sink_resolves_reliable_history_21_qos():
 
 def test_ufo_controls_retain_edges_without_body_and_reject_cached_input(monkeypatch):
     from dataclasses import replace
-    from unified_teleop.sources import SourceFrame
-    from unified_teleop.sinks import ros2
+    from roboparty_teleop.sources import SourceFrame
+    from roboparty_teleop.sinks import ros2
 
     clock = [1_000_000_000]
     monkeypatch.setattr(ros2.time, "monotonic_ns", lambda: clock[0])
@@ -330,8 +330,8 @@ def test_ufo_controls_retain_edges_without_body_and_reject_cached_input(monkeypa
 def ufo_ros2_sink(monkeypatch):
     import time
     import numpy as np
-    from unified_teleop.sinks import ros2
-    from unified_teleop.processors import ufo_encoder
+    from roboparty_teleop.sinks import ros2
+    from roboparty_teleop.processors import ufo_encoder
 
     class Message:
         def __init__(self):
@@ -443,7 +443,7 @@ def test_ufo_close_releases_resources_even_if_stop_notification_fails(ufo_ros2_s
 
 def test_ufo_encoder_failure_sends_stop_after_b_ingress(ufo_ros2_sink, monkeypatch):
     import threading
-    from unified_teleop.runtime import ReferenceSupervisor, SupervisedOutputWorker
+    from roboparty_teleop.runtime import ReferenceSupervisor, SupervisedOutputWorker
 
     node, sink, now = ufo_ros2_sink
     closed = threading.Event()
@@ -483,7 +483,7 @@ def test_ufo_encoder_failure_sends_stop_after_b_ingress(ufo_ros2_sink, monkeypat
 @pytest.mark.parametrize('acknowledged', [True, False])
 def test_ufo_stop_precedes_join_timeout_without_closing_encoder(ufo_ros2_sink, monkeypatch, acknowledged):
     import threading
-    from unified_teleop.runtime import ReferenceSupervisor, SupervisedOutputWorker
+    from roboparty_teleop.runtime import ReferenceSupervisor, SupervisedOutputWorker
 
     node, sink, now = ufo_ros2_sink
     node.acknowledged = acknowledged
@@ -533,9 +533,9 @@ def test_ufo_stop_precedes_join_timeout_without_closing_encoder(ufo_ros2_sink, m
 
 def test_ufo_buttons_reach_consumer_while_encoder_is_blocked(ufo_ros2_sink, monkeypatch):
     import threading
-    from unified_teleop.config import TeleopConfig
-    from unified_teleop.runner import UnifiedTeleopRunner
-    from unified_teleop.sources import SourceFrame
+    from roboparty_teleop.config import TeleopConfig
+    from roboparty_teleop.runner import UnifiedTeleopRunner
+    from roboparty_teleop.sources import SourceFrame
 
     node, sink, now = ufo_ros2_sink
     runner = UnifiedTeleopRunner(TeleopConfig(

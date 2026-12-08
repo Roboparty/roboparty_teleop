@@ -9,12 +9,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-from unified_teleop.config import (
+from roboparty_teleop.config import (
     TeleopValidationError,
     expand_config_value,
     inspect_yaml_body_retarget,
 )
-from unified_teleop.runtime.hhtools_client import hhtools_worker_env
+from roboparty_teleop.runtime.hhtools_client import hhtools_worker_env
 
 
 def _fail(message: str) -> int:
@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if kind == "gmr":
         probe = (
-            "from unified_teleop.integrations import import_gmr_solver; "
+            "from roboparty_teleop.integrations import import_gmr_solver; "
             "import_gmr_solver()"
         )
         result = subprocess.run(

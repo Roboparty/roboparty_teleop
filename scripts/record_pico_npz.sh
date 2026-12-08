@@ -15,4 +15,4 @@ fi
 
 echo "Recording PICO body → HHTools NPZ with ${teleop_python}"
 echo "Default: 5s delay to get into pose, then record. Override with --delay. Ctrl-C finishes the file."
-exec "${teleop_python}" -m unified_teleop.tools.record_pico "$@"
+exec "${teleop_python}" -m roboparty_teleop.tools.record_pico "$@"

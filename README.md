@@ -12,7 +12,7 @@
 
 本仓库负责 `PICO → GMR → reference motion → backward encoder → ROS 2 latent z`，同时独立发布 PICO 按键。`roboparty_deploy` 负责 actor、机器人观测、复位和电机控制。无需再启动外部 `realtime_z_server.py`。
 
-`teleop_ufo.yaml` 复用官方 GMR 的人体缩放和两阶段 IK，配置为每阶段首次求解后最多迭代 5 次、关节速度限制 3π rad/s；保留 RP1 映射和前 10 帧踝部最低高度标定（目标 4 cm）。保持 `align_pelvis_xy_yaw: false`、`height_strategy: none`，避免重复修正。映射见 [`xrobot_to_rp1_ufo.json`](assets/gmr/xrobot_to_rp1_ufo.json)，高度适配来源见 [`gmr.py`](unified_teleop/processors/gmr.py)。普通 GMR/SOMA 配置保留原入口。
+`teleop_ufo.yaml` 复用官方 GMR 的人体缩放和两阶段 IK，配置为每阶段首次求解后最多迭代 5 次、关节速度限制 3π rad/s；保留 RP1 映射和前 10 帧踝部最低高度标定（目标 4 cm）。保持 `align_pelvis_xy_yaw: false`、`height_strategy: none`，避免重复修正。映射见 [`xrobot_to_rp1_ufo.json`](assets/gmr/xrobot_to_rp1_ufo.json)，高度适配来源见 [`gmr.py`](roboparty_teleop/processors/gmr.py)。普通 GMR/SOMA 配置保留原入口。
 
 UFO 固定使用现有原生 `callback` 输入，从 SDK 快照读取整组按键及 Body 姿态/IMU 时间，避免逐个 getter 混读不同帧；`XR_SOURCE_MODE` 不覆盖此配置。自定义 UFO YAML 也必须设置 `input.mode: callback`，需要下文安装的支持帧回调并已修复退出死锁的 SDK。
 
@@ -26,7 +26,7 @@ UFO 固定使用现有原生 `callback` 输入，从 SDK 快照读取整组按�
 abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
 ```
 
-需要同次导出的 `backward_encoder.onnx`、同目录的 `backward_encoder.meta.json`，以及部署端匹配的 actor 和 standby latent。模型尚无本仓库提供的公开下载地址，需要从模型提供方取得；不能混用 06 QV、45989 等其他模型。加载时检查 encoder 文件 SHA256、checkpoint ID、关节顺序和参考观测合同。参考观测数学代码的来源与 CC BY-NC 4.0 许可见 [`ufo_encoder.py`](unified_teleop/processors/ufo_encoder.py)。
+需要同次导出的 `backward_encoder.onnx`、同目录的 `backward_encoder.meta.json`，以及部署端匹配的 actor 和 standby latent。模型尚无本仓库提供的公开下载地址，需要从模型提供方取得；不能混用 06 QV、45989 等其他模型。加载时检查 encoder 文件 SHA256、checkpoint ID、关节顺序和参考观测合同。参考观测数学代码的来源与 CC BY-NC 4.0 许可见 [`ufo_encoder.py`](roboparty_teleop/processors/ufo_encoder.py)。
 
 完成下文 ROS 2 / SDK 安装后，补装 encoder 依赖：
 
@@ -44,7 +44,7 @@ export ROS_DOMAIN_ID=42
 export UFO_PICO_SERVICE=/opt/apps/roboticsservice/runService.sh
 ```
 
-非默认安装可在同一文件设置 `UNIFIED_TELEOP_PYTHON` 和 `ROS_SETUP`，分别指定 Python
+非默认安装可在同一文件设置 `ROBOPARTY_TELEOP_PYTHON` 和 `ROS_SETUP`，分别指定 Python
 和 ROS 环境脚本。若使用电脑上的用户级校时服务，可设置 `UFO_CLOCK_SERVICE` 为已经安装的
 systemd user service 名称；启动器会启动并检查该服务。服务的安装及机器人 chrony 时间源
 配置属于首次环境准备。已有系统校时服务时无需设置此项。
@@ -345,7 +345,7 @@ export PYTHONNOUSERSITE=1
 source .venv/bin/activate
 export XR_SOURCE_MODE=polling
 
-python -m unified_teleop --config configs/teleop_ros2.yaml --check-sdk
+python -m roboparty_teleop --config configs/teleop_ros2.yaml --check-sdk
 ```
 
 预期 JSON 中没有 `*_error` 字段，`native_callback`、`robot_xml_exists` 和
@@ -486,7 +486,7 @@ FRAX 后端沿用 GMR 的 IK JSON（`xrobot_to_rp1_28dof.json`），目标位姿
 ```bash
 export ROBOPARTY_XR_REPO=/absolute/path/to/roboparty/xr/repository
 export XR_SOURCE_MODE=polling
-.venv/bin/python -m unified_teleop --config configs/teleop_dual_arm_ros2.yaml --run
+.venv/bin/python -m roboparty_teleop --config configs/teleop_dual_arm_ros2.yaml --run
 ```
 
 需先加载 ROS 环境。该配置向 `/joint_ref_states` 发布 `sensor_msgs/msg/JointState`，初始未使能，右 A 使能、右 B 禁用；不要套用全身 profile 的按键约定。组合配置 [rp1_and_arms.example.yaml](configs/rp1_and_arms.example.yaml) 同样含占位参数，不应直接用于实机。
@@ -517,7 +517,7 @@ ROS 两端需使用相同 `ROS_DOMAIN_ID`，跨机器通信需两端允许网络
 
 | 变量                                                                                       | 用途 / 默认值                                                               |
 | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `UNIFIED_TELEOP_PYTHON`                                                                  | 启动解释器，默认仓库 `.venv/bin/python`                                   |
+| `ROBOPARTY_TELEOP_PYTHON`                                                                  | 启动解释器，默认仓库 `.venv/bin/python`                                   |
 | `XR_SOURCE_MODE`                                                                         | 默认 `polling`；原生 `callback` 要求 SDK 支持回调接口                   |
 | `TELEOP_PYTHON_SITE`                                                                     | 启动时加入 `PYTHONPATH` 的 SDK 所在目录；引入整个其他环境可能造成依赖冲突 |
 | `TELEOP_ASSETS`                                                                          | 启动脚本使用的资源根目录，默认仓库 `assets/`                              |

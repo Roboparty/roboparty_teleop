@@ -37,7 +37,7 @@ def resolve_ros2_qos(qos: Any) -> Any:
 class _Ros2Sink(Sink[Mapping[str, Any]]):
     message_module = ""
     message_name = ""
-    node_name = "unified_teleop_sink"
+    node_name = "roboparty_teleop_sink"
 
     def __init__(self, topic: str, *, node: Any = None, qos: Any = 10) -> None:
         super().__init__()
@@ -119,7 +119,7 @@ class Ros2JointStateSink(_Ros2Sink):
 class Ros2FloatArraySink(_Ros2Sink):
     message_module = "std_msgs.msg"
     message_name = "Float32MultiArray"
-    node_name = "unified_teleop_tracking_sink"
+    node_name = "roboparty_teleop_tracking_sink"
 
     def __init__(
         self,
@@ -200,7 +200,7 @@ class Ros2UFOLatentSink(_Ros2Sink):
 
     message_module = "std_msgs.msg"
     message_name = "Float32MultiArray"
-    node_name = "unified_teleop_ufo"
+    node_name = "roboparty_teleop_ufo"
 
     def __init__(self, topic, *, control_topic, model, robot_xml, checkpoint_id,
                  node=None, qos="best_effort_latest"):

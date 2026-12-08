@@ -35,13 +35,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from unified_teleop.config import body_processor_names, load_config, resolve_retargeter  # noqa: E402
-from unified_teleop.contract import BODY_JOINT_NAMES  # noqa: E402
-from unified_teleop.processors.body_alignment import LiveBodyAligner  # noqa: E402
-from unified_teleop.processors.pico_motion import CANONICAL_TO_PICO  # noqa: E402
-from unified_teleop.processors.rp1_fk import resolve_rp1_layout  # noqa: E402
-from unified_teleop.runner import _build_body_backend  # noqa: E402
-from unified_teleop.runtime.frax_worker import GMRTargetMapper  # noqa: E402
+from roboparty_teleop.config import body_processor_names, load_config, resolve_retargeter  # noqa: E402
+from roboparty_teleop.contract import BODY_JOINT_NAMES  # noqa: E402
+from roboparty_teleop.processors.body_alignment import LiveBodyAligner  # noqa: E402
+from roboparty_teleop.processors.pico_motion import CANONICAL_TO_PICO  # noqa: E402
+from roboparty_teleop.processors.rp1_fk import resolve_rp1_layout  # noqa: E402
+from roboparty_teleop.runner import _build_body_backend  # noqa: E402
+from roboparty_teleop.runtime.frax_worker import GMRTargetMapper  # noqa: E402
 
 # HHTools clips keep 19 of the 24 PICO joints; fill the rest from neighbours
 # (none of them is a retarget target).
@@ -55,7 +55,7 @@ def load_clip(path: Path) -> tuple[np.ndarray, np.ndarray, float]:
     with np.load(path, allow_pickle=False) as data:
         schema = str(data["schema_version"].item()) if "schema_version" in data.files else ""
         if schema == "pico_raw_v1":
-            from unified_teleop.tools.pico_npz import estimate_framerate, load_raw_pico_clip
+            from roboparty_teleop.tools.pico_npz import estimate_framerate, load_raw_pico_clip
 
             clip = load_raw_pico_clip(path)
             rate = estimate_framerate(clip.timestamps_ns, fallback_hz=clip.poll_rate_hz)

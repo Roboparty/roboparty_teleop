@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from unified_teleop.processors.rp1_fk import (
+from roboparty_teleop.processors.rp1_fk import (
     MuJoCoFKReferenceBuilder,
     RP1_24DOF_JOINT_NAMES,
 )

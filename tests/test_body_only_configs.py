@@ -1,15 +1,15 @@
 from pathlib import Path
 
-from unified_teleop.config import load_config
-from unified_teleop.contract import TeleopValidationError
-from unified_teleop.config import TeleopConfig
-from unified_teleop.paths import (
+from roboparty_teleop.config import load_config
+from roboparty_teleop.contract import TeleopValidationError
+from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.paths import (
     DEFAULT_RP1_GMR_IK_CONFIG,
     DEFAULT_RP1_ROBOT_XML,
     DEFAULT_RP1_VISUALIZATION_CONFIG,
 )
-from unified_teleop.processors.rp1_fk import RP1_24DOF_BODY_NAMES, RP1_24DOF_JOINT_NAMES
-from unified_teleop.visualization.config import load_robot_visualization_config
+from roboparty_teleop.processors.rp1_fk import RP1_24DOF_BODY_NAMES, RP1_24DOF_JOINT_NAMES
+from roboparty_teleop.visualization.config import load_robot_visualization_config
 import pytest
 
 

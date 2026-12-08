@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # Requires project_root. Sets teleop_python or exits.
 # If the repo venv cannot import xrobotoolkit_sdk, attach TELEOP_PYTHON_SITE.
-teleop_python="${UNIFIED_TELEOP_PYTHON:-${project_root}/.venv/bin/python}"
+teleop_python="${ROBOPARTY_TELEOP_PYTHON:-${UNIFIED_TELEOP_PYTHON:-${project_root}/.venv/bin/python}}"
 if [[ ! -x "${teleop_python}" ]]; then
   echo "Python environment not found: ${teleop_python}" >&2
-  echo "Set UNIFIED_TELEOP_PYTHON or create the repo venv:" >&2
+  echo "Set ROBOPARTY_TELEOP_PYTHON or create the repo venv:" >&2
   echo "  uv venv --python /usr/bin/python3 --system-site-packages" >&2
   echo "  uv sync --locked --python /usr/bin/python3 --extra test --extra zmq --extra viewer --extra gmr" >&2
   exit 1
