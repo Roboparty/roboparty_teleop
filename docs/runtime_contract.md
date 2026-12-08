@@ -174,6 +174,25 @@ same operator PC. `sim2real_zmq` binds port 28701 and emits the existing
 `build_fk_reference: true`; MuJoCo validates the canonical joint order and
 generates robot `body_pos_w/body_quat_w` before anything is sent.
 
+`./scripts/rp1_deploy/run_sparse5.sh` starts the 28-DoF PICO teleoperation
+publisher with GMR. Open the five-point preview URL printed in the terminal
+(normally `http://127.0.0.1:8081`). Use `--no-view` to publish without the
+preview. The same ROS node publishes the final
+35-value pose to `/tracking/current_reference` and derives the matching
+sparse poses for `/tracking/sparse5_reference` on each 50 Hz tick. The usual
+start and stop controls switch between tracking and the configured standing
+reference. Use `--check` to run the startup checks without starting PICO.
+Both topics use `Float32MultiArray` and
+`RELIABLE` with `KEEP_LAST(21)`. The sparse topic carries 42 values per frame,
+packed by body as world `x, y, z` in metres followed by `qw, qx, qy, qz`.
+The PartyMimic order is `base_link`, `waist_yaw_link`, `left_wrist_pitch_link`,
+`right_wrist_pitch_link`, `left_ankle_roll_link`, `right_ankle_roll_link`.
+Both outputs use the robot model from the deploy profile. The native sparse5
+ONNX `ref_kp` input concatenates frames
+`f..f+W` in time order. For the checkpoint with `W=10` this is 462 values.
+The packed PartyMimic deployment continues to subscribe to the 35-value
+`/tracking/current_reference` stream and computes those poses in the ONNX graph.
+
 Native callback mode requires a Pybind build exposing:
 
 ```text

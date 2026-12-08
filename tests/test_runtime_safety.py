@@ -115,7 +115,7 @@ from unified_teleop.runner import UnifiedTeleopRunner
 
 signum = getattr(signal, sys.argv[1])
 sys.argv = ["unified_teleop", "--run"]
-cli.load_config = lambda _: TeleopConfig(processors=(), outputs=(), components=("body",))
+cli.load_config = lambda *_, **__: TeleopConfig(processors=(), outputs=(), components=("body",))
 original_close = UnifiedTeleopRunner._close
 
 def receive_signal(self):

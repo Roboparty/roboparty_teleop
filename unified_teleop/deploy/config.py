@@ -121,6 +121,8 @@ def validate_deploy_options(
     if not isinstance(raw_joints, (list, tuple)) or len(raw_joints) not in {24, 28}:
         raise TeleopValidationError("deploy.idle_joint_position must contain 24 or 28 joints")
     joints = _float_tuple(raw_joints, "idle_joint_position", len(raw_joints))
+    if len(joints) != 28 and any(output.get("sparse5_topic") is not None for output in ros2_outputs):
+        raise TeleopValidationError("sparse5 requires a 28-DoF RP1 deploy profile")
     if joint_count is not None and len(joints) != int(joint_count):
         raise TeleopValidationError(
             "deploy.idle_joint_position length does not match processor joint_count"

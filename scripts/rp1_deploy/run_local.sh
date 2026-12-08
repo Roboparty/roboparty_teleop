@@ -2,10 +2,19 @@
 set -euo pipefail
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-if (( $# > 1 )) || [[ $# -eq 1 && "$1" != --check ]]; then
-  echo "Usage: $0 [--check]" >&2
-  exit 2
-fi
+check_only=false
+publish_sparse5=false
+sparse5_view=false
+for option in "$@"; do
+  case "${option}" in
+    --check) check_only=true ;;
+    --sparse5) publish_sparse5=true ;;
+    --sparse5-view) sparse5_view=true ;;
+    --no-view) sparse5_view=false ;;
+    --help|-h) echo "Usage: $0 [--check] [--sparse5 [--sparse5-view | --no-view]]"; exit 0 ;;
+    *) echo "Usage: $0 [--check] [--sparse5 [--sparse5-view | --no-view]]" >&2; exit 2 ;;
+  esac
+done
 config_path="${RP1_DEPLOY_CONFIG:-${project_root}/configs/rp1_deploy/teleop_ros2_28dof.yaml}"
 fastdds_profile="${FASTRTPS_DEFAULT_PROFILES_FILE:-${project_root}/configs/rp1_deploy/fastdds_profile.xml}"
 # shellcheck disable=SC1091
@@ -38,14 +47,26 @@ if [[ ! -f "${FASTRTPS_DEFAULT_PROFILES_FILE}" ]]; then
   exit 1
 fi
 
-for required_path in "${RP1_28DOF_ROBOT_XML}" "${RP1_28DOF_GMR_IK_CONFIG}" "${RP1_28DOF_VISUALIZATION_CONFIG}"; do
+required_paths=("${RP1_28DOF_ROBOT_XML}" "${RP1_28DOF_GMR_IK_CONFIG}")
+required_modules=(yaml numpy mujoco xrobotoolkit_sdk rclpy std_msgs.msg std_srvs.srv)
+mode_args=()
+if [[ "${publish_sparse5}" == true ]]; then
+  mode_args+=(--sparse5)
+  if [[ "${sparse5_view}" == true ]]; then
+    mode_args+=(--sparse5-view)
+    required_modules+=(viser)
+  fi
+else
+  required_paths+=("${RP1_28DOF_VISUALIZATION_CONFIG}")
+  required_modules+=(viser mjviser)
+fi
+for required_path in "${required_paths[@]}"; do
   if [[ ! -e "${required_path}" ]]; then
     echo "Required path not found: ${required_path}" >&2
     exit 1
   fi
 done
 
-required_modules=(yaml numpy mujoco viser mjviser xrobotoolkit_sdk rclpy std_msgs.msg std_srvs.srv)
 for module in "${required_modules[@]}"; do
   if ! "${teleop_python}" -c "import ${module}" >/dev/null 2>&1; then
     echo "Missing Python module '${module}' in ${teleop_python}" >&2
@@ -61,9 +82,9 @@ done
   --config "${config_path}" \
   --teleop-python "${teleop_python}"
 
-if [[ "${1:-}" == --check ]]; then
+if [[ "${check_only}" == true ]]; then
   echo "RP1 deploy preflight passed with ROS 2 ${ROS_DISTRO}." >&2
-  exec "${teleop_python}" -m unified_teleop --config "${config_path}" --check-sdk
+  exec "${teleop_python}" -m unified_teleop --config "${config_path}" --check-sdk "${mode_args[@]}"
 fi
 
 echo "Starting RP1 28-DoF deploy teleop for rp1_deploy_new inference."
@@ -75,6 +96,10 @@ echo "Start: ros2 service call /start_teleop std_srvs/srv/Trigger '{}'"
 echo "Stop:  ros2 service call /stop_teleop std_srvs/srv/Trigger '{}'"
 echo "PICO: right primary rising = start; left primary rising = stop."
 echo "Keyboard: A = start, X = stop (same edges as the PICO pads)."
-echo "Viewer: http://localhost:8080"
+if [[ "${publish_sparse5}" == true ]]; then
+  echo "Topic: /tracking/sparse5_reference  (42-D, RELIABLE KEEP_LAST 21, 50 Hz)"
+else
+  echo "Viewer: http://localhost:8080"
+fi
 exec "${teleop_python}" -m unified_teleop \
-  --config "${config_path}" --check-sdk --run
+  --config "${config_path}" --check-sdk --run "${mode_args[@]}"

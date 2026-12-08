@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 import math
 import threading
@@ -120,6 +121,59 @@ class Ros2FloatArraySink(_Ros2Sink):
     message_name = "Float32MultiArray"
     node_name = "unified_teleop_tracking_sink"
 
+    def __init__(
+        self,
+        topic: str,
+        *,
+        node: Any = None,
+        qos: Any = 10,
+        sparse5_topic: str | None = None,
+        sparse5_builder: Callable[[Any], Any] | None = None,
+        sparse5_viewer: Any = None,
+    ) -> None:
+        super().__init__(topic, node=node, qos=qos)
+        if (sparse5_topic is None) != (sparse5_builder is None):
+            raise ValueError("sparse5_topic and sparse5_builder must be configured together")
+        self._sparse5_topic = sparse5_topic
+        self._sparse5_builder = sparse5_builder
+        self._sparse5_publisher = None
+        self._sparse5_viewer = sparse5_viewer
+
+    def _open(self) -> None:
+        super()._open()
+        if self._sparse5_topic is not None:
+            try:
+                sparse_topic = self.node.resolve_topic_name(self._sparse5_topic)
+                if sparse_topic == self.node.resolve_topic_name(self.topic):
+                    raise ValueError("RP1 tracking and sparse5 reference topics must be different")
+                self._sparse5_publisher = self.node.create_publisher(
+                    self._message_type, sparse_topic, resolve_ros2_qos(self.qos)
+                )
+            except BaseException:
+                self._cleanup_ros()
+                raise
+            if self._sparse5_viewer is not None:
+                try:
+                    self._sparse5_viewer.start()
+                except Exception as exc:
+                    self.node.get_logger().warning(f"Sparse5 viewer could not start: {exc}")
+                    self._sparse5_viewer = None
+
+    def _close(self) -> None:
+        try:
+            if self._sparse5_viewer is not None:
+                self._sparse5_viewer.close()
+        finally:
+            super()._close()
+
+    def _cleanup_ros(self) -> None:
+        try:
+            if self._sparse5_publisher is not None:
+                self.node.destroy_publisher(self._sparse5_publisher)
+        finally:
+            self._sparse5_publisher = None
+            super()._cleanup_ros()
+
     def _publish(self, payload: Mapping[str, Any]) -> None:
         keys = ("root_position", "root_orientation", "joint_position")
         if any(payload.get(key) is None for key in keys):
@@ -129,7 +183,16 @@ class Ros2FloatArraySink(_Ros2Sink):
             raise ValueError("RP1 tracking payload must contain 3 + 4 + 24 or 3 + 4 + 28 values")
         message = self._message_type()
         message.data = _finite_values([value for key in keys for value in payload[key]], "RP1 tracking reference")
+        sparse_message = None
+        if self._sparse5_builder is not None:
+            poses = self._sparse5_builder(message.data)
+            sparse_message = self._message_type()
+            sparse_message.data = poses.reshape(-1).tolist()
         self._publisher.publish(message)
+        if sparse_message is not None:
+            self._sparse5_publisher.publish(sparse_message)
+            if self._sparse5_viewer is not None:
+                self._sparse5_viewer.update_pose(poses)
 
 
 class Ros2UFOLatentSink(_Ros2Sink):

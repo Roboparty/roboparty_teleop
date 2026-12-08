@@ -96,6 +96,17 @@ RP1_28DOF_BODY_NAMES = (
     "right_elbow_link", "right_wrist_roll_link", "right_wrist_yaw_link", "right_wrist_pitch_link",
 )
 
+# PartyMimic sparse5 uses waist yaw as the head-orientation proxy and
+# tracks the terminal wrist pitch links on RP1.
+RP1_SPARSE5_BODY_NAMES = (
+    "base_link",
+    "waist_yaw_link",
+    "left_wrist_pitch_link",
+    "right_wrist_pitch_link",
+    "left_ankle_roll_link",
+    "right_ankle_roll_link",
+)
+
 _RP1_LAYOUTS = {
     24: (RP1_24DOF_JOINT_NAMES, RP1_24DOF_BODY_NAMES),
     28: (RP1_28DOF_JOINT_NAMES, RP1_28DOF_BODY_NAMES),
@@ -232,3 +243,24 @@ class MuJoCoFKReferenceBuilder:
                 "qpos": qpos_array.astype(np.float32),
             },
         }
+
+
+class RP1Sparse5ReferenceBuilder:
+    """Convert one 28-DoF RP1 reference to six world poses in PartyMimic order."""
+
+    def __init__(self, robot_xml: str | Path) -> None:
+        self._fk = MuJoCoFKReferenceBuilder(
+            robot_xml,
+            expected_joint_names=RP1_28DOF_JOINT_NAMES,
+            expected_body_names=RP1_SPARSE5_BODY_NAMES,
+        )
+
+    def __call__(self, qpos: Any) -> np.ndarray:
+        values = np.asarray(qpos, dtype=np.float64)
+        width = 7 + len(RP1_28DOF_JOINT_NAMES)
+        if values.shape != (width,):
+            raise ValueError(f"RP1 sparse5 requires a flat {width}-value reference, got {values.shape}")
+        if not np.isclose(np.linalg.norm(values[3:7]), 1.0, rtol=0.0, atol=1e-5):
+            raise ValueError("RP1 sparse5 requires a unit root quaternion in wxyz order")
+        poses = self._fk(values)
+        return np.concatenate((poses["body_position"], poses["body_orientation"]), axis=1)

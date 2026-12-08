@@ -20,8 +20,12 @@ def main() -> int:
     parser.add_argument("--config", default="unified_teleop/default.yaml")
     parser.add_argument("--check-sdk", action="store_true")
     parser.add_argument("--run", action="store_true", help="run live teleoperation until interrupted")
+    parser.add_argument("--sparse5", action="store_true", help="publish 28-DoF RP1 references and sparse5 poses")
+    parser.add_argument("--sparse5-view", action="store_true", help="show the five RP1 reference positions in a browser")
     args = parser.parse_args()
-    config = load_config(args.config)
+    if args.sparse5_view and not args.sparse5:
+        parser.error("--sparse5-view requires --sparse5")
+    config = load_config(args.config, sparse5=args.sparse5, sparse5_view=args.sparse5_view)
     result = {
         "config": args.config,
         "source": config.source,

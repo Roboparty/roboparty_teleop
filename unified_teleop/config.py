@@ -644,7 +644,7 @@ class TeleopConfig:
         )
 
 
-def load_config(path: str | Path) -> TeleopConfig:
+def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool = False) -> TeleopConfig:
     """Load a YAML mapping and validate it as :class:`TeleopConfig`."""
     try:
         import yaml
@@ -714,4 +714,23 @@ def load_config(path: str | Path) -> TeleopConfig:
         values["pico_topics"] = dict(values["pico_topics"] or {})
     if "deploy" in values:
         values["deploy"] = dict(values["deploy"] or {})
+    if sparse5:
+        deploy = values.get("deploy", {})
+        reference_outputs = [
+            output for output in values.get("outputs", ())
+            if isinstance(output, Mapping) and output.get("type") == "ros2_float_array"
+            and output.get("processor") in RP1_BODY_PROCESSORS
+        ]
+        if not deploy.get("enabled") or len(reference_outputs) != 1:
+            raise TeleopValidationError("sparse5 requires a 28-DoF RP1 deploy profile with one ROS 2 reference output")
+        output = {**reference_outputs[0], "sparse5_topic": "/tracking/sparse5_reference"}
+        if sparse5_view:
+            output["sparse5_view"] = True
+        values["outputs"] = (output,)
+        values["visualization"] = {"enabled": False}
+        values["pico_topics"] = {"enabled": False}
+        processor = output["processor"]
+        options = dict(values.get("processor_options") or {})
+        options[processor] = {**(options.get(processor) or {}), "build_fk_reference": False}
+        values["processor_options"] = options
     return TeleopConfig(**values)

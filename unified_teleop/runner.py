@@ -20,6 +20,7 @@ from .processors import (
     RobopartyArmIKProcessor,
 )
 from .processors.rp1_fk import (
+    RP1Sparse5ReferenceBuilder,
     assert_rp1_visualization_layout,
     resolve_rp1_layout,
 )
@@ -207,6 +208,15 @@ def build_sinks(config: TeleopConfig) -> tuple[dict[str, list[Any]], list[Any]]:
             from .sinks.ros2 import Ros2UFOLatentSink
             sink = Ros2UFOLatentSink(**values)
         elif kind == "ros2_float_array":
+            if values.get("sparse5_topic") is not None:
+                robot_xml = (config.processor_options.get(processor) or {}).get("robot_xml")
+                if not robot_xml:
+                    raise ValueError("ROS 2 sparse5 output requires the RP1 robot_xml option")
+                values["sparse5_builder"] = RP1Sparse5ReferenceBuilder(robot_xml)
+                if values.pop("sparse5_view", False):
+                    from .visualization.sparse5 import Sparse5Viewer
+
+                    values["sparse5_viewer"] = Sparse5Viewer()
             sink = Ros2FloatArraySink(**values)
         elif kind in {"ros2", "ros2_joint_state"}:
             values.setdefault("joint_names", ARM_JOINT_NAMES)
