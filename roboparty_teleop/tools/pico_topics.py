@@ -961,12 +961,39 @@ def load_pico_topics_config(path: str | Path) -> PicoTopicsRunConfig:
         "mode",
         "rate_hz",
         "components",
+        "capture",
         *field_blocks,
     }
     if unknown_input:
         raise ValueError(f"unsupported pico topics input options: {sorted(unknown_input)}")
-    if input_cfg.get("source", "xrobot") != "xrobot":
-        raise ValueError("pico topics source must be xrobot")
+    raw_source = input_cfg.get("source", "pico")
+    normalized_source = raw_source.strip().lower() if isinstance(raw_source, str) else None
+    if normalized_source not in {"pico", "xrobot"}:
+        raise ValueError(
+            f"pico topics source must be 'pico' (or legacy 'xrobot'), got {raw_source!r}"
+        )
+    if "capture" in input_cfg:
+        if any(name in input_cfg for name in field_blocks):
+            raise ValueError(
+                "configure either input.capture or legacy input component blocks, not both"
+            )
+        from ..config import _parse_input_capture
+
+        active_components, parsed_fields = _parse_input_capture(input_cfg["capture"])
+        if "components" in input_cfg:
+            explicit_components = tuple(input_cfg["components"])
+            if set(explicit_components) != set(active_components):
+                raise ValueError(
+                    "input.components does not match active components in input.capture: "
+                    f"{list(explicit_components)} != {list(active_components)}"
+                )
+            components = explicit_components
+        else:
+            components = active_components
+        input_fields: Mapping[str, Any] = parsed_fields
+    else:
+        components = tuple(input_cfg.get("components", ("body", "controllers", "hands")))
+        input_fields = {name: input_cfg[name] for name in field_blocks if name in input_cfg}
     unknown_topics = set(topic_cfg) - {
         "publish",
         "view",
@@ -983,8 +1010,8 @@ def load_pico_topics_config(path: str | Path) -> PicoTopicsRunConfig:
         raise ValueError("pico_topics.topics must be a mapping")
     return PicoTopicsRunConfig(
         rate_hz=input_cfg.get("rate_hz", 50.0),
-        components=tuple(input_cfg.get("components", ("body", "controllers", "hands"))),
-        input_fields={name: input_cfg[name] for name in field_blocks if name in input_cfg},
+        components=components,
+        input_fields=input_fields,
         publish=bool(topic_cfg.get("publish", True)),
         view=bool(topic_cfg.get("view", True)),
         view_port=int(topic_cfg.get("view_port", DEFAULT_VIEW_PORT)),
@@ -1061,7 +1088,17 @@ def _looks_like_teleop_yaml(path: str | Path) -> bool:
     with source.open("r", encoding="utf-8") as stream:
         data = yaml.safe_load(stream)
     return isinstance(data, Mapping) and any(
-        key in data for key in ("processing", "outputs", "safety", "supervision", "visualization")
+        key in data
+        for key in (
+            "processing",
+            "outputs",
+            "safety",
+            "supervision",
+            "visualization",
+            "channels",
+            "runtime",
+            "deploy",
+        )
     )
 
 

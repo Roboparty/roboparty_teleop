@@ -1,0 +1,9 @@
+{
+  "yaml.schemas": {
+    "./configs/schema/teleop_config.schema.json": [
+      "configs/*.yaml",
+      "configs/rp1_deploy/*.yaml",
+      "roboparty_teleop/default.yaml"
+    ]
+  }
+}

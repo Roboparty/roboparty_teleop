@@ -1,83 +1,113 @@
+# ==============================================================================
+# RP1 28-DoF 全身遥操作 —— PICO -> SOMA/HHTools 重定向 -> sim2real ZMQ 输出
+# ------------------------------------------------------------------------------
+# 场景定位：RP1 28-DoF（含左右 3-DoF 手腕）人形机器人全身遥操作 SOMA（HHTools）后端 ZMQ 配置。
+#           通过独立 Python 3.12 子进程调用 human-humanoid-tools（HHTools）执行实时 SOMA IK，
+#           输出保持与 sim2real-rp1 28-DoF 协议完全一致的 35 维身体参考。
+# 数据流向：PICO XRobot SDK（body + controllers 按键）
+#           -> channels.body（SOMA/HHTools external_python 子进程重定向 + 28-DoF 31 刚体 FK）
+#           -> sim2real_zmq（35 维身体参考协议：3 位置 + 4 四元数 + 28 关节）
+#           + MjviserBackend 本地 3D 可视化（http://localhost:8080）。
+#
+# 典型启动命令：
+#   ./scripts/run_zmq_soma_28dof.sh
+#   或直接运行：
+#   HHTOOLS_PYTHON=/path/to/hhtools/.venv/bin/python \
+#   RP1_SOMA_CALIBRATION=configs/soma/rp1_28dof_retarget_calibration_smpl.yaml \
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_zmq_soma_28dof.yaml --check-sdk --run
+#
+# 必需/常用环境变量：
+#   HHTOOLS_PYTHON                  能 import hhtools 的 Python 3.12 解释器绝对路径（必需）
+#   RP1_SOMA_CALIBRATION            SOMA 重定向标定 YAML 路径（run_zmq_soma_28dof.sh 默认指向 configs/soma/rp1_28dof_retarget_calibration_smpl.yaml）
+#   XR_SOURCE_MODE                  输入采集模式（polling | callback，默认 polling）
+#   RP1_ZMQ_ENDPOINT                ZMQ 绑定端点（默认 tcp://*:28701）
+#   RP1_28DOF_ROBOT_XML             28-DoF MuJoCo MJCF 模型路径（回退仓库默认资产）
+#   RP1_28DOF_VISUALIZATION_CONFIG  28-DoF 可视化拓扑配置文件路径（configs/robots/rp1_28dof.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.body.retarget.soma]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/teleop_zmq_soma_28dof.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: "${XR_SOURCE_MODE}"
-  rate_hz: 50
-  # Controllers are read only for the post-loss right-A recovery gate. Output
-  # is the RP1 28-DoF body reference: 3 + 4 + 28 = 35 values.
-  components: [body, controllers]
-  head:
-    pose: false
-  controllers:
-    pose: false
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: false
-    active: false
-  body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询）| callback（回调）
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：手柄仅读取 primary/secondary（右 A 恢复、左 X 停机），
+  # ZMQ 载荷为 RP1 28-DoF 身体参考（3 位置 + 4 四元数 + 28 关节 = 35 维）。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: false, trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: false, active: false }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
 
-processing:
-  processors: [rp1_gmr]
-  options:
-    rp1_gmr:
-      retargeter: soma
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      actual_human_height: 1.75
-      build_fk_reference: true
-      align_pelvis_xy_yaw: true
-      min_link_height_m: -0.15
-      height_strategy: bootstrap
-      height_bootstrap_frames: 30
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
-      soma:
-        robot: rp1
-        calibration: "${RP1_SOMA_CALIBRATION}"
-        calibration_reference: smpl
-        rest_pose: bind
-        python: "${HHTOOLS_PYTHON}"
-        apply_feet_stabilizer: false
-        # Live uses a 2-frame window; HHTools per-clip floor snap / anti-float
-        # would glue airborne feet back to z=0. Toggle here, not robot.yaml.
-        clip_floor_snap: false
-        foot_clamp_anti_float: false
-        foot_clamp_anti_penetration: false
-        # Reuse the live IK solver across ticks (no solver.reset). Tracking
-        # loss still rebuilds. Does not edit the HHTools repo.
-        persist_ik_solver: true
-
-outputs:
-  - type: sim2real_zmq
-    processor: rp1_gmr
-    endpoint: "${RP1_ZMQ_ENDPOINT}"
-    bind: true
-
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 开启同进程参考流监督器（监控原始重定向帧龄并管停机/恢复）
+  output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式稳定下发）
+  # HHTools CUDA 热身与 PICO 身体追踪上线可能耗时数秒，保留 60 秒启动超时
+  startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
+  # 原始重定向帧龄使用宿主机单调时钟计量，与可视化 UI 颜色阈值同步：
+  # 绿色 LIVE（< 100 ms）、黄色 DELAYED（100~200 ms）、红色 STALE（>= 200 ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值进入 STALE 过期停发（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
+  # 过期处置策略：stop（停发 ZMQ 直到观测到断流后的松开/右 A 边沿；左 X 手动停发，右 A 恢复）| hold_last
   stale_action: stop
+  command_gate: always       # 指令门控：always（重定向自动运行，最终输出恢复由监督器接管）| controller
 
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（RP1 28-DoF SOMA/HHTools 重定向 -> ZMQ）
+# ------------------------------------------------------------------------------
+channels:
+  body:
+    enabled: true            # 启用全身重定向通道
+    retargeter: soma         # 重定向后端：soma（HHTools 实时 SOMA IK，内部处理器名保持 rp1_gmr）
+    robot: rp1_3_28dof       # 目标机器人布局预设（RP1 28-DoF，含左右 3-DoF 手腕）
+    execution:
+      mode: external_python      # 执行隔离模式：独立 Python 3.12 子进程运行 HHTools
+      python: "${HHTOOLS_PYTHON}" # 可 import hhtools 的 Python 解释器路径
+    retarget:
+      joint_count: 28                     # 驱动关节数（28 关节对应 3 + 4 + 28 = 35 维 ZMQ 参考）
+      actual_human_height: 1.75           # 操作者实际身高（米）
+      build_fk_reference: true            # 是否经 MuJoCo 计算 31 刚体正运动学参考（sim2real ZMQ 协议必需）
+      align_pelvis_xy_yaw: true           # 是否将初始骨盆水平位置与偏航角对齐到原点
+      min_link_height_m: -0.15            # 最低连杆允许高度下限（米）
+      height_strategy: bootstrap          # 地面高度对齐策略：bootstrap（首 N 帧自适应标定）| none
+      height_bootstrap_frames: 30         # bootstrap 地面估计采样的初始帧数
+      robot_xml: "${RP1_28DOF_ROBOT_XML}" # 28-DoF RP1 MuJoCo MJCF 模型路径
+      soma:
+        robot: rp1                                # HHTools 注册的机器人名称
+        calibration: "${RP1_SOMA_CALIBRATION}"    # SOMA 骨架标定 YAML 文件路径
+        calibration_reference: smpl               # 标定参考骨架类型：smpl | soma
+        rest_pose: bind                           # 参考静态基线姿态：bind（标定绑定姿态）
+        apply_feet_stabilizer: false              # 是否启用离线足部稳定器（实时流建议关闭）
+        # 实时模式仅使用 2 帧窗口；HHTools 的逐片段贴地/防浮空会将抬起脚强行拉回 z=0，
+        # 因此在此显式关闭而非修改 HHTools 仓库中的 robot.yaml。
+        clip_floor_snap: false                    # 关闭逐片段地面吸附
+        foot_clamp_anti_float: false              # 关闭防浮空足部钳位
+        foot_clamp_anti_penetration: false        # 关闭防穿地足部钳位
+        # 跨帧复用实时 IK 求解器（不调用 solver.reset），追踪丢失时仍会自动重建；无需改动 HHTools 源码。
+        persist_ik_solver: true                   # 是否跨帧持久化复用 IK 求解器状态
+    output:
+      # 严格匹配 sim2real-rp1 RealtimeMotionBuffer 线缆协议（35 维身体参考）
+      type: sim2real_zmq               # 输出 Sink 类型：sim2real_zmq
+      endpoint: "${RP1_ZMQ_ENDPOINT}"  # ZMQ PUB 端点地址（如 tcp://*:28701）
+      bind: true                       # true 表示本地 bind 监听端口；false 表示 connect
+
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（MuJoCo + Viser，默认端口 8080）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: true
-  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"
-  render_hz: 30
-  required: false
+  enabled: true                                      # 是否启动本地 Viser 3D 可视化服务
+  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"  # 28-DoF 机器人可视化拓扑配置路径
+  render_hz: 30                                      # 可视化刷新频率（Hz，须 > 0）
+  required: false                                    # 可视化异常时是否中止主进程（false 表示可降级）

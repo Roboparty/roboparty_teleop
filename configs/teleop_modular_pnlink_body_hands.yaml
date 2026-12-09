@@ -1,103 +1,138 @@
+# ==============================================================================
+# RP1 28-DoF 模块化全身 + 双灵巧手遥操作 —— PN-Link 100Hz -> PN-Mink + DexPilot -> ROS 2
+# ------------------------------------------------------------------------------
+# 场景定位：基于诺亦腾 PN-Link 惯性动捕（全身 + 数据手套）的多通道模块化遥操作配置：
+#           全身通过 PN-Mink 微分 QP IK 在独立 spawn 子进程中重定向至 RP1 28-DoF，
+#           左右灵巧手分别在独立 spawn 子进程中通过 DexPilot 将数据手套手指骨架映射至 RP-Hand 6 轴指令，
+#           所有通道以事件驱动模式发布到 ROS 2。
+# 数据流向：PN-Link SDK（100 Hz，body + hands）
+#           -> channels.body（pn_mink spawn 子进程 -> /tracking/current_reference，best_effort_latest）
+#           -> channels.left_hand（dexpilot spawn 子进程 -> /dexhand_left/cmd，reliable_latest）
+#           -> channels.right_hand（dexpilot spawn 子进程 -> /dexhand_right/cmd，reliable_latest）
+#           （无 VR 手柄，因此自动关闭 controller_stop，默认关闭可视化与 pico_topics）。
+#
+# 典型启动命令（需先 source ROS 2 Humble 及 dexhand 消息工作空间）：
+#   source /opt/ros/humble/setup.bash
+#   PN_RP1_SDK_DIR=/path/to/pn_rp1_sdk \
+#   PN_CALIBRATION=/path/to/pn_calibration.json \
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_modular_pnlink_body_hands.yaml --check-sdk --run
+#
+# 必需/常用环境变量：
+#   PN_RP1_SDK_DIR           PN-Link / Noitom SDK 目录路径（provider: sdk 时必需）
+#   PN_CALIBRATION           PN-Link 操作者到 RP1 标定文件路径（必需）
+#   RP1_28DOF_ROBOT_XML      28-DoF RP1 MuJoCo MJCF 模型路径（回退仓库默认资产）
+#   PN_HAND_DEXPILOT_CONFIG  PN-Link 手套 DexPilot 重定向配置（默认 configs/hands/pn_hand_dexpilot.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 input.pnlink]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/teleop_modular_pnlink_body_hands.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PN-Link 100 Hz 惯性动捕：全身 + 双手手套）
+# ------------------------------------------------------------------------------
 input:
-  source: pnlink
-  mode: polling
-  rate_hz: 100
-  components: [body, hands]
-  pn:
-    provider: sdk
-    sdk_dir: "${PN_RP1_SDK_DIR}"
-    local_ip: "10.42.0.101"
-    local_port: 8002
-    server_ip: "10.42.0.202"
-    server_port: 8080
-  head:
-    pose: false
-  controllers:
-    pose: false
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: false
-    secondary: false
-  hands:
-    pose: true
-    active: true
+  source: pnlink   # 输入源类型：pnlink（诺亦腾 PN-Link 动捕）| pico
+  mode: polling    # 采集模式：polling（轮询最新缓存帧）| callback
+  rate_hz: 100     # 期望输入采样频率（Hz，须 > 0；PN-Link 典型帧率为 100 Hz）
+  # PN-Link 网络与 SDK 连接配置（Option B 规范块名 pnlink，替代旧版 input.pn）
+  pnlink:
+    provider: sdk              # 数据提供方式：sdk（实时动捕 UDP）| jsonl（离线录制回放）
+    sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 动态库/脚本所在目录
+    local_ip: "10.42.0.101"    # 本机接收动捕流的网卡 IP 地址
+    local_port: 8002           # 本机监听端口（UDP）
+    server_ip: "10.42.0.202"   # Axis Studio / PN-Link 服务端 IP 地址
+    server_port: 8080          # Axis Studio / PN-Link 服务端端口
+  # 采集字段矩阵（Form A）：仅采集全身与双手骨架，无手柄/头显/外置追踪器
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    hands:           { pose: true,  active: true  }
+    controllers:     { pose: false, trigger: false, grip: false, axis: false, axis_click: false, primary: false, secondary: false }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与事件驱动发布（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 开启同进程多通道参考流监督器（监控各通道帧龄并管断流停发）
+  publish_mode: event_driven # 发布调度模式：event_driven（每帧就绪即发，匹配多子进程异步产出）| fixed_rate
+  output_rate_hz: 50         # 监督器标称输出频率（Hz）
+  startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms；含子进程求解器冷启动时间）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值进入 STALE 过期停发（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（断流即停发）| hold_last
+  controller_stop: false     # PN-Link 无 VR 手柄，禁用左 X 停机/右 A 恢复按键门控
+  command_gate: always       # 指令门控：always（重定向自动运行，输出放行归监督器管理）| controller
+
+# ------------------------------------------------------------------------------
+# 多通道遥操作定义（全身 PN-Mink + 左/右手 DexPilot，均采用 spawn 子进程隔离）
+# ------------------------------------------------------------------------------
+channels:
+  # 1. 全身通道：PN-Mink 微分 QP IK -> ROS 2 Float64MultiArray
   body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
-
-processing:
-  retarget: true
-  processors: [rp1_body, rp_hand_left, rp_hand_right]
-  options:
-    rp1_body:
-      retargeter: pn_mink
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      build_fk_reference: true
-      align_pelvis_xy_yaw: false
-      height_strategy: none
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
+    enabled: true            # 启用全身重定向通道
+    retargeter: pn_mink      # 重定向后端：pn_mink（自动编译为内部处理器名 rp1_body）
+    robot: rp1_3_28dof       # 目标机器人布局预设（RP1 28-DoF）
+    execution: spawn         # 执行隔离模式：独立 spawn 子进程运行 QP 求解器，避免阻塞采集主线程
+    retarget:
+      joint_count: 28                     # 驱动关节数（28 关节对应 3 + 4 + 28 = 35 维参考）
+      build_fk_reference: true            # 是否经 MuJoCo 计算 31 刚体正运动学参考
+      align_pelvis_xy_yaw: false          # PN-Link 标定空间已对齐，无需再按首帧重对齐骨盆
+      height_strategy: none               # 地面高度对齐策略：none（直接使用标定绝对高度）| bootstrap
+      robot_xml: "${RP1_28DOF_ROBOT_XML}" # 28-DoF RP1 MuJoCo MJCF 模型路径
       pn_mink:
-        calibration: "${PN_CALIBRATION}"
-        execution: spawn
-        dt: 0.02
-        solver_backend: daqp
-        verify_sha256: true
-        timeout_ms: 500
-        startup_timeout_ms: 30000
-    rp_hand_left:
-      retargeter: dexpilot
-      # Use execution: external_python with python: /path/to/dexpilot/python to isolate
-      # pinocchio/nlopt from ROS Humble's system Python environment.
-      execution: spawn
-      config_path: "${PN_HAND_DEXPILOT_CONFIG}"
-      timeout_ms: 500
-      startup_timeout_ms: 30000
-    rp_hand_right:
-      retargeter: dexpilot
-      execution: spawn
-      config_path: "${PN_HAND_DEXPILOT_CONFIG}"
-      timeout_ms: 500
-      startup_timeout_ms: 30000
+        calibration: "${PN_CALIBRATION}" # PN-Link 骨架标定文件路径
+        dt: 0.02                         # 微分 IK 积分时间步长（秒，范围 [0.001, 0.1]）
+        solver_backend: daqp             # QP 求解器后端：daqp | quadprog | proxqp | osqp | null
+        verify_sha256: true              # 启动时校验标定与资产 SHA-256 防止版本错配
+        timeout_ms: 500                  # 单帧子进程 IPC/求解超时（ms）
+        startup_timeout_ms: 30000        # 子进程冷启动超时（ms）
+    output:
+      type: ros2_float_array            # ROS 2 std_msgs/Float64MultiArray 身体参考 Sink
+      topic: /tracking/current_reference # 下游跟踪控制器订阅的身体参考话题
+      qos: best_effort_latest           # 低延迟 BEST_EFFORT + KEEP_LAST(1)
 
-outputs:
-  - type: ros2_float_array
-    processor: rp1_body
-    topic: /tracking/current_reference
-    qos: best_effort_latest
-  - type: ros2_dexhand
-    processor: rp_hand_left
-    topic: /dexhand_left/cmd
-    qos: reliable_latest
-  - type: ros2_dexhand
-    processor: rp_hand_right
-    topic: /dexhand_right/cmd
-    qos: reliable_latest
+  # 2. 左手通道：PN-Link 左手手套骨架 -> DexPilot -> RP-Hand 6 轴指令
+  left_hand:
+    enabled: true            # 启用左手重定向通道（内部处理器名 rp_hand_left）
+    retargeter: dexpilot     # 重定向后端：dexpilot（基于关键点的灵巧手逆运动学重定向）
+    # 如需将 pinocchio/nlopt 与 ROS 2 Humble 系统 Python 隔离，可改为：
+    # execution: { mode: external_python, python: /path/to/dexpilot/python, timeout_ms: 500, startup_timeout_ms: 30000 }
+    execution:
+      mode: spawn               # 执行隔离模式：spawn（独立子进程）| external_python | inproc
+      timeout_ms: 500           # 单帧手部求解 IPC 超时（ms）
+      startup_timeout_ms: 30000 # 子进程冷启动超时（ms）
+    retarget:
+      config_path: "${PN_HAND_DEXPILOT_CONFIG}" # PN-Link 数据手套 DexPilot 配置文件路径
+    output:
+      type: ros2_dexhand     # ROS 2 RP-Hand 6 轴灵巧手控制 Sink
+      topic: /dexhand_left/cmd # 左灵巧手指令话题
+      qos: reliable_latest   # RELIABLE + KEEP_LAST(1)，保证最新手指目标可靠送达
 
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
+  # 3. 右手通道：PN-Link 右手手套骨架 -> DexPilot -> RP-Hand 6 轴指令
+  right_hand:
+    enabled: true            # 启用右手重定向通道（内部处理器名 rp_hand_right）
+    retargeter: dexpilot     # 重定向后端：dexpilot（基于关键点的灵巧手逆运动学重定向）
+    execution:
+      mode: spawn               # 执行隔离模式：spawn（独立子进程）| external_python | inproc
+      timeout_ms: 500           # 单帧手部求解 IPC 超时（ms）
+      startup_timeout_ms: 30000 # 子进程冷启动超时（ms）
+    retarget:
+      config_path: "${PN_HAND_DEXPILOT_CONFIG}" # PN-Link 数据手套 DexPilot 配置文件路径
+    output:
+      type: ros2_dexhand      # ROS 2 RP-Hand 6 轴灵巧手控制 Sink
+      topic: /dexhand_right/cmd # 右灵巧手指令话题
+      qos: reliable_latest    # RELIABLE + KEEP_LAST(1)，保证最新手指目标可靠送达
 
-supervision:
-  enabled: true
-  publish_mode: event_driven
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-  controller_stop: false
-
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化与 PICO 原始旁路话题（此多通道配置默认关闭）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: false
+  enabled: false             # 关闭本地 Viser 3D 可视化
 
 pico_topics:
-  enabled: false
+  enabled: false             # PN-Link 源不使用 /pico/* 旁路话题

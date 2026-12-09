@@ -1,0 +1,481 @@
+# ==============================================================================
+# RoboParty 遥操作完整配置参考手册（Option B 标准六段式总览）
+# ------------------------------------------------------------------------------
+# 场景定位：本文件是 RoboParty 遥操作系统（roboparty_teleop）的权威参数参考模板，
+#           同时本身也是一份可直接加载、无外部环境变量依赖的合法 Option B 配置
+#           （默认激活 PICO -> GMR 28-DoF -> ROS 2 Float64MultiArray + Deploy，
+#           其余通道以 enabled: false 演示，互斥后端以注释形式完整列出）。
+#
+# 数据流向（默认激活路径）：
+#   PICO XRobot SDK（body + controllers + hands）
+#     -> runtime（同进程监督器 + 断流停机/恢复状态机）
+#     -> channels.body（GMR 28-DoF 全身重定向 + FK 参考）
+#     -> ros2_float_array（/tracking/current_reference，QoS: reliable_history_21）
+#     -> deploy（真机空闲站姿保持、平滑插值过渡与 start_teleop/stop_teleop 服务）
+#     + visualization（MjviserBackend 3D 可视化）+ pico_topics（/pico/* 原始话题桥接）
+#
+# ------------------------------------------------------------------------------
+# 环境变量语法说明：
+#   1. ${VAR}          严格模式：环境变量未定义时直接报错（除非属于 paths.py 内置仓库默认资产变量）。
+#   2. ${VAR:-default} 回退模式：变量未定义或为空字符串 "" 时使用 default（推荐用于可选外部变量）。
+#   3. ${VAR-default}  仅未定义回退：变量未定义时使用 default，但显式设为空字符串 "" 时保留空串。
+#
+# 仓库内置默认环境变量（定义于 roboparty_teleop/paths.py，未显式导出时自动指向仓库 assets/）：
+#   TELEOP_ASSETS                 仓库 assets/ 根目录
+#   RP1_ROBOT_XML                 24-DoF RP1 MuJoCo MJCF 模型路径
+#   RP1_GMR_IK_CONFIG             24-DoF GMR IK 映射 JSON 路径
+#   RP1_VISUALIZATION_CONFIG      24-DoF 可视化拓扑配置文件（configs/robots/rp1_24dof.yaml）
+#   RP1_28DOF_ROBOT_XML           28-DoF RP1 MuJoCo MJCF 模型路径
+#   RP1_28DOF_GMR_IK_CONFIG       28-DoF GMR IK 映射 JSON 路径
+#   RP1_28DOF_VISUALIZATION_CONFIG 28-DoF 可视化拓扑配置文件（configs/robots/rp1_28dof.yaml）
+#   RP1_28DOF_URDF                28-DoF RP1 URDF 模型路径（FRAX 必需）
+#   RP1_28DOF_FRAX_SPHERES        28-DoF FRAX 碰撞球 YAML 路径
+#   FRAX_PYTHON                   FRAX 独立 Python >= 3.11 解释器（默认 .venv-frax/bin/python）
+#   PN_CALIBRATION                PN-Link 操作员当前标定 JSON（默认 assets/pn/...）
+#   PN_NEUTRAL_CALIBRATION        PN-Link 中立姿态标定 JSON
+#   PN_RP1_SDK_DIR                PN-Link SDK 安装目录（默认空字符串）
+#   RPHAND_CONFIG                 RP-Hand 机械手通用配置（configs/hands/rphand.yaml）
+#   RPHAND_CONTROLLER_CONFIG      RP-Hand 手柄映射配置（configs/hands/controller.yaml）
+#   RPHAND_DEXPILOT_CONFIG        RP-Hand PICO DexPilot 配置（configs/hands/rp_hand_dexpilot.yaml）
+#   PN_HAND_DEXPILOT_CONFIG       RP-Hand PN-Link DexPilot 配置（configs/hands/pn_hand_dexpilot.yaml）
+#
+# ------------------------------------------------------------------------------
+# VS Code Schema 智能提示与 CLI 自省命令：
+#   - VS Code 校验：仓库 .vscode/settings.json 已将 configs/*.yaml、configs/rp1_deploy/*.yaml、
+#                   roboparty_teleop/default.yaml 绑定至 configs/schema/teleop_config.schema.json，
+#                   安装 Red Hat YAML 扩展即可获得实时字段补全、类型校验与中文悬停文档。
+#   - 查询字段文档：.venv/bin/python -m roboparty_teleop --describe [路径]
+#                   示例：--describe / --describe input.capture / --describe runtime
+#                        --describe channels.body.retarget / --describe deploy
+#   - 查看生效配置：.venv/bin/python -m roboparty_teleop --show-effective --config configs/reference.full.yaml
+#   - 校验配置加载：.venv/bin/python -m roboparty_teleop --config configs/reference.full.yaml --check-sdk
+# ==============================================================================
+
+# ==============================================================================
+# 第一段：input —— 输入源与传感器采集计划
+# ==============================================================================
+input:
+  # 输入源类型（必填枚举）：
+  #   - pico   : PICO XR 头显 / 体感追踪（通过 XRobot SDK，兼容旧别名 xrobot）
+  #   - pnlink : 诺亦腾 Perception Neuron Link（PN-Link）惯性全身动捕
+  source: pico
+
+  # 采集驱动模式（枚举，默认 polling）：
+  #   - polling          : 主动定时轮询 SDK Getter 接口（兼容官方 Pybind，推荐默认）
+  #   - callback         : 原生回调驱动（需支持回调的 Pybind 构建；UFO 等需要严格帧同步时使用）
+  #   - polling_callback : 混合回调+轮询兜底模式
+  mode: "${XR_SOURCE_MODE:-polling}"
+
+  # 期望输入采样频率（Hz，须 > 0；PICO 通常 50 Hz，双臂 IK 30 Hz，PN-Link 100 Hz）
+  rate_hz: 50
+
+  # ----------------------------------------------------------------------------
+  # PN-Link 专属连接与回放参数（仅当 input.source: pnlink 时启用，替代旧版 input.pn）：
+  # ----------------------------------------------------------------------------
+  # pnlink:
+  #   provider: sdk                # 数据提供方：sdk（实时 UDP SDK）| jsonl（离线 JSONL 录制回放）
+  #   sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 目录路径（provider: sdk 时使用）
+  #   local_ip: "10.42.0.101"      # 本机接收 PN-Link UDP 流的绑定网卡 IP
+  #   local_port: 8002             # 本机接收 UDP 端口号
+  #   server_ip: "10.42.0.202"     # PN-Link 动捕服务端（Axis Studio）IP
+  #   server_port: 8080            # PN-Link 服务端端口号
+  #   # network:                   # 可选嵌套网络写法，等价于上面的平铺 4 个网络字段
+  #   #   local_ip: "10.42.0.101"
+  #   #   local_port: 8002
+  #   #   server_ip: "10.42.0.202"
+  #   #   server_port: 8080
+  #   # replay_path: "/path/to/pn_recording.jsonl" # provider: jsonl 时必填：离线录制文件路径
+  #   # loop_replay: true          # JSONL 播完后是否循环播放（默认 false）
+  #   # position_scale: 1.0        # 骨骼位置缩放系数（米制单位校准，默认 1.0）
+  #   # native_axes: false         # true 保留 PN 原生坐标轴；false 转换为标准右手系
+
+  # ----------------------------------------------------------------------------
+  # input.capture —— 传感器采集矩阵（支持三种写法，覆盖全部 5 个组件、16 个布尔字段）
+  #
+  # 【写法 A：5 行对齐完整布尔字典（仓库内置配置强制规范，推荐）】
+  #   - 显式列出全部 5 个组件（body / controllers / hands / head / motion_trackers）
+  #     及全部 16 个布尔字段，清晰透明，避免多采样无用 SDK Getter 增加延迟。
+  #   - 组件在 YAML 中的书写顺序决定编译后的 AcquisitionPlan.components 顺序。
+  #   - 本仓库契约测试要求所有 shipped configs 均使用写法 A。
+  #
+  # 【写法 B：紧凑字段列表 / 布尔简写（适合自定义实验配置）】
+  #   capture:
+  #     body: [pose]                         # 仅开启 body.pose（等价于 velocity/acceleration: false）
+  #     controllers: [primary, secondary]    # 仅开启手柄主副按键
+  #     hands: true                          # true 自动启用该组件保守安全默认字段（hands -> pose, active）
+  #     head: false                          # false / null 表示关闭该组件全部字段
+  #     motion_trackers: null
+  #
+  # 【写法 C：完全省略 input.capture（自动推导）】
+  #   - 当 Option B 配置中同时省略 capture 与旧版 components 时，config.py 会根据
+  #     channels、runtime.supervision、runtime.command_gate、visualization.layers、
+  #     pico_topics 与 deploy 自动推导最小必需采集字段集合。
+  #
+  # 全部 5 组件 / 16 字段明细：
+  #   1. body (3)            : pose（24 关节位姿）, velocity（线/角速度）, acceleration（加速度）
+  #   2. controllers (7)     : pose（双手柄位姿）, trigger（扳机）, grip（握持键）,
+  #                            axis（摇杆二维轴）, axis_click（摇杆按压）,
+  #                            primary（左 X / 右 A 主键）, secondary（左 Y / 右 B 副键）
+  #   3. hands (2)           : pose（26 关节手部追踪位姿）, active（手部追踪激活状态标志）
+  #   4. head (1)            : pose（头显 6-DoF 位姿，双臂 IK 头部重定位必需）
+  #   5. motion_trackers (3) : pose（外接追踪器位姿）, velocity（速度）, acceleration（加速度）
+  # ----------------------------------------------------------------------------
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: true,  trigger: true,   grip: true,   axis: true,  axis_click: true,  primary: true,  secondary: true  }
+    hands:           { pose: true,  active: true  }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ==============================================================================
+# 第二段：runtime —— 运行时监督、安全超时、门控与发布调度
+# （Option B 统一旧版 safety + supervision 两块配置）
+# ==============================================================================
+runtime:
+  # 是否启用同进程参考流监督器（监控帧龄并接管断流停机/恢复状态机）
+  # 约束：开启时要求至少有且仅有一个启用中的 body 重定向通道，且 command_gate 必须为 always。
+  supervision: true
+
+  # 发布调度模式（枚举，默认 fixed_rate）：
+  #   - fixed_rate   : 按 output_rate_hz 恒定频率发布（真机 deploy 模式强制要求）
+  #   - event_driven : 每到达一帧新解算参考即刻发布（低延迟，PN-Link 推荐；禁止与 deploy.enabled: true 同用）
+  publish_mode: fixed_rate
+
+  # 监督器目标输出发布频率（Hz，须 > 0；默认继承 input.rate_hz）
+  output_rate_hz: 50
+
+  # 启动阶段等待首帧有效追踪数据的超时上限（ms，须 > 0；PICO 标定建议 60000，双臂/自检常用 5000）
+  startup_timeout_ms: 60000
+
+  # 输入与参考流安全新鲜度硬超时上限（ms，须 > 0 且 >= stale_after_ms）
+  freshness_timeout_ms: 200
+
+  # 帧龄进入 DELAYED 延迟告警的阈值（ms，须 > 0；Viser UI 状态条：绿 < 100ms，黄 100~200ms，红 >= 200ms）
+  delayed_after_ms: 100
+
+  # 帧龄进入 STALE 过期判定的阈值（ms，须满足 0 < delayed_after_ms < stale_after_ms <= freshness_timeout_ms）
+  stale_after_ms: 200
+
+  # 参考流过期时的安全处置动作（枚举，默认 stop）：
+  #   - stop      : 立即停止对外发布，直到数据恢复且完成恢复门控（最安全，推荐默认）
+  #   - hold_last : 持续保持并重发最后一帧有效参考姿态（谨慎用于真机）
+  stale_action: stop
+
+  # 实时输出频率统计滑动窗口长度（秒，须 > 0，默认 1.0）
+  rate_window_s: 1.0
+
+  # 顶层指令发布门控策略（枚举）：
+  #   - always     : 处理器持续解算，最终发布/恢复由 runtime.supervision 全权接管（supervision: true 时必填）
+  #   - controller : 手柄按键门控（初始撤防，右 A 开启发布、右 B 关闭发布；需采集 controllers.primary/secondary）
+  command_gate: always
+
+  # 是否允许 PICO 手柄直接触发监督器手动急停/恢复（布尔，默认 pico 源为 true，pnlink 源为 false）：
+  #   - true  : 左 X 手动停发，右 A 恢复发布（deploy 启用时手柄急停由 deploy 服务接管）
+  #   - false : 忽略手柄按键停发（PN-Link 无手柄，或 UFO 等外部消费端接管按键时设为 false）
+  controller_stop: true
+
+# ==============================================================================
+# 第三段：channels —— 遥操作处理通道与输出路由
+# 支持 4 个标准通道：body | left_hand | right_hand | dual_arm
+#
+# 无处理器模式说明（如 roboparty_teleop/default.yaml、configs/teleop_pico.yaml）：
+#   当只需采集原始数据、做 --check-sdk 自检或仅发布 /pico/* 话题时，写 `channels: {}`
+#   即可编译为空处理器/无输出 Sink（控制台自检模式，retarget=false）。
+#   注意：Option B 的 `channels:` 不能与旧版顶层 `processing:` / `outputs:` 同时出现。
+# ==============================================================================
+channels:
+  # ----------------------------------------------------------------------------
+  # 3.1 body 通道 —— 全身重定向
+  # 支持 retargeter 后端：gmr | pn_mink | frax | soma | none
+  # 支持 execution 执行模式：
+  #   - inproc          : 同进程直接求解（最低延迟，适合 GMR / 轻量控制器）
+  #   - spawn           : 同虚拟环境独立子进程隔离（隔离 GIL/崩溃，适合 PN-Mink）
+  #   - external_python : 独立外部 Python 环境子进程（适合依赖特定 Python/JAX/HHTools 版本的 FRAX / SOMA）
+  #     对象写法示例：
+  #       execution: { mode: external_python, python: "${FRAX_PYTHON}", timeout_ms: 500, startup_timeout_ms: 30000 }
+  # ----------------------------------------------------------------------------
+  body:
+    enabled: true                  # 是否启用本通道（布尔，默认 true）
+    retargeter: gmr                # 重定向后端：gmr | pn_mink | frax | soma | none
+    robot: rp1_3_28dof             # 目标机器人布局预设：rp1_3_28dof（28-DoF）| rp1_3_24dof（24-DoF）
+    # processor: rp1_gmr           # 可选显式内部处理器名（默认自动推断：pn_mink/none/UFO -> rp1_body，其余 -> rp1_gmr）
+    execution: inproc              # 执行模式：inproc | spawn | external_python（或 { mode, python, timeout_ms, startup_timeout_ms }）
+    # timeout_ms: 200              # 单帧处理超时阈值（ms，未填时继承 runtime.freshness_timeout_ms）
+
+    # --- GMR 后端参数（当前激活）---
+    retarget:
+      joint_count: 28              # RP1 主动关节自由度：28 或 24
+      actual_human_height: 1.75    # 操作员真实身高（米），用于人体到机器人的骨骼尺度缩放
+      build_fk_reference: true     # 是否经 MuJoCo 正运动学计算全身刚体位姿参考（可视化与 ZMQ/ROS2 协议需要）
+      align_pelvis_xy_yaw: true    # 是否将首帧/恢复帧的骨盆水平坐标 XY 与偏航角 Yaw 对齐到世界原点
+      min_link_height_m: -0.15     # 人体对齐阶段的最低连杆高度保护下限（米；deploy 精调可用 -0.015）
+      height_strategy: bootstrap   # 地面高度对齐策略：bootstrap（首 N 帧自适应）| fixed | none
+      height_bootstrap_frames: 30  # bootstrap 阶段采集的初始帧数（默认 30）
+      robot_xml: "${RP1_28DOF_ROBOT_XML}"    # RP1 MuJoCo MJCF 模型路径（GMR 与 FK 必需）
+      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}" # GMR / FRAX 共用骨骼 IK 映射 JSON 路径
+      # --- GMR 进阶调参（例如 UFO 原版风格）---
+      # max_iter: 5                        # 每帧 IK 最大迭代次数
+      # velocity_limit: 9.42477796076938   # 关节速度限制（rad/s）
+      # robot_height_target: 0.04          # 机器人脚部目标地面高度（米）；设置时须配 align_pelvis_xy_yaw: false 与 height_strategy: none
+      # robot_height_bootstrap_frames: 10  # 脚部目标高度基线采样帧数
+      # verbose: false                     # 是否打印 GMR 求解器调试信息
+
+    # --- 互斥 Body 后端替代配置参考（按需替换上面的 retargeter / execution / retarget）---
+    #
+    # [替代方案 1：PN-Mink（搭配 input.source: pnlink，spawn 子进程）]
+    #   retargeter: pn_mink
+    #   robot: rp1_3_28dof
+    #   execution: spawn
+    #   retarget:
+    #     joint_count: 28
+    #     build_fk_reference: true
+    #     align_pelvis_xy_yaw: false
+    #     height_strategy: none
+    #     robot_xml: "${RP1_28DOF_ROBOT_XML}"
+    #     pn_mink:
+    #       calibration: "${PN_CALIBRATION}" # PN-Link 标定文件路径
+    #       dt: 0.02                         # 微分 IK 积分步长（秒，范围 [0.001, 0.1]）
+    #       solver_backend: daqp             # QP 求解器：daqp | quadprog | proxqp | osqp | null
+    #       verify_sha256: true              # 是否校验标定与资产 SHA-256
+    #       timeout_ms: 500                  # 单帧 IPC/求解超时（ms）
+    #       startup_timeout_ms: 30000        # 子进程冷启动超时（ms）
+    #
+    # [替代方案 2：FRAX（微分 QP IK + 碰撞球防自碰/防穿地，external_python 子进程）]
+    #   retargeter: frax
+    #   robot: rp1_3_28dof
+    #   execution:
+    #     mode: external_python
+    #     python: "${FRAX_PYTHON}"           # FRAX 独立 Python >= 3.11 解释器
+    #   retarget:
+    #     joint_count: 28
+    #     actual_human_height: 1.75
+    #     build_fk_reference: true
+    #     align_pelvis_xy_yaw: true
+    #     min_link_height_m: -0.15
+    #     height_strategy: bootstrap
+    #     height_bootstrap_frames: 30
+    #     robot_xml: "${RP1_28DOF_ROBOT_XML}"
+    #     ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"
+    #     frax:
+    #       urdf: "${RP1_28DOF_URDF}"        # 机器人 URDF 路径
+    #       spheres: "${RP1_28DOF_FRAX_SPHERES}" # 碰撞球 YAML 路径
+    #       ik_table: ik_match_table2        # IK 映射表名
+    #       iterations: 1                    # 每帧 QP 步数
+    #       regularization: 5.0              # 全身速度正则化权重
+    #       shoulder_regularization: 50.0    # 肩部额外正则阻尼
+    #       wrist_regularization: 10.0       # 腕部额外正则阻尼
+    #       joint_limit_gain: 25.0           # 关节限位速度屏障增益
+    #       floor: auto                      # auto（首帧最低碰撞球自动定地）或米制数值
+    #       self_collision: true             # 是否启用全身自碰撞避障约束
+    #       self_collision_rows: 32          # 每帧参与 QP 的最近碰撞对约束行数上限
+    #
+    # [替代方案 3：SOMA / HHTools（external_python 子进程）]
+    #   retargeter: soma
+    #   robot: rp1_3_28dof
+    #   execution:
+    #     mode: external_python
+    #     python: "${HHTOOLS_PYTHON:-/path/to/hhtools/bin/python}"
+    #   retarget:
+    #     joint_count: 28
+    #     actual_human_height: 1.75
+    #     build_fk_reference: true
+    #     align_pelvis_xy_yaw: true
+    #     min_link_height_m: -0.15
+    #     height_strategy: bootstrap
+    #     height_bootstrap_frames: 30
+    #     robot_xml: "${RP1_28DOF_ROBOT_XML}"
+    #     soma:
+    #       robot: rp1
+    #       calibration: "${RP1_SOMA_CALIBRATION:-configs/soma/rp1_28dof_retarget_calibration_smpl.yaml}"
+    #       calibration_reference: smpl      # 标定参考骨架：smpl | pico
+    #       rest_pose: bind                  # 静止参考姿态名
+    #       apply_feet_stabilizer: false     # 是否启用足部稳定器
+    #       clip_floor_snap: false           # 实时低延迟窗下保持 false，避免抬脚被吸回地面
+    #       foot_clamp_anti_float: false     # 防悬空足部钳位
+    #       foot_clamp_anti_penetration: false # 防穿地足部钳位
+    #       persist_ik_solver: true          # 连续帧复用 live IK 求解器（丢帧自动重建）
+    #
+    # [替代方案 4：none（透传占位，不做全身重定向解算）]
+    #   retargeter: none
+    #   execution: inproc
+
+    # --------------------------------------------------------------------------
+    # 通道输出 Sink 配置（单个用 output: {...}，多个用 outputs: [{...}, ...]）
+    #
+    # 系统支持的全部输出 Sink 类型（type）：
+    #   1. ros2_float_array    : ROS 2 全身运动参考 Float64MultiArray（31 维 24-DoF / 35 维 28-DoF，
+    #                            即 ROS 2 motion reference；可选 sparse5_topic / sparse5_view）
+    #   2. sim2real_zmq        : sim2real-rp1 / MuJoCo 实时仿真 ZMQ PUB 二进制协议（别名 sim2real_motion_zmq）
+    #   3. zmq                 : 通用 ZMQ PUB JSON 协议
+    #   4. ros2_joint_state    : ROS 2 sensor_msgs/JointState（别名 ros2，双臂 IK 通道使用）
+    #   5. ros2_dexhand        : ROS 2 灵巧手 6 轴指令话题（left_hand / right_hand 通道使用）
+    #   6. ros2_ufo_latent     : ROS 2 UFO backward ONNX 隐向量（topic）+ 手柄按键控制（control_topic）
+    #   （注：控制台自检 / 无网络外发模式直接配置 `channels: {}`，无需定义输出 Sink）
+    #
+    # ROS 2 QoS 预设说明（qos 字段）：
+    #   - best_effort_latest  : BEST_EFFORT + KEEP_LAST(1)，最低延迟，适合本地仿真/开发测试
+    #   - reliable_history_21 : RELIABLE + KEEP_LAST(21)，【真机 deploy.enabled: true 强制要求】
+    #                           原因：真机推理侧 rp1_deploy_new 使用 RELIABLE + KEEP_LAST(21) 订阅；
+    #                           按 ROS 2 DDS QoS 兼容性规则，Best-Effort 发布者无法匹配 Reliable 订阅者
+    #                           （会导致零消息到达），且深度 21 可平滑吸收 50Hz 链路上的短时网络抖动。
+    #   - reliable_latest     : RELIABLE + KEEP_LAST(1)，可靠传输但仅保留最新一帧
+    #   - 正整数（如 10）      : 标准 RELIABLE + KEEP_LAST(N) 历史队列深度（双臂 /joint_ref_states 常用 10）
+    # --------------------------------------------------------------------------
+    output:
+      type: ros2_float_array                 # ROS 2 全身运动参考数组（35 维：3 位置 + 4 四元数 + 28 关节）
+      topic: /tracking/current_reference     # ROS 2 发布话题名
+      qos: reliable_history_21               # 满足下方 deploy.enabled: true 的强制 QoS 契约
+      # sparse5_topic: /tracking/sparse5_reference # 可选：28-DoF 稀疏 5 点参考话题（CLI --sparse5 自动注入）
+      # sparse5_view: false                        # 可选：是否启用 sparse5 浏览器可视化预览
+    #
+    # [其他 Body 输出 Sink 写法示例]
+    #   - ZMQ 仿真输出（sim2real / MuJoCo）：
+    #       output:
+    #         type: sim2real_zmq
+    #         endpoint: "${RP1_ZMQ_ENDPOINT:-tcp://*:28701}"
+    #         bind: true
+    #   - UFO 隐向量输出（须配合 robot_height_target / align_pelvis_xy_yaw: false / mode: callback）：
+    #       output:
+    #         type: ros2_ufo_latent
+    #         topic: /ufo/live_z
+    #         control_topic: /ufo/pico_control
+    #         model: "${UFO_BACKWARD_ONNX:-/path/to/backward_encoder.onnx}"
+    #         robot_xml: "${RP1_ROBOT_XML}"
+    #         checkpoint_id: abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
+
+  # ----------------------------------------------------------------------------
+  # 3.2 left_hand 通道 —— 左手灵巧手重定向（默认关闭，按需改为 enabled: true）
+  # 支持 retargeter：controller（手柄扳机/握持映射）| dexpilot（26 关节手部追踪）| none
+  # ----------------------------------------------------------------------------
+  left_hand:
+    enabled: false                           # 示例占位关闭；启用时同时需确保对应输入字段已开启
+    retargeter: controller                   # controller（需 controllers.trigger/grip）| dexpilot（需 hands.pose）| none
+    execution: inproc                        # controller 常用 inproc；dexpilot 支持 inproc / spawn / external_python
+    retarget:
+      controller_config: "${RPHAND_CONTROLLER_CONFIG}" # 手柄扳机/握持到 6 轴手指角度映射配置
+    output:
+      type: ros2_dexhand                     # RP-Hand 6 轴灵巧手 ROS 2 控制 Sink
+      side: left                             # 手侧：left | right
+      topic: /dexhand_left/cmd               # 左手控制话题名
+      qos: best_effort_latest                # 灵巧手低延迟控制 QoS
+
+  # ----------------------------------------------------------------------------
+  # 3.3 right_hand 通道 —— 右手灵巧手重定向（演示 dexpilot + execution 对象写法）
+  # ----------------------------------------------------------------------------
+  right_hand:
+    enabled: false                           # 示例占位关闭；启用时需配置有效的 dexpilot 环境
+    retargeter: dexpilot                     # 基于手部关键点的 DexPilot 逆运动学重定向
+    execution:
+      mode: spawn                            # 独立子进程运行 DexPilot 求解器，避免阻塞主循环
+      timeout_ms: 500                        # 单帧手部求解超时（ms）
+      startup_timeout_ms: 30000              # 子进程冷启动超时（ms）
+    retarget:
+      config_path: "${RPHAND_DEXPILOT_CONFIG}" # PICO 用 RPHAND_DEXPILOT_CONFIG；PN-Link 用 PN_HAND_DEXPILOT_CONFIG
+    output:
+      type: ros2_dexhand                     # RP-Hand 6 轴灵巧手 ROS 2 控制 Sink
+      side: right                            # 手侧：right
+      topic: /dexhand_right/cmd              # 右手控制话题名
+      qos: best_effort_latest
+
+  # ----------------------------------------------------------------------------
+  # 3.4 dual_arm 通道 —— 双臂独立 IK 重定向（默认关闭，独立双臂模式使用）
+  # 注意：若开启 runtime.supervision: true，则不能同时启用 dual_arm（监督器当前仅支持单 body 通道）。
+  # ----------------------------------------------------------------------------
+  dual_arm:
+    enabled: false                           # 示例占位关闭；独立双臂配置请参见 configs/teleop_dual_arm_ros2.yaml
+    retargeter: arm_ik                       # 双臂 IK 后端：arm_ik | none
+    execution: inproc                        # 同进程执行
+    retarget:
+      repository: "${ROBOPARTY_XR_REPO:-/path/to/roboparty_xr_teleop}" # Roboparty XR 臂部 IK 仓库路径
+      visualization: false                   # 是否打开求解器自带调试窗口
+      wrist_source: controller               # 腕部目标源：controller | hand | body
+      robot_R_source:                        # 必填标定：源坐标系 -> 机器人腰部坐标系 3x3 旋转矩阵
+        - [1, 0, 0]
+        - [0, 1, 0]
+        - [0, 0, 1]
+      waist_offset_m: [0, 0, 0]              # 必填标定：机器人腰部原点相对源坐标系平移 [x, y, z]（米）
+      recenter_head_translation: true        # 是否以头显位置为原点重定位腕部平移（开启时需采集 head.pose）
+      # left_local_rotation:  [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # 可选：左腕局部旋转修正
+      # right_local_rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # 可选：右腕局部旋转修正
+      # locked_joint_indices: [4, 9]                             # 可选：求解后强制锁定置零的关节索引
+    output:
+      type: ros2_joint_state                 # ROS 2 sensor_msgs/JointState 输出 Sink
+      topic: /joint_ref_states               # 双臂参考关节角话题
+      qos: 10                                # KEEP_LAST(10) RELIABLE 队列深度
+
+# ==============================================================================
+# 第四段：deploy —— 真机部署平滑过渡与空闲站姿状态机
+# 启用前置条件（严格校验）：
+#   1. 已启用全身 body 重定向（retarget == true）
+#   2. runtime.supervision == true 且 runtime.publish_mode == fixed_rate（禁止 event_driven）
+#   3. 存在 type: ros2_float_array 且 qos: reliable_history_21 的输出
+# ==============================================================================
+deploy:
+  # 默认关闭（false），使本参考配置可直接加载并经 --show-effective 无损回环；
+  # 真机部署时改为 true（完整实机模板请参见 configs/rp1_deploy/teleop_ros2_28dof.yaml）。
+  enabled: false
+  # 空闲站姿预设（即使 enabled: false 也会严格校验预设名；enabled: true 时自动展开为
+  # 标准 28-DoF 站姿的 root 位置、四元数和 28 关节角）：
+  #   可选：rp1_28dof_stand | rp1_28dof_default（两者等价，对齐 rp1_deploy_new joint_default_angle）
+  idle_preset: rp1_28dof_stand
+
+  # --- 如需覆盖预设中的空闲站姿，可取消以下任意字段的注释 ---
+  # idle_root_position: [0.0, 0.0, 0.78]              # 根部世界坐标位置 [x, y, z]（米）
+  # idle_root_orientation: [1.0, 0.0, 0.0, 0.0]       # 根部四元数 [w, x, y, z]
+  # idle_joint_position:                              # 24 或 28 维默认关节角（rad），须与 joint_count 一致
+  #   [-0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
+  #     0.1, 0.0, 0.0,  0.3, -0.2, 0.0,
+  #     0.0, 0.0,
+  #     0.2, 0.2, 0.0, -1.2, 0.0, 0.0, 0.0,
+  #    -0.2, -0.2, 0.0, 1.2, 0.0, 0.0, 0.0]
+
+  # --- 仅作用于实时参考帧的在线偏置微调（不影响空闲站姿；真机部署前请谨慎确认数值）---
+  # publish_root_height_offset: -0.15                 # 根部高度偏置（米）
+  # publish_root_pitch_offset: -0.2                   # 根部俯仰角偏置（弧度，绕局部 Y 轴旋转）
+  # publish_joint_offsets:                            # 按标准关节名设置的关节角偏置（弧度）
+  #   left_hip_pitch_joint: -0.1
+  #   right_hip_pitch_joint: 0.1
+  #   left_knee_joint: -0.1
+  #   right_knee_joint: 0.1
+
+  transition_steps: 100                      # 空闲站姿 <-> 实时参考之间平滑插值的步数（50Hz 下 100 步 = 2 秒）
+  source_timeout_ms: 1000                    # 实时参考源中断超过此时长后自动平滑退回空闲站姿（ms，须 > 0）
+  services: true                             # 是否注册 ROS 2 Trigger 服务用于外部启停切入/切出
+  start_service: start_teleop                # 触发切入实时遥操作过渡的服务名
+  stop_service: stop_teleop                  # 触发平滑退回空闲站姿的服务名
+
+# ==============================================================================
+# 第五段：visualization —— 本地 Viser / MuJoCo 实时 3D 可视化
+# ==============================================================================
+visualization:
+  enabled: true                                        # 是否启动本地 Viser Web 3D 可视化服务
+  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"    # 机器人可视化拓扑配置（启用 robot_reference 时必填）
+  port: 8080                                           # Viser HTTP 监听端口（0~65535；省略时使用默认端口）
+  render_hz: 30                                        # 浏览器 3D 渲染刷新频率（Hz，须 > 0）
+  required: false                                      # false 表示可视化初始化失败仅告警、不中断主遥操作
+  layers:                                              # 可视化显示图层开关（所有启用图层须有对应输入/重定向支持）
+    pico_body: true                                    # 原始 PICO 24 关节人体骨架（需 body.pose）
+    pico_hands: true                                   # 原始 PICO 双手 26 关节骨架（需 hands.pose + active）
+    pico_controllers: false                            # 原始 PICO 双手柄位姿（需 controllers.pose）
+    scaled_body: true                                  # 身高缩放并对齐后的人体目标骨架（需 retarget: true）
+    robot_reference: true                              # 重定向求解后的机器人 3D 姿态参考（需 retarget: true + robot_config）
+
+# ==============================================================================
+# 第六段：pico_topics —— PICO 原始追踪数据 ROS 2 话题桥接
+# （在主进程中与全身重定向共享唯一 PICO SDK 实例，同步广播原始 /pico/* 话题）
+# ==============================================================================
+pico_topics:
+  enabled: true                              # 是否同步发布原始 /pico/* ROS 2 话题
+  required: false                            # false 表示 ROS 2 桥接不可用时降级跳过，不中断主进程
+  topics:                                    # 覆盖默认话题名（须以 / 开头，可按需只覆写部分键）
+    body_poses: /pico/body/poses
+    hand_left_poses: /pico/hand/left/poses
+    hand_right_poses: /pico/hand/right/poses
+    hand_left_active: /pico/hand/left/active
+    hand_right_active: /pico/hand/right/active
+    controller_left_pose: /pico/controller/left/pose
+    controller_right_pose: /pico/controller/right/pose
+    controller_left_joy: /pico/controller/left/joy
+    controller_right_joy: /pico/controller/right/joy
+  # 注：若使用独立工具 `python -m roboparty_teleop.tools.pico_topics`，
+  # 还支持 publish / view / view_port / show_body / show_controllers / duration 选项。

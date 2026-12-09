@@ -107,9 +107,15 @@ def test_sparse5_and_dense_reference_follow_the_same_deploy_tick(monkeypatch, tm
     monkeypatch.setenv("XR_SOURCE_MODE", "polling")
     monkeypatch.setenv("RP1_28DOF_ROBOT_XML", str(DEFAULT_RP1_28DOF_ROBOT_XML))
     profile = yaml.safe_load(DEPLOY_PROFILE.read_text(encoding="utf-8"))
-    profile["input"]["components"] = ["body", "controllers"]
-    profile["input"]["controllers"] = {"pose": False, "primary": True}
-    profile["input"].pop("hands")
+    if "capture" in profile["input"]:
+        profile["input"]["capture"]["controllers"] = {"pose": False, "primary": True}
+        profile["input"]["capture"].pop("hands", None)
+        profile["input"]["capture"].pop("head", None)
+        profile["input"]["capture"].pop("motion_trackers", None)
+    else:
+        profile["input"]["components"] = ["body", "controllers"]
+        profile["input"]["controllers"] = {"pose": False, "primary": True}
+        profile["input"].pop("hands")
     profile["deploy"].update(
         services=False, transition_steps=3, source_timeout_ms=5000,
         publish_root_height_offset=-0.08, publish_root_pitch_offset=-0.2,

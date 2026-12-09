@@ -9,26 +9,100 @@ from pathlib import Path
 import re
 from typing import Any, Mapping, Sequence
 
-from .acquisition import AcquisitionPlan, COMPONENT_FIELDS
+from .acquisition import AcquisitionPlan, COMPONENT_FIELDS, _SAFE_DEFAULTS
 from .contract import BODY_JOINT_NAMES, TeleopValidationError
 from .deploy.config import validate_deploy_options
 from .paths import resolve_config_environment
 from .pico_topics_names import resolve_topic_names
+from .processors.rp1_fk import resolve_rp1_layout
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
 RP_HAND_PROCESSORS = frozenset({"rp_hand_left", "rp_hand_right"})
 VALID_PROCESSORS = RP1_BODY_PROCESSORS | RP_HAND_PROCESSORS | {"roboparty_arm_ik"}
-VALID_SOURCES = frozenset({"xrobot", "pnlink"})
+VALID_SOURCES = frozenset({"pico", "pnlink"})
+_SOURCE_ALIASES = {"xrobot": "pico"}
 VALID_RETARGETERS = frozenset({"gmr", "soma", "frax", "pn_mink", "none"})
 VALID_HAND_RETARGETERS = frozenset({"controller", "dexpilot", "none"})
 VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
-VALID_CHANNEL_NAMES = frozenset({"body", "left_hand", "right_hand"})
+VALID_CHANNEL_NAMES = frozenset({"body", "left_hand", "right_hand", "dual_arm"})
 VALID_CHANNEL_RETARGETERS = frozenset(
-    {"gmr", "pn_mink", "frax", "soma", "dexpilot", "controller", "none"}
+    {"gmr", "pn_mink", "frax", "soma", "dexpilot", "controller", "arm_ik", "none"}
 )
 VALID_CHANNEL_EXECUTIONS = frozenset({"inproc", "spawn", "external_python"})
 _VALID_CHANNEL_FIELDS = frozenset(
     {"enabled", "retargeter", "execution", "timeout_ms", "options"}
+)
+_OPTION_B_CHANNEL_FIELDS = frozenset(
+    {
+        "enabled",
+        "retargeter",
+        "processor",
+        "robot",
+        "execution",
+        "timeout_ms",
+        "retarget",
+        "options",
+        "output",
+        "outputs",
+    }
+)
+_VALID_EXECUTION_FIELDS = frozenset(
+    {"mode", "python", "timeout_ms", "startup_timeout_ms"}
+)
+_CHANNEL_ALLOWED_RETARGETERS = {
+    "body": frozenset({"gmr", "pn_mink", "frax", "soma", "none"}),
+    "left_hand": frozenset({"controller", "dexpilot", "none"}),
+    "right_hand": frozenset({"controller", "dexpilot", "none"}),
+    "dual_arm": frozenset({"arm_ik", "none"}),
+}
+_VALID_RUNTIME_KEYS = frozenset(
+    {
+        "supervision",
+        "publish_mode",
+        "output_rate_hz",
+        "startup_timeout_ms",
+        "freshness_timeout_ms",
+        "delayed_after_ms",
+        "stale_after_ms",
+        "stale_action",
+        "rate_window_s",
+        "command_gate",
+        "controller_stop",
+    }
+)
+_PN_MINK_PACK_KEYS = (
+    "calibration",
+    "dt",
+    "solver_backend",
+    "verify_sha256",
+    "timeout_ms",
+    "startup_timeout_ms",
+)
+_SOMA_PACK_KEYS = (
+    "robot",
+    "calibration",
+    "calibration_reference",
+    "rest_pose",
+    "python",
+    "apply_feet_stabilizer",
+    "clip_floor_snap",
+    "foot_clamp_anti_float",
+    "foot_clamp_anti_penetration",
+    "persist_ik_solver",
+)
+_FRAX_PACK_KEYS = (
+    "python",
+    "urdf",
+    "spheres",
+    "ik_table",
+    "iterations",
+    "regularization",
+    "shoulder_regularization",
+    "wrist_regularization",
+    "joint_limit_gain",
+    "floor",
+    "self_collision",
+    "self_collision_rows",
 )
 _VALID_PN_INPUT_FIELDS = frozenset(
     {
@@ -70,8 +144,26 @@ DEFAULT_PICO_VISUALIZATION_LAYERS = {
 }
 _SOMA_REQUIRED_KEYS = ("robot", "calibration", "python")
 _FRAX_REQUIRED_KEYS = ("python", "urdf", "spheres")
-_ENV_VARIABLE_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_ENV_VARIABLE_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|-)([^}]*))?\}")
 _RETARGET_ASSET_KEYS = frozenset({"robot_xml", "ik_config"})
+
+
+def normalize_source(value: Any) -> str:
+    """Normalize input.source, mapping legacy ``xrobot`` to ``pico``."""
+
+    if not isinstance(value, str):
+        raise TeleopValidationError(
+            f"input.source must be one of {sorted(VALID_SOURCES)} "
+            f"(legacy alias: 'xrobot'), got {value!r}"
+        )
+    normalized = value.strip().lower()
+    normalized = _SOURCE_ALIASES.get(normalized, normalized)
+    if normalized not in VALID_SOURCES:
+        raise TeleopValidationError(
+            f"input.source must be one of {sorted(VALID_SOURCES)} "
+            f"(legacy alias: 'xrobot'), got {value!r}"
+        )
+    return normalized
 
 
 def body_processor_names(processors: Sequence[str]) -> tuple[str, ...]:
@@ -261,21 +353,32 @@ def _validate_pn_input_options(raw_pn: Any) -> dict[str, Any]:
 
 
 def expand_config_value(value: Any, environ: Mapping[str, str] | None = None) -> Any:
-    """Expand ``${VAR}`` placeholders using the resolved config environment."""
+    """Expand ``${VAR}``, ``${VAR:-default}``, and ``${VAR-default}`` placeholders."""
 
     environ = dict(environ if environ is not None else resolve_config_environment())
 
     def expand(item: Any) -> Any:
         if isinstance(item, str):
-            names = _ENV_VARIABLE_PATTERN.findall(item)
-            missing = [name for name in names if name not in environ]
+            missing: list[str] = []
+
+            def replace(match: re.Match[str]) -> str:
+                name, operator, default = match.group(1), match.group(2), match.group(3)
+                if operator is None:
+                    if name not in environ:
+                        missing.append(name)
+                        return match.group(0)
+                    return environ[name]
+                fallback = "" if default is None else default
+                if operator == ":-":
+                    return environ[name] if (name in environ and environ[name] != "") else fallback
+                return environ[name] if name in environ else fallback
+
+            result = _ENV_VARIABLE_PATTERN.sub(replace, item)
             if missing:
                 raise TeleopValidationError(
                     f"undefined environment variable(s) in config: {', '.join(missing)}"
                 )
-            for name in names:
-                item = item.replace(f"${{{name}}}", environ[name])
-            return os.path.expandvars(os.path.expanduser(item))
+            return os.path.expandvars(os.path.expanduser(result))
         if isinstance(item, list):
             return [expand(child) for child in item]
         if isinstance(item, Mapping):
@@ -283,6 +386,88 @@ def expand_config_value(value: Any, environ: Mapping[str, str] | None = None) ->
         return item
 
     return expand(value)
+
+
+def _positive_finite_float(value: Any, name: str) -> float:
+    if isinstance(value, bool):
+        raise TeleopValidationError(f"{name} must be a positive number")
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise TeleopValidationError(f"{name} must be a positive number") from exc
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise TeleopValidationError(f"{name} must be positive")
+    return parsed
+
+
+def _compile_option_b_body_options(
+    entry: Mapping[str, Any],
+    retargeter: str,
+    retarget_opts: Mapping[str, Any],
+    exec_mode: str,
+    exec_cfg: Mapping[str, Any],
+    *,
+    has_explicit_execution: bool,
+) -> dict[str, Any]:
+    opts = dict(retarget_opts)
+    opts["retargeter"] = retargeter
+    if entry.get("robot") is not None and "target_robot" not in opts:
+        opts["target_robot"] = entry["robot"]
+    if retargeter == "pn_mink":
+        raw_sub = opts.get("pn_mink")
+        if raw_sub is None:
+            opts.pop("pn_mink", None)
+            sub: dict[str, Any] = {}
+        elif isinstance(raw_sub, Mapping):
+            sub = dict(opts.pop("pn_mink"))
+        else:
+            return opts
+        for key in _PN_MINK_PACK_KEYS:
+            if key in opts:
+                sub[key] = opts.pop(key)
+        if "execution" in opts:
+            sub["execution"] = opts.pop("execution")
+        if "python" in opts:
+            sub["python"] = opts.pop("python")
+        if has_explicit_execution:
+            sub["execution"] = exec_mode
+        else:
+            sub.setdefault("execution", exec_mode)
+        for key in ("python", "timeout_ms", "startup_timeout_ms"):
+            if key in exec_cfg:
+                sub[key] = exec_cfg[key]
+        opts["pn_mink"] = sub
+    elif retargeter == "soma":
+        raw_sub = opts.get("soma")
+        if raw_sub is None:
+            opts.pop("soma", None)
+            sub = {}
+        elif isinstance(raw_sub, Mapping):
+            sub = dict(opts.pop("soma"))
+        else:
+            return opts
+        for key in _SOMA_PACK_KEYS:
+            if key in opts:
+                sub[key] = opts.pop(key)
+        if "python" in exec_cfg:
+            sub["python"] = exec_cfg["python"]
+        opts["soma"] = sub
+    elif retargeter == "frax":
+        raw_sub = opts.get("frax")
+        if raw_sub is None:
+            opts.pop("frax", None)
+            sub = {}
+        elif isinstance(raw_sub, Mapping):
+            sub = dict(opts.pop("frax"))
+        else:
+            return opts
+        for key in _FRAX_PACK_KEYS:
+            if key in opts:
+                sub[key] = opts.pop(key)
+        if "python" in exec_cfg:
+            sub["python"] = exec_cfg["python"]
+        opts["frax"] = sub
+    return opts
 
 
 def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
@@ -304,23 +489,88 @@ def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
     names = body_processor_names(processors)
     if len(names) > 1:
         raise TeleopValidationError("only one RP1 body processor may be configured")
-    if not names:
+    if names:
+        name = names[0]
+        options = dict((processing.get("options") or {}).get(name) or {})
+        kind = resolve_retargeter(name, options)
         return {
-            "processor": None,
-            "kind": None,
-            "soma": {},
+            "processor": name,
+            "kind": kind,
+            "soma": dict(options.get("soma") or {}),
+            "frax": dict(options.get("frax") or {}),
+            "pn_mink": dict(options.get("pn_mink") or {}),
+            "robot_xml": options.get("robot_xml"),
+            "ik_config": options.get("ik_config"),
         }
-    name = names[0]
-    options = dict((processing.get("options") or {}).get(name) or {})
-    kind = resolve_retargeter(name, options)
+    channels = data.get("channels")
+    if isinstance(channels, Mapping) and "body" in channels:
+        raw_body = channels.get("body")
+        if not isinstance(raw_body, Mapping) or raw_body.get("enabled", True) is False:
+            return {
+                "processor": None,
+                "kind": None,
+                "soma": {},
+            }
+        retarget_opts = raw_body.get("retarget")
+        if retarget_opts is None:
+            retarget_opts = raw_body.get("options")
+        retarget_opts = dict(retarget_opts) if isinstance(retarget_opts, Mapping) else {}
+        raw_outputs: list[Mapping[str, Any]] = []
+        if isinstance(raw_body.get("output"), Mapping):
+            raw_outputs = [raw_body["output"]]
+        elif isinstance(raw_body.get("outputs"), (list, tuple)):
+            raw_outputs = [o for o in raw_body["outputs"] if isinstance(o, Mapping)]
+        explicit_retargeter = raw_body.get("retargeter")
+        retargeter = (
+            "gmr"
+            if explicit_retargeter is None
+            else str(explicit_retargeter).strip().lower()
+        )
+        raw_exec = raw_body.get("execution")
+        exec_cfg: dict[str, Any] = {}
+        if isinstance(raw_exec, Mapping):
+            exec_mode = str(raw_exec.get("mode", "inproc"))
+            if "python" in raw_exec:
+                exec_cfg["python"] = raw_exec["python"]
+            has_explicit_exec = True
+        elif isinstance(raw_exec, str):
+            exec_mode = raw_exec
+            has_explicit_exec = True
+        else:
+            exec_mode = "inproc"
+            has_explicit_exec = False
+        processor_name = raw_body.get("processor")
+        if not processor_name:
+            if retargeter in {"pn_mink", "none"} or any(
+                str(o.get("type")) == "ros2_ufo_latent" for o in raw_outputs
+            ):
+                processor_name = "rp1_body"
+            else:
+                processor_name = "rp1_gmr"
+        else:
+            processor_name = str(processor_name)
+        options = _compile_option_b_body_options(
+            raw_body,
+            retargeter,
+            retarget_opts,
+            exec_mode,
+            exec_cfg,
+            has_explicit_execution=has_explicit_exec,
+        )
+        kind = resolve_retargeter(processor_name, options)
+        return {
+            "processor": processor_name,
+            "kind": kind,
+            "soma": dict(options.get("soma") or {}),
+            "frax": dict(options.get("frax") or {}),
+            "pn_mink": dict(options.get("pn_mink") or {}),
+            "robot_xml": options.get("robot_xml"),
+            "ik_config": options.get("ik_config"),
+        }
     return {
-        "processor": name,
-        "kind": kind,
-        "soma": dict(options.get("soma") or {}),
-        "frax": dict(options.get("frax") or {}),
-        "pn_mink": dict(options.get("pn_mink") or {}),
-        "robot_xml": options.get("robot_xml"),
-        "ik_config": options.get("ik_config"),
+        "processor": None,
+        "kind": None,
+        "soma": {},
     }
 
 
@@ -595,7 +845,7 @@ def _validate_channels_config(
 
 @dataclass(frozen=True, slots=True)
 class TeleopConfig:
-    source: str = "xrobot"
+    source: str = "pico"
     source_mode: str = "polling"
     rate_hz: float = 50.0
     freshness_timeout_ms: float = 200.0
@@ -619,11 +869,12 @@ class TeleopConfig:
     channels: Mapping[str, Mapping[str, Any]] = None
     pn: Mapping[str, Any] = None
 
+    @property
+    def pnlink(self) -> Mapping[str, Any]:
+        return self.pn
+
     def __post_init__(self) -> None:
-        if self.source not in VALID_SOURCES:
-            raise TeleopValidationError(
-                f"input.source must be one of {sorted(VALID_SOURCES)}, got {self.source!r}"
-            )
+        object.__setattr__(self, "source", normalize_source(self.source))
         object.__setattr__(self, "pn", _validate_pn_input_options(self.pn))
         if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
             raise TeleopValidationError("rate_hz and safety timeouts must be positive")
@@ -778,7 +1029,7 @@ class TeleopConfig:
                     "same-process supervision owns recovery gating and requires command_gate: always"
                 )
             if "body" not in self.components or (
-                self.source == "xrobot" and "controllers" not in self.components
+                self.source == "pico" and "controllers" not in self.components
             ):
                 raise TeleopValidationError(
                     "same-process supervision requires body and controllers components"
@@ -982,6 +1233,649 @@ class TeleopConfig:
         )
 
 
+def _parse_input_capture(
+    raw_capture: Any,
+) -> tuple[tuple[str, ...], dict[str, dict[str, bool]]]:
+    if not isinstance(raw_capture, Mapping):
+        raise TeleopValidationError("input.capture must be a mapping")
+    unknown_components = set(raw_capture) - set(COMPONENT_FIELDS)
+    if unknown_components:
+        raise TeleopValidationError(
+            f"unsupported input.capture component(s): {sorted(unknown_components)}; "
+            f"allowed: {sorted(COMPONENT_FIELDS)}"
+        )
+    parsed: dict[str, dict[str, bool]] = {}
+    for component, spec in raw_capture.items():
+        field_names = COMPONENT_FIELDS[component]
+        if spec is None or spec is False:
+            parsed[component] = {field: False for field in field_names}
+        elif spec is True:
+            safe = _SAFE_DEFAULTS[component]
+            parsed[component] = {field: (field in safe) for field in field_names}
+        elif isinstance(spec, Mapping):
+            unknown_fields = set(spec) - set(field_names)
+            if unknown_fields:
+                raise TeleopValidationError(
+                    f"unsupported input.capture.{component} field(s): "
+                    f"{sorted(unknown_fields)}; allowed: {list(field_names)}"
+                )
+            parsed[component] = {
+                field: _config_bool(
+                    spec.get(field, False),
+                    f"input.capture.{component}.{field}",
+                )
+                for field in field_names
+            }
+        elif isinstance(spec, (list, tuple)):
+            enabled_fields: set[str] = set()
+            for item in spec:
+                if not isinstance(item, str) or item not in field_names:
+                    raise TeleopValidationError(
+                        f"unsupported input.capture.{component} field {item!r}; "
+                        f"allowed: {list(field_names)}"
+                    )
+                enabled_fields.add(item)
+            parsed[component] = {
+                field: (field in enabled_fields) for field in field_names
+            }
+        else:
+            raise TeleopValidationError(
+                f"input.capture.{component} must be a mapping, list of field names, or boolean"
+            )
+    active_components = tuple(
+        comp for comp in raw_capture if any(parsed[comp].values())
+    )
+    for component, field_names in COMPONENT_FIELDS.items():
+        if component not in parsed:
+            parsed[component] = {field: False for field in field_names}
+    return active_components, parsed
+
+
+def _is_option_b_channels(data: Mapping[str, Any]) -> bool:
+    if "channels" not in data:
+        return False
+    if "processing" not in data:
+        return True
+    raw_channels = data.get("channels")
+    if not isinstance(raw_channels, Mapping):
+        return False
+    rich_keys = ("output", "outputs", "retarget", "robot", "processor")
+    for entry in raw_channels.values():
+        if not isinstance(entry, Mapping):
+            continue
+        if any(key in entry for key in rich_keys) or isinstance(
+            entry.get("execution"), Mapping
+        ):
+            return True
+    return False
+
+
+def _lower_runtime_block(
+    raw_runtime: Any,
+    *,
+    source: str,
+    values: dict[str, Any],
+) -> None:
+    if raw_runtime is None:
+        runtime: dict[str, Any] = {}
+    elif isinstance(raw_runtime, Mapping):
+        runtime = dict(raw_runtime)
+    else:
+        raise TeleopValidationError("runtime must be a mapping")
+    unknown = set(runtime) - _VALID_RUNTIME_KEYS
+    if unknown:
+        raise TeleopValidationError(
+            f"unsupported runtime options: {sorted(unknown)}; "
+            f"allowed: {sorted(_VALID_RUNTIME_KEYS)}"
+        )
+    values["startup_timeout_ms"] = runtime.get(
+        "startup_timeout_ms", values.get("startup_timeout_ms", 5000.0)
+    )
+    if "freshness_timeout_ms" in runtime and runtime["freshness_timeout_ms"] is not None:
+        values["freshness_timeout_ms"] = runtime["freshness_timeout_ms"]
+    elif "stale_after_ms" in runtime and runtime["stale_after_ms"] is not None:
+        values["freshness_timeout_ms"] = runtime["stale_after_ms"]
+    else:
+        values["freshness_timeout_ms"] = values.get("freshness_timeout_ms", 200.0)
+
+    sup_enabled = _config_bool(runtime.get("supervision", False), "runtime.supervision")
+    if "command_gate" in runtime:
+        values["command_gate"] = runtime["command_gate"]
+    else:
+        values["command_gate"] = "always" if sup_enabled else values.get("command_gate", None)
+
+    publish_mode: str | None = None
+    if "publish_mode" in runtime:
+        raw_pm = runtime["publish_mode"]
+        if not isinstance(raw_pm, str) or raw_pm not in VALID_PUBLISH_MODES:
+            raise TeleopValidationError(
+                f"runtime.publish_mode must be one of {sorted(VALID_PUBLISH_MODES)}, got {raw_pm!r}"
+            )
+        publish_mode = raw_pm
+
+    if "controller_stop" in runtime:
+        if type(runtime["controller_stop"]) is not bool:
+            raise TeleopValidationError("runtime.controller_stop must be a boolean")
+
+    if sup_enabled:
+        supervision: dict[str, Any] = {"enabled": True}
+        for key in (
+            "output_rate_hz",
+            "delayed_after_ms",
+            "stale_after_ms",
+            "stale_action",
+            "rate_window_s",
+        ):
+            if key in runtime and runtime[key] is not None:
+                supervision[key] = runtime[key]
+        if publish_mode is not None and publish_mode != "fixed_rate":
+            supervision["publish_mode"] = publish_mode
+        if "controller_stop" in runtime:
+            effective_controller_stop = runtime["controller_stop"]
+        else:
+            effective_controller_stop = source != "pnlink"
+        if effective_controller_stop is False:
+            supervision["controller_stop"] = False
+        values["supervision"] = supervision
+    else:
+        values["supervision"] = {"enabled": False}
+
+
+def _compile_option_b_channels(
+    raw_channels: Any,
+    *,
+    default_timeout_ms: float,
+    explicit_retarget: Any = None,
+) -> tuple[
+    tuple[str, ...],
+    dict[str, dict[str, Any]],
+    tuple[dict[str, Any], ...],
+    dict[str, dict[str, Any]],
+]:
+    if raw_channels is None:
+        return (), {}, (), {}
+    if not isinstance(raw_channels, Mapping):
+        raise TeleopValidationError("channels must be a mapping")
+    if not raw_channels:
+        return (), {}, (), {}
+
+    compiled_processors: list[str] = []
+    compiled_processor_options: dict[str, dict[str, Any]] = {}
+    compiled_outputs: list[dict[str, Any]] = []
+    compiled_channels: dict[str, dict[str, Any]] = {}
+
+    for ch_name, raw_entry in raw_channels.items():
+        if ch_name not in VALID_CHANNEL_NAMES:
+            raise TeleopValidationError(
+                f"unsupported channel {ch_name!r}; expected one of "
+                f"{sorted(VALID_CHANNEL_NAMES)}"
+            )
+        if raw_entry is None:
+            entry: dict[str, Any] = {}
+        elif isinstance(raw_entry, Mapping):
+            entry = dict(raw_entry)
+        else:
+            raise TeleopValidationError(f"channels.{ch_name} must be a mapping")
+
+        unknown = set(entry) - _OPTION_B_CHANNEL_FIELDS
+        if unknown:
+            raise TeleopValidationError(
+                f"unsupported channels.{ch_name} options: {sorted(unknown)}"
+            )
+
+        enabled = entry.get("enabled", True)
+        if type(enabled) is not bool:
+            raise TeleopValidationError(
+                f"channels.{ch_name}.enabled must be a boolean"
+            )
+
+        if "retargeter" not in entry or entry["retargeter"] is None:
+            if ch_name == "dual_arm":
+                retargeter = "arm_ik"
+            elif ch_name in {"left_hand", "right_hand"}:
+                retargeter = "controller"
+            else:
+                retargeter = "none" if explicit_retarget is False else "gmr"
+        else:
+            retargeter = entry["retargeter"]
+            allowed_retargeters = _CHANNEL_ALLOWED_RETARGETERS[ch_name]
+            if (
+                not isinstance(retargeter, str)
+                or retargeter not in VALID_CHANNEL_RETARGETERS
+                or retargeter not in allowed_retargeters
+            ):
+                raise TeleopValidationError(
+                    f"channels.{ch_name}.retargeter must be one of "
+                    f"{sorted(allowed_retargeters)}, got {retargeter!r}"
+                )
+
+        has_explicit_execution = "execution" in entry and entry["execution"] is not None
+        exec_cfg: dict[str, Any] = {}
+        if not has_explicit_execution:
+            exec_mode = "inproc"
+        elif isinstance(entry["execution"], str):
+            exec_mode = entry["execution"]
+            if exec_mode not in VALID_CHANNEL_EXECUTIONS:
+                raise TeleopValidationError(
+                    f"channels.{ch_name}.execution must be one of "
+                    f"{sorted(VALID_CHANNEL_EXECUTIONS)}, got {exec_mode!r}"
+                )
+        elif isinstance(entry["execution"], Mapping):
+            raw_exec = dict(entry["execution"])
+            unknown_exec = set(raw_exec) - _VALID_EXECUTION_FIELDS
+            if unknown_exec:
+                raise TeleopValidationError(
+                    f"unsupported channels.{ch_name}.execution options: {sorted(unknown_exec)}"
+                )
+            exec_mode = raw_exec.get("mode", "inproc")
+            if not isinstance(exec_mode, str) or exec_mode not in VALID_CHANNEL_EXECUTIONS:
+                raise TeleopValidationError(
+                    f"channels.{ch_name}.execution.mode must be one of "
+                    f"{sorted(VALID_CHANNEL_EXECUTIONS)}, got {exec_mode!r}"
+                )
+            if "python" in raw_exec:
+                py = raw_exec["python"]
+                if not isinstance(py, str) or not py.strip():
+                    raise TeleopValidationError(
+                        f"channels.{ch_name}.execution.python must be a non-empty string"
+                    )
+                exec_cfg["python"] = py
+            for tkey in ("timeout_ms", "startup_timeout_ms"):
+                if tkey in raw_exec and raw_exec[tkey] is not None:
+                    exec_cfg[tkey] = _positive_finite_float(
+                        raw_exec[tkey], f"channels.{ch_name}.execution.{tkey}"
+                    )
+        else:
+            raise TeleopValidationError(
+                f"channels.{ch_name}.execution must be a string or mapping"
+            )
+
+        if "retarget" in entry and "options" in entry:
+            raise TeleopValidationError(
+                f"channels.{ch_name} cannot specify both 'retarget' and 'options'"
+            )
+        opts_key = "retarget" if "retarget" in entry else "options"
+        raw_retarget_opts = entry.get(opts_key)
+        if raw_retarget_opts is None:
+            retarget_opts: dict[str, Any] = {}
+        elif isinstance(raw_retarget_opts, Mapping):
+            retarget_opts = dict(raw_retarget_opts)
+        else:
+            raise TeleopValidationError(
+                f"channels.{ch_name}.{opts_key} must be a mapping"
+            )
+
+        if "output" in entry and "outputs" in entry:
+            raise TeleopValidationError(
+                f"channels.{ch_name} cannot specify both 'output' and 'outputs'"
+            )
+
+        if "timeout_ms" in exec_cfg:
+            timeout_ms = exec_cfg["timeout_ms"]
+        elif "timeout_ms" in entry and entry["timeout_ms"] is not None:
+            timeout_ms = _positive_finite_float(
+                entry["timeout_ms"], f"channels.{ch_name}.timeout_ms"
+            )
+        else:
+            timeout_ms = float(default_timeout_ms)
+
+        compiled_channels[ch_name] = {
+            "enabled": enabled,
+            "retargeter": retargeter,
+            "execution": exec_mode,
+            "timeout_ms": timeout_ms,
+            "options": dict(retarget_opts),
+        }
+
+        if not enabled:
+            continue
+
+        if "output" in entry:
+            raw_out = entry["output"]
+            if raw_out is None:
+                ch_outputs: list[dict[str, Any]] = []
+            elif isinstance(raw_out, Mapping):
+                ch_outputs = [dict(raw_out)]
+            else:
+                raise TeleopValidationError(
+                    f"channels.{ch_name}.output must be a mapping"
+                )
+        elif "outputs" in entry:
+            raw_outs = entry["outputs"]
+            if raw_outs is None:
+                ch_outputs = []
+            elif isinstance(raw_outs, (list, tuple)):
+                ch_outputs = []
+                for idx, item in enumerate(raw_outs):
+                    if not isinstance(item, Mapping):
+                        raise TeleopValidationError(
+                            f"channels.{ch_name}.outputs[{idx}] must be a mapping"
+                        )
+                    ch_outputs.append(dict(item))
+            else:
+                raise TeleopValidationError(
+                    f"channels.{ch_name}.outputs must be a list of mappings"
+                )
+        else:
+            ch_outputs = []
+
+        if entry.get("processor"):
+            processor_name = str(entry["processor"])
+        elif ch_name == "body":
+            if retargeter in {"pn_mink", "none"} or any(
+                str(out.get("type")) == "ros2_ufo_latent" for out in ch_outputs
+            ):
+                processor_name = "rp1_body"
+            else:
+                processor_name = "rp1_gmr"
+        elif ch_name == "left_hand":
+            processor_name = "rp_hand_left"
+        elif ch_name == "right_hand":
+            processor_name = "rp_hand_right"
+        else:
+            processor_name = "roboparty_arm_ik"
+
+        compiled_processors.append(processor_name)
+
+        if ch_name == "body":
+            compiled_opts = _compile_option_b_body_options(
+                entry,
+                retargeter,
+                retarget_opts,
+                exec_mode,
+                exec_cfg,
+                has_explicit_execution=has_explicit_execution,
+            )
+        elif ch_name in {"left_hand", "right_hand"}:
+            compiled_opts = dict(retarget_opts)
+            compiled_opts["retargeter"] = retargeter
+            compiled_opts["execution"] = exec_mode
+            for key in ("python", "timeout_ms", "startup_timeout_ms"):
+                if key in exec_cfg:
+                    compiled_opts[key] = exec_cfg[key]
+        else:
+            compiled_opts = dict(retarget_opts)
+
+        compiled_processor_options[processor_name] = compiled_opts
+
+        for out in ch_outputs:
+            if not out.get("processor"):
+                out["processor"] = processor_name
+            compiled_outputs.append(out)
+
+    return (
+        tuple(compiled_processors),
+        compiled_processor_options,
+        tuple(compiled_outputs),
+        compiled_channels,
+    )
+
+
+def _auto_derive_capture(
+    *,
+    processors: Sequence[str],
+    processor_options: Mapping[str, Mapping[str, Any]],
+    supervision: Mapping[str, Any] | None,
+    command_gate: str | None,
+    visualization: Mapping[str, Any] | None,
+    pico_topics: Mapping[str, Any] | None,
+    deploy: Mapping[str, Any] | None,
+    source: str,
+    retarget: bool,
+) -> tuple[tuple[str, ...], dict[str, dict[str, bool]]]:
+    derived: dict[str, set[str]] = {comp: set() for comp in COMPONENT_FIELDS}
+
+    if body_processor_names(processors):
+        derived["body"].add("pose")
+
+    for name in hand_processor_names(processors):
+        opts = dict(processor_options.get(name) or {})
+        retargeter = str(opts.get("retargeter", "controller")).strip().lower()
+        if retargeter == "controller":
+            derived["controllers"].update(("trigger", "grip"))
+        elif retargeter == "dexpilot":
+            derived["hands"].update(("pose", "active"))
+
+    if "roboparty_arm_ik" in processors:
+        raw_arm = processor_options.get("roboparty_arm_ik") or {}
+        if isinstance(raw_arm, Mapping):
+            wrist_source = str(raw_arm.get("wrist_source", "controller"))
+            if wrist_source == "controller":
+                derived["controllers"].add("pose")
+            elif wrist_source == "hand":
+                derived["hands"].update(("pose", "active"))
+            elif wrist_source == "body":
+                derived["body"].add("pose")
+            recenter = _config_bool(
+                raw_arm.get("recenter_head_translation", True),
+                "roboparty_arm_ik.recenter_head_translation",
+            )
+            if recenter:
+                derived["head"].add("pose")
+
+    sup_enabled = isinstance(supervision, Mapping) and bool(supervision.get("enabled", False))
+    deploy_enabled = isinstance(deploy, Mapping) and _config_bool(
+        deploy.get("enabled", False), "deploy.enabled"
+    )
+    if sup_enabled:
+        derived["body"].add("pose")
+        if source == "pico":
+            derived["controllers"].add("primary")
+            if not deploy_enabled:
+                derived["controllers"].add("secondary")
+
+    vis_enabled = isinstance(visualization, Mapping) and bool(visualization.get("enabled", False))
+    if vis_enabled:
+        layers = parse_teleop_visualization_layers(visualization.get("layers"))
+        if layers is None and not retarget:
+            layers = dict(DEFAULT_PICO_VISUALIZATION_LAYERS)
+        if layers is None:
+            derived["body"].add("pose")
+        else:
+            if (
+                layers.get("pico_body")
+                or layers.get("scaled_body")
+                or layers.get("robot_reference")
+            ):
+                derived["body"].add("pose")
+            if layers.get("pico_hands"):
+                derived["hands"].update(("pose", "active"))
+            if layers.get("pico_controllers"):
+                derived["controllers"].add("pose")
+
+    if command_gate == "controller":
+        derived["controllers"].update(("primary", "secondary"))
+    elif command_gate is None and derived["controllers"]:
+        derived["controllers"].update(("primary", "secondary"))
+
+    if sup_enabled and derived["controllers"]:
+        derived["controllers"].add("primary")
+        if not deploy_enabled:
+            derived["controllers"].add("secondary")
+
+    pt_enabled = isinstance(pico_topics, Mapping) and bool(pico_topics.get("enabled", False))
+    if pt_enabled:
+        if derived["body"]:
+            derived["body"].add("pose")
+        if derived["hands"]:
+            derived["hands"].update(("pose", "active"))
+        if derived["controllers"]:
+            derived["controllers"].update(COMPONENT_FIELDS["controllers"])
+
+    order = ("head", "body", "controllers", "hands", "motion_trackers")
+    active_components = tuple(comp for comp in order if derived[comp])
+    input_fields = {
+        comp: {field: (field in derived[comp]) for field in field_names}
+        for comp, field_names in COMPONENT_FIELDS.items()
+    }
+    return active_components, input_fields
+
+
+def _to_plain(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {str(k): _to_plain(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_to_plain(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted(_to_plain(v) for v in value)
+    return value
+
+
+def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
+    """Return a plain-Python Option B dict of the complete effective configuration."""
+
+    input_dict: dict[str, Any] = {
+        "source": config.source,
+        "mode": config.source_mode,
+        "rate_hz": float(config.rate_hz),
+        "capture": config.acquisition_plan.as_dict(),
+    }
+    if config.source == "pnlink" or config.pn:
+        input_dict["pnlink"] = _to_plain(config.pn)
+
+    def _outputs_for(proc_name: str) -> list[dict[str, Any]]:
+        return [
+            _to_plain(out)
+            for out in config.outputs
+            if isinstance(out, Mapping) and out.get("processor") == proc_name
+        ]
+
+    def _attach_outputs(entry: dict[str, Any], outs: list[dict[str, Any]]) -> None:
+        if len(outs) == 1:
+            entry["output"] = outs[0]
+        else:
+            entry["outputs"] = outs
+
+    channels_dict: dict[str, Any] = {}
+    body_names = body_processor_names(config.processors)
+    if body_names:
+        proc_name = body_names[0]
+        opts = _to_plain(config.processor_options.get(proc_name) or {})
+        retargeter = resolve_retargeter(proc_name, opts)
+        ch_meta = config.channels.get("body") or {}
+        exec_val: Any = str(ch_meta.get("execution", "inproc"))
+        if retargeter == "pn_mink" and isinstance(opts.get("pn_mink"), dict):
+            sub = opts["pn_mink"]
+            mode = str(sub.get("execution", exec_val))
+            extra = {
+                k: sub[k]
+                for k in ("python", "timeout_ms", "startup_timeout_ms")
+                if k in sub
+            }
+            exec_val = {"mode": mode, **extra} if extra else mode
+        retarget_dict = {k: v for k, v in opts.items() if k != "retargeter"}
+        entry: dict[str, Any] = {
+            "enabled": True,
+            "retargeter": retargeter,
+            "processor": proc_name,
+            "execution": exec_val,
+            "retarget": retarget_dict,
+        }
+        _attach_outputs(entry, _outputs_for(proc_name))
+        channels_dict["body"] = entry
+
+    for ch_name, proc_name in (
+        ("left_hand", "rp_hand_left"),
+        ("right_hand", "rp_hand_right"),
+    ):
+        if proc_name in config.processors:
+            opts = _to_plain(config.processor_options.get(proc_name) or {})
+            ch_meta = config.channels.get(ch_name) or {}
+            retargeter = str(opts.get("retargeter", "controller")).strip().lower()
+            exec_mode = str(
+                opts.get("execution", ch_meta.get("execution", "inproc"))
+            ).strip().lower()
+            extra = {
+                k: opts[k]
+                for k in ("python", "timeout_ms", "startup_timeout_ms")
+                if k in opts
+            }
+            exec_val = {"mode": exec_mode, **extra} if extra else exec_mode
+            retarget_dict = {
+                k: v
+                for k, v in opts.items()
+                if k not in {"retargeter", "execution", "python", "timeout_ms", "startup_timeout_ms"}
+            }
+            entry = {
+                "enabled": True,
+                "retargeter": retargeter,
+                "processor": proc_name,
+                "execution": exec_val,
+                "retarget": retarget_dict,
+            }
+            _attach_outputs(entry, _outputs_for(proc_name))
+            channels_dict[ch_name] = entry
+
+    if "roboparty_arm_ik" in config.processors:
+        proc_name = "roboparty_arm_ik"
+        opts = _to_plain(config.processor_options.get(proc_name) or {})
+        ch_meta = config.channels.get("dual_arm") or {}
+        entry = {
+            "enabled": True,
+            "retargeter": str(ch_meta.get("retargeter", "arm_ik")),
+            "processor": proc_name,
+            "execution": str(ch_meta.get("execution", "inproc")),
+            "retarget": opts,
+        }
+        _attach_outputs(entry, _outputs_for(proc_name))
+        channels_dict["dual_arm"] = entry
+
+    for ch_name, ch_meta in (config.channels or {}).items():
+        if ch_name not in channels_dict:
+            channels_dict[ch_name] = {
+                "enabled": bool(ch_meta.get("enabled", False)),
+                "retargeter": str(ch_meta.get("retargeter", "none")),
+                "processor": None,
+                "execution": str(ch_meta.get("execution", "inproc")),
+                "retarget": _to_plain(ch_meta.get("options") or {}),
+                "outputs": [],
+            }
+
+    sup = config.supervision or {}
+    runtime_dict: dict[str, Any] = {
+        "supervision": bool(sup.get("enabled", False)),
+        "publish_mode": str(sup.get("publish_mode", "fixed_rate")),
+        "output_rate_hz": float(sup.get("output_rate_hz", config.rate_hz)),
+        "startup_timeout_ms": float(config.startup_timeout_ms),
+        "freshness_timeout_ms": float(config.freshness_timeout_ms),
+        "delayed_after_ms": float(
+            sup.get("delayed_after_ms", float(config.freshness_timeout_ms) / 2.0)
+        ),
+        "stale_after_ms": float(
+            sup.get("stale_after_ms", float(config.freshness_timeout_ms))
+        ),
+        "stale_action": str(sup.get("stale_action", "stop")),
+        "rate_window_s": float(sup.get("rate_window_s", 1.0)),
+        "command_gate": str(config.command_gate),
+        "controller_stop": bool(
+            sup["controller_stop"]
+            if "controller_stop" in sup
+            else (config.source != "pnlink")
+        ),
+    }
+
+    deploy_dict = _to_plain(config.deploy or {})
+    if deploy_dict.get("enabled") and isinstance(
+        deploy_dict.get("publish_joint_offsets"), list
+    ):
+        offsets_list = deploy_dict["publish_joint_offsets"]
+        joint_names, _ = resolve_rp1_layout(joint_count=len(offsets_list))
+        deploy_dict["publish_joint_offsets"] = {
+            name: float(val)
+            for name, val in zip(joint_names, offsets_list)
+            if float(val) != 0.0
+        }
+
+    return {
+        "input": input_dict,
+        "channels": channels_dict,
+        "runtime": runtime_dict,
+        "visualization": _to_plain(config.visualization or {}),
+        "pico_topics": _to_plain(config.pico_topics or {}),
+        "deploy": deploy_dict,
+    }
+
+
 def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool = False) -> TeleopConfig:
     """Load a YAML mapping and validate it as :class:`TeleopConfig`."""
     try:
@@ -997,6 +1891,24 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         raise TeleopValidationError("teleop config root must be a mapping")
     data = expand_config_value(data)
     values = dict(data)
+
+    has_runtime = "runtime" in data
+    is_option_b_channels = _is_option_b_channels(data)
+    is_option_b = has_runtime or ("channels" in data)
+
+    if has_runtime and ("safety" in data or "supervision" in data):
+        raise TeleopValidationError(
+            "use either runtime or legacy safety/supervision, not both"
+        )
+    if is_option_b_channels and ("processing" in data or "outputs" in data):
+        raise TeleopValidationError(
+            "use either Option B channels (with retarget/output) or legacy processing/outputs, not both"
+        )
+
+    has_explicit_capture = False
+    has_explicit_components = "components" in values
+    has_legacy_component_blocks = ("input_fields" in values) or ("body_input" in values)
+
     source_config = values.pop("input", None)
     if source_config is not None:
         if not isinstance(source_config, Mapping):
@@ -1006,51 +1918,124 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
             "mode",
             "rate_hz",
             "components",
+            "capture",
             "pn",
+            "pnlink",
             *COMPONENT_FIELDS,
         }
         if unknown_input:
             raise TeleopValidationError(
                 f"unsupported input options: {sorted(unknown_input)}"
             )
-        values["source"] = source_config.get("source", values.get("source", "xrobot"))
+        values["source"] = source_config.get("source", values.get("source", "pico"))
         values["source_mode"] = source_config.get("mode", values.get("source_mode", "polling"))
         values["rate_hz"] = source_config.get("rate_hz", values.get("rate_hz", 50.0))
-        values["components"] = tuple(source_config.get("components", values.get("components", ("head", "controllers", "hands", "body"))))
-        if "pn" in source_config:
+        if "pn" in source_config and "pnlink" in source_config:
+            raise TeleopValidationError(
+                "configure either input.pnlink or legacy input.pn, not both"
+            )
+        if "pnlink" in source_config:
+            values["pn"] = source_config.get("pnlink")
+        elif "pn" in source_config:
             values["pn"] = source_config.get("pn")
+
         configured_fields = {
             component: source_config[component]
             for component in COMPONENT_FIELDS
             if component in source_config
         }
-        if configured_fields:
-            if "input_fields" in values:
+        if "capture" in source_config:
+            if configured_fields or "input_fields" in values:
                 raise TeleopValidationError(
-                    "configure input fields either under input or with "
-                    "top-level input_fields, not both"
+                    "configure either input.capture or legacy input component blocks, not both"
                 )
-            # Membership is significant: an absent block preserves legacy
-            # all-getter behavior, while an explicit null block selects the
-            # component's conservative defaults.
-            values["input_fields"] = configured_fields
-    safety = values.pop("safety", None)
-    if safety:
-        values["freshness_timeout_ms"] = safety.get("freshness_timeout_ms", values.get("freshness_timeout_ms", 200.0))
-        values["startup_timeout_ms"] = safety.get("startup_timeout_ms", values.get("startup_timeout_ms", 5000.0))
-        values["command_gate"] = safety.get(
-            "command_gate", values.get("command_gate")
+            has_explicit_capture = True
+            active_components, parsed_fields = _parse_input_capture(source_config["capture"])
+            if "components" in source_config:
+                has_explicit_components = True
+                explicit_components = tuple(source_config["components"])
+                if set(explicit_components) != set(active_components):
+                    raise TeleopValidationError(
+                        "input.components does not match active components in input.capture: "
+                        f"{list(explicit_components)} != {list(active_components)}"
+                    )
+                values["components"] = explicit_components
+            else:
+                values["components"] = active_components
+            values["input_fields"] = parsed_fields
+        else:
+            if "components" in source_config:
+                has_explicit_components = True
+                values["components"] = tuple(source_config["components"])
+            elif not is_option_b and not has_explicit_components:
+                values["components"] = ("head", "controllers", "hands", "body")
+            if configured_fields:
+                has_legacy_component_blocks = True
+                if "input_fields" in values:
+                    raise TeleopValidationError(
+                        "configure input fields either under input or with "
+                        "top-level input_fields, not both"
+                    )
+                # Membership is significant: an absent block preserves legacy
+                # all-getter behavior, while an explicit null block selects the
+                # component's conservative defaults.
+                values["input_fields"] = configured_fields
+
+    values["source"] = normalize_source(values.get("source", "pico"))
+
+    if has_runtime:
+        _lower_runtime_block(
+            values.pop("runtime"),
+            source=values["source"],
+            values=values,
         )
-    if "supervision" in values:
-        values["supervision"] = dict(values["supervision"] or {})
-    processing = values.pop("processing", None)
-    if processing:
-        values["processors"] = tuple(processing.get("processors", values.get("processors", ())))
-        values["processor_options"] = processing.get("options", values.get("processor_options", {}))
-        if "retarget" in processing:
-            values["retarget"] = processing.get("retarget")
-    if "outputs" in values:
-        values["outputs"] = tuple(values["outputs"] or ())
+    else:
+        safety = values.pop("safety", None)
+        if safety:
+            values["freshness_timeout_ms"] = safety.get(
+                "freshness_timeout_ms", values.get("freshness_timeout_ms", 200.0)
+            )
+            values["startup_timeout_ms"] = safety.get(
+                "startup_timeout_ms", values.get("startup_timeout_ms", 5000.0)
+            )
+            values["command_gate"] = safety.get(
+                "command_gate", values.get("command_gate")
+            )
+        if "supervision" in values:
+            values["supervision"] = dict(values["supervision"] or {})
+
+    if is_option_b_channels:
+        raw_channels = values.pop("channels")
+        (
+            compiled_processors,
+            compiled_processor_options,
+            compiled_outputs,
+            compiled_channels,
+        ) = _compile_option_b_channels(
+            raw_channels,
+            default_timeout_ms=float(values.get("freshness_timeout_ms", 200.0)),
+            explicit_retarget=values.get("retarget"),
+        )
+        values["processors"] = compiled_processors
+        values["processor_options"] = compiled_processor_options
+        values["outputs"] = compiled_outputs
+        if "retarget" not in values or values["retarget"] is None:
+            values["retarget"] = bool(body_processor_names(compiled_processors))
+        values["channels"] = compiled_channels
+    else:
+        processing = values.pop("processing", None)
+        if processing:
+            values["processors"] = tuple(
+                processing.get("processors", values.get("processors", ()))
+            )
+            values["processor_options"] = processing.get(
+                "options", values.get("processor_options", {})
+            )
+            if "retarget" in processing:
+                values["retarget"] = processing.get("retarget")
+        if "outputs" in values:
+            values["outputs"] = tuple(values["outputs"] or ())
+
     if "pico_topics" in values:
         values["pico_topics"] = dict(values["pico_topics"] or {})
     if "deploy" in values:
@@ -1074,4 +2059,32 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         options = dict(values.get("processor_options") or {})
         options[processor] = {**(options.get(processor) or {}), "build_fk_reference": False}
         values["processor_options"] = options
+
+    if (
+        is_option_b
+        and not has_explicit_capture
+        and not has_explicit_components
+        and not has_legacy_component_blocks
+    ):
+        eff_processors = values.get("processors", ("rp1_gmr", "roboparty_arm_ik"))
+        eff_processor_options = values.get("processor_options") or {}
+        eff_retarget = (
+            bool(body_processor_names(eff_processors))
+            if values.get("retarget") is None
+            else bool(values["retarget"])
+        )
+        derived_components, derived_fields = _auto_derive_capture(
+            processors=eff_processors,
+            processor_options=eff_processor_options,
+            supervision=values.get("supervision"),
+            command_gate=values.get("command_gate"),
+            visualization=values.get("visualization"),
+            pico_topics=values.get("pico_topics"),
+            deploy=values.get("deploy"),
+            source=values["source"],
+            retarget=eff_retarget,
+        )
+        values["components"] = derived_components
+        values["input_fields"] = derived_fields
+
     return TeleopConfig(**values)

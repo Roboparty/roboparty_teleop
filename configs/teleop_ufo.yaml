@@ -1,73 +1,100 @@
-# PICO -> GMR with the original RP1 parameters -> UFO reference encoder.
+# ==============================================================================
+# RP1 24-DoF UFO 遥操作 —— PICO (callback) -> GMR 原版参数 -> UFO 隐向量编码输出
+# ------------------------------------------------------------------------------
+# 场景定位：RP1 24-DoF UFO 策略实时参考编码配置；采用原生 callback 模式保证手柄 A/B
+#           按键与人体位姿/IMU 处于同一同步快照，使用原版 RP1 GMR 参数解算后经 ONNX
+#           Backward Encoder 实时编码并发布隐向量话题与独立手柄控制话题。
+# 数据流向：PICO XRobot SDK（callback 同步快照：body + controllers 主副按键）
+#           -> runtime（同进程 50Hz 监督器，controller_stop: false 将按键控制权交给外部 UFO 消费端）
+#           -> channels.body（GMR 原版参数，自动编译为内部处理器 rp1_body）
+#           -> ros2_ufo_latent（/ufo/live_z 隐向量 + /ufo/pico_control 手柄控制）
+#           + MjviserBackend 本地 3D 可视化（http://localhost:8080）。
+#
+# 典型启动命令：
+#   ./scripts/run_ros2.sh --ufo
+#   或直接运行：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_ufo.yaml --check-sdk --run
+#
+# 环境变量：
+#   RP1_HUMAN_HEIGHT          操作员实际身高（米，必填，例如 1.75）
+#   UFO_BACKWARD_ONNX         UFO Backward Encoder ONNX 模型文件路径（必填）
+#   TELEOP_ASSETS             仓库 assets/ 根目录（默认指向仓库内 assets/）
+#   RP1_ROBOT_XML             24-DoF RP1 MuJoCo MJCF 模型路径（默认仓库资产）
+#   RP1_VISUALIZATION_CONFIG  24-DoF 可视化拓扑配置文件路径（configs/robots/rp1_24dof.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.body.output]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_ufo.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK 原生回调模式）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: callback # SDK snapshots keep A/B and Body pose/IMU timestamps in the same frame.
-  rate_hz: 50
-  components: [body, controllers]
-  head:
-    pose: false
-  controllers:
-    pose: false
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: false
-    active: false
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  # 固定使用 callback 模式：保证 SDK 快照中手柄 A/B 按键与身体位姿/IMU 时间戳严格同步，
+  # 不允许被通用 XR_SOURCE_MODE=polling 覆盖破坏同步性。
+  mode: callback
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：仅开启 body.pose 与手柄 primary/secondary（转发至 /ufo/pico_control）。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: false, trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: false, active: false }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停发）
+  # 外部 UFO 消费端独立管理 PICO 手柄按键，此处关闭手柄急停（键盘与 Web 端急停仍然生效）。
+  controller_stop: false
+  output_rate_hz: 50         # 监督输出发布频率（Hz，须 > 0）
+  startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，须 > 0）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（断流即停发）| hold_last
+  command_gate: always       # 指令门控：always（监督器接管最终发布与恢复）
+
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（24-DoF 原版 GMR + UFO ONNX 隐向量编码输出）
+# ------------------------------------------------------------------------------
+channels:
   body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+    enabled: true            # 启用全身重定向通道
+    retargeter: gmr          # 重定向后端：gmr（配合 ros2_ufo_latent 自动编译为内部处理器 rp1_body）
+    robot: rp1_3_24dof       # 目标机器人布局预设（24-DoF RP1）
+    execution: inproc        # 执行模式：inproc（同进程低延迟求解）
+    retarget:
+      max_iter: 5                           # GMR 每帧最大 IK 迭代次数（UFO 原版参数）
+      velocity_limit: 9.42477796076938      # 关节速度限制（3*pi rad/s）
+      robot_height_target: 0.04             # 机器人脚部目标离地高度（米；由后端接管高度标定）
+      robot_height_bootstrap_frames: 10     # 脚部高度基线标定初始帧数
+      actual_human_height: "${RP1_HUMAN_HEIGHT}" # 操作员实际身高（米）
+      build_fk_reference: true              # 经 MuJoCo 正运动学构建全身刚体位姿参考（编码器必需）
+      align_pelvis_xy_yaw: false            # 使用 robot_height_target 时必须关闭骨盆水平对齐
+      # 使用 robot_height_target 时必须设为 none，由后端保留原版机器人脚部高度 bootstrap。
+      height_strategy: none
+      robot_xml: "${RP1_ROBOT_XML}"         # 24-DoF RP1 MuJoCo MJCF 模型路径
+      ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_ufo.json" # UFO 专用 GMR IK 映射 JSON
+    output:
+      type: ros2_ufo_latent                 # ROS 2 UFO Backward Encoder 隐向量输出 Sink
+      topic: /ufo/live_z                    # 实时隐向量 z 发布话题
+      control_topic: /ufo/pico_control      # PICO 手柄按键控制转发话题
+      model: "${UFO_BACKWARD_ONNX}"         # UFO Backward Encoder ONNX 模型路径
+      robot_xml: "${RP1_ROBOT_XML}"         # 与编码器匹配的 24-DoF MJCF 路径
+      checkpoint_id: abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea # 模型 SHA-256 校验标识
 
-processing:
-  processors: [rp1_body]
-  options:
-    rp1_body:
-      retargeter: gmr
-      max_iter: 5
-      velocity_limit: 9.42477796076938
-      robot_height_target: 0.04
-      robot_height_bootstrap_frames: 10
-      target_robot: rp1_3_24dof
-      actual_human_height: "${RP1_HUMAN_HEIGHT}"
-      build_fk_reference: true
-      align_pelvis_xy_yaw: false
-      height_strategy: none # The backend preserves the original robot-foot bootstrap.
-      robot_xml: "${RP1_ROBOT_XML}"
-      ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_ufo.json"
-
-outputs:
-  - type: ros2_ufo_latent
-    processor: rp1_body
-    topic: /ufo/live_z
-    control_topic: /ufo/pico_control
-    model: "${UFO_BACKWARD_ONNX}"
-    robot_xml: "${RP1_ROBOT_XML}"
-    checkpoint_id: abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
-
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
-  controller_stop: false # External consumer owns PICO buttons; keyboard/web stop still applies.
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（MuJoCo + Viser，默认端口 8080）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: true
-  robot_config: "${RP1_VISUALIZATION_CONFIG}"
-  render_hz: 30
-  required: false
+  enabled: true                                # 启动本地 Viser 3D 可视化服务
+  robot_config: "${RP1_VISUALIZATION_CONFIG}"  # 24-DoF 机器人可视化拓扑配置文件路径
+  render_hz: 30                                # 可视化界面渲染刷新频率（Hz，须 > 0）
+  required: false                              # 可视化异常时降级继续运行，不中止主进程

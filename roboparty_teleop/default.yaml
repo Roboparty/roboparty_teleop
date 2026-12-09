@@ -1,49 +1,62 @@
+# ==============================================================================
+# RoboParty 遥操作默认安全配置（SDK 检查与 Schema 基准配置）
+# ------------------------------------------------------------------------------
+# 场景定位：无重定向、无网络外发的安全默认配置，供 CLI 缺省加载、PICO SDK 连通性
+#           自检以及配置校验基准使用（不会驱动任何仿真器或真机）。
+# 数据流向：PICO XRobot SDK（head + controllers + hands + body）
+#           -> channels: {}（无处理器、无外部输出 Sink，仅用于自检/调试）。
+#           如需实际全身或双臂遥操作，请改用 configs/ 下对应的任务配置
+#           （例如 configs/teleop_ros2_28dof.yaml 或 configs/teleop_zmq.yaml）。
+#
+# 典型启动命令：
+#   .venv/bin/python -m roboparty_teleop --check-sdk
+#   或显式指定本文件：
+#   .venv/bin/python -m roboparty_teleop --config roboparty_teleop/default.yaml --check-sdk
+#
+# 环境变量：无需任何外部环境变量即可直接加载。
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 input.capture]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config roboparty_teleop/default.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: polling
-  rate_hz: 50.0
-  components:
-    - head
-    - controllers
-    - hands
-    - body
-  head:
-    pose: true
-  controllers:
-    pose: true
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: true
-    active: true
-  body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: polling              # 采集模式：polling（官方 Getter 轮询）| callback | polling_callback
+  rate_hz: 50.0              # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：显式列出全部 5 组件 / 16 字段，组件书写顺序保留
+  # head -> controllers -> hands -> body（默认开启主要位姿与手柄按键供 SDK 自检）。
+  capture:
+    head:            { pose: true }
+    controllers:     { pose: true,  trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: true,  active: true  }
+    body:            { pose: true,  velocity: false, acceleration: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
 
-processing:
-  # Safe schema/SDK-check profile. Use configs/rp1_and_arms.example.yaml only
-  # after replacing its calibration placeholders. Robot XML and GMR IK
-  # default to files under assets/.
-  processors: []
-  options: {}
+# ------------------------------------------------------------------------------
+# 运行时安全超时与门控（无监督器）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: false         # 关闭同进程监督器（当前无 body 重定向处理器）
+  startup_timeout_ms: 5000.0 # 启动等待首帧有效数据的超时上限（ms，须 > 0）
+  freshness_timeout_ms: 200.0 # 输入帧新鲜度超时上限（ms，须 > 0）
+  command_gate: controller   # 指令门控：controller（手柄右 A/B 启停，安全默认）| always
 
-outputs: []
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（空配置：无重定向、无输出 Sink）
+# ------------------------------------------------------------------------------
+# channels: {} 表示不启用任何重定向处理器，且编译为 outputs: ()（无网络外发，
+# 适用于 --check-sdk / 控制台自检）。注意：Option B 中不可与顶层 outputs: 混用。
+channels: {}
 
-safety:
-  startup_timeout_ms: 5000.0
-  freshness_timeout_ms: 200.0
-  command_gate: controller
-
-body_joint_names:
+# ------------------------------------------------------------------------------
+# 规范坐标系与 24 关节人体骨架顺序声明（标准只读契约）
+# ------------------------------------------------------------------------------
+body_joint_names:            # PICO / XRobot 标准 24 关节骨架名称顺序
   - Pelvis
   - Left_Hip
   - Right_Hip
@@ -68,5 +81,5 @@ body_joint_names:
   - Right_Wrist
   - Left_Hand
   - Right_Hand
-position_units: m
-quaternion_order: wxyz
+position_units: m            # 位置单位声明：固定为米（m）
+quaternion_order: wxyz       # 四元数分量顺序声明：固定为实部在前（wxyz）

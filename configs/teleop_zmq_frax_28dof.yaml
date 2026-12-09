@@ -1,98 +1,127 @@
+# ==============================================================================
+# RP1 28-DoF 全身遥操作 —— PICO -> FRAX 微分 IK 重定向 -> sim2real ZMQ 输出
+# ------------------------------------------------------------------------------
+# 场景定位：RP1 28-DoF 全身遥操作 FRAX 后端 ZMQ 配置。
+#           复用与 GMR 完全一致的 IK 目标构建，仅将求解器替换为 FRAX 微分 QP IK
+#           （每帧单步 QP，原生支持关节限位、地面防穿透与球体自碰撞约束），在独立 Python >= 3.11 进程中运行。
+# 数据流向：PICO XRobot SDK（body + controllers + hands）
+#           -> channels.body（FRAX external_python 子进程重定向 + 28-DoF 31 刚体 FK）
+#           -> sim2real_zmq（35 维身体参考协议：3 位置 + 4 四元数 + 28 关节）
+#           + MjviserBackend 本地 3D 可视化（http://localhost:8080）
+#           + 可选 pico_topics（`/pico/*` ROS 2 旁路话题）。
+#
+# 典型启动命令：
+#   ./scripts/run_zmq_frax_28dof.sh
+#   （首次使用前请先运行 ./scripts/setup_frax_env.sh 创建 .venv-frax 环境）
+#   或直接运行：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_zmq_frax_28dof.yaml --check-sdk --run
+#
+# 环境变量（未设置时除 XR_SOURCE_MODE / RP1_ZMQ_ENDPOINT 外均回退仓库默认资产）：
+#   XR_SOURCE_MODE                  输入采集模式（polling | callback，默认 polling）
+#   RP1_ZMQ_ENDPOINT                ZMQ 绑定端点（默认 tcp://*:28701）
+#   FRAX_PYTHON                     FRAX 独立 Python 解释器路径（默认 .venv-frax/bin/python）
+#   RP1_28DOF_ROBOT_XML             28-DoF MuJoCo MJCF 模型路径（供 FK 与可视化）
+#   RP1_28DOF_GMR_IK_CONFIG         28-DoF GMR IK 映射 JSON 路径（FRAX 复用同款目标表）
+#   RP1_28DOF_URDF                  28-DoF RP1 URDF 运动学模型路径（FRAX 仅读取 URDF）
+#   RP1_28DOF_FRAX_SPHERES          28-DoF 碰撞球体配置 YAML 路径（地面与自碰撞约束）
+#   RP1_28DOF_VISUALIZATION_CONFIG  28-DoF 可视化拓扑配置文件路径
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.body.retarget.frax]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/teleop_zmq_frax_28dof.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK：全身 + 手柄全量 + 双手追踪）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: "${XR_SOURCE_MODE}"
-  rate_hz: 50
-  # Controllers are read only for the post-loss right-A recovery gate. Output
-  # is the RP1 28-DoF body reference: 3 + 4 + 28 = 35 values.
-  components: [body, controllers, hands]
-  head:
-    pose: false
-  controllers:
-    pose: true
-    trigger: true
-    grip: true
-    axis: true
-    axis_click: true
-    primary: true
-    secondary: true
-  hands:
-    pose: true
-    active: true
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询）| callback（回调）
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：
+  # - body.pose 驱动 FRAX 28-DoF 身体重定向（输出 3 + 4 + 28 = 35 维参考）
+  # - controllers 供右 A/左 X 安全恢复门控及可选 /pico/controller/* 旁路发布
+  # - hands 供本地可视化叠加及可选 /pico/hand/* 旁路发布
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: true,  trigger: true,  grip: true,  axis: true,  axis_click: true,  primary: true,  secondary: true  }
+    hands:           { pose: true,  active: true  }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 开启同进程参考流监督器（监控帧龄并管理断流停机/右 A 恢复）
+  output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式稳定下发）
+  startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms；覆盖 FRAX 子进程热身与 PICO 上线时间）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 黄色告警（ms；<100 ms 为 LIVE 绿色）
+  stale_after_ms: 200        # 帧龄达到此值进入 STALE 红色过期（ms；须 > delayed_after_ms）
+  rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（停发并等待右 A 恢复，左 X 手动停发）| hold_last
+  command_gate: always       # 指令门控：always（重定向自动运行，最终下发门控归监督器）| controller
+
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（RP1 28-DoF FRAX 微分 QP IK -> ZMQ）
+# ------------------------------------------------------------------------------
+channels:
   body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
-
-processing:
-  retarget: true
-  processors: [rp1_gmr]
-  options:
-    rp1_gmr:
-      retargeter: frax
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      actual_human_height: 1.75
-      build_fk_reference: true
-      align_pelvis_xy_yaw: true
-      min_link_height_m: -0.15
-      height_strategy: bootstrap
-      height_bootstrap_frames: 30
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
-      # Same IK JSON as GMR: FRAX builds identical targets and only replaces
-      # the solver (one QP step per tick, joint limits / floor / self-collision
-      # as constraints).
-      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"
+    enabled: true            # 启用全身重定向通道
+    retargeter: frax         # 重定向后端：frax（微分 QP IK，支持地面与自碰撞约束）
+    robot: rp1_3_28dof       # 目标机器人布局预设（RP1 28-DoF）
+    execution:
+      mode: external_python  # 执行隔离模式：独立子进程运行 FRAX（隔离 Python >= 3.11 依赖）
+      python: "${FRAX_PYTHON}" # FRAX 独立 Python 解释器路径（默认 .venv-frax/bin/python）
+    retarget:
+      joint_count: 28                  # 驱动关节数（28 关节对应 35 维 ZMQ 参考）
+      actual_human_height: 1.75        # 操作者实际身高（米，用于人体骨架到机器人比例缩放）
+      build_fk_reference: true         # 是否经 MuJoCo 计算 31 刚体 FK 参考（ZMQ 协议必需）
+      align_pelvis_xy_yaw: true        # 是否将初始骨盆水平位置与偏航角对齐到原点
+      min_link_height_m: -0.15         # 最低连杆允许高度下限（米）
+      height_strategy: bootstrap       # 地面高度对齐策略：bootstrap（首 N 帧自适应标定）| none
+      height_bootstrap_frames: 30      # bootstrap 地面估计采样的初始帧数
+      robot_xml: "${RP1_28DOF_ROBOT_XML}"      # 28-DoF RP1 MuJoCo MJCF 模型路径
+      # 与 GMR 共用同一份 IK JSON：FRAX 构造完全相同的末端目标，仅替换底层 QP 求解器。
+      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"  # 28-DoF GMR/FRAX 共用 IK 映射配置 JSON 路径
       frax:
-        python: "${FRAX_PYTHON}"
-        urdf: "${RP1_28DOF_URDF}"
-        spheres: "${RP1_28DOF_FRAX_SPHERES}"
-        ik_table: ik_match_table2
-        iterations: 1
-        regularization: 5.0
-        shoulder_regularization: 50.0
-        wrist_regularization: 10.0
-        joint_limit_gain: 25.0
-        # auto = level of the lowest collision sphere after the first
-        # converged frame; a number = floor height in the target frame (m).
+        urdf: "${RP1_28DOF_URDF}"              # 28-DoF RP1 URDF 模型路径（与 MJCF 运动学一致）
+        spheres: "${RP1_28DOF_FRAX_SPHERES}"   # 碰撞球体描述 YAML 路径（地面与自碰撞不等式约束）
+        ik_table: ik_match_table2              # 从 ik_config 中选用的目标匹配表名（ik_match_table1 | ik_match_table2）
+        iterations: 1                          # 每帧执行的微分 QP 迭代步数（1 步保证 50 Hz 实时性）
+        regularization: 5.0                    # 通用关节速度阻尼/正则化权重（越大越平稳但响应越慢）
+        shoulder_regularization: 50.0          # 肩关节附加正则化权重（抑制肩部抖动与奇异翻转）
+        wrist_regularization: 10.0             # 手腕关节附加正则化权重（平滑 3-DoF 手腕运动）
+        joint_limit_gain: 25.0                 # 关节软限位约束速度增益（越大越贴近硬限位）
+        # 地面约束高度：auto 表示取首帧收敛后最低碰撞球的高度；也可填数值（目标坐标系米）或 none 关闭
         floor: auto
-        self_collision: true
-        self_collision_rows: 32
+        self_collision: true                   # 是否启用基于碰撞球体的自碰撞不等式约束
+        self_collision_rows: 32                # QP 中保留的最近自碰撞对最大约束行数
+    output:
+      type: sim2real_zmq               # 输出 Sink 类型：sim2real_zmq（sim2real-rp1 协议）
+      endpoint: "${RP1_ZMQ_ENDPOINT}"  # ZMQ PUB 端点地址（如 tcp://*:28701）
+      bind: true                       # true 表示本地 bind 监听端口；false 表示 connect
 
-outputs:
-  - type: sim2real_zmq
-    processor: rp1_gmr
-    endpoint: "${RP1_ZMQ_ENDPOINT}"
-    bind: true
-
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（MuJoCo + Viser，默认端口 8080）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: true
-  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"
-  render_hz: 30
-  required: false
+  enabled: true                                      # 是否启动本地 Viser 3D 可视化服务
+  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"  # 28-DoF 机器人可视化拓扑配置路径
+  render_hz: 30                                      # 可视化刷新频率（Hz，须 > 0）
+  required: false                                    # 可视化异常时是否中止主进程（false 表示可降级）
   layers:
-    pico_body: true
-    pico_hands: true
-    pico_controllers: false
-    scaled_body: true
-    robot_reference: true
+    pico_body: true          # 显示原始 PICO 规范化人体骨架图层
+    pico_hands: true         # 显示原始 PICO 双手 26 关节骨架图层
+    pico_controllers: false  # 是否显示手柄 6-DoF 坐标轴图层
+    scaled_body: true        # 显示缩放后的人体目标骨架图层
+    robot_reference: true    # 显示 FRAX 重定向后的机器人参考姿态图层
 
+# ------------------------------------------------------------------------------
+# 可选 PICO 原始 ROS 2 旁路话题（需已 source ROS 2 环境）
+# ------------------------------------------------------------------------------
 pico_topics:
-  enabled: true
-  required: false
+  enabled: true   # 是否启用 /pico/* 原始人体/双手/手柄 ROS 2 话题发布
+  required: false # ROS 2 不可用或发布失败时是否中止主进程（false 表示静默跳过）

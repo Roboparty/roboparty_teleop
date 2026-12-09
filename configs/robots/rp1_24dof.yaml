@@ -1,74 +1,114 @@
-name: rp1_3_24dof
-# Defaults to assets/robots/rp1_description/mjcf/robot_24dof.teleop.xml.
+# ==============================================================================
+# RP1 24-DoF 人形机器人 —— 可视化与关节/刚体拓扑契约配置
+# ------------------------------------------------------------------------------
+# 用途：为 MjviserBackend（MuJoCo + Viser 3D 可视化）提供 RP1 24-DoF 模型路径、
+#       24 关节与 27 正运动学刚体有序契约、默认显示图层及数据流健康度阈值。
+# 引用配置：configs/teleop_zmq.yaml、configs/teleop_ros2.yaml、
+#           configs/teleop_zmq_soma.yaml、configs/teleop_ufo.yaml
+#           （对应启动脚本：scripts/run_zmq.sh、run_ros2.sh、run_zmq_soma.sh）
+# 环境变量：${RP1_VISUALIZATION_CONFIG}（默认指向本文件）
+# 加载入口：roboparty_teleop/visualization/config.py（load_robot_visualization_config）
+#           roboparty_teleop/visualization/mjviser.py（MjviserBackend）
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 基本模型与服务配置
+# ------------------------------------------------------------------------------
+name: rp1_3_24dof                 # 机器人配置标识名（用于 Viser 服务标签 roboparty-teleop-<name>）
+# MuJoCo MJCF 模型路径，支持 ${ENV_VAR} 展开（未设置环境变量时默认指向
+# assets/robots/rp1_description/mjcf/robot_24dof.teleop.xml；模型须满足 nq = 7 + 24 = 31）
 mjcf_path: "${RP1_ROBOT_XML}"
-tracked_body_name: base_link
-port: 8080
+tracked_body_name: base_link      # 相机跟踪参考刚体名（须存在于 body_names 与 MJCF 中；可视化默认锁定世界坐标系）
+port: 8080                        # Viser Web 可视化服务端口（整数，范围 [0, 65535]；主配置 visualization.port 可覆盖）
 
-# This order is part of the RP1 policy and wire contract.
+# ------------------------------------------------------------------------------
+# 24 个驱动关节有序列表（RP1 24-DoF 策略与通信线缆协议契约）
+# 警告：顺序须与 MJCF 模型 qpos[7:] 及 sim2real-rp1 策略完全一致，切勿随意增删或调换顺序！
+# ------------------------------------------------------------------------------
 joint_names:
-  - left_hip_pitch_joint
-  - left_hip_roll_joint
-  - left_hip_yaw_joint
-  - left_knee_joint
-  - left_ankle_pitch_joint
-  - left_ankle_roll_joint
-  - right_hip_pitch_joint
-  - right_hip_roll_joint
-  - right_hip_yaw_joint
-  - right_knee_joint
-  - right_ankle_pitch_joint
-  - right_ankle_roll_joint
-  - waist_roll_joint
-  - waist_yaw_joint
-  - left_shoulder_pitch_joint
-  - left_shoulder_roll_joint
-  - left_shoulder_yaw_joint
-  - left_elbow_joint
-  - left_wrist_roll_joint
-  - right_shoulder_pitch_joint
-  - right_shoulder_roll_joint
-  - right_shoulder_yaw_joint
-  - right_elbow_joint
-  - right_wrist_roll_joint
+  # 左腿（6 DoF：髋 3 + 膝 1 + 踝 2）
+  - left_hip_pitch_joint       # 0: 左髋俯仰
+  - left_hip_roll_joint        # 1: 左髋滚转
+  - left_hip_yaw_joint         # 2: 左髋偏航
+  - left_knee_joint            # 3: 左膝屈伸
+  - left_ankle_pitch_joint     # 4: 左踝俯仰
+  - left_ankle_roll_joint      # 5: 左踝滚转
+  # 右腿（6 DoF：髋 3 + 膝 1 + 踝 2）
+  - right_hip_pitch_joint      # 6: 右髋俯仰
+  - right_hip_roll_joint       # 7: 右髋滚转
+  - right_hip_yaw_joint        # 8: 右髋偏航
+  - right_knee_joint           # 9: 右膝屈伸
+  - right_ankle_pitch_joint    # 10: 右踝俯仰
+  - right_ankle_roll_joint     # 11: 右踝滚转
+  # 腰部（2 DoF）
+  - waist_roll_joint           # 12: 腰部侧倾（滚转）
+  - waist_yaw_joint            # 13: 腰部水平旋转（偏航）
+  # 左臂（5 DoF：肩 3 + 肘 1 + 腕 Roll 1）
+  - left_shoulder_pitch_joint  # 14: 左肩俯仰
+  - left_shoulder_roll_joint   # 15: 左肩滚转
+  - left_shoulder_yaw_joint    # 16: 左肩偏航
+  - left_elbow_joint           # 17: 左肘屈伸
+  - left_wrist_roll_joint      # 18: 左腕滚转
+  # 右臂（5 DoF：肩 3 + 肘 1 + 腕 Roll 1）
+  - right_shoulder_pitch_joint # 19: 右肩俯仰
+  - right_shoulder_roll_joint  # 20: 右肩滚转
+  - right_shoulder_yaw_joint   # 21: 右肩偏航
+  - right_elbow_joint          # 22: 右肘屈伸
+  - right_wrist_roll_joint     # 23: 右腕滚转
 
-# Exactly the 27 FK bodies consumed by sim2real-rp1.
+# ------------------------------------------------------------------------------
+# 27 个正运动学（FK）刚体有序列表（严格对应 sim2real-rp1 24-DoF 策略消费的 27 刚体）
+# 警告：名称须与 MJCF 中的 body 名称逐一匹配且顺序不可改动！
+# ------------------------------------------------------------------------------
 body_names:
-  - base_link
-  - left_hip_pitch_link
-  - left_hip_roll_link
-  - left_hip_yaw_link
-  - left_knee_link
-  - left_ankle_pitch_link
-  - left_ankle_roll_link
-  - left_toe_link
-  - right_hip_pitch_link
-  - right_hip_roll_link
-  - right_hip_yaw_link
-  - right_knee_link
-  - right_ankle_pitch_link
-  - right_ankle_roll_link
-  - right_toe_link
-  - waist_roll_link
-  - waist_yaw_link
-  - left_shoulder_pitch_link
-  - left_shoulder_roll_link
-  - left_shoulder_yaw_link
-  - left_elbow_link
-  - left_wrist_roll_link
-  - right_shoulder_pitch_link
-  - right_shoulder_roll_link
-  - right_shoulder_yaw_link
-  - right_elbow_link
-  - right_wrist_roll_link
+  - base_link                  # 0: 骨盆/根基座刚体
+  # 左腿 7 刚体（含足尖 toe_link）
+  - left_hip_pitch_link        # 1: 左髋俯仰连杆
+  - left_hip_roll_link         # 2: 左髋滚转连杆
+  - left_hip_yaw_link          # 3: 左髋偏航连杆
+  - left_knee_link             # 4: 左膝连杆
+  - left_ankle_pitch_link      # 5: 左踝俯仰连杆
+  - left_ankle_roll_link       # 6: 左踝滚转连杆
+  - left_toe_link              # 7: 左足尖末端连杆
+  # 右腿 7 刚体（含足尖 toe_link）
+  - right_hip_pitch_link       # 8: 右髋俯仰连杆
+  - right_hip_roll_link        # 9: 右髋滚转连杆
+  - right_hip_yaw_link         # 10: 右髋偏航连杆
+  - right_knee_link            # 11: 右膝连杆
+  - right_ankle_pitch_link     # 12: 右踝俯仰连杆
+  - right_ankle_roll_link      # 13: 右踝滚转连杆
+  - right_toe_link             # 14: 右足尖末端连杆
+  # 腰部 2 刚体
+  - waist_roll_link            # 15: 腰部滚转连杆
+  - waist_yaw_link             # 16: 腰部偏航/上躯干连杆
+  # 左臂 5 刚体
+  - left_shoulder_pitch_link   # 17: 左肩俯仰连杆
+  - left_shoulder_roll_link    # 18: 左肩滚转连杆
+  - left_shoulder_yaw_link     # 19: 左肩偏航连杆
+  - left_elbow_link            # 20: 左肘连杆
+  - left_wrist_roll_link       # 21: 左腕滚转连杆
+  # 右臂 5 刚体
+  - right_shoulder_pitch_link  # 22: 右肩俯仰连杆
+  - right_shoulder_roll_link   # 23: 右肩滚转连杆
+  - right_shoulder_yaw_link    # 24: 右肩偏航连杆
+  - right_elbow_link           # 25: 右肘连杆
+  - right_wrist_roll_link      # 26: 右腕滚转连杆
 
+# ------------------------------------------------------------------------------
+# 默认可视化显示图层开关（当主配置未显式声明 visualization.layers 时生效）
+# ------------------------------------------------------------------------------
 layers:
-  normalized_body: true
-  scaled_body: true
-  robot_reference: true
+  normalized_body: true  # 显示规范化后的原始人体骨架图层（等价别名 pico_body）
+  scaled_body: true      # 显示按目标机器人身高缩放对齐后的目标人体骨架图层
+  robot_reference: true  # 显示重定向后的机器人参考姿态 3D 模型图层
 
-# These defaults are replaced by the top-level teleop supervision thresholds
-# when supervision is enabled, so UI color and final-output decisions agree.
+# ------------------------------------------------------------------------------
+# 重定向参考流（GMR/Retarget）本地健康度监测默认阈值
+# 说明：当主配置启用 supervision.enabled: true 时，此处阈值会被顶层 supervision
+#       的同名参数替换，以保证 UI 告警颜色与实际停机/安全门控判定完全一致。
+# ------------------------------------------------------------------------------
 gmr_health:
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
+  delayed_after_ms: 100  # 帧龄达到此值转为 DELAYED 黄色延迟告警（单位：ms，须 > 0；小于此值为 LIVE 绿色）
+  stale_after_ms: 200    # 帧龄达到此值转为 STALE 红色过期告警（单位：ms，须严格大于 delayed_after_ms）
+  rate_window_s: 1.0     # 滑动统计参考流帧率（Hz）的时间窗口（单位：秒，须 > 0；调大更平滑，调小更灵敏）
+

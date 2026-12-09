@@ -1,81 +1,102 @@
+# ==============================================================================
+# RP1 28-DoF 全身遥操作 —— PN-Link 惯性动捕 -> PN-Mink 重定向 -> ROS 2 输出
+# ------------------------------------------------------------------------------
+# 场景定位：基于诺亦腾 Perception Neuron Link（PN-Link）100Hz 惯性全身动捕与
+#           PN-Mink（DAQP 微分 IK）的 RP1 28-DoF 全身遥操作 ROS 2 配置；采用
+#           spawn 独立子进程运行 Mink 求解器，并通过 event_driven 事件驱动模式
+#           在每帧解算完成后立即发布，最大化降低端到端延迟。
+# 数据流向：PN-Link SDK（100Hz UDP body.pose）
+#           -> runtime（同进程事件驱动监督器，无手柄急停 controller_stop: false）
+#           -> channels.body（PN-Mink spawn 子进程求解 + 28-DoF FK 参考，处理器 rp1_body）
+#           -> ros2_float_array（/tracking/current_reference，QoS: best_effort_latest）
+#           （默认关闭本地 Viser 可视化与 PICO 话题桥接）。
+#
+# 典型启动命令：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_ros2_pnlink_28dof.yaml --check-sdk --run
+#
+# 环境变量（未设置时均回退仓库默认路径，详见 roboparty_teleop/paths.py）：
+#   PN_RP1_SDK_DIR        PN-Link SDK 安装目录（使用真实 SDK 时请导出）
+#   PN_CALIBRATION        PN-Link 操作员骨骼标定 JSON（默认 assets/pn/pn_axis_to_rp1_28dof_current.json）
+#   RP1_28DOF_ROBOT_XML   28-DoF RP1 MuJoCo MJCF 模型路径
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 input.pnlink]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_ros2_pnlink_28dof.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PN-Link 惯性动捕 UDP 流）
+# ------------------------------------------------------------------------------
 input:
-  source: pnlink
-  mode: polling
-  rate_hz: 100
-  components: [body]
-  pn:
-    provider: sdk
-    sdk_dir: "${PN_RP1_SDK_DIR}"
-    local_ip: "10.42.0.101"
-    local_port: 8002
-    server_ip: "10.42.0.202"
-    server_port: 8080
-  head:
-    pose: false
-  controllers:
-    pose: false
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: false
-    secondary: false
-  hands:
-    pose: false
-    active: false
-  body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+  source: pnlink             # 输入源类型：pnlink（Perception Neuron Link 动捕）
+  mode: polling              # 采集模式：polling（按 rate_hz 轮询 SDK 缓冲）
+  rate_hz: 100               # 输入采样频率（Hz，PN-Link 标准 100 Hz，须 > 0）
+  # PN-Link 连接与数据提供方配置（Option B 规范名 pnlink，替代旧版 input.pn）
+  pnlink:
+    provider: sdk            # 数据提供方：sdk（实时动捕 SDK）| jsonl（离线 JSONL 录制回放）
+    sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 目录路径
+    local_ip: "10.42.0.101"  # 本机接收 PN-Link UDP 流的网卡绑定 IP
+    local_port: 8002         # 本机接收 UDP 端口号
+    server_ip: "10.42.0.202" # PN-Link 服务端（Axis Studio）IP 地址
+    server_port: 8080        # PN-Link 服务端端口号
+  # 采集字段矩阵（Form A）：PN-Link 全身路径仅采集 body.pose，其余组件全部关闭。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: false, trigger: false, grip: false, axis: false, axis_click: false, primary: false, secondary: false }
+    hands:           { pose: false, active: false }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
 
-processing:
-  retarget: true
-  processors: [rp1_body]
-  options:
-    rp1_body:
-      retargeter: pn_mink
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      build_fk_reference: true
-      align_pelvis_xy_yaw: false
-      height_strategy: none
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
-      pn_mink:
-        calibration: "${PN_CALIBRATION}"
-        execution: spawn
-        dt: 0.02
-        solver_backend: daqp
-        verify_sha256: true
-        timeout_ms: 500
-        startup_timeout_ms: 30000
-
-outputs:
-  - type: ros2_float_array
-    processor: rp1_body
-    topic: /tracking/current_reference
-    qos: best_effort_latest
-
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
+# ------------------------------------------------------------------------------
+# 运行时监督、事件驱动发布与安全门控（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停发）
+  # 发布调度模式：event_driven（每解算出一帧即刻发布，最低延迟；注意不可与 deploy.enabled: true 同用）
   publish_mode: event_driven
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-  controller_stop: false
+  output_rate_hz: 50         # 名义监督输出参考频率（Hz，须 > 0）
+  startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，须 > 0）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（断流即停发）| hold_last
+  command_gate: always       # 指令门控：always（监督器全权管理最终发布）
+  controller_stop: false     # PN-Link 无 PICO 手柄，关闭手柄按键急停
 
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（28-DoF PN-Mink 微分 IK 重定向 + ROS 2 输出）
+# ------------------------------------------------------------------------------
+channels:
+  body:
+    enabled: true            # 启用全身重定向通道
+    retargeter: pn_mink      # 重定向后端：pn_mink（自动编译为内部处理器 rp1_body）
+    robot: rp1_3_28dof       # 目标机器人布局预设（28-DoF RP1）
+    execution: spawn         # 执行模式：spawn（独立子进程隔离运行 Mink/DAQP 求解器）
+    retarget:
+      joint_count: 28                     # RP1 主动关节自由度（28-DoF）
+      build_fk_reference: true            # 是否经 MuJoCo 正运动学计算全身刚体位姿参考
+      align_pelvis_xy_yaw: false          # PN-Mink 标定已处理全局朝向对齐，关闭额外骨盆归零
+      height_strategy: none               # 关闭额外地面高度 bootstrap（由 PN 标定接管）
+      robot_xml: "${RP1_28DOF_ROBOT_XML}" # 28-DoF RP1 MuJoCo MJCF 模型路径
+      pn_mink:
+        calibration: "${PN_CALIBRATION}"  # PN-Link 操作员骨骼标定 JSON 路径
+        dt: 0.02                          # Mink 微分 IK 积分步长（秒，范围 [0.001, 0.1]）
+        solver_backend: daqp              # QP 求解器后端：daqp | quadprog | proxqp | osqp
+        verify_sha256: true               # 启动时校验标定与资产文件 SHA-256 完整性
+        timeout_ms: 500                   # 子进程单帧 IPC/求解超时阈值（ms）
+        startup_timeout_ms: 30000         # 子进程冷启动及模型加载超时阈值（ms）
+    output:
+      type: ros2_float_array              # ROS 2 全身运动参考数组（35 维：3 位置 + 4 四元数 + 28 关节）
+      topic: /tracking/current_reference  # ROS 2 发布话题名
+      qos: best_effort_latest             # 低延迟 Best-Effort QoS
+
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化与 PICO 话题桥接（PN-Link 纯全身模式默认关闭）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: false
+  enabled: false             # 关闭本地 Viser 可视化以降低主机负载
 
 pico_topics:
-  enabled: false
+  enabled: false             # PN-Link 输入源不启用 PICO 原始话题桥接

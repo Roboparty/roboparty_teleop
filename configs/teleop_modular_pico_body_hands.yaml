@@ -1,85 +1,116 @@
+# ==============================================================================
+# RP1 28-DoF 模块化全身 + 双灵巧手遥操作 —— PICO -> GMR + 手柄映射 -> ROS 2
+# ------------------------------------------------------------------------------
+# 场景定位：基于 PICO XRobot SDK 的多通道模块化遥操作配置：
+#           全身通过 GMR 同进程重定向至 RP1 28-DoF，左右灵巧手通过 PICO 手柄扳机/握持按键
+#           （controller 后端）同进程映射至 RP-Hand 6 轴指令，并以事件驱动模式发布到 ROS 2。
+# 数据流向：PICO XRobot SDK（body + controllers：姿态/扳机/握持/主副按键）
+#           -> channels.body（GMR 28-DoF -> /tracking/current_reference，best_effort_latest）
+#           -> channels.left_hand（controller -> /dexhand_left/cmd，reliable_latest）
+#           -> channels.right_hand（controller -> /dexhand_right/cmd，reliable_latest）
+#           （默认关闭本地 3D 可视化与 `/pico/*` 旁路话题）。
+#
+# 典型启动命令（需先 source ROS 2 Humble 及 dexhand 消息工作空间）：
+#   source /opt/ros/humble/setup.bash
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_modular_pico_body_hands.yaml --check-sdk --run
+#
+# 常用环境变量（未设置时自动回退仓库默认资产）：
+#   RP1_28DOF_ROBOT_XML       28-DoF RP1 MuJoCo MJCF 模型路径
+#   RP1_28DOF_GMR_IK_CONFIG   28-DoF GMR IK 映射 JSON 路径
+#   RPHAND_CONTROLLER_CONFIG  手柄扳机/握持到 RP-Hand 6 轴手指映射配置（默认 configs/hands/controller.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.left_hand]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/teleop_modular_pico_body_hands.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK：全身 + 手柄姿态/扳机/握持/主副按键）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: polling
-  rate_hz: 50
-  components: [body, controllers]
-  head:
-    pose: false
-  controllers:
-    pose: true
-    trigger: true
-    grip: true
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: false
-    active: false
+  source: pico     # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: polling    # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
+  rate_hz: 50      # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：
+  # - body.pose 驱动 GMR 28-DoF 全身重定向
+  # - controllers.trigger/grip 驱动左右灵巧手开合映射；primary/secondary 供监督器右 A 恢复/左 X 停机
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: true,  trigger: true,  grip: true,  axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: false, active: false }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与事件驱动发布（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 开启同进程多通道参考流监督器（监控帧龄并管断流停机/恢复）
+  publish_mode: event_driven # 发布调度模式：event_driven（每产出一帧即按通道立即发布，降低多通道延迟）| fixed_rate
+  output_rate_hz: 50         # 监督器标称输出频率（Hz，用于频率统计与超时计算）
+  startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值进入 STALE 过期停发（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（停发直到观测到右 A 恢复边沿；左 X 手动停发）| hold_last
+  command_gate: always       # 指令门控：always（重定向自动运行，输出放行归监督器管理）| controller
+
+# ------------------------------------------------------------------------------
+# 多通道遥操作定义（全身 GMR + 左手 controller + 右手 controller）
+# ------------------------------------------------------------------------------
+channels:
+  # 1. 全身通道：RP1 28-DoF GMR 重定向 -> ROS 2 Float64MultiArray
   body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+    enabled: true            # 启用全身重定向通道
+    retargeter: gmr          # 重定向后端：gmr（内部处理器名 rp1_gmr）
+    robot: rp1_3_28dof       # 目标机器人布局预设（RP1 28-DoF）
+    execution: inproc        # 执行模式：inproc（同进程）| spawn | external_python
+    retarget:
+      joint_count: 28                         # 驱动关节数（28 关节对应 3 + 4 + 28 = 35 维参考）
+      actual_human_height: 1.75               # 操作者实际身高（米）
+      build_fk_reference: true                # 是否经 MuJoCo 计算 31 刚体正运动学参考
+      align_pelvis_xy_yaw: true               # 是否将初始骨盆水平位置与偏航角对齐到原点
+      min_link_height_m: -0.15                # 最低连杆允许高度下限（米）
+      height_strategy: bootstrap              # 地面高度对齐策略：bootstrap（首 N 帧自适应标定）| none
+      height_bootstrap_frames: 30             # bootstrap 地面估计采样的初始帧数
+      robot_xml: "${RP1_28DOF_ROBOT_XML}"     # 28-DoF RP1 MuJoCo MJCF 模型路径
+      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}" # 28-DoF GMR IK 映射 JSON 路径
+    output:
+      type: ros2_float_array            # ROS 2 std_msgs/Float64MultiArray 身体参考 Sink
+      topic: /tracking/current_reference # 下游跟踪控制器订阅的身体参考话题
+      qos: best_effort_latest           # 低延迟 BEST_EFFORT + KEEP_LAST(1)
 
-processing:
-  retarget: true
-  processors: [rp1_gmr, rp_hand_left, rp_hand_right]
-  options:
-    rp1_gmr:
-      retargeter: gmr
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      actual_human_height: 1.75
-      build_fk_reference: true
-      align_pelvis_xy_yaw: true
-      min_link_height_m: -0.15
-      height_strategy: bootstrap
-      height_bootstrap_frames: 30
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
-      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"
-    rp_hand_left:
-      retargeter: controller
-      execution: inproc
-      controller_config: "${RPHAND_CONTROLLER_CONFIG}"
-    rp_hand_right:
-      retargeter: controller
-      execution: inproc
-      controller_config: "${RPHAND_CONTROLLER_CONFIG}"
+  # 2. 左手通道：PICO 左手柄 trigger/grip -> RP-Hand 6 轴指令
+  left_hand:
+    enabled: true            # 启用左手重定向通道（内部处理器名 rp_hand_left）
+    retargeter: controller   # 重定向后端：controller（手柄按键映射）| dexpilot | none
+    execution: inproc        # 执行模式：手柄映射开销极低，直接同进程运行
+    retarget:
+      controller_config: "${RPHAND_CONTROLLER_CONFIG}" # 手柄扳机/握持到 6 轴手指映射配置路径
+    output:
+      type: ros2_dexhand     # ROS 2 RP-Hand 6 轴灵巧手控制 Sink
+      topic: /dexhand_left/cmd # 左灵巧手指令话题
+      qos: reliable_latest   # RELIABLE + KEEP_LAST(1)，保证最新手指目标可靠送达
 
-outputs:
-  - type: ros2_float_array
-    processor: rp1_gmr
-    topic: /tracking/current_reference
-    qos: best_effort_latest
-  - type: ros2_dexhand
-    processor: rp_hand_left
-    topic: /dexhand_left/cmd
-    qos: reliable_latest
-  - type: ros2_dexhand
-    processor: rp_hand_right
-    topic: /dexhand_right/cmd
-    qos: reliable_latest
+  # 3. 右手通道：PICO 右手柄 trigger/grip -> RP-Hand 6 轴指令
+  right_hand:
+    enabled: true            # 启用右手重定向通道（内部处理器名 rp_hand_right）
+    retargeter: controller   # 重定向后端：controller（手柄按键映射）| dexpilot | none
+    execution: inproc        # 执行模式：同进程运行
+    retarget:
+      controller_config: "${RPHAND_CONTROLLER_CONFIG}" # 手柄扳机/握持到 6 轴手指映射配置路径
+    output:
+      type: ros2_dexhand      # ROS 2 RP-Hand 6 轴灵巧手控制 Sink
+      topic: /dexhand_right/cmd # 右灵巧手指令话题
+      qos: reliable_latest    # RELIABLE + KEEP_LAST(1)，保证最新手指目标可靠送达
 
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
-  publish_mode: event_driven
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化与 PICO 原始旁路话题（此多通道配置默认关闭以降低负载）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: false
+  enabled: false             # 关闭本地 Viser 3D 可视化
 
 pico_topics:
-  enabled: false
+  enabled: false             # 关闭 /pico/* 原始 ROS 2 旁路话题发布

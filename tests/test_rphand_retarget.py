@@ -424,7 +424,7 @@ def test_rphand_processor_dexpilot_lanes_and_resets(execution: str) -> None:
 
 def test_modular_yaml_configs_load_validate_and_build() -> None:
     pico_cfg = load_config(PROJECT_ROOT / "configs" / "teleop_modular_pico_body_hands.yaml")
-    assert pico_cfg.source == "xrobot"
+    assert pico_cfg.source == "pico"
     assert pico_cfg.processors == ("rp1_gmr", "rp_hand_left", "rp_hand_right")
     assert pico_cfg.supervision["enabled"] is True
     assert pico_cfg.supervision["publish_mode"] == "event_driven"

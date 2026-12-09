@@ -1,81 +1,104 @@
+# ==============================================================================
+# RP1 28-DoF 全身遥操作 —— PICO -> SOMA (HHTools) 重定向 -> ROS 2 输出
+# ------------------------------------------------------------------------------
+# 场景定位：RP1 28-DoF 人形机器人基于 SOMA / HHTools 后端的全身遥操作 ROS 2 开发配置
+#           （仅身体 + 手柄主副按键恢复门控，不启用真机 deploy 状态机与 /pico/* 话题）。
+# 数据流向：PICO XRobot SDK（body + controllers 主副按键）
+#           -> runtime（同进程 50Hz 监督器，断流停发 + 左 X 急停 / 右 A 恢复）
+#           -> channels.body（SOMA external_python 子进程求解 + 28-DoF FK 参考）
+#           -> ros2_float_array（/tracking/current_reference，QoS: best_effort_latest）
+#           + MjviserBackend 本地 3D 可视化（http://localhost:8080）。
+#
+# 典型启动命令：
+#   ./scripts/run_ros2_soma_28dof.sh
+#   或直接运行（需预先导出 HHTOOLS_PYTHON 与 RP1_SOMA_CALIBRATION）：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_ros2_soma_28dof.yaml --check-sdk --run
+#
+# 环境变量：
+#   XR_SOURCE_MODE                 输入采集模式（polling | callback，脚本默认 polling）
+#   HHTOOLS_PYTHON                 运行 HHTools/SOMA 的外部 Python 解释器路径（必填）
+#   RP1_SOMA_CALIBRATION           SOMA 28-DoF 标定 YAML 路径（脚本默认 configs/soma/rp1_28dof_retarget_calibration_smpl.yaml）
+#   RP1_28DOF_ROBOT_XML            28-DoF RP1 MuJoCo MJCF 模型路径（默认仓库资产）
+#   RP1_28DOF_VISUALIZATION_CONFIG 28-DoF 可视化拓扑配置文件路径（configs/robots/rp1_28dof.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.body.retarget.soma]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_ros2_soma_28dof.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: "${XR_SOURCE_MODE}"
-  rate_hz: 50
-  components: [body, controllers]
-  head:
-    pose: false
-  controllers:
-    pose: false
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: false
-    active: false
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：仅开启 body.pose 与手柄 primary/secondary（用于急停与恢复门控）。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: false, trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: false, active: false }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停机/恢复）
+  output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式下按此频率稳定发布）
+  startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，预留 HHTools 子进程启动时间）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（停发并等待恢复边沿）| hold_last
+  command_gate: always       # 指令门控：always（监督器接管最终发布与恢复）
+
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（28-DoF SOMA / HHTools 重定向 + ROS 2 输出）
+# ------------------------------------------------------------------------------
+channels:
   body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
-
-processing:
-  processors: [rp1_gmr]
-  options:
-    rp1_gmr:
-      retargeter: soma
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      actual_human_height: 1.75
-      build_fk_reference: true
-      align_pelvis_xy_yaw: true
-      min_link_height_m: -0.15
-      height_strategy: bootstrap
-      height_bootstrap_frames: 30
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
+    enabled: true            # 启用全身重定向通道
+    retargeter: soma         # 重定向后端：soma（外部 HHTools 求解器）
+    robot: rp1_3_28dof       # 目标机器人布局预设（28-DoF RP1）
+    execution:
+      mode: external_python  # 在独立 HHTools Python 环境中运行 SOMA 工作子进程
+      python: "${HHTOOLS_PYTHON}" # HHTools Python 解释器路径
+    retarget:
+      joint_count: 28                     # RP1 主动关节自由度（28-DoF）
+      actual_human_height: 1.75           # 操作员实际身高（米）
+      build_fk_reference: true            # 是否经 MuJoCo 正运动学计算各刚体位姿参考
+      align_pelvis_xy_yaw: true           # 是否将初始/恢复骨盆水平位置 XY 与偏航角 Yaw 对齐到原点
+      min_link_height_m: -0.15            # 最低连杆允许高度保护下限（米）
+      height_strategy: bootstrap          # 地面高度对齐策略：bootstrap（首 N 帧自适应）| fixed | none
+      height_bootstrap_frames: 30         # bootstrap 阶段用于估计地面高度的初始帧数
+      robot_xml: "${RP1_28DOF_ROBOT_XML}" # 28-DoF RP1 MuJoCo MJCF 模型路径
       soma:
-        robot: rp1
-        calibration: "${RP1_SOMA_CALIBRATION}"
-        calibration_reference: smpl
-        rest_pose: bind
-        python: "${HHTOOLS_PYTHON}"
-        apply_feet_stabilizer: false
-        # Live uses a 2-frame window; HHTools per-clip floor snap / anti-float
-        # would glue airborne feet back to z=0. Toggle here, not robot.yaml.
-        clip_floor_snap: false
-        foot_clamp_anti_float: false
-        foot_clamp_anti_penetration: false
-        # Reuse the live IK solver across ticks (no solver.reset). Tracking
-        # loss still rebuilds. Does not edit the HHTools repo.
-        persist_ik_solver: true
+        robot: rp1                              # HHTools 目标机器人名称标识
+        calibration: "${RP1_SOMA_CALIBRATION}"  # SOMA 操作员骨骼标定 YAML 路径
+        calibration_reference: smpl             # 标定参考骨骼约定：smpl | pico
+        rest_pose: bind                         # 重定向静止参考姿态名
+        apply_feet_stabilizer: false            # 是否启用 HHTools 足部稳定器
+        # 实时模式采用 2 帧窗口；开启 HHTools 片段级贴地吸附或防悬空会把抬起的脚拉回 z=0，
+        # 请在此统一开关而不要直接改动 HHTools 仓库中的 robot.yaml。
+        clip_floor_snap: false                  # 关闭片段级贴地吸附
+        foot_clamp_anti_float: false            # 关闭防悬空足部钳位
+        foot_clamp_anti_penetration: false      # 关闭防穿地足部钳位
+        # 在连续帧间复用 live IK 求解器（不反复 solver.reset，丢帧仍会重建），不改动 HHTools 仓库。
+        persist_ik_solver: true                 # 启用实时 IK 求解器状态复用
+    output:
+      type: ros2_float_array              # ROS 2 全身运动参考数组（35 维：3 位置 + 4 四元数 + 28 关节）
+      topic: /tracking/current_reference  # ROS 2 发布话题名
+      qos: best_effort_latest             # 仿真/开发低延迟 QoS（真机部署请使用 configs/rp1_deploy/）
 
-outputs:
-  - type: ros2_float_array
-    processor: rp1_gmr
-    topic: /tracking/current_reference
-    qos: best_effort_latest
-
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（MuJoCo + Viser，默认端口 8080）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: true
-  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"
-  render_hz: 30
-  required: false
+  enabled: true                                      # 启动本地 Viser 3D 可视化服务
+  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"  # 28-DoF 机器人可视化拓扑配置文件路径
+  render_hz: 30                                      # 可视化界面渲染刷新频率（Hz，须 > 0）
+  required: false                                    # 可视化异常时降级继续运行，不中止主进程

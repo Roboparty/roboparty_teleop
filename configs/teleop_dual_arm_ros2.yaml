@@ -1,60 +1,83 @@
-input:
-  source: xrobot
-  # polling works with the official getter API. Use callback only with a
-  # callback-capable xrobotoolkit_sdk build.
-  mode: "${XR_SOURCE_MODE}"
-  rate_hz: 30
-  components: [head, controllers]
-  head:
-    pose: true
-  controllers:
-    pose: true
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: false
-    active: false
-  body:
-    pose: false
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+# ==============================================================================
+# RP1 双臂独立 IK 遥操作 —— PICO 头显+双手柄 -> Roboparty Arm IK -> ROS 2 JointState
+# ------------------------------------------------------------------------------
+# 场景定位：双臂独立逆运动学遥操作配置，复用与 Roboparty xr_control_rpo.py 相同的
+#           ROS 2 JointState 传输契约；不包含全身下肢重定向与同进程监督器，启动时默认
+#           撤防，需通过右手柄按键手动启用/关闭发布。
+# 数据流向：PICO XRobot SDK（head.pose + controllers 位姿与主副按键，30 Hz）
+#           -> runtime（无监督器，command_gate: controller 右 A 启用 / 右 B 停发）
+#           -> channels.dual_arm（arm_ik / roboparty_arm_ik 双臂逆运动学求解）
+#           -> ros2_joint_state（/joint_ref_states，QoS: 10）。
+#
+# 典型启动命令：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_dual_arm_ros2.yaml --check-sdk --run
+#
+# 环境变量：
+#   XR_SOURCE_MODE     输入采集模式（polling 兼容官方 Getter API；callback 需回调版 Pybind）
+#   ROBOPARTY_XR_REPO  Roboparty XR 臂部 IK 代码仓库本地路径（必填）
+#
+# 安全提示：
+#   下方的 robot_R_source（单位阵）与 waist_offset_m（零向量）仅为占位值，
+#   连接真实机器人之前必须替换为实际标定结果！
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.dual_arm]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_dual_arm_ros2.yaml
+# ==============================================================================
 
-processing:
-  processors: [roboparty_arm_ik]
-  options:
-    roboparty_arm_ik:
-      repository: "${ROBOPARTY_XR_REPO}"
-      visualization: false
-      wrist_source: controller
-      # REQUIRED CALIBRATION: XRobot canonical frame -> robot waist frame.
-      # Identity/zero are placeholders and must be replaced before robot use.
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK：头显 + 手柄）
+# ------------------------------------------------------------------------------
+input:
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  # polling 兼容官方 Getter API；仅在安装了回调版 xrobotoolkit_sdk 时使用 callback。
+  mode: "${XR_SOURCE_MODE}"  # 采集模式：polling | callback
+  rate_hz: 30                # 双臂 IK 采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：仅开启 head.pose（用于头部原点重定位）与手柄 pose/primary/secondary；
+  # 组件顺序保留 head -> controllers（与原契约一致）。
+  capture:
+    head:            { pose: true }
+    controllers:     { pose: true,  trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: false, active: false }
+    body:            { pose: false, velocity: false, acceleration: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时安全超时与手柄门控（无同进程监督器）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: false         # 双臂独立模式不启用全身监督器
+  startup_timeout_ms: 5000   # 启动等待首帧有效数据的超时上限（ms，须 > 0）
+  freshness_timeout_ms: 200  # 输入帧新鲜度超时上限（ms，须 > 0）
+  # 启动默认撤防（disarmed）；右手柄 A 键开启发布，B 键停止发布。
+  command_gate: controller
+
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（双臂 IK 重定向 + ROS 2 JointState 输出）
+# ------------------------------------------------------------------------------
+channels:
+  dual_arm:
+    enabled: true            # 启用双臂 IK 通道
+    retargeter: arm_ik       # 双臂 IK 后端：arm_ik（编译为内部处理器 roboparty_arm_ik）| none
+    execution: inproc        # 同进程执行
+    retarget:
+      repository: "${ROBOPARTY_XR_REPO}"  # Roboparty XR 臂部 IK 仓库路径
+      visualization: false                # 是否打开臂部 IK 求解器自带可视化窗口
+      wrist_source: controller            # 腕部目标位姿来源：controller | hand | body
+      # 必填标定：XRobot 规范坐标系 -> 机器人腰部坐标系 3x3 旋转矩阵。
+      # 单位矩阵与零偏移仅为占位值，真机使用前必须替换为实测标定参数。
       robot_R_source:
         - [1, 0, 0]
         - [0, 1, 0]
         - [0, 0, 1]
-      waist_offset_m: [0, 0, 0]
-      recenter_head_translation: true
-      # Optional end-effector axis corrections can be enabled after calibration.
+      waist_offset_m: [0, 0, 0]           # 必填标定：机器人腰部原点平移偏移 [x, y, z]（米）
+      recenter_head_translation: true     # 是否以头显位置为原点重定位腕部平移（需 head.pose）
+      # 可选标定：标定完成后可按需启用左右腕末端局部坐标轴旋转修正矩阵。
       # left_local_rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
       # right_local_rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-
-outputs:
-  # Same transport contract used by Roboparty xr_control_rpo.py.
-  - type: ros2_joint_state
-    processor: roboparty_arm_ik
-    topic: /joint_ref_states
-    qos: 10
-
-safety:
-  startup_timeout_ms: 5000
-  freshness_timeout_ms: 200
-  # Starts disarmed. Right controller A enables publishing; B disables it.
-  command_gate: controller
+    output:
+      # 与 Roboparty xr_control_rpo.py 保持完全一致的 ROS 2 传输契约。
+      type: ros2_joint_state              # ROS 2 sensor_msgs/JointState 输出 Sink
+      topic: /joint_ref_states            # 双臂参考关节状态话题
+      qos: 10                             # RELIABLE + KEEP_LAST(10) 历史队列深度

@@ -1,5 +1,31 @@
+# ==============================================================================
+# RP1 28-DoF SOMA（HHTools）重定向标定文件 —— SMPL 参考骨架 -> RP1 机器人
+# ------------------------------------------------------------------------------
+# 文件用途：供 human-humanoid-tools（HHTools）实时 SOMA IK 重定向后端使用的
+#           SMPL 参考骨架到 RP1 28-DoF 机器人姿态/尺度标定文件（由标定 Web UI 导出）。
+# 引用配置：
+#   - configs/teleop_zmq_soma.yaml                    （24-DoF ZMQ SOMA）
+#   - configs/teleop_zmq_soma_28dof.yaml              （28-DoF ZMQ SOMA）
+#   - configs/teleop_ros2_soma_28dof.yaml             （28-DoF ROS 2 SOMA）
+#   - configs/rp1_deploy/teleop_ros2_soma_28dof.yaml  （28-DoF 真机部署 ROS 2 SOMA）
+#
+# 使用方式：通过环境变量 RP1_SOMA_CALIBRATION 指向本文件，例如：
+#   export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_smpl.yaml"
+#
+# 注意：本文件仅包含标定数据，请勿手动改动数值、键名或字段顺序；如需重新标定，
+#       请通过 HHTools 标定 Web UI 重新生成。
+# ==============================================================================
+
+# 目标机器人名称（须与 HHTools 机器人注册表及配置中的 soma.robot 一致）
 robot: rp1
+# 参考人体骨架定义（smpl 对应配置中的 soma.calibration_reference: smpl）
 reference: smpl
+
+# ------------------------------------------------------------------------------
+# 标定基准关节角 calibrated_joint_q（单位：弧度 rad，共 28 个驱动关节）
+# 定义机器人与参考人体骨架绑定姿态（bind pose / T-pose）对齐时的静态关节角。
+# HHTools 加载器在运行期会以此块为权威输入，重新推导连杆缩放比例与局部外参。
+# ------------------------------------------------------------------------------
 calibrated_joint_q:
   left_ankle_pitch_joint: 0.0
   left_ankle_roll_joint: 0.0
@@ -29,10 +55,22 @@ calibrated_joint_q:
   right_wrist_yaw_joint: 0.0
   waist_roll_joint: 0.0
   waist_yaw_joint: 0.0
+
+# 标定导出备注（由标定工具自动写入）
 notes: saved from web UI
+
+# ------------------------------------------------------------------------------
+# 派生缓存块 derived（保存时闭式推导的参考快照，仅供查阅/排查）
+# 说明：HHTools 加载器实际会忽略此缓存块，并根据上方 calibrated_joint_q 重新计算，
+#       避免过期缓存导致重定向错位。
+# ------------------------------------------------------------------------------
 derived:
+  # 机器人根连杆名称（对应 MJCF/URDF 基座连杆）
   robot_root_link: base_link
+  # 参考骨架根节点名称（SMPL 骨盆节点）
   reference_root: pelvis
+
+  # 各跟踪部位的人体-机器人几何长度缩放系数（无量纲）
   scales:
     chest: 0.2436727539006311
     hips: 1.0
@@ -48,6 +86,8 @@ derived:
     right_knee: 0.8977173662304655
     right_shoulder: 0.824539105388017
     right_wrist: 1.023523659302917
+
+  # 各跟踪连杆在绑定姿态下的局部旋转对齐四元数（[x, y, z, w]）
   link_quaternions:
     chest:
     - 0.0
@@ -119,6 +159,8 @@ derived:
     - -0.5
     - 0.500001847743988
     - -0.49999815225601196
+
+  # 各跟踪连杆在绑定姿态下的平移偏移量 [x, y, z]（单位：米 m）
   translation_offsets:
     chest:
     - -0.007579948753118515
@@ -176,6 +218,8 @@ derived:
     - 0.6252250075340271
     - 0.054647743701934814
     - -0.6257443428039551
+
+  # 工具保留的英文缓存说明（勿删除或修改值，保持与原始 YAML 数据严格一致）
   _comment: Informational cache of the closed-form scale + offset derivation at save
     time.  Loader ignores this block and re-derives from calibrated_joint_q so stale
     caches cannot silently misalign retarget.

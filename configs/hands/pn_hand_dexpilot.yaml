@@ -1,27 +1,58 @@
-# Same six-point convention and smoothing as nyt/hand_demo.
-hand_model_profile: rphand.yaml
-left:
-  type: dexpilot
-  urdf_path: ../../assets/hands/rphand/left/rphand_left.urdf
-  target_joint_names: [finger11, finger12, finger21, finger31, finger41, finger51]
-  wrist_link_name: base_link
-  finger_tip_link_names: [finger1_tip, finger2_tip, finger3_tip, finger4_tip, finger5_tip]
-  scaling_factor: 1.0
-  low_pass_alpha: 0.35
-  max_solve_time_s: 0.015
-  hardware:
-    counts_min: [0, 0, 0, 0, 0, 0]
-    counts_max: [10000, 10000, 10000, 10000, 10000, 10000]
+# ==============================================================================
+# RP-Hand 灵巧手 —— PN-Link（Perception Neuron）动捕手套 DexPilot 重定向配置
+# ------------------------------------------------------------------------------
+# 用途：面向 PN-Link 20 关节手部动捕输入（经 pn_hand.py 正运动学与指尖补全转为 6 点
+#       腕部局部米制坐标），采用与 nyt/hand_demo 一致的六点约定及更高响应平滑系数
+#       （low_pass_alpha=0.35）进行 DexPilot 优化与电机计数映射。
+# 引用配置：configs/teleop_modular_pnlink_body_hands.yaml
+#           （processing.options.rp_hand_left / rp_hand_right.config_path）
+# 环境变量：${PN_HAND_DEXPILOT_CONFIG}（默认指向本文件）
+# 加载入口：roboparty_teleop/processors/hands/dexpilot.py（RPHandRetargeter）
+#           roboparty_teleop/processors/hands/pn_hand.py（pn_hand_to_points）
+# ==============================================================================
 
-right:
-  type: dexpilot
-  urdf_path: ../../assets/hands/rphand/right/rphand_right.urdf
+# 引用的共享手部运动学档案（相对本文件目录），提供主动关节限位及 5 组被动连杆耦合曲线
+hand_model_profile: rphand.yaml
+
+# ------------------------------------------------------------------------------
+# 左手 DexPilot 求解器与硬件输出限幅配置
+# ------------------------------------------------------------------------------
+left:
+  type: dexpilot                                             # 求解器类型（RP-Hand 固定为 dexpilot，含指尖捏合投影机制）
+  urdf_path: ../../assets/hands/rphand/left/rphand_left.urdf # 左手 URDF 模型路径（相对本文件目录，加载时校验与档案一致）
+  # 优化求解的 6 个主动关节名，顺序必须严格匹配 rphand.yaml 与硬件通信协议：
+  # [大拇指对掌旋转, 大拇指弯曲, 食指弯曲, 中指弯曲, 无名指弯曲, 小指弯曲]
   target_joint_names: [finger11, finger12, finger21, finger31, finger41, finger51]
-  wrist_link_name: base_link
+  wrist_link_name: base_link                                 # URDF 手腕基准连杆名，对应 6 点输入中的第 0 点（原点）
+  # 五指指尖连杆名，严格按 [大拇指, 食指, 中指, 无名指, 小指] 顺序对应 6 点输入的第 1~5 点
   finger_tip_link_names: [finger1_tip, finger2_tip, finger3_tip, finger4_tip, finger5_tip]
-  scaling_factor: 1.0
+  scaling_factor: 1.0                                        # 指尖向量长度缩放系数（无量纲，须 > 0；用于补偿人手与机械手尺寸差异，1.0 表示原比例）
+  # 指数低通滤波系数 alpha ∈ (0, 1]，递推公式：y_t = y_{t-1} + alpha * (x_t - y_{t-1})
+  # PN 动捕手套信号较稳且帧率更高，因此取 0.35（对齐 nyt/hand_demo）换取更低延迟；
+  # 若手指出现高频抖动可适当调小（如 0.15~0.25），调大则跟手更快（1.0 表示关闭滤波）
   low_pass_alpha: 0.35
-  max_solve_time_s: 0.015
+  max_solve_time_s: 0.015                                    # 单帧 NLopt SLSQP 最大求解时长（单位：秒，须 > 0；默认 15 ms，超时返回当前最优解）
   hardware:
-    counts_min: [0, 0, 0, 0, 0, 0]
-    counts_max: [10000, 10000, 10000, 10000, 10000, 10000]
+    # 主动关节角先按 active_limits_degrees 线性映射到 [0, 10000]，再按下方范围逐指安全裁剪
+    counts_min: [0, 0, 0, 0, 0, 0]                           # 6 通道最小允许电机计数（整数，须满足 0 <= counts_min <= counts_max <= 10000）
+    counts_max: [10000, 10000, 10000, 10000, 10000, 10000]   # 6 通道最大允许电机计数（调小可限制单指最大闭合深度以保护硬件）
+
+# ------------------------------------------------------------------------------
+# 右手 DexPilot 求解器与硬件输出限幅配置（参数含义与左手对称一致）
+# ------------------------------------------------------------------------------
+right:
+  type: dexpilot                                               # 求解器类型（RP-Hand 固定为 dexpilot）
+  urdf_path: ../../assets/hands/rphand/right/rphand_right.urdf # 右手 URDF 模型路径（相对本文件目录）
+  # 优化求解的 6 个主动关节名，顺序固定为 [大拇指对掌, 大拇指弯曲, 食指, 中指, 无名指, 小指]
+  target_joint_names: [finger11, finger12, finger21, finger31, finger41, finger51]
+  wrist_link_name: base_link                                   # URDF 手腕基准连杆名，对应 6 点输入第 0 点
+  # 五指指尖连杆名，按 [大拇指, 食指, 中指, 无名指, 小指] 排序
+  finger_tip_link_names: [finger1_tip, finger2_tip, finger3_tip, finger4_tip, finger5_tip]
+  scaling_factor: 1.0                                          # 指尖向量长度缩放系数（无量纲，须 > 0；默认 1.0 不缩放）
+  # 指数低通滤波系数 alpha ∈ (0, 1]：y_t = y_{t-1} + alpha * (x_t - y_{t-1})，对齐 nyt/hand_demo 的 0.35
+  low_pass_alpha: 0.35
+  max_solve_time_s: 0.015                                      # 单帧 SLSQP 最大求解时间预算（单位：秒，须 > 0；默认 15 ms）
+  hardware:
+    counts_min: [0, 0, 0, 0, 0, 0]                             # 6 通道最小允许电机计数（整数，范围 [0, 10000]）
+    counts_max: [10000, 10000, 10000, 10000, 10000, 10000]     # 6 通道最大允许电机计数（整数，范围 [0, 10000]）
+

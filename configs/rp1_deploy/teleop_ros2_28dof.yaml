@@ -1,101 +1,111 @@
-# Operator-PC profile for rp1_deploy_new inference.
-# Publishes /tracking/current_reference at 50 Hz with RELIABLE KEEP_LAST(21).
-# Do not also run start_rp1_motion_tracking_teleop_local.sh on this machine.
+# ==============================================================================
+# RP1 28-DoF 真机部署遥操作 —— PICO -> GMR 重定向 -> ROS 2 Deploy 状态机
+# ------------------------------------------------------------------------------
+# 场景定位：操作端主机面向 rp1_deploy_new 真机推理节点的标准 28-DoF GMR 部署配置。
+#           以 50 Hz、RELIABLE KEEP_LAST(21) 发布 35 维 /tracking/current_reference，
+#           并通过 deploy 状态机提供空闲站姿保持、平滑插值切入/切出及 ROS 2 Trigger 服务。
+#           注意：请勿在同一台机器上同时运行 start_rp1_motion_tracking_teleop_local.sh。
+# 数据流向：PICO XRobot SDK（body + controllers 全量 + hands）
+#           -> runtime（同进程 50Hz fixed_rate 监督器，断流停发）
+#           -> channels.body（GMR 28-DoF 全身重定向 + FK 参考）
+#           -> ros2_float_array（/tracking/current_reference，QoS: reliable_history_21）
+#           -> deploy（rp1_28dof_stand 空闲站姿 + 100 步平滑过渡 + start_teleop/stop_teleop）
+#           + MjviserBackend 3D 可视化 + pico_topics（同进程共享 SDK 发布 /pico/* 话题）。
+#
+# 典型启动命令：
+#   ./scripts/rp1_deploy/run_local.sh
+#   （或叠加 5 点稀疏参考模式：./scripts/rp1_deploy/run_sparse5.sh）
+#   直接运行：
+#   .venv/bin/python -m roboparty_teleop --config configs/rp1_deploy/teleop_ros2_28dof.yaml --check-sdk --run
+#
+# 环境变量（未设置时除 XR_SOURCE_MODE 外均回退仓库默认 28-DoF 资产）：
+#   XR_SOURCE_MODE                 输入采集模式（polling | callback，脚本默认 polling）
+#   RP1_28DOF_ROBOT_XML            28-DoF RP1 MuJoCo MJCF 模型路径
+#   RP1_28DOF_GMR_IK_CONFIG        28-DoF GMR IK 映射 JSON 路径
+#   RP1_28DOF_VISUALIZATION_CONFIG 28-DoF 可视化拓扑配置文件路径（configs/robots/rp1_28dof.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 deploy]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/rp1_deploy/teleop_ros2_28dof.yaml
+# ==============================================================================
 
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: "${XR_SOURCE_MODE}"
-  rate_hz: 50
-  components: [body, controllers, hands]
-  head:
-    pose: false
-  controllers:
-    pose: true
-    trigger: true
-    grip: true
-    axis: true
-    axis_click: true
-    primary: true
-    secondary: true
-  hands:
-    pose: true
-    active: true
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：开启身体位姿、全量手柄与双手字段（供全身重定向、可视化与 /pico/* 复用）。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: true,  trigger: true,   grip: true,   axis: true,  axis_click: true,  primary: true,  secondary: true  }
+    hands:           { pose: true,  active: true  }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 启用同进程参考流监督器（deploy.enabled: true 强制要求）
+  output_rate_hz: 50         # 监督输出发布频率（Hz，与 rp1_deploy_new 50 Hz 推理周期对齐）
+  startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，须 > 0）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（停发并交由 deploy 超时安全回退）| hold_last
+  command_gate: always       # 指令门控：always（监督器与 deploy 状态机全权接管发布）
+
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（28-DoF 全身 GMR 重定向 + 真机 RELIABLE ROS 2 输出）
+# ------------------------------------------------------------------------------
+channels:
   body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+    enabled: true            # 启用全身重定向通道
+    retargeter: gmr          # 重定向后端：gmr（同进程全身 IK）
+    robot: rp1_3_28dof       # 目标机器人布局预设（28-DoF RP1）
+    execution: inproc        # 执行模式：inproc（同进程低延迟求解）
+    retarget:
+      joint_count: 28                     # RP1 主动关节自由度（28-DoF）
+      actual_human_height: 1.75           # 操作员实际身高（米）
+      build_fk_reference: true            # 是否经 MuJoCo 正运动学计算各刚体位姿参考
+      align_pelvis_xy_yaw: true           # 是否将初始/恢复骨盆水平位置 XY 与偏航角 Yaw 对齐到原点
+      min_link_height_m: -0.015           # 最低连杆允许高度下限（米；原默认 -0.15，真机收紧至 -0.015）
+      height_strategy: bootstrap          # 地面高度对齐策略：bootstrap（首 N 帧自适应）| fixed | none
+      height_bootstrap_frames: 30         # bootstrap 阶段用于估计地面高度的初始帧数
+      robot_xml: "${RP1_28DOF_ROBOT_XML}" # 28-DoF RP1 MuJoCo MJCF 模型路径
+      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}" # 28-DoF GMR 骨骼 IK 映射 JSON 路径
+    output:
+      type: ros2_float_array              # ROS 2 全身运动参考数组（35 维：3 位置 + 4 四元数 + 28 关节）
+      topic: /tracking/current_reference  # 真机推理订阅话题名
+      # 真机部署强制要求 reliable_history_21（RELIABLE + KEEP_LAST(21)），
+      # 匹配 rp1_deploy_new 推理端订阅 QoS，避免 DDS Best-Effort 不兼容丢包。
+      qos: reliable_history_21
 
-processing:
-  retarget: true
-  processors: [rp1_gmr]
-  options:
-    rp1_gmr:
-      retargeter: gmr
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      actual_human_height: 1.75
-      build_fk_reference: true
-      align_pelvis_xy_yaw: true
-      min_link_height_m: -0.015 #-0.15
-      height_strategy: bootstrap
-      height_bootstrap_frames: 30
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
-      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"
-
-outputs:
-  - type: ros2_float_array
-    processor: rp1_gmr
-    topic: /tracking/current_reference
-    qos: reliable_history_21
-
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-
-visualization:
-  enabled: true
-  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"
-  render_hz: 30
-  required: false
-  layers:
-    pico_body: true
-    pico_hands: true
-    pico_controllers: false
-    scaled_body: true
-    robot_reference: true
-
-pico_topics:
-  # Publish canonical hand/controller topics from the same PICO SDK owner
-  # as the full-body GMR process.
-  enabled: true
-  required: false
-
+# ------------------------------------------------------------------------------
+# 真机部署状态机（空闲站姿保持、平滑插值过渡与远程启停服务）
+# ------------------------------------------------------------------------------
 deploy:
-  enabled: true
-  idle_root_position: [0.0, 0.0, 0.78]
-  idle_root_orientation: [1.0, 0.0, 0.0, 0.0]
-  # Same 28-DoF stand as rp1_deploy_new inference joint_default_angle.
-  idle_joint_position:
-    [-0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
-      0.1, 0.0, 0.0,  0.3, -0.2, 0.0,
-      0.0, 0.0,
-      0.2, 0.2, 0.0, -1.2, 0.0, 0.0, 0.0,
-     -0.2, -0.2, 0.0, 1.2, 0.0, 0.0, 0.0]
-  # Applied when deploy ingests a live GMR frame, not on the idle stand.
-  # Root height is metres. Root pitch is radians, a local Y rotation on wxyz.
+  enabled: true              # 启用真机部署状态机
+  # 使用内置 28-DoF 标准站姿预设（与 rp1_deploy_new inference joint_default_angle 完全一致）：
+  # 展开为 idle_root_position: [0.0, 0.0, 0.78]、idle_root_orientation: [1.0, 0.0, 0.0, 0.0]
+  # 及 28 维默认关节角。如需局部覆写，取消下方任意 idle_* 字段注释即可：
+  idle_preset: rp1_28dof_stand
+  # idle_root_position: [0.0, 0.0, 0.78]
+  # idle_root_orientation: [1.0, 0.0, 0.0, 0.0]
+  # idle_joint_position:
+  #   [-0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
+  #     0.1, 0.0, 0.0,  0.3, -0.2, 0.0,
+  #     0.0, 0.0,
+  #     0.2, 0.2, 0.0, -1.2, 0.0, 0.0, 0.0,
+  #    -0.2, -0.2, 0.0, 1.2, 0.0, 0.0, 0.0]
+
+  # 以下在线偏置仅在 deploy 接收实时 GMR 参考帧时生效，不会影响空闲站姿。
+  # 根部高度单位为米；根部俯仰角单位为弧度（四元数 wxyz 下的局部 Y 轴旋转）。
+  # 安全注意：默认保持注释关闭，切勿在未经真机验证时擅自开启！
   # publish_root_height_offset: -0.15
   # publish_root_pitch_offset: -0.2
   # publish_joint_offsets:
@@ -105,8 +115,31 @@ deploy:
   #   right_knee_joint: 0.1
   # #   left_ankle_pitch_joint: -0.1
   # #   right_ankle_pitch_joint: -0.1
-  transition_steps: 100
-  source_timeout_ms: 1000
-  services: true
-  start_service: start_teleop
-  stop_service: stop_teleop
+
+  transition_steps: 100      # 空闲站姿 <-> 实时参考之间平滑插值步数（50Hz 下为 2 秒）
+  source_timeout_ms: 1000    # 参考源中断触发安全回退空闲站姿的超时时间（ms，须 > 0）
+  services: true             # 是否注册 ROS 2 Trigger 服务用于远程启停遥操作过渡
+  start_service: start_teleop # 启动切入实时遥操作过渡的 ROS 2 服务名
+  stop_service: stop_teleop   # 停止遥操作并平滑退回空闲站姿的 ROS 2 服务名
+
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（MuJoCo + Viser，默认端口 8080）
+# ------------------------------------------------------------------------------
+visualization:
+  enabled: true                                      # 启动本地 Viser 3D 可视化服务
+  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"  # 28-DoF 机器人可视化拓扑配置文件路径
+  render_hz: 30                                      # 可视化界面渲染刷新频率（Hz，须 > 0）
+  required: false                                    # 可视化异常时降级继续运行，不中止主进程
+  layers:                                            # 显示图层开关
+    pico_body: true                                  # 显示原始 PICO 24 关节人体骨架
+    pico_hands: true                                 # 显示原始 PICO 双手 26 关节骨架
+    pico_controllers: false                          # 隐藏原始手柄模型
+    scaled_body: true                                # 显示缩放对齐后的人体目标骨架
+    robot_reference: true                            # 显示 28-DoF 机器人重定向参考姿态
+
+# ------------------------------------------------------------------------------
+# PICO 原始追踪数据 ROS 2 话题桥接（与全身 GMR 进程共享唯一 PICO SDK 实例）
+# ------------------------------------------------------------------------------
+pico_topics:
+  enabled: true              # 同步发布规范 /pico/* 手部与手柄原始话题
+  required: false            # ROS 2 原始话题桥接失败时不中止主全身部署进程

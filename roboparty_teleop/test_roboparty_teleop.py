@@ -38,7 +38,7 @@ class ContractTests(unittest.TestCase):
         path.write_text("outputs: []\nprocessing:\n  processors: []\ninput:\n  components: []\nsource: ${TELEOP_TEST_SOURCE}\n", encoding="utf-8")
         try:
             os.environ["TELEOP_TEST_SOURCE"] = "xrobot"
-            self.assertEqual(load_config(path).source, "xrobot")
+            self.assertEqual(load_config(path).source, "pico")
         finally:
             os.environ.pop("TELEOP_TEST_SOURCE", None)
             path.unlink(missing_ok=True)

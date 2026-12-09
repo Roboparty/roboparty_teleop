@@ -463,12 +463,16 @@ def test_shipped_teleop_profiles_explicitly_select_every_input_field():
             continue
         input_config = raw["input"]
         assert isinstance(input_config, dict), path
+        has_capture = "capture" in input_config
+        capture_map = input_config.get("capture", input_config)
+        prefix = "input.capture" if has_capture else "input"
+        assert isinstance(capture_map, dict), f"{path}: {prefix} is not a map"
         for component, field_names in COMPONENT_FIELDS.items():
-            assert component in input_config, f"{path}: missing input.{component}"
-            values = input_config[component]
-            assert isinstance(values, dict), f"{path}: input.{component} is not a map"
+            assert component in capture_map, f"{path}: missing {prefix}.{component}"
+            values = capture_map[component]
+            assert isinstance(values, dict), f"{path}: {prefix}.{component} is not a map"
             assert set(values) == set(field_names), (
-                f"{path}: input.{component} must explicitly list {field_names}"
+                f"{path}: {prefix}.{component} must explicitly list {field_names}"
             )
             assert all(isinstance(value, bool) for value in values.values()), path
         checked.append(path)

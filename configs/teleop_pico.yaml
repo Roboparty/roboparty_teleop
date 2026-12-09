@@ -1,56 +1,80 @@
-# Pico-only teleop: no GMR, no MJCF, no ZMQ.
-# Start: ./scripts/run_pico_topics.sh
-# Viewer: http://localhost:8080  (in-process PicoViserBackend, no DDS)
+# ==============================================================================
+# PICO 纯原始数据采集 —— 无重定向 / 无 MJCF / 仅发布 /pico/* ROS 2 话题与本地预览
+# ------------------------------------------------------------------------------
+# 场景定位：仅采集 PICO 原始全身、双手与手柄数据并广播标准 /pico/* ROS 2 话题，
+#           同时提供同进程轻量 3D 预览（PicoViserBackend，默认 http://localhost:8080）；
+#           不加载 MuJoCo MJCF，不运行 GMR/SOMA/FRAX 重定向，不连接 ZMQ。
+# 数据流向：PICO XRobot SDK（body + controllers 全量 + hands）
+#           -> channels: {}（retarget: false，无机器人重定向、无额外输出 Sink）
+#           -> pico_topics（强制发布 9 个规范 /pico/* ROS 2 话题）
+#           + visualization（PicoViserBackend 仅显示原始人体/手/手柄图层）。
+#
+# 典型启动命令：
+#   ./scripts/run_pico_topics.sh
+#   或直接运行：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_pico.yaml --check-sdk --run
+#
+# 环境变量：无需外部资产环境变量；可通过 PICO_TOPICS_CONFIG 覆盖脚本使用的配置文件。
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 pico_topics]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_pico.yaml
+# ==============================================================================
 
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: polling
-  rate_hz: 50
-  components: [body, controllers, hands]
-  head:
-    pose: false
-  controllers:
-    pose: true
-    trigger: true
-    grip: true
-    axis: true
-    axis_click: true
-    primary: true
-    secondary: true
-  hands:
-    pose: true
-    active: true
-  body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: polling              # 采集模式：polling（官方 Getter 轮询）| callback
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：开启全部 /pico/* 话题与原始图层所需的身体、全量手柄与双手字段。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: true,  trigger: true,   grip: true,   axis: true,  axis_click: true,  primary: true,  secondary: true  }
+    hands:           { pose: true,  active: true  }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
 
-processing:
-  retarget: false
-  processors: []
+# ------------------------------------------------------------------------------
+# 运行时安全超时与门控（无重定向、无监督器）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: false         # retarget 为 false 时不可启用同进程监督器
+  startup_timeout_ms: 5000   # 启动等待首帧有效数据的超时上限（ms，须 > 0）
+  freshness_timeout_ms: 200  # 输入帧新鲜度超时上限（ms，须 > 0）
+  command_gate: controller   # 默认门控策略：controller（手柄按键门控）
 
-outputs: []
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（空配置：关闭重定向、无机器人输出 Sink）
+# ------------------------------------------------------------------------------
+# channels: {} 编译为 processors: ()、outputs: ()、retarget: false，
+# 原始数据仅由下方 pico_topics 桥接发布，不触发任何机器人重定向依赖。
+channels: {}
 
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（同进程 PicoViserBackend，无需 robot_config）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: true
-  port: 8080
-  render_hz: 30
-  required: false
-  layers:
-    pico_body: true
-    pico_hands: true
-    pico_controllers: true
-    scaled_body: false
-    robot_reference: false
+  enabled: true              # 启动本地 Viser 浏览器预览（http://localhost:8080）
+  port: 8080                 # Viser HTTP 监听端口（0~65535）
+  render_hz: 30              # 浏览器渲染刷新频率（Hz，须 > 0）
+  required: false            # 可视化初始化失败时仅告警，不中止 /pico/* 发布
+  layers:                    # 仅开启原始 PICO 图层；retarget: false 下禁止开启缩放/机器人图层
+    pico_body: true          # 显示原始 PICO 24 关节人体骨架
+    pico_hands: true         # 显示原始 PICO 双手 26 关节骨架
+    pico_controllers: true   # 显示原始 PICO 双手柄位姿
+    scaled_body: false       # 关闭缩放人体图层（需 retarget: true）
+    robot_reference: false   # 关闭机器人参考图层（需 retarget: true + robot_config）
 
+# ------------------------------------------------------------------------------
+# PICO 原始追踪数据 ROS 2 话题桥接（本配置核心输出）
+# ------------------------------------------------------------------------------
 pico_topics:
-  enabled: true
-  required: true
-  topics:
+  enabled: true              # 启用原始 /pico/* ROS 2 话题发布
+  required: true             # 强制要求 ROS 2 桥接就绪（初始化失败则直接报错退出）
+  topics:                    # 规范 ROS 2 话题名映射（须以 / 开头）
     body_poses: /pico/body/poses
     hand_left_poses: /pico/hand/left/poses
     hand_right_poses: /pico/hand/right/poses

@@ -1,85 +1,92 @@
+# ==============================================================================
+# RP1 24-DoF 全身遥操作 —— PICO -> GMR 重定向 -> sim2real ZMQ 输出
+# ------------------------------------------------------------------------------
+# 场景定位：RP1 24-DoF 人形机器人全身遥操作标准 ZMQ 通道配置（仅身体参考，不含灵巧手）。
+# 数据流向：PICO XRobot SDK（body + controllers 按键）
+#           -> channels.body（GMR 全身重定向 + 24-DoF 正运动学参考）
+#           -> sim2real_zmq（31 维身体参考协议：3 位置 + 4 四元数 + 24 关节）
+#           + MjviserBackend 本地 3D 可视化（http://localhost:8080）。
+#
+# 典型启动命令：
+#   ./scripts/run_zmq.sh
+#   或直接运行：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_zmq.yaml --check-sdk --run
+#
+# 环境变量（未设置时除 XR_SOURCE_MODE / RP1_ZMQ_ENDPOINT 外均回退仓库默认资产）：
+#   XR_SOURCE_MODE            输入采集模式（polling | callback，run_zmq.sh 默认 polling）
+#   RP1_ZMQ_ENDPOINT          ZMQ 绑定/连接端点（run_zmq.sh 默认 tcp://*:28701）
+#   RP1_ROBOT_XML             24-DoF MuJoCo MJCF 模型路径
+#   RP1_GMR_IK_CONFIG         24-DoF GMR IK 映射 JSON 路径
+#   RP1_VISUALIZATION_CONFIG  24-DoF 可视化拓扑配置文件路径（configs/robots/rp1_24dof.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.body]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/teleop_zmq.yaml
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK）
+# ------------------------------------------------------------------------------
 input:
-  source: xrobot
-  mode: "${XR_SOURCE_MODE}"
-  rate_hz: 50
-  # Controllers are read only for the post-loss right-A recovery gate. Output
-  # remains the RP1 body/GMR reference contract.
-  components: [body, controllers]
-  head:
-    pose: false
-  controllers:
-    pose: false
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: false
-    active: false
-  body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：仅开启实际消费的组件与字段，降低 SDK 轮询开销。
+  # 此处手柄仅读取 primary/secondary（右 A 恢复、左 X 停机），不通过 ZMQ 下发手柄姿态。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: false, trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: false, active: false }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
 
-processing:
-  processors: [rp1_gmr]
-  options:
-    rp1_gmr:
-      retargeter: gmr   # gmr | soma
-      target_robot: rp1_3_24dof
-      actual_human_height: 1.75
-      build_fk_reference: true
-      align_pelvis_xy_yaw: true
-      min_link_height_m: -0.15
-      height_strategy: bootstrap
-      height_bootstrap_frames: 30
-      robot_xml: "${RP1_ROBOT_XML}"
-      ik_config: "${RP1_GMR_IK_CONFIG}"
-      # soma:  # required when retargeter is soma; keep outputs.processor = rp1_gmr
-      #   robot: rp1
-      #   calibration: "${RP1_SOMA_CALIBRATION}"
-      #   python: "${HHTOOLS_PYTHON}"
-      #   apply_feet_stabilizer: false
-      #   clip_floor_snap: false
-      #   foot_clamp_anti_float: false
-      #   foot_clamp_anti_penetration: false
-      #   persist_ik_solver: true
-
-outputs:
-  # Exact sim2real-rp1 RealtimeMotionBuffer wire contract.
-  - type: sim2real_zmq
-    processor: rp1_gmr
-    endpoint: "${RP1_ZMQ_ENDPOINT}"
-    bind: true
-
-safety:
-  # Keep the neutral viewer open while PICO body tracking comes online.
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  # GMR starts automatically. Final output recovery is owned by supervision.
-  command_gate: always
-
-supervision:
-  enabled: true
-  output_rate_hz: 50
-  # Raw GMR age is measured with the host monotonic clock. The viewer uses the
-  # same thresholds: green below 100 ms, amber from 100-200 ms, red thereafter.
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  # Stop final ZMQ publication when GMR is stale. Fresh Body remains blocked
-  # until a post-loss release/right-A edge has been observed. Left X manually
-  # stops final publication; release/right-A resumes with a fresh reference.
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 开启同进程参考流监督器（监控帧龄并接管断流停机/恢复）
+  output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式下按此频率稳定发布）
+  startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms；保留时间等待 PICO 追踪就绪）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
+  # 以下帧龄阈值基于宿主机单调时钟，可视化 UI 同步复用：
+  # 绿色 LIVE（< 100 ms）、黄色 DELAYED（100~200 ms）、红色 STALE（>= 200 ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
+  # 过期处置策略：stop（停发 ZMQ 直到观测到断流后的松开/右 A 边沿；左 X 手动停发，右 A 恢复）| hold_last
   stale_action: stop
+  command_gate: always       # 指令门控：always（GMR 自动运行，最终发布与恢复由监督器全权管理）| controller
 
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（全身重定向 + ZMQ 输出）
+# ------------------------------------------------------------------------------
+channels:
+  body:
+    enabled: true            # 启用全身重定向通道
+    retargeter: gmr          # 重定向后端：gmr | soma | frax | pn_mink | none（切换 SOMA 可参考 teleop_zmq_soma.yaml）
+    robot: rp1_3_24dof       # 目标机器人布局预设（24-DoF RP1）
+    execution: inproc        # 执行模式：inproc（同进程）| spawn | external_python
+    retarget:
+      actual_human_height: 1.75   # 操作者实际身高（米，用于人体骨架到机器人尺度的比例缩放）
+      build_fk_reference: true    # 是否经 MuJoCo 正运动学计算各刚体位姿（sim2real ZMQ 协议必需）
+      align_pelvis_xy_yaw: true   # 是否将初始骨盆水平位置与偏航角对齐到原点
+      min_link_height_m: -0.15    # 最低连杆允许高度下限（米，用于抑制穿地/异常下沉）
+      height_strategy: bootstrap  # 地面高度对齐策略：bootstrap（首 N 帧自适应标定）| none
+      height_bootstrap_frames: 30 # bootstrap 阶段用于估计地面高度的初始帧数
+      robot_xml: "${RP1_ROBOT_XML}"    # 24-DoF RP1 MuJoCo MJCF 模型路径
+      ik_config: "${RP1_GMR_IK_CONFIG}" # 24-DoF GMR 关节/刚体 IK 映射配置 JSON 路径
+    output:
+      # 严格匹配 sim2real-rp1 RealtimeMotionBuffer 线缆协议（31 维身体参考）
+      type: sim2real_zmq          # 输出 Sink 类型：sim2real_zmq
+      endpoint: "${RP1_ZMQ_ENDPOINT}" # ZMQ PUB 端点地址（如 tcp://*:28701）
+      bind: true                  # true 表示本地 bind 监听端口；false 表示 connect 到对端
+
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（MuJoCo + Viser，默认端口 8080）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: true
-  robot_config: "${RP1_VISUALIZATION_CONFIG}"
-  render_hz: 30
-  required: false
+  enabled: true                                # 是否启动本地 Viser 3D 可视化服务
+  robot_config: "${RP1_VISUALIZATION_CONFIG}"  # 机器人可视化拓扑与默认图层配置文件路径
+  render_hz: 30                                # 可视化界面渲染刷新频率（Hz，须 > 0）
+  required: false                              # 可视化异常时是否中止主遥操作进程（false 表示降级继续运行）

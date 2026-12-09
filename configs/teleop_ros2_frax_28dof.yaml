@@ -1,96 +1,123 @@
-input:
-  source: xrobot
-  mode: "${XR_SOURCE_MODE}"
-  rate_hz: 50
-  components: [body, controllers, hands]
-  head:
-    pose: false
-  controllers:
-    pose: true
-    trigger: true
-    grip: true
-    axis: true
-    axis_click: true
-    primary: true
-    secondary: true
-  hands:
-    pose: true
-    active: true
-  body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+# ==============================================================================
+# RP1 28-DoF 全身遥操作 —— PICO -> FRAX 微分 QP 重定向 -> ROS 2 输出
+# ------------------------------------------------------------------------------
+# 场景定位：RP1 28-DoF 人形机器人基于 FRAX（JAX 微分 QP）的全身遥操作 ROS 2 配置；
+#           复用与 GMR 完全相同的 IK 映射 JSON，仅替换求解器为单步 QP，并将关节限位、
+#           地面防穿地与全身碰撞球自碰撞避障作为显式不等式约束。
+# 数据流向：PICO XRobot SDK（body + controllers 全量 + hands）
+#           -> runtime（同进程 50Hz 监督器，断流停发 + 左 X 急停 / 右 A 恢复）
+#           -> channels.body（FRAX external_python 子进程求解 + 28-DoF FK 参考）
+#           -> ros2_float_array（/tracking/current_reference，QoS: best_effort_latest）
+#           + MjviserBackend 本地 3D 可视化 + pico_topics（非强制 /pico/* 话题桥接）。
+#
+# 典型启动命令：
+#   ./scripts/run_ros2_frax_28dof.sh
+#   （首次使用前先运行 ./scripts/setup_frax_env.sh 创建独立的 Python >= 3.11 环境）
+#   或直接运行：
+#   .venv/bin/python -m roboparty_teleop --config configs/teleop_ros2_frax_28dof.yaml --check-sdk --run
+#
+# 环境变量（未设置时除 XR_SOURCE_MODE 外均回退仓库默认 28-DoF 与 .venv-frax 资产）：
+#   XR_SOURCE_MODE                 输入采集模式（polling | callback，脚本默认 polling）
+#   FRAX_PYTHON                    独立 Python >= 3.11 解释器路径（默认 .venv-frax/bin/python）
+#   RP1_28DOF_ROBOT_XML            28-DoF RP1 MuJoCo MJCF 模型路径（用于 FK 参考构建）
+#   RP1_28DOF_GMR_IK_CONFIG        28-DoF GMR/FRAX 共用 IK 映射 JSON 路径
+#   RP1_28DOF_URDF                 28-DoF RP1 URDF 模型路径（FRAX 动力学/运动学必需）
+#   RP1_28DOF_FRAX_SPHERES         28-DoF FRAX 碰撞球 YAML 路径（地面与自碰撞约束必需）
+#   RP1_28DOF_VISUALIZATION_CONFIG 28-DoF 可视化拓扑配置文件路径（configs/robots/rp1_28dof.yaml）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.body.retarget.frax]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_ros2_frax_28dof.yaml
+# ==============================================================================
 
-processing:
-  retarget: true
-  processors: [rp1_gmr]
-  options:
-    rp1_gmr:
-      retargeter: frax
-      target_robot: rp1_3_28dof
-      joint_count: 28
-      actual_human_height: 1.75
-      build_fk_reference: true
-      align_pelvis_xy_yaw: true
-      min_link_height_m: -0.15
-      height_strategy: bootstrap
-      height_bootstrap_frames: 30
-      robot_xml: "${RP1_28DOF_ROBOT_XML}"
-      # Same IK JSON as GMR: FRAX builds identical targets and only replaces
-      # the solver (one QP step per tick, joint limits / floor / self-collision
-      # as constraints).
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK）
+# ------------------------------------------------------------------------------
+input:
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
+  rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：开启身体位姿、全量手柄字段与双手追踪（供可视化与 /pico/* 话题复用）。
+  capture:
+    body:            { pose: true,  velocity: false, acceleration: false }
+    controllers:     { pose: true,  trigger: true,   grip: true,   axis: true,  axis_click: true,  primary: true,  secondary: true  }
+    hands:           { pose: true,  active: true  }
+    head:            { pose: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停机/恢复）
+  output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式下按此频率稳定发布）
+  startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，预留 JAX JIT 冷启动与标定时间）
+  freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
+  delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
+  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
+  stale_action: stop         # 过期处置策略：stop（停发并等待恢复边沿）| hold_last
+  command_gate: always       # 指令门控：always（监督器接管最终发布与恢复）
+
+# ------------------------------------------------------------------------------
+# 遥操作通道定义（28-DoF FRAX 微分 QP 重定向 + ROS 2 输出）
+# ------------------------------------------------------------------------------
+channels:
+  body:
+    enabled: true            # 启用全身重定向通道
+    retargeter: frax         # 重定向后端：frax（与 GMR 构造相同目标，替换为单步 QP + 约束求解器）
+    robot: rp1_3_28dof       # 目标机器人布局预设（28-DoF RP1）
+    execution:
+      mode: external_python  # 在独立 Python >= 3.11 环境中运行 FRAX/JAX 工作子进程
+      python: "${FRAX_PYTHON}" # FRAX 虚拟环境解释器路径（默认 .venv-frax/bin/python）
+    retarget:
+      joint_count: 28                     # RP1 主动关节自由度（28-DoF）
+      actual_human_height: 1.75           # 操作员实际身高（米，用于人体到机器人的比例缩放）
+      build_fk_reference: true            # 是否经 MuJoCo 正运动学计算各刚体位姿参考
+      align_pelvis_xy_yaw: true           # 是否将初始/恢复骨盆水平位置 XY 与偏航角 Yaw 对齐到原点
+      min_link_height_m: -0.15            # 最低连杆允许高度保护下限（米）
+      height_strategy: bootstrap          # 地面高度对齐策略：bootstrap（首 N 帧自适应）| fixed | none
+      height_bootstrap_frames: 30         # bootstrap 阶段用于估计地面高度的初始帧数
+      robot_xml: "${RP1_28DOF_ROBOT_XML}" # 28-DoF RP1 MuJoCo MJCF 模型路径（用于 FK 参考）
+      # 与 GMR 共用同一份 IK 映射 JSON：FRAX 构造完全一致的目标位姿，仅替换底层 QP 求解器。
       ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"
       frax:
-        python: "${FRAX_PYTHON}"
-        urdf: "${RP1_28DOF_URDF}"
-        spheres: "${RP1_28DOF_FRAX_SPHERES}"
-        ik_table: ik_match_table2
-        iterations: 1
-        regularization: 5.0
-        shoulder_regularization: 50.0
-        wrist_regularization: 10.0
-        joint_limit_gain: 25.0
-        # auto = level of the lowest collision sphere after the first
-        # converged frame; a number = floor height in the target frame (m).
+        urdf: "${RP1_28DOF_URDF}"             # 机器人 URDF 路径（与 robot_28dof.teleop.xml 运动学一致）
+        spheres: "${RP1_28DOF_FRAX_SPHERES}"  # 全身碰撞球定义文件（用于地面与自碰撞约束）
+        ik_table: ik_match_table2             # IK 映射 JSON 中选用的匹配表名称
+        iterations: 1                         # 每帧执行的 QP 迭代步数（1 步保证 50Hz 实时性）
+        regularization: 5.0                   # 全身关节速度正则化权重
+        shoulder_regularization: 50.0         # 肩关节额外正则化阻尼权重（抑制肩部抖动）
+        wrist_regularization: 10.0            # 腕关节额外正则化阻尼权重
+        joint_limit_gain: 25.0                # 关节限位速度屏障增益系数
+        # 地面约束高度：auto 表示首帧收敛后自动取最低碰撞球高度；也可填目标坐标系下的米制数值。
         floor: auto
-        self_collision: true
-        self_collision_rows: 32
+        self_collision: true                  # 是否启用基于碰撞球的全身自碰撞避障约束
+        self_collision_rows: 32               # 每帧纳入 QP 的最近自碰撞对不等式行数上限
+    output:
+      type: ros2_float_array              # ROS 2 全身运动参考数组（35 维：3 位置 + 4 四元数 + 28 关节）
+      topic: /tracking/current_reference  # ROS 2 发布话题名
+      qos: best_effort_latest             # 仿真/开发低延迟 QoS
 
-outputs:
-  - type: ros2_float_array
-    processor: rp1_gmr
-    topic: /tracking/current_reference
-    qos: best_effort_latest
-
-safety:
-  startup_timeout_ms: 60000
-  freshness_timeout_ms: 200
-  command_gate: always
-
-supervision:
-  enabled: true
-  output_rate_hz: 50
-  delayed_after_ms: 100
-  stale_after_ms: 200
-  rate_window_s: 1.0
-  stale_action: stop
-
+# ------------------------------------------------------------------------------
+# 本地 3D 可视化配置（MuJoCo + Viser，默认端口 8080）
+# ------------------------------------------------------------------------------
 visualization:
-  enabled: true
-  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"
-  render_hz: 30
-  required: false
-  layers:
-    pico_body: true
-    pico_hands: true
-    pico_controllers: false
-    scaled_body: true
-    robot_reference: true
+  enabled: true                                      # 启动本地 Viser 3D 可视化服务
+  robot_config: "${RP1_28DOF_VISUALIZATION_CONFIG}"  # 28-DoF 机器人可视化拓扑配置文件路径
+  render_hz: 30                                      # 可视化界面渲染刷新频率（Hz，须 > 0）
+  required: false                                    # 可视化异常时降级继续运行，不中止主进程
+  layers:                                            # 显示图层开关
+    pico_body: true                                  # 显示原始 PICO 24 关节人体骨架
+    pico_hands: true                                 # 显示原始 PICO 双手 26 关节骨架
+    pico_controllers: false                          # 隐藏原始手柄模型
+    scaled_body: true                                # 显示缩放对齐后的人体目标骨架
+    robot_reference: true                            # 显示 28-DoF 机器人重定向参考姿态
 
+# ------------------------------------------------------------------------------
+# PICO 原始追踪数据 ROS 2 话题桥接（与全身进程共享唯一 PICO SDK 实例）
+# ------------------------------------------------------------------------------
 pico_topics:
-  enabled: true
-  required: false
+  enabled: true              # 同步发布规范 /pico/* 原始话题
+  required: false            # ROS 2 话题桥接不可用时不中止主全身遥操作进程

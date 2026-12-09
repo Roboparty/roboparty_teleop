@@ -1,66 +1,102 @@
-input:
-  source: xrobot
-  # polling works with the official Pybind; callback requires callback-capable Pybind.
-  mode: polling
-  rate_hz: 50
-  components: [head, controllers, hands, body]
-  head:
-    pose: true
-  controllers:
-    pose: true
-    trigger: false
-    grip: false
-    axis: false
-    axis_click: false
-    primary: true
-    secondary: true
-  hands:
-    pose: true
-    active: true
-  body:
-    pose: true
-    velocity: false
-    acceleration: false
-  motion_trackers:
-    pose: false
-    velocity: false
-    acceleration: false
+# ==============================================================================
+# 组合示例配置 —— RP1 24-DoF 全身 GMR（ZMQ + ROS 2）+ 双臂独立 IK（ROS 2）
+# ------------------------------------------------------------------------------
+# 场景定位：展示如何在同一配置文件中同时运行全身重定向（channels.body -> rp1_gmr）
+#           与独立双臂逆运动学（channels.dual_arm -> roboparty_arm_ik），并将全身结果
+#           同时扇出到 sim2real_zmq 与 ros2_float_array 两个输出。
+#           注意：本文件含占位路径（/absolute/path/to/roboparty_xr_teleop）与单位矩阵标定，
+#           仅作组合配置模板参考，切勿直接用于实机！
+# 数据流向：PICO XRobot SDK（head + controllers + hands + body）
+#           -> channels.body（GMR 24-DoF）
+#              -> sim2real_zmq（tcp://*:28701，31 维身体参考）
+#              -> ros2_float_array（/tracking/current_reference）
+#           -> channels.dual_arm（roboparty_arm_ik）
+#              -> ros2_joint_state（/joint_ref_states，初始未使能，右 A 使能 / 右 B 禁用）
+#
+# 典型校验与启动命令（请先将 repository、robot_R_source、waist_offset_m 替换为实测值，并 source ROS 2）：
+#   TELEOP_ASSETS=/path/to/assets \
+#   .venv/bin/python -m roboparty_teleop --config configs/rp1_and_arms.example.yaml --show-effective
+#   # 确认标定与路径无误后运行：
+#   TELEOP_ASSETS=/path/to/assets \
+#   .venv/bin/python -m roboparty_teleop --config configs/rp1_and_arms.example.yaml --check-sdk --run
+#
+# 必需环境变量：
+#   TELEOP_ASSETS  机器人 MJCF 模型与 GMR IK 映射资产根目录（须包含 robots/ 与 gmr/ 子目录）
+#
+# 完整参数参考与 CLI 自省：
+#   - 完整字段说明：configs/reference.full.yaml
+#   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.dual_arm]
+#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/rp1_and_arms.example.yaml
+# ==============================================================================
 
-processing:
-  processors: [rp1_gmr, roboparty_arm_ik]
-  options:
-    rp1_gmr:
-      retargeter: gmr
-      target_robot: rp1_3_24dof
-      actual_human_height: 1.75
-      # Required for sim2real-compatible ZMQ robot body poses.
-      build_fk_reference: true
-      robot_xml: "${TELEOP_ASSETS}/robots/rp1_description/mjcf/robot_24dof.teleop.xml"
-      ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_24dof.json"
-    roboparty_arm_ik:
-      repository: /absolute/path/to/roboparty_xr_teleop
-      visualization: false
-      # This calibration must be measured for XRobot controller poses.
-      robot_R_source:
+# ------------------------------------------------------------------------------
+# 输入源与采集计划（PICO XRobot SDK：头显 + 手柄 + 双手 + 全身）
+# ------------------------------------------------------------------------------
+input:
+  source: pico     # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  # polling 兼容官方 Pybind；callback 需要支持回调接口的定制 Pybind
+  mode: polling    # 采集模式：polling（轮询）| callback（回调）
+  rate_hz: 50      # 期望输入采样频率（Hz，须 > 0）
+  # 采集字段矩阵（Form A）：保持 head -> controllers -> hands -> body 组件顺序。
+  # - head.pose 供 dual_arm 的 recenter_head_translation 使用
+  # - controllers.pose/primary/secondary 供双臂腕部目标与指令门控（右 A/右 B）使用
+  # - body.pose 供 GMR 24-DoF 全身重定向使用
+  capture:
+    head:            { pose: true  }
+    controllers:     { pose: true,  trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
+    hands:           { pose: true,  active: true  }
+    body:            { pose: true,  velocity: false, acceleration: false }
+    motion_trackers: { pose: false, velocity: false, acceleration: false }
+
+# ------------------------------------------------------------------------------
+# 运行时安全与监督设置（统一旧版 safety + supervision）
+# 注意：监督器当前仅支持单 body 通道，组合启用 dual_arm 时须关闭 supervision。
+# ------------------------------------------------------------------------------
+runtime:
+  supervision: false         # 关闭监督器（组合 dual_arm 时保持关闭，沿用 controller 指令门控）
+  freshness_timeout_ms: 200  # 输入数据新鲜度超时阈值（ms，超时后停止下发新目标）
+
+# ------------------------------------------------------------------------------
+# 多通道遥操作定义（全身 GMR 扇出双输出 + 双臂独立 IK）
+# ------------------------------------------------------------------------------
+channels:
+  # 1. 全身通道：RP1 24-DoF GMR 重定向 -> 同时输出到 ZMQ 与 ROS 2 话题
+  body:
+    enabled: true            # 启用全身重定向通道
+    retargeter: gmr          # 重定向后端：gmr（内部处理器名 rp1_gmr）
+    robot: rp1_3_24dof       # 目标机器人布局预设（RP1 24-DoF）
+    execution: inproc        # 执行模式：inproc（同进程）| spawn | external_python
+    retarget:
+      actual_human_height: 1.75  # 操作者实际身高（米）
+      # 为 sim2real 兼容的 ZMQ 身体位姿输出构建 MuJoCo 正运动学参考（必需）
+      build_fk_reference: true   # 是否经 MuJoCo 计算正运动学参考
+      robot_xml: "${TELEOP_ASSETS}/robots/rp1_description/mjcf/robot_24dof.teleop.xml" # 24-DoF MJCF 模型路径
+      ik_config: "${TELEOP_ASSETS}/gmr/xrobot_to_rp1_24dof.json"                       # 24-DoF GMR IK 映射 JSON 路径
+    outputs:
+      # 输出 1：严格匹配 sim2real-rp1 RealtimeMotionBuffer 线缆协议（31 维身体参考）
+      - type: sim2real_zmq       # ZMQ PUB 输出 Sink
+        endpoint: tcp://*:28701  # ZMQ 绑定端点地址
+        bind: true               # true 表示本地 bind 监听；false 表示 connect
+      # 输出 2：同步向 ROS 2 发布身体参考数组
+      - type: ros2_float_array           # ROS 2 std_msgs/Float64MultiArray 输出 Sink
+        topic: /tracking/current_reference # ROS 2 身体参考话题
+
+  # 2. 双臂通道：roboparty_arm_ik 独立双臂 IK -> ROS 2 JointState
+  dual_arm:
+    enabled: true            # 启用双臂独立 IK 通道（内部处理器名 roboparty_arm_ik）
+    retargeter: arm_ik       # 双臂 IK 后端：arm_ik | none
+    execution: inproc        # 执行模式：同进程执行
+    retarget:
+      repository: /absolute/path/to/roboparty_xr_teleop # [占位符] Roboparty XR 双臂 IK 仓库绝对路径，实机前须替换
+      visualization: false                              # 是否开启求解器自带可视化调试窗口
+      # [占位符] 以下外参必须针对实际 PICO/XRobot 手柄坐标系重新标定，勿直接上真机！
+      robot_R_source:                                   # 源坐标系 -> 机器人腰部坐标系 3x3 旋转矩阵
         - [1, 0, 0]
         - [0, 1, 0]
         - [0, 0, 1]
-      waist_offset_m: [0, 0, 0]
-      recenter_head_translation: true
-      wrist_source: controller
-
-outputs:
-  # Exact wire contract consumed by sim2real-rp1 RealtimeMotionBuffer.
-  - type: sim2real_zmq
-    processor: rp1_gmr
-    endpoint: tcp://*:28701
-    bind: true
-  - type: ros2_float_array
-    processor: rp1_gmr
-    topic: /tracking/current_reference
-  - type: ros2_joint_state
-    processor: roboparty_arm_ik
-    topic: /joint_ref_states
-
-safety:
-  freshness_timeout_ms: 200
+      waist_offset_m: [0, 0, 0]                         # 机器人腰部原点相对源坐标系平移 [x, y, z]（米）
+      recenter_head_translation: true                   # 是否以头显位置为原点重定位腕部平移（需采集 head.pose）
+      wrist_source: controller                          # 腕部目标输入源：controller | hand | body
+    output:
+      type: ros2_joint_state   # ROS 2 sensor_msgs/JointState 输出 Sink
+      topic: /joint_ref_states # 双臂参考关节角话题

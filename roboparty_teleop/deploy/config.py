@@ -8,9 +8,27 @@ from ..contract import TeleopValidationError
 from ..processors.rp1_fk import resolve_rp1_layout
 
 
+_RP1_28DOF_IDLE_PRESET: Mapping[str, tuple[float, ...]] = {
+    "idle_root_position": (0.0, 0.0, 0.78),
+    "idle_root_orientation": (1.0, 0.0, 0.0, 0.0),
+    "idle_joint_position": (
+        -0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
+         0.1, 0.0, 0.0,  0.3, -0.2, 0.0,
+         0.0, 0.0,
+         0.2, 0.2, 0.0, -1.2, 0.0, 0.0, 0.0,
+        -0.2, -0.2, 0.0, 1.2, 0.0, 0.0, 0.0,
+    ),
+}
+
+DEPLOY_IDLE_PRESETS: Mapping[str, Mapping[str, tuple[float, ...]]] = {
+    "rp1_28dof_default": _RP1_28DOF_IDLE_PRESET,
+    "rp1_28dof_stand": _RP1_28DOF_IDLE_PRESET,
+}
+
 _DEPLOY_KEYS = frozenset(
     {
         "enabled",
+        "idle_preset",
         "idle_root_position",
         "idle_root_orientation",
         "idle_joint_position",
@@ -98,8 +116,19 @@ def validate_deploy_options(
     unknown = set(data) - _DEPLOY_KEYS
     if unknown:
         raise TeleopValidationError(f"unsupported deploy options: {sorted(unknown)}")
+    preset = data.get("idle_preset")
+    if preset is not None:
+        if not isinstance(preset, str) or preset not in DEPLOY_IDLE_PRESETS:
+            raise TeleopValidationError(
+                f"unsupported deploy.idle_preset {preset!r}; allowed: {sorted(DEPLOY_IDLE_PRESETS)}"
+            )
     if not data.get("enabled", False):
         return {"enabled": False}
+    if preset is not None:
+        preset_values = DEPLOY_IDLE_PRESETS[preset]
+        for key in ("idle_root_position", "idle_root_orientation", "idle_joint_position"):
+            if data.get(key) is None:
+                data[key] = preset_values[key]
     if not retarget:
         raise TeleopValidationError("deploy.enabled requires processing.retarget: true")
     if not supervision_enabled:
