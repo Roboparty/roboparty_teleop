@@ -1,0 +1,196 @@
+"""B2 State Hub: monotonic rev snapshots, coalesced delta push, replay, and operator lease."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+import time
+from typing import Any, Callable
+
+from ..contracts import (
+    AppSnapshot,
+    OperatorView,
+    StreamDeltaMessage,
+    StreamEventMessage,
+    StreamSnapshotMessage,
+)
+
+
+RELEASE_GRACE_S = 3.0
+
+
+class StateHub:
+    """In-process asyncio state hub (single-instance deployment, no external broker)."""
+
+    def __init__(self, build_snapshot: Callable[[int, OperatorView], AppSnapshot]) -> None:
+        self._build_snapshot = build_snapshot
+        self._rev = 1
+        self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+        self._history: deque[dict[str, Any]] = deque(maxlen=256)
+        self._operator_id: str | None = None
+        self._release_handles: dict[str, asyncio.TimerHandle] = {}
+        self._dirty = False
+        self._flusher_task: asyncio.Task[None] | None = None
+        self._last_snapshot: AppSnapshot | None = None
+
+    @property
+    def rev(self) -> int:
+        return self._rev
+
+    @property
+    def operator_id(self) -> str | None:
+        return self._operator_id
+
+    def operator_view(self) -> OperatorView:
+        return OperatorView(
+            holder_id=self._operator_id,
+            connected_clients=len(self._subscribers),
+        )
+
+    def snapshot(self) -> AppSnapshot:
+        snap = self._build_snapshot(self._rev, self.operator_view())
+        self._last_snapshot = snap
+        return snap
+
+    def mark_dirty(self) -> None:
+        self._dirty = True
+
+    def publish_state_change(self, topic: str = "capture") -> AppSnapshot:
+        """Advance rev immediately and broadcast a delta to all live WS subscribers."""
+        self._rev += 1
+        self._dirty = False
+        snap = self.snapshot()
+        payload = snap.capture.model_dump(by_alias=True) if topic == "capture" else snap.operator.model_dump()
+        msg = StreamDeltaMessage(topic=topic, rev=self._rev, data=payload).model_dump(by_alias=True)
+        self._history.append(msg)
+        self._broadcast(msg)
+        return snap
+
+    def publish_event(self, event: str, data: dict[str, Any]) -> None:
+        self._rev += 1
+        msg = StreamEventMessage(event=event, rev=self._rev, data=data).model_dump(by_alias=True)
+        self._history.append(msg)
+        self._broadcast(msg)
+
+    def start(self) -> None:
+        if self._flusher_task is None or self._flusher_task.done():
+            self._flusher_task = asyncio.create_task(self._flusher_loop(), name="rp-state-hub-flusher")
+
+    async def stop(self) -> None:
+        for handle in self._release_handles.values():
+            handle.cancel()
+        self._release_handles.clear()
+        if self._flusher_task is not None and not self._flusher_task.done():
+            self._flusher_task.cancel()
+            try:
+                await self._flusher_task
+            except asyncio.CancelledError:
+                pass
+        self._flusher_task = None
+
+    async def _flusher_loop(self) -> None:
+        while True:
+            await asyncio.sleep(0.1)
+            if self._dirty:
+                self.publish_state_change("capture")
+
+    # -- WebSocket subscriptions ------------------------------------------------
+
+    def subscribe(self, client_id: str, *, since: int | None = None) -> tuple[asyncio.Queue[dict[str, Any]], list[dict[str, Any]]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=256)
+        self._subscribers.setdefault(client_id, set()).add(queue)
+
+        pending_release = self._release_handles.pop(client_id, None)
+        if pending_release is not None:
+            pending_release.cancel()
+
+        operator_changed = False
+        if self._operator_id is None:
+            self._operator_id = client_id
+            operator_changed = True
+
+        initial_messages: list[dict[str, Any]] = []
+        if since is not None and since < self._rev and self._history and self._history[0]["rev"] <= since + 1:
+            initial_messages = [m for m in self._history if m["rev"] > since]
+        else:
+            snap = self.snapshot()
+            initial_messages = [
+                StreamSnapshotMessage(rev=snap.rev, data=snap).model_dump(by_alias=True)
+            ]
+
+        if operator_changed:
+            self.mark_dirty()
+        return queue, initial_messages
+
+    def unsubscribe(self, client_id: str, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        queues = self._subscribers.get(client_id)
+        if queues is not None:
+            queues.discard(queue)
+            if not queues:
+                self._subscribers.pop(client_id, None)
+                if self._operator_id == client_id:
+                    self._schedule_operator_release(client_id)
+        self.mark_dirty()
+
+    def _schedule_operator_release(self, client_id: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            if self._operator_id == client_id:
+                self._operator_id = next(iter(self._subscribers), None)
+            return
+
+        def _release() -> None:
+            self._release_handles.pop(client_id, None)
+            if client_id not in self._subscribers and self._operator_id == client_id:
+                self._operator_id = next(iter(self._subscribers), None)
+                self.publish_state_change("operator")
+
+        existing = self._release_handles.pop(client_id, None)
+        if existing is not None:
+            existing.cancel()
+        self._release_handles[client_id] = loop.call_later(RELEASE_GRACE_S, _release)
+
+    # -- Operator token management ---------------------------------------------
+
+    def claim_operator(self, client_id: str) -> OperatorView:
+        pending = self._release_handles.pop(client_id, None)
+        if pending is not None:
+            pending.cancel()
+        if self._operator_id != client_id:
+            self._operator_id = client_id
+            self.publish_state_change("operator")
+        return self.operator_view()
+
+    def release_operator(self, client_id: str) -> OperatorView:
+        if self._operator_id == client_id:
+            self._operator_id = next((cid for cid in self._subscribers if cid != client_id), None)
+            self.publish_state_change("operator")
+        return self.operator_view()
+
+    def is_operator(self, client_id: str | None) -> bool:
+        if not client_id:
+            return False
+        if self._operator_id is None:
+            # First active writer automatically becomes operator if no holder exists.
+            self._operator_id = client_id
+            self.mark_dirty()
+            return True
+        return self._operator_id == client_id
+
+    def _broadcast(self, msg: dict[str, Any]) -> None:
+        for queues in list(self._subscribers.values()):
+            for queue in list(queues):
+                try:
+                    queue.put_nowait(msg)
+                except asyncio.QueueFull:
+                    # Drop oldest to keep live UI fresh; stalled clients recover via snapshot.
+                    try:
+                        queue.get_nowait()
+                        queue.put_nowait(msg)
+                    except (asyncio.QueueEmpty, asyncio.QueueFull):
+                        pass
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)

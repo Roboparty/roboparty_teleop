@@ -1,0 +1,2771 @@
+{
+  "$defs": {
+    "ActionSpec": {
+      "properties": {
+        "act": {
+          "enum": [
+            "cmd",
+            "nav",
+            "ui"
+          ],
+          "title": "Act",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "cmd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cmd"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "ui": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ui"
+        },
+        "primary": {
+          "default": false,
+          "title": "Primary",
+          "type": "boolean"
+        },
+        "keys": {
+          "items": {
+            "$ref": "#/$defs/KeyHint"
+          },
+          "title": "Keys",
+          "type": "array"
+        }
+      },
+      "required": [
+        "act",
+        "label"
+      ],
+      "title": "ActionSpec",
+      "type": "object"
+    },
+    "ActivityLogEntryView": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "time": {
+          "title": "Time",
+          "type": "string"
+        },
+        "who": {
+          "title": "Who",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "ok",
+            "warn",
+            "error"
+          ],
+          "title": "Level",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "time",
+        "who",
+        "text",
+        "level"
+      ],
+      "title": "ActivityLogEntryView",
+      "type": "object"
+    },
+    "AppSnapshot": {
+      "properties": {
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "server_time_ms": {
+          "title": "Server Time Ms",
+          "type": "integer"
+        },
+        "mock_mode": {
+          "title": "Mock Mode",
+          "type": "boolean"
+        },
+        "operator": {
+          "$ref": "#/$defs/OperatorView"
+        },
+        "capture": {
+          "$ref": "#/$defs/CaptureStateView"
+        }
+      },
+      "required": [
+        "rev",
+        "server_time_ms",
+        "mock_mode",
+        "operator",
+        "capture"
+      ],
+      "title": "AppSnapshot",
+      "type": "object"
+    },
+    "AuxDeviceView": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "none",
+            "connected",
+            "disconnected"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "state"
+      ],
+      "title": "AuxDeviceView",
+      "type": "object"
+    },
+    "BatchMetaView": {
+      "properties": {
+        "instruction": {
+          "default": "",
+          "title": "Instruction",
+          "type": "string"
+        },
+        "scene": {
+          "default": "",
+          "title": "Scene",
+          "type": "string"
+        },
+        "hands": {
+          "default": "both",
+          "enum": [
+            "left",
+            "right",
+            "both"
+          ],
+          "title": "Hands",
+          "type": "string"
+        },
+        "max_sec": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Sec"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "title": "BatchMetaView",
+      "type": "object"
+    },
+    "BatchView": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "draft",
+            "open",
+            "ending",
+            "closed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "wearer": {
+          "title": "Wearer",
+          "type": "string"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Id"
+        },
+        "trial": {
+          "default": false,
+          "title": "Trial",
+          "type": "boolean"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plan"
+        },
+        "device": {
+          "default": "—",
+          "title": "Device",
+          "type": "string"
+        },
+        "done": {
+          "default": 0,
+          "title": "Done",
+          "type": "integer"
+        },
+        "redo": {
+          "default": 0,
+          "title": "Redo",
+          "type": "integer"
+        },
+        "deferred": {
+          "default": 0,
+          "title": "Deferred",
+          "type": "integer"
+        },
+        "total": {
+          "default": 0,
+          "title": "Total",
+          "type": "integer"
+        },
+        "task_done": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Done"
+        },
+        "task_target": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Target"
+        },
+        "task_options": {
+          "items": {
+            "$ref": "#/$defs/TaskOptionView"
+          },
+          "title": "Task Options",
+          "type": "array"
+        },
+        "task_editable": {
+          "default": false,
+          "title": "Task Editable",
+          "type": "boolean"
+        },
+        "task_lock": {
+          "default": "",
+          "title": "Task Lock",
+          "type": "string"
+        },
+        "end_blocked": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Blocked"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "state",
+        "wearer"
+      ],
+      "title": "BatchView",
+      "type": "object"
+    },
+    "BeatStepView": {
+      "properties": {
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "next",
+            "active",
+            "processing",
+            "done"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "meta": {
+          "default": "",
+          "title": "Meta",
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "const": "warn",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tone"
+        }
+      },
+      "required": [
+        "n",
+        "label",
+        "state"
+      ],
+      "title": "BeatStepView",
+      "type": "object"
+    },
+    "BeatsView": {
+      "properties": {
+        "step": {
+          "title": "Step",
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/BeatStepView"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "primary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlowButtonView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "alt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlowButtonView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "note_warn": {
+          "default": false,
+          "title": "Note Warn",
+          "type": "boolean"
+        },
+        "primary_first": {
+          "default": false,
+          "title": "Primary First",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "step",
+        "steps"
+      ],
+      "title": "BeatsView",
+      "type": "object"
+    },
+    "BoardServiceLastResult": {
+      "properties": {
+        "action": {
+          "enum": [
+            "check",
+            "start",
+            "stop"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        },
+        "log_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Log Path"
+        }
+      },
+      "required": [
+        "action",
+        "label",
+        "status",
+        "message",
+        "updated_at"
+      ],
+      "title": "BoardServiceLastResult",
+      "type": "object"
+    },
+    "BoardServiceView": {
+      "properties": {
+        "ssh_ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssh Ok"
+        },
+        "state": {
+          "default": "unknown",
+          "enum": [
+            "unknown",
+            "stopped",
+            "partial",
+            "running"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/BoardSessionView"
+          },
+          "title": "Sessions",
+          "type": "array"
+        },
+        "busy": {
+          "default": false,
+          "title": "Busy",
+          "type": "boolean"
+        },
+        "busy_action": {
+          "anyOf": [
+            {
+              "enum": [
+                "check",
+                "start",
+                "stop"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busy Action"
+        },
+        "checked_at": {
+          "default": "",
+          "title": "Checked At",
+          "type": "string"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        },
+        "can_start": {
+          "default": false,
+          "title": "Can Start",
+          "type": "boolean"
+        },
+        "start_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Reason"
+        },
+        "can_stop": {
+          "default": false,
+          "title": "Can Stop",
+          "type": "boolean"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop Reason"
+        },
+        "default_ego": {
+          "default": true,
+          "title": "Default Ego",
+          "type": "boolean"
+        },
+        "requires_password": {
+          "default": true,
+          "title": "Requires Password",
+          "type": "boolean"
+        },
+        "robot_user": {
+          "default": "robo",
+          "title": "Robot User",
+          "type": "string"
+        },
+        "robot_host": {
+          "default": "192.168.137.250",
+          "title": "Robot Host",
+          "type": "string"
+        },
+        "last_result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoardServiceLastResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "BoardServiceView",
+      "type": "object"
+    },
+    "BoardSessionView": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "alive": {
+          "title": "Alive",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "alive"
+      ],
+      "title": "BoardSessionView",
+      "type": "object"
+    },
+    "CalibrationView": {
+      "properties": {
+        "stage": {
+          "title": "Stage",
+          "type": "integer"
+        },
+        "ready": {
+          "default": false,
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "countdown": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Countdown"
+        },
+        "pose": {
+          "default": "V-Pose",
+          "title": "Pose",
+          "type": "string"
+        },
+        "progress": {
+          "default": 0,
+          "title": "Progress",
+          "type": "integer"
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failed"
+        }
+      },
+      "required": [
+        "stage"
+      ],
+      "title": "CalibrationView",
+      "type": "object"
+    },
+    "CaptureStateView": {
+      "properties": {
+        "mode": {
+          "enum": [
+            "not_ready",
+            "ready",
+            "capturing",
+            "saving",
+            "review"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/ChecklistItemView"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "pass_count": {
+          "title": "Pass Count",
+          "type": "integer"
+        },
+        "focus_preview": {
+          "default": false,
+          "title": "Focus Preview",
+          "type": "boolean"
+        },
+        "device": {
+          "anyOf": [
+            {
+              "enum": [
+                "pnlink",
+                "pico"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Device"
+        },
+        "robot_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "web",
+                "board"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Robot Mode"
+        },
+        "batch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "precheck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrecheckView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "batch_applying": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batch Applying"
+        },
+        "disk_alert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiskAlertBannerView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "beats": {
+          "$ref": "#/$defs/BeatsView"
+        },
+        "seg": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SegmentActiveView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "marked_tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Marked Tags",
+          "type": "array"
+        },
+        "rec_unknown": {
+          "default": false,
+          "title": "Rec Unknown",
+          "type": "boolean"
+        },
+        "result_unknown": {
+          "default": false,
+          "title": "Result Unknown",
+          "type": "boolean"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "statusbar": {
+          "$ref": "#/$defs/StatusbarView"
+        },
+        "telemetry": {
+          "items": {
+            "$ref": "#/$defs/TelemetryChannelView"
+          },
+          "title": "Telemetry",
+          "type": "array"
+        },
+        "preview": {
+          "$ref": "#/$defs/PreviewView"
+        },
+        "log": {
+          "items": {
+            "$ref": "#/$defs/ActivityLogEntryView"
+          },
+          "title": "Log",
+          "type": "array"
+        },
+        "more": {
+          "$ref": "#/$defs/MoreMenuView"
+        },
+        "board_services": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoardServiceView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "restore_note": {
+          "title": "Restore Note",
+          "type": "string"
+        },
+        "mark_enabled": {
+          "title": "Mark Enabled",
+          "type": "boolean"
+        },
+        "mark_tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mark Tags",
+          "type": "array"
+        },
+        "calib": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CalibrationView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "wizard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WizardView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "wearers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Wearers",
+          "type": "array"
+        },
+        "last_wearer": {
+          "title": "Last Wearer",
+          "type": "string"
+        },
+        "shortcuts_enabled": {
+          "default": true,
+          "title": "Shortcuts Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "checks",
+        "pass_count",
+        "beats",
+        "statusbar",
+        "telemetry",
+        "preview",
+        "log",
+        "more",
+        "restore_note",
+        "mark_enabled",
+        "mark_tags",
+        "wearers",
+        "last_wearer"
+      ],
+      "title": "CaptureStateView",
+      "type": "object"
+    },
+    "CheckProblem": {
+      "properties": {
+        "object": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Object"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "processing": {
+          "default": false,
+          "title": "Processing",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "CheckProblem",
+      "type": "object"
+    },
+    "CheckToggle": {
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "checked": {
+          "title": "Checked",
+          "type": "boolean"
+        },
+        "disabled": {
+          "default": false,
+          "title": "Disabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field",
+        "label",
+        "checked"
+      ],
+      "title": "CheckToggle",
+      "type": "object"
+    },
+    "ChecklistItemView": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "no": {
+          "title": "No",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "pass": {
+          "title": "Pass",
+          "type": "boolean"
+        },
+        "blocked": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocked"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckProblem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hint": {
+          "default": "",
+          "title": "Hint",
+          "type": "string"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/ActionSpec"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckToggle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "board_services": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoardServiceView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "device_select": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceSelectView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "enable_select": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnableSelectView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "aux": {
+          "items": {
+            "$ref": "#/$defs/AuxDeviceView"
+          },
+          "title": "Aux",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "no",
+        "name",
+        "method",
+        "pass"
+      ],
+      "title": "ChecklistItemView",
+      "type": "object"
+    },
+    "CommandReceipt": {
+      "properties": {
+        "command_id": {
+          "title": "Command Id",
+          "type": "string"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "confirmed",
+            "failed",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorDetail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "command_id",
+        "command",
+        "status",
+        "rev"
+      ],
+      "title": "CommandReceipt",
+      "type": "object"
+    },
+    "CommandRequest": {
+      "properties": {
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "confirm_token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirm Token"
+        },
+        "who": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Who"
+        },
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
+        }
+      },
+      "title": "CommandRequest",
+      "type": "object"
+    },
+    "ConfirmPrompt": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "confirm_label": {
+          "default": "确认",
+          "title": "Confirm Label",
+          "type": "string"
+        },
+        "token": {
+          "title": "Token",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "resolve_cmd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolve Cmd"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "text",
+        "token",
+        "rev"
+      ],
+      "title": "ConfirmPrompt",
+      "type": "object"
+    },
+    "ConfirmRequiredResponse": {
+      "properties": {
+        "code": {
+          "const": "confirm_required",
+          "default": "confirm_required",
+          "title": "Code",
+          "type": "string"
+        },
+        "confirm": {
+          "$ref": "#/$defs/ConfirmPrompt"
+        }
+      },
+      "required": [
+        "confirm"
+      ],
+      "title": "ConfirmRequiredResponse",
+      "type": "object"
+    },
+    "DeviceSelectView": {
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "enum": [
+                "pnlink",
+                "pico"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "state": {
+          "default": "none",
+          "enum": [
+            "none",
+            "connecting",
+            "connected",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "ok": {
+          "default": false,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "locked": {
+          "default": false,
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "lock_reason": {
+          "default": "",
+          "title": "Lock Reason",
+          "type": "string"
+        }
+      },
+      "title": "DeviceSelectView",
+      "type": "object"
+    },
+    "DiskAlertBannerView": {
+      "properties": {
+        "board_gb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Board Gb"
+        },
+        "local_gb": {
+          "title": "Local Gb",
+          "type": "number"
+        },
+        "segs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segs"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "local_gb",
+        "text"
+      ],
+      "title": "DiskAlertBannerView",
+      "type": "object"
+    },
+    "DiskSummaryView": {
+      "properties": {
+        "board_gb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Board Gb"
+        },
+        "local_gb": {
+          "title": "Local Gb",
+          "type": "number"
+        },
+        "per_seg_gb": {
+          "title": "Per Seg Gb",
+          "type": "number"
+        },
+        "segs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segs"
+        },
+        "low": {
+          "default": false,
+          "title": "Low",
+          "type": "boolean"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "local_gb",
+        "per_seg_gb"
+      ],
+      "title": "DiskSummaryView",
+      "type": "object"
+    },
+    "EnableSelectView": {
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "enum": [
+                "web",
+                "board"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "ok": {
+          "default": false,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "busy": {
+          "default": false,
+          "title": "Busy",
+          "type": "boolean"
+        },
+        "busy_action": {
+          "anyOf": [
+            {
+              "enum": [
+                "enable",
+                "reset",
+                "start_inference",
+                "stop_inference",
+                "disable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busy Action"
+        },
+        "locked": {
+          "default": false,
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "lock_reason": {
+          "default": "",
+          "title": "Lock Reason",
+          "type": "string"
+        },
+        "controls": {
+          "items": {
+            "$ref": "#/$defs/RobotControlButton"
+          },
+          "title": "Controls",
+          "type": "array"
+        },
+        "last_result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RobotControlLastResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "EnableSelectView",
+      "type": "object"
+    },
+    "ErrorDetail": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "object": {
+          "title": "Object",
+          "type": "string"
+        },
+        "problem": {
+          "title": "Problem",
+          "type": "string"
+        },
+        "next_step": {
+          "title": "Next Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "object",
+        "problem",
+        "next_step"
+      ],
+      "title": "ErrorDetail",
+      "type": "object"
+    },
+    "FlowButtonView": {
+      "properties": {
+        "cmd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cmd"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "processing": {
+          "default": false,
+          "title": "Processing",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "const": "warn",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tone"
+        },
+        "keys": {
+          "items": {
+            "$ref": "#/$defs/KeyHint"
+          },
+          "title": "Keys",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "FlowButtonView",
+      "type": "object"
+    },
+    "KeyHint": {
+      "properties": {
+        "dev": {
+          "title": "Dev",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dev",
+        "key"
+      ],
+      "title": "KeyHint",
+      "type": "object"
+    },
+    "MarkEntryView": {
+      "properties": {
+        "tag": {
+          "title": "Tag",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "elapsed_s": {
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "at",
+        "elapsed_s"
+      ],
+      "title": "MarkEntryView",
+      "type": "object"
+    },
+    "MoreGuardView": {
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "MoreGuardView",
+      "type": "object"
+    },
+    "MoreMenuView": {
+      "properties": {
+        "wrap_up": {
+          "$ref": "#/$defs/MoreGuardView"
+        },
+        "recalibrate": {
+          "$ref": "#/$defs/MoreGuardView"
+        },
+        "change_wearer": {
+          "$ref": "#/$defs/MoreGuardView"
+        },
+        "stop_board_services": {
+          "$ref": "#/$defs/MoreGuardView"
+        },
+        "recalib_label": {
+          "title": "Recalib Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "wrap_up",
+        "recalibrate",
+        "change_wearer",
+        "stop_board_services",
+        "recalib_label"
+      ],
+      "title": "MoreMenuView",
+      "type": "object"
+    },
+    "OldBatchNoticeView": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pending": {
+          "title": "Pending",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "pending"
+      ],
+      "title": "OldBatchNoticeView",
+      "type": "object"
+    },
+    "OperatorView": {
+      "properties": {
+        "holder_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holder Id"
+        },
+        "connected_clients": {
+          "default": 0,
+          "title": "Connected Clients",
+          "type": "integer"
+        }
+      },
+      "title": "OperatorView",
+      "type": "object"
+    },
+    "PrecheckView": {
+      "properties": {
+        "disk": {
+          "$ref": "#/$defs/DiskSummaryView"
+        },
+        "old": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OldBatchNoticeView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "task": {
+          "title": "Task",
+          "type": "string"
+        },
+        "task_done": {
+          "title": "Task Done",
+          "type": "integer"
+        },
+        "task_target": {
+          "title": "Task Target",
+          "type": "integer"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "meta": {
+          "$ref": "#/$defs/BatchMetaView"
+        },
+        "wearer": {
+          "title": "Wearer",
+          "type": "string"
+        },
+        "wearers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Wearers",
+          "type": "array"
+        },
+        "calib_word": {
+          "title": "Calib Word",
+          "type": "string"
+        },
+        "applying": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Applying"
+        }
+      },
+      "required": [
+        "disk",
+        "task_id",
+        "task",
+        "task_done",
+        "task_target",
+        "wearer",
+        "wearers",
+        "calib_word"
+      ],
+      "title": "PrecheckView",
+      "type": "object"
+    },
+    "PreviewView": {
+      "properties": {
+        "available": {
+          "default": false,
+          "title": "Available",
+          "type": "boolean"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "human": {
+          "default": false,
+          "title": "Human",
+          "type": "boolean"
+        },
+        "robot_follow": {
+          "default": false,
+          "title": "Robot Follow",
+          "type": "boolean"
+        },
+        "held_ch": {
+          "anyOf": [
+            {
+              "enum": [
+                "body",
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Held Ch"
+        },
+        "publish_off": {
+          "default": true,
+          "title": "Publish Off",
+          "type": "boolean"
+        },
+        "device": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Device"
+        },
+        "mock_mode": {
+          "default": false,
+          "title": "Mock Mode",
+          "type": "boolean"
+        }
+      },
+      "title": "PreviewView",
+      "type": "object"
+    },
+    "PublishSwitchView": {
+      "properties": {
+        "on": {
+          "title": "On",
+          "type": "boolean"
+        },
+        "processing": {
+          "default": false,
+          "title": "Processing",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "title": "PublishSwitchView",
+      "type": "object"
+    },
+    "ReviewErrorView": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "advice": {
+          "title": "Advice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "reason",
+        "advice"
+      ],
+      "title": "ReviewErrorView",
+      "type": "object"
+    },
+    "ReviewView": {
+      "properties": {
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "trial": {
+          "title": "Trial",
+          "type": "boolean"
+        },
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "duration_s": {
+          "title": "Duration S",
+          "type": "number"
+        },
+        "duration_text": {
+          "title": "Duration Text",
+          "type": "string"
+        },
+        "result": {
+          "title": "Result",
+          "type": "string"
+        },
+        "counts_final": {
+          "title": "Counts Final",
+          "type": "boolean"
+        },
+        "missing_topics": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Topics",
+          "type": "array"
+        },
+        "marks": {
+          "items": {
+            "$ref": "#/$defs/MarkEntryView"
+          },
+          "title": "Marks",
+          "type": "array"
+        },
+        "opened": {
+          "default": false,
+          "title": "Opened",
+          "type": "boolean"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewErrorView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "enum": [
+                "accept",
+                "defer",
+                "redo"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pending"
+        },
+        "wearer": {
+          "title": "Wearer",
+          "type": "string"
+        },
+        "trial_batch": {
+          "default": false,
+          "title": "Trial Batch",
+          "type": "boolean"
+        },
+        "robot_following": {
+          "default": false,
+          "title": "Robot Following",
+          "type": "boolean"
+        },
+        "robot_restoring": {
+          "default": false,
+          "title": "Robot Restoring",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seq",
+        "trial",
+        "session_id",
+        "duration_s",
+        "duration_text",
+        "result",
+        "counts_final",
+        "wearer"
+      ],
+      "title": "ReviewView",
+      "type": "object"
+    },
+    "RobotControlButton": {
+      "properties": {
+        "action": {
+          "enum": [
+            "enable",
+            "reset",
+            "start_inference",
+            "stop_inference",
+            "disable"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "group": {
+          "enum": [
+            "normal",
+            "stop"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "busy": {
+          "default": false,
+          "title": "Busy",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "action",
+        "label",
+        "group",
+        "enabled"
+      ],
+      "title": "RobotControlButton",
+      "type": "object"
+    },
+    "RobotControlLastResult": {
+      "properties": {
+        "action": {
+          "enum": [
+            "enable",
+            "reset",
+            "start_inference",
+            "stop_inference",
+            "disable"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/RobotControlStepReceipt"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "label",
+        "status",
+        "message",
+        "updated_at"
+      ],
+      "title": "RobotControlLastResult",
+      "type": "object"
+    },
+    "RobotControlStepReceipt": {
+      "properties": {
+        "service": {
+          "title": "Service",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "accepted",
+            "failed",
+            "unknown",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "label",
+        "status",
+        "message"
+      ],
+      "title": "RobotControlStepReceipt",
+      "type": "object"
+    },
+    "SegmentActiveView": {
+      "properties": {
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "trial": {
+          "title": "Trial",
+          "type": "boolean"
+        },
+        "session_id": {
+          "default": "",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "elapsed_s": {
+          "default": 0.0,
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "elapsed_at_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elapsed At Ms"
+        },
+        "running": {
+          "default": false,
+          "title": "Running",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seq",
+        "trial"
+      ],
+      "title": "SegmentActiveView",
+      "type": "object"
+    },
+    "StatusPillView": {
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "tone": {
+          "enum": [
+            "neutral",
+            "primary",
+            "busy",
+            "success",
+            "warn",
+            "error"
+          ],
+          "title": "Tone",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "timer": {
+          "default": false,
+          "title": "Timer",
+          "type": "boolean"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        },
+        "elapsed_s": {
+          "default": 0.0,
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "elapsed_at_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elapsed At Ms"
+        },
+        "running": {
+          "default": false,
+          "title": "Running",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "tone"
+      ],
+      "title": "StatusPillView",
+      "type": "object"
+    },
+    "StatusbarView": {
+      "properties": {
+        "ready": {
+          "$ref": "#/$defs/StatusPillView"
+        },
+        "robot": {
+          "$ref": "#/$defs/StatusPillView"
+        },
+        "input": {
+          "$ref": "#/$defs/StatusPillView"
+        },
+        "aux": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatusPillView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "teleop": {
+          "$ref": "#/$defs/StatusPillView"
+        },
+        "recording": {
+          "$ref": "#/$defs/StatusPillView"
+        },
+        "telemetry": {
+          "$ref": "#/$defs/StatusPillView"
+        },
+        "publish": {
+          "$ref": "#/$defs/PublishSwitchView"
+        },
+        "todo": {
+          "default": 0,
+          "title": "Todo",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ready",
+        "robot",
+        "input",
+        "teleop",
+        "recording",
+        "telemetry",
+        "publish"
+      ],
+      "title": "StatusbarView",
+      "type": "object"
+    },
+    "StreamDeltaMessage": {
+      "properties": {
+        "type": {
+          "const": "delta",
+          "default": "delta",
+          "title": "Type",
+          "type": "string"
+        },
+        "topic": {
+          "enum": [
+            "capture",
+            "operator",
+            "telemetry"
+          ],
+          "title": "Topic",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "topic",
+        "rev",
+        "data"
+      ],
+      "title": "StreamDeltaMessage",
+      "type": "object"
+    },
+    "StreamEventMessage": {
+      "properties": {
+        "type": {
+          "const": "event",
+          "default": "event",
+          "title": "Type",
+          "type": "string"
+        },
+        "event": {
+          "enum": [
+            "control_event",
+            "recording_finished",
+            "command_receipt",
+            "notice"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "event",
+        "rev",
+        "data"
+      ],
+      "title": "StreamEventMessage",
+      "type": "object"
+    },
+    "StreamSnapshotMessage": {
+      "properties": {
+        "type": {
+          "const": "snapshot",
+          "default": "snapshot",
+          "title": "Type",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "data": {
+          "$ref": "#/$defs/AppSnapshot"
+        }
+      },
+      "required": [
+        "rev",
+        "data"
+      ],
+      "title": "StreamSnapshotMessage",
+      "type": "object"
+    },
+    "TaskOptionView": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "done": {
+          "title": "Done",
+          "type": "integer"
+        },
+        "target": {
+          "title": "Target",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "done",
+        "target"
+      ],
+      "title": "TaskOptionView",
+      "type": "object"
+    },
+    "TelemetryChannelView": {
+      "properties": {
+        "ch": {
+          "enum": [
+            "body",
+            "left",
+            "right"
+          ],
+          "title": "Ch",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "live",
+            "stale",
+            "na"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "hz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hz"
+        },
+        "age_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Age Ms"
+        }
+      },
+      "required": [
+        "ch",
+        "name",
+        "state"
+      ],
+      "title": "TelemetryChannelView",
+      "type": "object"
+    },
+    "WizardStep1View": {
+      "properties": {
+        "pass": {
+          "title": "Pass",
+          "type": "boolean"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "wrap_up": {
+          "default": false,
+          "title": "Wrap Up",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pass",
+        "text"
+      ],
+      "title": "WizardStep1View",
+      "type": "object"
+    },
+    "WizardSummaryView": {
+      "properties": {
+        "batch": {
+          "title": "Batch",
+          "type": "string"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task"
+        },
+        "trial": {
+          "default": false,
+          "title": "Trial",
+          "type": "boolean"
+        },
+        "segments": {
+          "default": 0,
+          "title": "Segments",
+          "type": "integer"
+        },
+        "success": {
+          "default": 0,
+          "title": "Success",
+          "type": "integer"
+        },
+        "failed": {
+          "default": 0,
+          "title": "Failed",
+          "type": "integer"
+        },
+        "interrupted": {
+          "default": 0,
+          "title": "Interrupted",
+          "type": "integer"
+        },
+        "deferred": {
+          "default": 0,
+          "title": "Deferred",
+          "type": "integer"
+        },
+        "redo": {
+          "default": 0,
+          "title": "Redo",
+          "type": "integer"
+        },
+        "upload": {
+          "default": 0,
+          "title": "Upload",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "batch"
+      ],
+      "title": "WizardSummaryView",
+      "type": "object"
+    },
+    "WizardView": {
+      "properties": {
+        "step1": {
+          "$ref": "#/$defs/WizardStep1View"
+        },
+        "robot_supported": {
+          "default": false,
+          "title": "Robot Supported",
+          "type": "boolean"
+        },
+        "exited": {
+          "default": false,
+          "title": "Exited",
+          "type": "boolean"
+        },
+        "exiting": {
+          "default": false,
+          "title": "Exiting",
+          "type": "boolean"
+        },
+        "board_closed": {
+          "default": false,
+          "title": "Board Closed",
+          "type": "boolean"
+        },
+        "board_services": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoardServiceView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "summary": {
+          "$ref": "#/$defs/WizardSummaryView"
+        }
+      },
+      "required": [
+        "step1",
+        "summary"
+      ],
+      "title": "WizardView",
+      "type": "object"
+    }
+  },
+  "description": "Root envelope exported as JSON Schema for frontend TypeScript generation.",
+  "properties": {
+    "snapshot": {
+      "$ref": "#/$defs/AppSnapshot"
+    },
+    "message": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StreamSnapshotMessage"
+        },
+        {
+          "$ref": "#/$defs/StreamDeltaMessage"
+        },
+        {
+          "$ref": "#/$defs/StreamEventMessage"
+        }
+      ],
+      "title": "Message"
+    },
+    "command_request": {
+      "$ref": "#/$defs/CommandRequest"
+    },
+    "command_receipt": {
+      "$ref": "#/$defs/CommandReceipt"
+    },
+    "confirm_required": {
+      "$ref": "#/$defs/ConfirmRequiredResponse"
+    },
+    "error_detail": {
+      "$ref": "#/$defs/ErrorDetail"
+    }
+  },
+  "required": [
+    "snapshot",
+    "message",
+    "command_request",
+    "command_receipt",
+    "confirm_required",
+    "error_detail"
+  ],
+  "title": "StreamSchemaBundle",
+  "type": "object"
+}

@@ -147,6 +147,7 @@ class LiveRuntime:
         for event in sorted(pending, key=lambda e: (e.created_ns, e.source, e.sequence)):
             before = f"mode={self.policy.mode} E={self.policy.enabled}"
             result = self.policy.event(event, now)
+            recording_request = ""
             if result == "show-controls":
                 print_controls(self.config)
                 result = "shown"
@@ -160,6 +161,8 @@ class LiveRuntime:
                               else self.recording.stop_recording)
                     accepted = method()
                     state = self.recording.snapshot()
+                    if accepted and event.action == "RECORD_START":
+                        recording_request = f" request_id={state['request_id']}"
                     result = ("recording request queued" if accepted else
                               f"recording request ignored: state={state['state']} pending={state['pending'] or '-'}")
                     if state["error"]:
@@ -182,7 +185,8 @@ class LiveRuntime:
                 lanes.append(f"{c}={reason}")
             print(colored(f"[control] source={event.source} seq={event.sequence} action={event.action} "
                   f"result={result} {before} -> mode={self.policy.mode} E={self.policy.enabled}; "
-                  + " ".join(lanes), "1;33" if "ignored" in result or "rejected" in result else "1;36"), flush=True)
+                  + " ".join(lanes) + recording_request,
+                  "1;33" if "ignored" in result or "rejected" in result else "1;36"), flush=True)
         if self.stop.is_set() or self.policy.stopping:
             self.policy.stopping, self.policy.enabled = True, False
             self.stop.set()

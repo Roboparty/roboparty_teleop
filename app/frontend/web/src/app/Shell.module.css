@@ -1,0 +1,231 @@
+/* App Shell + Side Nav styles faithful to app/frontend/feature/side-nav/design.md */
+
+.app {
+  min-height: 100vh;
+}
+
+.appHeader {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--rp-header-height);
+  padding: 0 24px;
+  background: var(--rp-surface);
+  border-bottom: 1px solid var(--rp-divider-soft);
+}
+
+.brand {
+  flex: none;
+}
+
+.brandLink {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-radius: 6px;
+}
+
+.brandLogo {
+  display: block;
+  flex: none;
+  height: 40px;
+  width: auto;
+}
+
+.headerSpacer {
+  flex: 1;
+}
+
+.operatorPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--rp-warn-bg);
+  border: 1px solid var(--rp-warn-line);
+  color: var(--rp-warn);
+  white-space: nowrap;
+}
+
+.operatorBtn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--rp-primary);
+  border-radius: 6px;
+  background: var(--rp-primary);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.operatorBtn:hover {
+  background: var(--rp-primary-hover);
+}
+
+.mockBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--rp-selected-bg);
+  border: 1px solid var(--rp-brand-200);
+  color: var(--rp-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.appRow {
+  display: flex;
+  align-items: flex-start;
+}
+
+.appBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--rp-header-height));
+  background: var(--rp-grid-bg);
+}
+
+/* Side Nav: always occupies collapsed width (64px) in flow; expanded panel floats above content. */
+.sideNav {
+  --rp-side-nav-padding: 12px;
+  --rp-side-nav-item-start: 10px;
+  --rp-side-nav-item-end: 14px;
+  --rp-side-nav-item-gap: 12px;
+  --rp-side-nav-icon-size: 20px;
+
+  position: sticky;
+  top: var(--rp-header-height);
+  z-index: 15;
+  flex: none;
+  width: var(--rp-side-nav-collapsed-width);
+  height: calc(100vh - var(--rp-header-height));
+  font-family: var(--rp-font);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.sideNavPanel {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: var(--rp-side-nav-collapsed-width);
+  padding: var(--rp-side-nav-padding);
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--rp-surface);
+  box-shadow: inset -1px 0 var(--rp-divider-soft);
+  transition: width 120ms cubic-bezier(0.2, 0, 0, 1), box-shadow 120ms ease-out;
+}
+
+.sideNav[data-collapsed="false"] .sideNavPanel {
+  width: var(--rp-side-nav-width);
+  box-shadow: inset -1px 0 var(--rp-divider-soft), 8px 0 24px -8px rgba(15, 23, 42, 0.16);
+}
+
+.sideNavProbe {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.sideNavItem {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--rp-side-nav-item-gap);
+  height: 40px;
+  padding: 0 var(--rp-side-nav-item-end) 0 var(--rp-side-nav-item-start);
+  border-radius: 20px;
+  color: var(--rp-text);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sideNavItem:hover {
+  background: var(--rp-nav-hover-bg);
+}
+
+.sideNavItem[aria-current="page"] {
+  background: var(--rp-selected-bg);
+  color: var(--rp-primary);
+}
+
+.sideNav[data-collapsed="true"] .sideNavItem {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+.sideNavLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sideNav[data-collapsed="true"] .sideNavLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sideNavIcon {
+  flex: none;
+  width: var(--rp-side-nav-icon-size);
+  height: var(--rp-side-nav-icon-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sideNavPanel {
+    transition: none;
+  }
+}
+
+.placeholderPage {
+  margin: 24px;
+  padding: 24px;
+  max-width: 680px;
+  background: var(--rp-surface);
+  border: 1px solid var(--cp-line);
+  border-radius: var(--cp-radius-lg);
+  box-shadow: var(--cp-shadow);
+}
+
+.placeholderPage h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+.placeholderPage p {
+  margin: 0 0 12px;
+  color: var(--rp-text-secondary);
+}

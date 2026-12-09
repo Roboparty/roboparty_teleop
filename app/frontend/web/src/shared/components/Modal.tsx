@@ -1,0 +1,89 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import React, { useRef } from "react";
+import { Icon } from "./Icon";
+
+export interface ModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: React.ReactNode;
+  description?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  wide?: boolean;
+  dismissible?: boolean;
+  showClose?: boolean;
+  closeLabel?: string;
+  focusCloseOnOpen?: boolean;
+  role?: "dialog" | "alertdialog";
+}
+
+/**
+ * Accessible modal dialog built on Radix Dialog: handles focus trap, inert background,
+ * Esc closing, and focus restoration to the opener. Matches capture/design.md §7.4:
+ * single primary button footer + top-right X button (auto-focused on confirm dialogs).
+ */
+export function Modal({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  footer,
+  wide = false,
+  dismissible = true,
+  showClose = true,
+  closeLabel = "取消",
+  focusCloseOnOpen = true,
+  role = "dialog",
+}: ModalProps): React.ReactElement {
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => (next || dismissible ? onOpenChange(next) : undefined)}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="modal-backdrop">
+          <Dialog.Content
+            className={`modal${wide ? " modal--wide" : ""}`}
+            role={role}
+            onOpenAutoFocus={(ev) => {
+              if (focusCloseOnOpen && closeRef.current) {
+                ev.preventDefault();
+                closeRef.current.focus();
+              }
+            }}
+            onEscapeKeyDown={(ev) => {
+              if (!dismissible) ev.preventDefault();
+            }}
+            onPointerDownOutside={(ev) => {
+              if (!dismissible) ev.preventDefault();
+            }}
+          >
+            <header className="modal__head">
+              <Dialog.Title className="modal__title">{title}</Dialog.Title>
+              <span className="spacer" />
+              {showClose && (
+                <button
+                  ref={closeRef}
+                  type="button"
+                  className="head-btn"
+                  aria-label={dismissible ? `${closeLabel} (Esc)` : closeLabel}
+                  title={dismissible ? `${closeLabel} (Esc)` : closeLabel}
+                  onClick={() => onOpenChange(false)}
+                >
+                  <Icon name="close" />
+                </button>
+              )}
+            </header>
+            {description ? (
+              <Dialog.Description className="modal__text">{description}</Dialog.Description>
+            ) : (
+              <Dialog.Description className="sr-only">对话框</Dialog.Description>
+            )}
+            {children}
+            {footer && <div className="modal__foot">{footer}</div>}
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

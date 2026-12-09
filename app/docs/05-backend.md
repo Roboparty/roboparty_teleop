@@ -35,7 +35,7 @@
 
 | 不做 | 原因 | 谁来做 |
 | --- | --- | --- |
-| 机器人上电, 电机使能 / 失能与复位, 推理启停, 手测试 | 在机器人旁, 属现场安全操作(1.4, 3.2) | 板端操作员执行, 采集页记录就绪和收尾的**人工确认**(见[采集页准备清单](../frontend/feature/capture/design.md#51-准备清单)与[结束批次向导](../frontend/feature/capture/design.md#结束批次向导-5-步)) |
+| 机器人上电与急停 | 物理上电与急停只能在机器人旁完成, 网页按钮不等于急停(1.4, 2.6, 3.2) | 板端操作员现场执行; 网页端仅可经 B4 SSH 通道执行白名单操作: 启停板端服务(`start_rp1_teleop.sh` / `stop_rp1_teleop.sh`, 启动时临时透传一次性 sudo 密码且不落盘/不入日志)以及分步调用白名单 `std_srvs/Trigger` 服务(使能/双手回零, 复位关节, 推理启停, 失能), 且不把 screen 会话或服务回执当作实时健康状态, 准备清单与收尾仍需现场人工确认(见[采集页准备清单](../frontend/feature/capture/design.md#51-准备清单)与[结束批次向导](../frontend/feature/capture/design.md#结束批次向导-5-步)) |
 | 急停, 停止机器人 | 当前没有软件急停, 软件开关也不等于停机(2.6) | 板端手柄 / 急停 |
 | 备份, 上传到团队存储 | 当前系统不提供(3.5.6) | 数据管理员, 后端只记录"已留存"标记 |
 | 质检阈值判定, 训练数据转换 | 阈值由数据使用方决定(3.5.3) | 数据使用方 |
@@ -160,7 +160,7 @@ B3 向外只暴露一个接口: **发送命令并得到回执, 订阅遥操事�
 ```mermaid
 flowchart LR
     subgraph IF["B3 对外接口 (不变)"]
-        C["command(name, args)<br/>→ 回执 accepted / confirmed / failed"]
+        C["command(name, args)<br/>→ 回执 accepted / confirmed / failed / unknown"]
         F["facts()<br/>→ 运行状态, 设备, 遥测, 控制事件"]
     end
     subgraph A["档位 A · 进程管道 (默认, 零改动)"]
@@ -377,7 +377,7 @@ B3 把遥操输出逐行解析为事实. 这是隐式契约, 由契约测试覆�
 
 ### 5.6 机器人链路(B4)
 
-B4 负责与机器人板端的所有通信, 并**把它们隐藏成与具体协议无关的接口**: `recording_status()`, `list_recordings()`, `disk_usage()`, `read_session(id)`, `takeover_stop(id)`.
+B4 负责与机器人板端的所有通信, 并**把它们隐藏成与具体协议无关的接口**: `recording_status()`, `check_board_services()`, `start_board_services(ego, password)`, `stop_board_services()`, `execute_control(action)`, `list_recordings()`, `disk_usage()`, `read_session(id)`, `takeover_stop(id)`.
 
 ```mermaid
 flowchart LR
@@ -415,6 +415,8 @@ flowchart LR
 | 板端清单 | `Remote.query("list")` | 每项: 编号, `session.json` 状态, 开始时间, 时长, 字节数, 是否可读; 不做哈希 |
 | 读取元数据 | 读 `session.json` | 任务名, 话题, 各话题消息数, `ego_enabled`, `queue_dropped`, 错误 |
 | 磁盘 | 板端 `df` | 供批次前检查和诊断 |
+| 板端服务启停 | `screen -ls` + `start_rp1_teleop.sh` / `stop_rp1_teleop.sh` | 启动前新鲜复核 `screen -ls`, 有任意目标会话即拒绝重复启动; 仅在透传一次性 `sudo` 密码时使用 `ssh -tt`, 交互终端输出只用于识别 sudo 提示, 文件日志仅记录退出状态或超时; 停止前重新检查 screen 与录制状态, 确认本机遥操已退出。录制状态未知时, 仅标准会话配置下确认 `capture_session` 已退出才允许清理剩余会话; 超时不自动重试, 回执为 `unknown` 并给出日志路径; `screen` 会话只作重复启动保护, 不代表组件健康 |
+| 机器人使能控制 | 远端 `rclpy` + 白名单 `std_srvs/Trigger` | 正常组单锁串行, 停止推理/失能独立通道并递增 epoch 跳过剩余子步骤; 回执仅代表已受理 |
 | 下载, 删除 | 经 B9 | 见 5.10 |
 
 `Remote.query` 等同步 SSH 调用在线程池或子进程中执行, 让主事件循环继续推送状态和处理命令. SSH 结果**缓存并限频**(清单默认 15 秒内复用, 保存完成, 任务结束时主动失效); 连接失败时 B4 返回最近一次缓存和 `offline` 标记, 本机相关功能不受影响.
@@ -1073,7 +1075,7 @@ B1 只做协议适配和通用能力, **不含业务判断**: 每个接口把请
 | 项 | 约定 |
 | --- | --- |
 | 形态 | REST(`/api/v1/...`)用于查询和命令, WebSocket(`/api/v1/stream`)用于推送(5.4) |
-| 命令 | `POST /api/v1/commands/{name}`, 带 `command_id`(幂等键). 回执 `accepted / confirmed / failed`, 状态变化经推送送达; 同时支持同步等待 `?wait=accepted` |
+| 命令 | `POST /api/v1/commands/{name}`, 带 `command_id`(幂等键). 回执 `accepted / confirmed / failed / unknown`, 状态变化经推送送达; 同时支持同步等待 `?wait=accepted` |
 | 软限制确认 | `409 {code: "confirm_required", confirm: {code, text, token}}`, 带 `confirm_token` 重发(5.8) |
 | 错误 | `{code, object, problem, next_step}`, 与 4.3 的"对象 + 问题 + 下一步"一致, 前端直接展示 |
 | 操作端令牌 | 同一时刻只有**一个操作端**可发送网页命令, 其余自动为只读观看, 可"接管"(4.3). 令牌与浏览器会话绑定. 未持有令牌的网页命令返回 `NOT_OPERATOR`. 采集设备按键触发的遥操和录制状态变化推送给所有页面 |
@@ -1111,6 +1113,7 @@ sequenceDiagram
 | 全局 | `POST /operator/claim`, `/operator/release` | B1 | 获取 / 释放操作端 |
 | 全局 | `GET /preview/*` | B1 | 预览反向代理 |
 | 采集 | `GET /readiness`, `POST /readiness/acks/{item}` | B5 | 准备清单, 人工确认 |
+| 采集 | `POST /commands/{select_robot_mode, robot_control}` | B6 → B4 | 选择使能方式 (网页 / 板端), 分步调用白名单板端 Trigger 服务 (使能并回零双手, 复位关节, 开始推理, 独立通道停止推理 / 失能) |
 | 采集 | `POST /commands/select_device` | B6 → B3 | 选择输入设备(必要时重启遥操) |
 | 采集 | `POST /commands/calibrate_start` | B6 → B3 | PN-Link 标定, 进度经推送 |
 | 采集 | `POST /commands/{follow, record_start, restore, stop_save, one_click_finish, publish_set}` | B6 → B3 / B4 | 流程步骤与发布许可 |
@@ -1306,7 +1309,7 @@ app/backend/
 | # | 前端依赖的能力(4.8) | 责任模块 | 接口 | 降级 |
 | :-: | --- | --- | --- | --- |
 | 1 | **状态推送** | B2(汇聚), 各模块(发布事实) | `WS /stream`, `GET /state` | 断线重连带 `since`, 缺口重发全量 |
-| 2 | **控制命令**, 含回执 | B6(编排与守卫), B3 / B4(执行) | `POST /commands/{name}` | 回执 `accepted / confirmed / failed`; 超时 = 结果未知 |
+| 2 | **控制命令**, 含回执 | B6(编排与守卫), B3 / B4(执行) | `POST /commands/{name}` | 回执 `accepted / confirmed / failed / unknown`; 超时 = 结果未知 |
 | 3 | **批次与记录单存储**(新增能力) | B6(业务), B10(存储) | 批次, 验收, 标记, 质检, 归档接口; CSV 导出 | 库不可写时缓冲补写, 不阻止录制 |
 | 4 | **统一录制库** | B7 | `GET /recordings` | 板端离线返回缓存并标记 |
 | 5 | **长任务** | B9 | `POST /jobs`, `GET /jobs`, 取消 / 继续 | 重启后转 `interrupted`, 可续传 |

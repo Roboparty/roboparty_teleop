@@ -1,0 +1,180 @@
+/* Shared RoboParty design tokens (DESIGN.md + side-nav + capture).
+   Fonts are bundled from app/frontend/assets/fonts/barlow via @assets alias (zero CDN). */
+
+@font-face {
+  font-family: "RoboParty Latin";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("@assets/fonts/barlow/Barlow-Regular.ttf") format("truetype");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "RoboParty Latin";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("@assets/fonts/barlow/Barlow-SemiBold.ttf") format("truetype");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "RoboParty Latin";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("@assets/fonts/barlow/Barlow-Bold.ttf") format("truetype");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "RoboParty CJK";
+  font-weight: 400;
+  src: local("HYQiHei_40S"), local("HYQiHei 40S"), local("PingFangSC-Regular"), local("PingFang SC"), local("Microsoft YaHei"), local("NotoSansCJKsc-Regular"), local("Noto Sans CJK SC");
+  unicode-range: U+2190-21FF, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "RoboParty CJK";
+  font-weight: 600;
+  src: local("HYQiHei_65S"), local("HYQiHei 65S"), local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("NotoSansCJKsc-Medium"), local("Noto Sans CJK SC Medium"), local("PingFang SC"), local("Microsoft YaHei"), local("Noto Sans CJK SC");
+  unicode-range: U+2190-21FF, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "RoboParty CJK";
+  font-weight: 700;
+  src: local("HYQiHei_80S"), local("HYQiHei 80S"), local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("NotoSansCJKsc-Bold"), local("Noto Sans CJK SC Bold"), local("PingFang SC"), local("Microsoft YaHei"), local("Noto Sans CJK SC");
+  unicode-range: U+2190-21FF, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+:root {
+  --rp-font: "RoboParty Latin", "RoboParty CJK", system-ui, sans-serif;
+
+  /* DESIGN.md palette */
+  --rp-primary: #0a3c96;
+  --rp-primary-hover: #08357f;
+  --rp-primary-active: #062b66;
+  --rp-selected-bg: #e6eef9;
+  --rp-brand-100: #ccddf3;
+  --rp-brand-200: #a3c1e8;
+  --rp-page-bg: #f5f7fa;
+  --rp-surface: #ffffff;
+  --rp-subtle-bg: #f8fafc;
+  --rp-text: #1f2937;
+  --rp-text-secondary: #475569;
+  --rp-divider: #cbd5e1;
+  --rp-divider-soft: #e8edf3;
+  --rp-card-border: #eef2f7;
+  --rp-control-border: #64748b;
+  --rp-nav-hover-bg: #f1f5f9;
+  --rp-disabled-bg: #e5e9f0;
+
+  --rp-ok: #166534;
+  --rp-ok-bg: #f0fdf4;
+  --rp-ok-line: #bbf7d0;
+  --rp-warn: #92400e;
+  --rp-warn-bg: #fffbeb;
+  --rp-warn-line: #fde68a;
+  --rp-err: #991b1b;
+  --rp-err-bg: #fef2f2;
+  --rp-err-line: #fecaca;
+
+  --cp-dot-ok: #16a34a;
+  --cp-dot-warn: #d97706;
+  --cp-dot-err: #dc2626;
+  --cp-dot-idle: #94a3b8;
+  --cp-warn-solid: #b45309;
+
+  --cp-radius-lg: 16px;
+  --cp-radius-md: 12px;
+  --cp-radius-sm: 8px;
+  --cp-line: #e5eaf1;
+  --cp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
+  --cp-shadow-raised: 0 0 0 3px rgba(10, 60, 150, 0.1), 0 8px 20px -8px rgba(10, 60, 150, 0.28);
+  --cp-ring: 0 0 0 3px rgba(10, 60, 150, 0.12);
+
+  /* Shell geometry */
+  --rp-side-nav-width: 120px;
+  --rp-side-nav-min-width: 120px;
+  --rp-side-nav-max-width: 240px;
+  --rp-side-nav-collapsed-width: 64px;
+  --rp-header-height: 56px;
+
+  /* 19 px grid background */
+  --rp-grid-size: 19px;
+  --rp-grid-line: #e8edf3;
+  --rp-grid-bg:
+    linear-gradient(to right, var(--rp-grid-line) 1px, transparent 1px) 0 0 / var(--rp-grid-size) var(--rp-grid-size),
+    linear-gradient(to bottom, var(--rp-grid-line) 1px, transparent 1px) 0 0 / var(--rp-grid-size) var(--rp-grid-size),
+    var(--rp-page-bg);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --rp-side-nav-max-width: 200px;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--rp-page-bg);
+  font-family: var(--rp-font);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--rp-text);
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--rp-primary);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--rp-text-secondary);
+  font-weight: 400;
+}
+
+.help {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text-secondary);
+}
+
+.help b {
+  font-weight: 400;
+  color: var(--rp-text);
+}
+
+.spin {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: rp-spin 0.8s linear infinite;
+  box-sizing: border-box;
+  display: inline-block;
+}
+
+@keyframes rp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

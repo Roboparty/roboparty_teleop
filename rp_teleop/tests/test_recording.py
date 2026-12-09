@@ -1,9 +1,14 @@
+from dataclasses import replace
+import time
 from types import SimpleNamespace as NS
 
 import pytest
 
+from rp_teleop.contracts.frames import ControlEvent
+from rp_teleop.live_config import LiveConfig
 from rp_teleop.recording.client import RecordingClient
 from rp_teleop.recording.config import recording_settings
+from rp_teleop.runtime.live import LiveRuntime
 
 
 def status(state="idle", rid="", sid="", tick=1, result="", final=False):
@@ -20,6 +25,26 @@ def client():
     result = RecordingClient(recording_settings({"enabled": True}), clock=lambda: 1.)
     result.receive_status(status())
     return result
+
+
+def test_live_runtime_reports_the_accepted_recording_request_id(capsys, monkeypatch):
+    config = LiveConfig.load("configs/teleop/pnlink.yaml")
+    runtime = LiveRuntime(replace(config, ros_enabled=False, performance_log=False), keyboard=False)
+    runtime.recording = client()
+    monkeypatch.setattr(runtime, "_health", lambda now: None)
+    try:
+        now = time.monotonic_ns()
+        runtime.keys.put(ControlEvent("RECORD_START", "keyboard", 1, now))
+        runtime.keys.put(ControlEvent("RECORD_START", "keyboard", 2, now + 1))
+        runtime.tick()
+        controls = [line for line in capsys.readouterr().out.splitlines() if "[control]" in line]
+        assert len(controls) == 2
+        assert "recording request queued" in controls[0]
+        assert f"request_id={runtime.recording.request_id}" in controls[0]
+        assert "recording request ignored" in controls[1]
+        assert "request_id=" not in controls[1]
+    finally:
+        runtime.close()
 
 
 def test_start_stop_are_independent_and_wait_for_final_status():

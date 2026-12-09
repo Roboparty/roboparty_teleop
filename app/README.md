@@ -15,6 +15,44 @@
 
 > **生产技术栈速览** (详见 [Part VI](./docs/06-engineering.md)): 前端位于 `app/frontend/web/`, 采用 **React 19 + TypeScript + Vite 8 + CSS Tokens / CSS Modules**, 构建使用 **Node.js 24 LTS**. 后端位于 `app/backend/`, 采用 **Python 3.10+ (`asyncio`) + FastAPI + Uvicorn + Pydantic v2 + SQLite (WAL) + `httpx` / `websockets` (反代) + 独立 ROS 2 Humble 探针子进程**.
 
+## 快速启动
+
+以下命令均以仓库根目录为起点. 完整开发命令, 类型生成, 测试与环境变量说明见 [Part VI 6.4](./docs/06-engineering.md#64-开发与部署形态).
+
+**1. 准备依赖并构建前端** (首次运行或前端代码变更后执行):
+
+```bash
+cd app/backend && uv sync --locked
+```
+
+```bash
+cd app/frontend/web && pnpm install --frozen-lockfile && pnpm run build
+```
+
+**2. 模拟模式启动** (不连接实机机器人, 单入口访问 `http://127.0.0.1:8090`):
+
+```bash
+cd app/backend && uv run rp-app --mock --port 8090
+```
+
+**3. 真机模式启动** (采集电脑已按 [Part VI 6.4](./docs/06-engineering.md#64-开发与部署形态) 配好环境后, 每次启动前仅需手动完成以下现场操作):
+
+- [1.2 机器人上电](./docs/01-startup.md#12-机器人上电) (使用 EGO 相机时先拔 USB 再上电, 启动完成后插回)
+- [1.3 启动板端驱动与录制服务](./docs/01-startup.md#13-启动板端驱动与录制服务) (SSH 登录板端运行 `./tools/start_rp1_teleop.sh --capture --ego`)
+- [1.5 接入采集设备](./docs/01-startup.md#15-接入采集设备) (PN-Link 接线穿戴与 DJ06 蓝牙, 或 PICO PC Service 与头显校准)
+
+> 其余步骤(电机使能/复位/推理, DDS 网卡白名单自检修复, 电脑端遥操启动与数据回传)均可直接在网页端触发.
+
+```bash
+cd app/backend && uv run rp-app --port 8090
+```
+
+**4. 前端开发热更新联调** (先启动上方后端 8090, 再运行 Vite 访问 `http://127.0.0.1:5173`):
+
+```bash
+cd app/frontend/web && pnpm dev
+```
+
 ## 推荐阅读路径
 
 - **现场采集**: Part I → Part III; 遇到链路或数据状态疑问时查 Part II.
@@ -37,6 +75,6 @@ flowchart LR
 
 ## 维护约定
 
-- 本页只负责文档导航, Part 关系和阅读建议; 详细操作与设计内容维护在对应 Part 文件中.
+- 本页负责文档导航, Part 关系, 阅读建议与快速启动入口; 详细操作, 设计内容与完整工程参考维护在对应 Part 文件中.
 - Part I–V 对应原 README 的第 1–5 节, 编号尽量沿用, 便于已有交叉引用和讨论定位; Part VI 为新增的工程落地基线.
 - 跨 Part 的业务语义以 Part III 为准; 系统链路与状态事实以 Part II 为准; 工程目录与技术栈选型以 Part VI 为准.

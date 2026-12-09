@@ -23,3 +23,9 @@ data/pico/npz/*
 # Local editor and assistant settings
 /.claude/
 /.vscode/
+
+# App backend runtime data & frontend build artifacts
+/app/backend/data/
+/app/backend/.venv/
+/app/frontend/web/dist/
+/app/frontend/web/node_modules/

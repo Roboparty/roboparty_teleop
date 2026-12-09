@@ -141,6 +141,44 @@ flowchart LR
 
 离线交付前, 在目标机按对应锁文件准备 `app/backend/.venv`, `rp_teleop/.venv` 和 `rp_teleop/.venv-replay`. 遥操环境包含现场所用设备的依赖, 回放环境包含 `replay` extra. 如果沿用会执行依赖同步的 `uv run` 启动脚本, 同步所需的解释器和依赖缓存也要随部署准备. 验收时保留机器人链路并断开外网, 以 `UV_OFFLINE=1` 启动后端和遥操, 用未生成缓存的本机录制验证首次回放.
 
+#### 常用命令
+
+以下命令在对应子目录执行 (`app/backend/` 或 `app/frontend/web/`):
+
+| 场景 | 目录 | 命令 | 说明 |
+| --- | --- | --- | --- |
+| 安装后端依赖 | `app/backend` | `uv sync --locked` | 按 `uv.lock` 创建独立 `.venv` |
+| 模拟模式启动 | `app/backend` | `uv run rp-app --mock --port 8090` | 启用无硬件 B3/B4 模拟适配器, 并托管 `web/dist` |
+| 真机模式启动 | `app/backend` | `uv run rp-app --port 8090` | 默认仅监听 `127.0.0.1`; 局域网只读查看需显式加 `--host 0.0.0.0 --allow-lan` |
+| 后端测试 | `app/backend` | `uv run pytest -v` | 运行日志契约, 假遥操, SSH Trigger, 覆盖层, SQLite 与工作流测试 |
+| 安装前端依赖 | `app/frontend/web` | `pnpm install --frozen-lockfile` | 按 `pnpm-lock.yaml` 安装 (需 Node.js 24 LTS) |
+| 导出并生成 TS 类型 | `app/frontend/web` | `pnpm run gen:types` | 导出 `openapi.json` 与 `ws-stream.schema.json` 并生成 `.d.ts` (使用临时目录, 不污染 `backend/data`) |
+| 前端开发联调 | `app/frontend/web` | `pnpm dev` | 启动 Vite `127.0.0.1:5173`, 代理 `/api`, `/preview`, `/replay` 到后端 |
+| 前端类型检查 | `app/frontend/web` | `pnpm run typecheck` | 执行 `tsc --noEmit` |
+| 前端组件测试 | `app/frontend/web` | `pnpm test` | 执行 `vitest run` |
+| 前端生产构建 | `app/frontend/web` | `pnpm run build` | 先 `tsc --noEmit`, 再打包纯静态产物到 `app/frontend/web/dist/` |
+
+`rp-app` 支持的 CLI 参数: `--host`, `--port`, `--mock`, `--allow-lan`, `--data-dir`.
+
+#### 环境变量参考
+
+| 变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `RP_APP_HOST` / `RP_APP_PORT` | `127.0.0.1` / `8090` | 后端监听地址与端口 (CLI `--host` / `--port` 优先) |
+| `RP_APP_MOCK` | 未启用 | 设为 `1` / `true` / `yes` 时启用模拟模式 |
+| `RP_APP_ALLOW_LAN` | 未启用 | 设为 `1` / `true` / `yes` 时允许非回环地址访问 (仍保持单操作端租约) |
+| `RP_APP_DATA_DIR` | 真机 `app/backend/data/production`，模拟 `app/backend/data/mock` | SQLite (`app.db`), 配置覆盖层与运行日志目录. 如需继续使用旧数据，先核对其来源，再以 `--data-dir` 或本变量显式指定原目录 |
+| `RP_APP_TAKEOVER_STOP` | 未启用 | 验证板端支持按 `session_id` 停止非本客户端发起的录制后，设为 `1` 启用真机网页接管停止 |
+| `RP_TELEOP_DIR` | `<repo>/rp_teleop` | `rp_teleop` 目录路径 |
+| `CAPTURE_SETUP` | 空 (由 `ros_environment.sh` 自动查找) | 本机 ROS 2 Humble `capture_recorder` 接口 `setup.bash` 路径 |
+| `ROS_DOMAIN_ID` / `RMW_IMPLEMENTATION` | `0` / `rmw_fastrtps_cpp` | 遥操, ROS 探针与板端 Trigger 调用共用的 DDS 配置 |
+| `RP_ROBOT_USER` / `RP_ROBOT_HOST` / `RP_ROBOT_PORT` | 取自 `rp_teleop/configs/recording_transfer.json` | 覆盖板端 SSH 登录账号, 主机与端口 |
+| `RP_ROBOT_REMOTE_ROOT` | 取自 `recording_transfer.json` | 覆盖板端录制目录 (`df` 磁盘检查与录制库使用) |
+| `RP_ROBOT_DEPLOY_DIR` | `/home/robo/rp1_deploy_wbc` | 板端部署目录 (用于网页分步使能 Trigger 调用) |
+| `RP_ROBOT_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | 板端 ROS 2 环境脚本路径 |
+| `RP_ROBOT_DDS_PROFILE` | `assets/rt_fastdds_profile.xml` | 板端 Trigger 调用使用的 Fast DDS profile (相对 `RP_ROBOT_DEPLOY_DIR` 或绝对路径) |
+| `RP_BACKEND_ORIGIN` | `http://127.0.0.1:8090` | 仅前端 Vite `pnpm dev` 使用, 指定后端代理目标 |
+
 ### 6.5 工程实施顺序
 
 在 Part V 5.18 分期交付的基础上, 建议按以下顺序落地生产工程:
