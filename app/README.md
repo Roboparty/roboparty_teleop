@@ -35,13 +35,12 @@ cd app/frontend/web && pnpm install --frozen-lockfile && pnpm run build
 cd app/backend && uv run rp-app --mock --port 8090
 ```
 
-**3. 真机模式启动** (采集电脑已按 [Part VI 6.4](./docs/06-engineering.md#64-开发与部署形态) 配好环境后, 每次启动前仅需手动完成以下现场操作):
+**3. 真机模式启动** (采集电脑已按 [Part VI 6.4](./docs/06-engineering.md#64-开发与部署形态) 配好环境与机器人免密 SSH 后, 每次启动前仅需手动完成以下现场操作):
 
 - [1.2 机器人上电](./docs/01-startup.md#12-机器人上电) (使用 EGO 相机时先拔 USB 再上电, 启动完成后插回)
-- [1.3 启动板端驱动与录制服务](./docs/01-startup.md#13-启动板端驱动与录制服务) (SSH 登录板端运行 `./tools/start_rp1_teleop.sh --capture --ego`)
 - [1.5 接入采集设备](./docs/01-startup.md#15-接入采集设备) (PN-Link 接线穿戴与 DJ06 蓝牙, 或 PICO PC Service 与头显校准)
 
-> 其余步骤(电机使能/复位/推理, DDS 网卡白名单自检修复, 电脑端遥操启动与数据回传)均可直接在网页端触发.
+> 其余步骤([1.3 板端驱动与录制服务启停](./docs/01-startup.md#13-启动板端驱动与录制服务)——启动时输入一次性 `robo` sudo 密码, 电机使能/复位/推理, DDS 网卡白名单自检修复, 电脑端遥操启动与数据回传)均可直接在网页端触发.
 
 ```bash
 cd app/backend && uv run rp-app --port 8090

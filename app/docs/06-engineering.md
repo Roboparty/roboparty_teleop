@@ -137,7 +137,7 @@ flowchart LR
 | 机器角色 | 必需环境 | 说明 |
 | --- | --- | --- |
 | 开发 / 构建机 | Python 3.10+, `uv`, **Node.js 24 LTS**, `pnpm` | 前端 `package.json` 将 Vite 限定在 8.x, `engines.node` 设为 `^24.0.0`, 提交 `pnpm-lock.yaml` 并用 `pnpm install --frozen-lockfile` 安装 |
-| 采集现场电脑 (Ubuntu 22.04) | Python 3.10+, `uv`, ROS 2 Humble + `CAPTURE_SETUP`, `rsync`, SSH 密钥/agent | 部署预构建的 `dist/` 和预装的 Python 环境, 现场由后端直接托管静态资源 |
+| 采集现场电脑 (Ubuntu 22.04) | Python 3.10+, `uv`, ROS 2 Humble + `CAPTURE_SETUP`, `rsync`, 免密 SSH (无口令密钥 + `known_hosts`, `robo` 不配置免密 sudo) | 部署预构建的 `dist/` 和预装的 Python 环境, 现场由后端直接托管静态资源 |
 
 离线交付前, 在目标机按对应锁文件准备 `app/backend/.venv`, `rp_teleop/.venv` 和 `rp_teleop/.venv-replay`. 遥操环境包含现场所用设备的依赖, 回放环境包含 `replay` extra. 如果沿用会执行依赖同步的 `uv run` 启动脚本, 同步所需的解释器和依赖缓存也要随部署准备. 验收时保留机器人链路并断开外网, 以 `UV_OFFLINE=1` 启动后端和遥操, 用未生成缓存的本机录制验证首次回放.
 
@@ -174,7 +174,8 @@ flowchart LR
 | `ROS_DOMAIN_ID` / `RMW_IMPLEMENTATION` | `0` / `rmw_fastrtps_cpp` | 遥操, ROS 探针与板端 Trigger 调用共用的 DDS 配置 |
 | `RP_ROBOT_USER` / `RP_ROBOT_HOST` / `RP_ROBOT_PORT` | 取自 `rp_teleop/configs/recording_transfer.json` | 覆盖板端 SSH 登录账号, 主机与端口 |
 | `RP_ROBOT_REMOTE_ROOT` | 取自 `recording_transfer.json` | 覆盖板端录制目录 (`df` 磁盘检查与录制库使用) |
-| `RP_ROBOT_DEPLOY_DIR` | `/home/robo/rp1_deploy_wbc` | 板端部署目录 (用于网页分步使能 Trigger 调用) |
+| `RP_ROBOT_DEPLOY_DIR` | `/home/robo/rp1_deploy_wbc` | 板端部署目录 (用于网页板端服务启停与分步使能 Trigger 调用) |
+| `RP_ROBOT_SESSIONS` | `inference_session,joy_session,dexhand_session,capture_session` | 板端服务启停/状态检查的目标 `screen` 会话列表 (逗号分隔) |
 | `RP_ROBOT_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | 板端 ROS 2 环境脚本路径 |
 | `RP_ROBOT_DDS_PROFILE` | `assets/rt_fastdds_profile.xml` | 板端 Trigger 调用使用的 Fast DDS profile (相对 `RP_ROBOT_DEPLOY_DIR` 或绝对路径) |
 | `RP_BACKEND_ORIGIN` | `http://127.0.0.1:8090` | 仅前端 Vite `pnpm dev` 使用, 指定后端代理目标 |
