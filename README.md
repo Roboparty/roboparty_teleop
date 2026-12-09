@@ -515,6 +515,77 @@ ROS 两端需使用相同 `ROS_DOMAIN_ID`，跨机器通信需两端允许网络
 
 ## 配置与资源
 
+### YAML 配置结构与自省工具
+
+所有随附配置文件均采用**六段式通道结构**（同时完全向后兼容旧版 `processing` / `outputs` / `safety` / `supervision` 与 `source: xrobot`）：
+
+| 顶层字段 | 职责 |
+| --- | --- |
+| `input` | 输入源（`source: pico \| pnlink`，兼容旧别名 `xrobot`）、采集模式（`mode: polling \| callback`）、频率（`rate_hz`）、PN-Link 网络/回放参数（`input.pnlink`）与统一采集计划（`input.capture`） |
+| `runtime` | 合并旧版 `safety` + `supervision`：监督开关（`supervision`）、发布模式（`publish_mode: fixed_rate \| event_driven`）、输出频率、超时阈值（`startup_timeout_ms` / `freshness_timeout_ms` / `delayed_after_ms` / `stale_after_ms`）、过期策略（`stale_action: stop \| hold_last`）、门控（`command_gate`）与手柄停发开关（`controller_stop`） |
+| `channels` | 按物理通道组织重定向与输出路由：`body`（`gmr \| pn_mink \| frax \| soma \| none`）、`left_hand` / `right_hand`（`controller \| dexpilot \| none`）、`dual_arm`（`arm_ik \| none`）；每个通道独立声明 `execution`（`inproc \| spawn \| external_python`）、`retarget` 参数与 `output` / `outputs` |
+| `visualization` | Viser / MuJoCo 实时 3D 可视化、端口、帧率与图层开关（`layers`） |
+| `pico_topics` | 同进程共享 SDK 发布 `/pico/*` ROS 2 话题或独立预览工具配置 |
+| `deploy` | 真机部署平滑过渡与空闲站姿状态机，支持 `idle_preset: rp1_28dof_stand \| rp1_28dof_default` 及单字段覆盖 |
+
+最小示例（含环境变量默认值语法 `${VAR:-default}` 与紧凑采集写法）：
+
+```yaml
+input:
+  source: pico                      # pico（兼容 xrobot）| pnlink
+  mode: "${XR_SOURCE_MODE:-polling}"
+  rate_hz: 50
+  capture:                          # 支持完整布尔矩阵、紧凑列表、bool/null，或省略按通道自动推导
+    body: [pose]
+    controllers: [primary, secondary]
+
+runtime:
+  supervision: true
+  output_rate_hz: 50
+  stale_after_ms: 200
+  command_gate: always
+
+channels:
+  body:
+    retargeter: gmr
+    robot: rp1_3_28dof
+    execution: inproc
+    retarget:
+      joint_count: 28
+      actual_human_height: 1.75
+      robot_xml: "${RP1_28DOF_ROBOT_XML}"
+      ik_config: "${RP1_28DOF_GMR_IK_CONFIG}"
+    output:
+      type: ros2_float_array
+      topic: /tracking/current_reference
+      qos: reliable_history_21      # 真机 deploy 强制要求
+
+deploy:
+  enabled: true
+  idle_preset: rp1_28dof_stand      # 自动填充 28-DoF 默认站姿，可按需单独覆盖字段
+  transition_steps: 100
+```
+
+配置查询、校验与编辑器补全：
+
+```bash
+# 查看全量字段说明（可直接加载的完整注释版参考配置）
+# configs/reference.full.yaml
+
+# CLI 按路径查询任意字段的类型、枚举值与中文说明
+.venv/bin/python -m roboparty_teleop --describe
+.venv/bin/python -m roboparty_teleop --describe input.capture
+.venv/bin/python -m roboparty_teleop --describe channels.body
+.venv/bin/python -m roboparty_teleop --describe deploy.idle_preset
+
+# 展开环境变量与默认值，打印配置最终生效的完整 YAML
+.venv/bin/python -m roboparty_teleop --show-effective --config configs/rp1_deploy/teleop_ros2_28dof.yaml
+```
+
+仓库已内置 Draft-07 JSON Schema（[`configs/schema/teleop_config.schema.json`](configs/schema/teleop_config.schema.json)，由 [`roboparty_teleop/config_schema.py`](roboparty_teleop/config_schema.py) 生成）并通过 `.vscode/settings.json` 自动绑定到 `configs/*.yaml`、`configs/rp1_deploy/*.yaml` 与 `roboparty_teleop/default.yaml`；在 VS Code 中安装 `redhat.vscode-yaml` 插件即可获得悬停中文文档、枚举补全与实时校验。
+
+### 环境变量与资源
+
 | 变量                                                                                       | 用途 / 默认值                                                               |
 | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
 | `ROBOPARTY_TELEOP_PYTHON`                                                                  | 启动解释器，默认仓库 `.venv/bin/python`                                   |
@@ -546,7 +617,7 @@ configs/robots/rp1_24dof.yaml
 
 GMR 源码锁定在 `pyproject.toml` 中的提交 `bb1bbe40774794fceb2a7c579a3464a28e68c844`。适配器加载 `motion_retarget` / `params` 并注入本仓库 RP1 资源，避免执行会引入离线工具依赖的上游包入口。因此请用项目的 `import_gmr_solver()` 检查后端；不要替换为其他 GMR fork 或 G1 的 IK 表。
 
-输入字段按 `head`、`controllers`、`hands`、`body`、`motion_trackers` 分开配置。polling 模式下禁用字段会避免调用对应 SDK getter。Body 速度/加速度默认关闭；恢复门控需要手柄按键。启用完整 PICO topic bundle 时，需要相应的 Controller pose/joy 和 Hand active/pose 字段。原生 callback 要求以下三个接口，并仍会在 C++ 侧构建完整 snapshot：
+输入字段通过 `input.capture` 按 `body`、`controllers`、`hands`、`head`、`motion_trackers` 分开配置（支持完整布尔对象、字段名列表简写、`true`/`false`/`null` 开关，或在省略时按启用通道/监督/可视化自动推导）。polling 模式下禁用字段会避免调用对应 SDK getter。Body 速度/加速度默认关闭；恢复门控需要手柄按键。启用完整 PICO topic bundle 时，需要相应的 Controller pose/joy 和 Hand active/pose 字段。原生 callback 要求以下三个接口，并仍会在 C++ 侧构建完整 snapshot：
 
 ```text
 register_frame_callback
@@ -577,11 +648,11 @@ Body 参考的新鲜度只由 Body 更新决定，手柄或手部更新不会延
 
 `roboparty_teleop` 支持按通道独立组合输入源、重定向后端、执行通道与 ROS 2 输出：
 
-- **PN-Link + `pn_mink`**：`input.source: pnlink` 接入 100 Hz PN-Link SDK 或 JSONL 回放，`rp1_body` 配置 `retargeter: pn_mink` 运行约束 QP 全身重定向（标定与配置见 `configs/teleop_ros2_pnlink_28dof.yaml`）。
-- **RP-Hand 插件（`rp_hand_left` / `rp_hand_right`）**：支持三种模式——`controller`（进程内将手柄 trigger/grip 映射为 6 路 `[0, 10000]` 整数计数）、`dexpilot`（将 PICO 26 关节或 PN 20 关节转为腕部局部 6 点，经懒加载的 Pinocchio/NLopt DexPilot 求解并映射为 6 路计数；依赖可通过 `uv sync --extra dexpilot` 安装）以及 `none`（无求解器直通空操作）。配套 `ros2_dexhand` 输出以 `std_msgs/Int32MultiArray`（QoS `RELIABLE / KEEP_LAST(1) / VOLATILE`）默认发布至 `/dexhand_left/cmd` 与 `/dexhand_right/cmd`。
-- **`retargeter: none` 透传模式**：全身（`rp1_body`）与手部（`rp_hand_left` / `rp_hand_right`）均支持 `retargeter: none`，在不加载任何 IK/DexPilot 求解器的情况下联调采集与链路。
-- **执行通道（Execution Lanes）**：`pn_mink` 与 `rp_hand_*`（`dexpilot` 模式）均支持 `execution: inproc | spawn | external_python`。`spawn` 与 `external_python` 基于零拷贝/二进制 IPC 管道运行，其中 `external_python` 自动清理 `PYTHONPATH`（隔离 ROS Humble 系统 Python 与求解器虚拟环境）。
-- **事件驱动发布**：`supervision.publish_mode: event_driven` 在非 deploy 模式下于每次新参考到达时立即唤醒输出线程发布，避免固定频率轮询带来的额外延迟。
+- **PN-Link + `pn_mink`**：`input.source: pnlink` 搭配 `input.pnlink`（兼容旧版 `input.pn`）接入 100 Hz PN-Link SDK 或 JSONL 回放，`channels.body` 配置 `retargeter: pn_mink` 运行约束 QP 全身重定向（标定与配置见 `configs/teleop_ros2_pnlink_28dof.yaml`）。
+- **RP-Hand 插件（`channels.left_hand` / `channels.right_hand` → `rp_hand_left` / `rp_hand_right`）**：支持三种模式——`controller`（进程内将手柄 trigger/grip 映射为 6 路 `[0, 10000]` 整数计数）、`dexpilot`（将 PICO 26 关节或 PN 20 关节转为腕部局部 6 点，经懒加载的 Pinocchio/NLopt DexPilot 求解并映射为 6 路计数；依赖可通过 `uv sync --extra dexpilot` 安装）以及 `none`（无求解器直通空操作）。配套 `ros2_dexhand` 输出以 `std_msgs/Int32MultiArray`（QoS `RELIABLE / KEEP_LAST(1) / VOLATILE`）默认发布至 `/dexhand_left/cmd` 与 `/dexhand_right/cmd`。
+- **`retargeter: none` 透传模式**：全身（`channels.body`）与手部（`channels.left_hand` / `channels.right_hand`）均支持 `retargeter: none`，在不加载任何 IK/DexPilot 求解器的情况下联调采集与链路。
+- **执行通道（Execution Lanes）**：各通道通过 `channels.<name>.execution` 配置 `inproc | spawn | external_python`（可写字符串简写，或映射形式同时指定 `mode` / `python` / `timeout_ms` / `startup_timeout_ms`）。`spawn` 与 `external_python` 基于零拷贝/二进制 IPC 管道运行，其中 `external_python` 自动清理 `PYTHONPATH`（隔离 ROS Humble 系统 Python 与求解器虚拟环境）。
+- **事件驱动发布**：`runtime.publish_mode: event_driven`（兼容旧版 `supervision.publish_mode`）在非 deploy 模式下于每次新参考到达时立即唤醒输出线程发布，避免固定频率轮询带来的额外延迟。
 - **模块化示例配置**：
   - `configs/teleop_modular_pico_body_hands.yaml`：PICO + GMR 全身 + 左右手 `controller` + `event_driven` ROS 2 全身与灵巧手输出。
   - `configs/teleop_modular_pnlink_body_hands.yaml`：PN-Link 100 Hz + `pn_mink`（`spawn`）+ 左右手 `dexpilot`（`spawn` / `external_python`）+ `event_driven` ROS 2 全身与灵巧手输出。
@@ -605,6 +676,8 @@ Body 参考的新鲜度只由 Body 更新决定，手柄或手部更新不会延
 
 ## 更多文档
 
+- [全量配置参考](configs/reference.full.yaml)：可直接加载的六段式完整参数参考与中文注释。
+- [配置 JSON Schema](configs/schema/teleop_config.schema.json)：VS Code 补全与校验 Schema（由 `roboparty_teleop/config_schema.py` 生成）。
 - [中文架构说明](docs/architecture_zh.md)：组件、配置、wire contract、监督与异常处理。
 - [运行契约](docs/runtime_contract.md)：原 README 的详细数据流、输入语义、坐标及门控约定。
 - [PICO 录制与 HHTools 标定](data/pico/README.md)：NPZ 格式和标定步骤。
