@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from functools import partial
 import sys
 import time
 from pathlib import Path
@@ -405,9 +406,7 @@ class UnifiedTeleopRunner:
                 self._observers.append(
                     AsyncMjviserObserver(
                         pico_config,
-                        backend_factory=lambda viewer_config: PicoViserBackend(
-                            viewer_config, keyboard=self._keyboard
-                        ),
+                        backend_factory=partial(PicoViserBackend, keyboard=self._keyboard),
                         render_hz=render_hz,
                         required=required,
                         keyboard=self._keyboard,

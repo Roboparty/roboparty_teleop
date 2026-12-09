@@ -142,7 +142,7 @@ def test_sim2real_motion_payload_reads_layout_and_timestamps_from_metadata():
         ({"body_position": None}, "MuJoCo FK is not implemented"),
         ({"body_orientation": None}, "MuJoCo FK is not implemented"),
         ({"joint_position": [0.1]}, "joint_position must contain exactly 2"),
-        ({"body_position": [[0.0, 0.0, 0.8]]}, "body_position must have shape \[2, 3\]"),
+        ({"body_position": [[0.0, 0.0, 0.8]]}, r"body_position must have shape \[2, 3\]"),
         ({"body_orientation": [[1.0, 0.0, 0.0, math.nan], [1.0, 0.0, 0.0, 0.0]]}, "non-finite"),
     ],
 )

@@ -50,8 +50,8 @@ uv run hhtools web
    `configs/soma/rp1_28dof_retarget_calibration_smpl.yaml`.
 
 ```bash
-export HHTOOLS_PYTHON=/home/zyq/dataset/human-humanoid-tools/.venv/bin/python
-export RP1_SOMA_CALIBRATION=/home/zyq/rp/roboparty_teleop/configs/soma/rp1_28dof_retarget_calibration_smpl.yaml
+export HHTOOLS_PYTHON=/path/to/human-humanoid-tools/.venv/bin/python
+export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_smpl.yaml"
 ./scripts/run_zmq_soma_28dof.sh
 ```
 

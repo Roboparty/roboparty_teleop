@@ -11,3 +11,4 @@ data/pico/npz/*
 !data/pico/**/.gitkeep
 .venv-frax/
 output/
+.claude/

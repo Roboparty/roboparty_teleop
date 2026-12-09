@@ -16,8 +16,7 @@ source "${project_root}/scripts/lib/resolve_teleop_python.sh"
 
 if [[ -z "${HHTOOLS_PYTHON:-}" ]]; then
   for default_hhtools in \
-    "${project_root}/../human-humanoid-tools/.venv/bin/python" \
-    "/home/zyq/dataset/human-humanoid-tools/.venv/bin/python"
+    "${project_root}/../human-humanoid-tools/.venv/bin/python"
   do
     if [[ -x "${default_hhtools}" ]]; then
       HHTOOLS_PYTHON="${default_hhtools}"

@@ -1,9 +1,19 @@
-import unittest
 import os
+import tempfile
+import unittest
 from pathlib import Path
 
-from .config import load_config
-from .contract import BODY_JOINT_NAMES, BodyPose, ControllerState, TeleopFrame, TeleopValidationError
+from roboparty_teleop.config import load_config
+from roboparty_teleop.contract import (
+    BODY_JOINT_NAMES,
+    BodyPose,
+    ControllerState,
+    TeleopFrame,
+    TeleopValidationError,
+)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class ContractTests(unittest.TestCase):
@@ -29,19 +39,22 @@ class ContractTests(unittest.TestCase):
             ControllerState(trigger=1.1)
 
     def test_yaml_defaults_and_validation(self):
-        config = load_config(Path(__file__).with_name("default.yaml"))
+        config = load_config(PROJECT_ROOT / "roboparty_teleop" / "default.yaml")
         self.assertEqual(config.body_joint_names, BODY_JOINT_NAMES)
         self.assertEqual(config.quaternion_order, "wxyz")
 
     def test_yaml_expands_environment_variables(self):
-        path = Path(__file__).with_name("test_env.yaml")
-        path.write_text("outputs: []\nprocessing:\n  processors: []\ninput:\n  components: []\nsource: ${TELEOP_TEST_SOURCE}\n", encoding="utf-8")
-        try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "test_env.yaml"
+            path.write_text(
+                "outputs: []\nprocessing:\n  processors: []\ninput:\n  components: []\nsource: ${TELEOP_TEST_SOURCE}\n",
+                encoding="utf-8",
+            )
             os.environ["TELEOP_TEST_SOURCE"] = "xrobot"
-            self.assertEqual(load_config(path).source, "pico")
-        finally:
-            os.environ.pop("TELEOP_TEST_SOURCE", None)
-            path.unlink(missing_ok=True)
+            try:
+                self.assertEqual(load_config(path).source, "pico")
+            finally:
+                os.environ.pop("TELEOP_TEST_SOURCE", None)
 
 
 if __name__ == "__main__":

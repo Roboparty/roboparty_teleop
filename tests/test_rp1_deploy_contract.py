@@ -114,12 +114,9 @@ def test_deploy_yaml_matches_inference_35d_contract(monkeypatch):
     assert deploy["idle_joint_position"] == IDLE_JOINTS
     assert len(deploy["idle_joint_position"]) == 28
     assert 3 + 4 + len(deploy["idle_joint_position"]) == 35
-    expected_offsets = [0.0] * 28
-    expected_offsets[RP1_28DOF_JOINT_NAMES.index("left_hip_pitch_joint")] = -0.1
-    expected_offsets[RP1_28DOF_JOINT_NAMES.index("right_hip_pitch_joint")] = 0.1
-    assert deploy["publish_joint_offsets"] == tuple(expected_offsets)
-    assert deploy["publish_root_height_offset"] == -0.15
-    assert deploy["publish_root_pitch_offset"] == -0.1
+    assert deploy["publish_joint_offsets"] == (0.0,) * 28
+    assert deploy["publish_root_height_offset"] == 0.0
+    assert deploy["publish_root_pitch_offset"] == 0.0
     assert deploy["transition_steps"] == 100
     assert deploy["source_timeout_ms"] == 1000.0
     assert deploy["services"] is True

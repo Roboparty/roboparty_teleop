@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -193,7 +194,9 @@ def test_retarget_true_pico_only_layers_does_not_load_robot_or_force_fk(monkeypa
     assert len(runner._observers) == 1
     observer = runner._observers[0]
     assert isinstance(observer, AsyncMjviserObserver)
-    assert observer.backend_factory is PicoViserBackend
+    assert isinstance(observer.backend_factory, partial)
+    assert observer.backend_factory.func is PicoViserBackend
+    assert observer.backend_factory.keywords == {"keyboard": runner._keyboard}
 
 
 def test_build_processors_fk_stays_opt_in_when_visualization_config_present():
