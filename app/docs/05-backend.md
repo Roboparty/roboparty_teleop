@@ -11,7 +11,11 @@
 
 ## 5 后端功能
 
-本节面向**后端和前端开发者, 以及产品设计者**, 说明第 4 节三个页面背后的后端: 它由哪些模块组成, 各模块**负责什么, 不负责什么**, 模块之间如何协作, 以及如何**复用 `rp_teleop` 现有实现而不改变其行为**. 前端只渲染状态, 发送意图; 规则, 判定, 顺序, 防错和状态推导都在后端.
+本节面向**后端和前端开发者, 以及产品设计者**, 作为后端**总架构与交付概览**, 说明第 4 节三个页面背后的后端: 它由哪些模块组成, 各模块**负责什么, 不负责什么**, 模块之间如何协作, 以及如何**复用 `rp_teleop` 现有实现而不改变其行为**. 前端只渲染状态, 发送意图; 规则, 判定, 顺序, 防错和状态推导都在后端.
+
+已落地的模块详细设计按 `app/backend/docs/` 拆分并严格以生产代码为准, 本节保留总体架构, 跨模块协作, 尚未拆分的模块设计 (数据页 B7/B8/B9, 设置页诊断与配置) 以及部署交付方案:
+
+- **采集模块后端 (已实现, 以 `app/backend/src/rp_app/` 生产代码为准)**: [capture.md](../backend/docs/capture.md)
 
 > **本节起点**: 第 4.8 节"前端依赖后端提供的能力"中的 8 项清单.
 > **本节终点**: 每项能力都有明确的责任模块, 数据来源, 接口形态和降级方式. 前端不需要知道环境变量, ROS, SSH, 目录结构和命令行参数.
@@ -35,7 +39,7 @@
 
 | 不做 | 原因 | 谁来做 |
 | --- | --- | --- |
-| 机器人上电与急停 | 物理上电与急停只能在机器人旁完成, 网页按钮不等于急停(1.4, 2.6, 3.2) | 板端操作员现场执行; 网页端仅可经 B4 SSH 通道执行白名单操作: 启停板端服务(`start_rp1_teleop.sh` / `stop_rp1_teleop.sh`, 启动时临时透传一次性 sudo 密码且不落盘/不入日志)以及分步调用白名单 `std_srvs/Trigger` 服务(使能/双手回零, 复位关节, 推理启停, 失能), 且不把 screen 会话或服务回执当作实时健康状态, 准备清单与收尾仍需现场人工确认(见[采集页准备清单](../frontend/feature/capture/design.md#51-准备清单)与[结束批次向导](../frontend/feature/capture/design.md#结束批次向导-5-步)) |
+| 机器人上电与急停 | 物理上电与急停只能在机器人旁完成, 网页按钮不等于急停(1.4, 2.6, 3.2) | 板端操作员现场执行; 网页端仅可经 B4 SSH 通道执行白名单操作: 启停板端服务(`start_rp1_teleop.sh` / `stop_rp1_teleop.sh`, 启动时临时透传一次性 sudo 密码且不落盘/不入日志)以及分步调用白名单 `std_srvs/Trigger` 服务(使能/双手回零, 复位关节, 推理启停, 失能), 且不把 screen 会话或服务回执当作实时健康状态, 准备清单与收尾仍需现场人工确认(见[采集页准备清单](../frontend/docs/capture/design.md#51-准备清单), [结束批次向导](../frontend/docs/capture/design.md#结束批次向导-5-步)与[采集模块后端设计 §4](../backend/docs/capture.md#4-机器人链路板端服务与分步使能-b4)) |
 | 急停, 停止机器人 | 当前没有软件急停, 软件开关也不等于停机(2.6) | 板端手柄 / 急停 |
 | 备份, 上传到团队存储 | 当前系统不提供(3.5.6) | 数据管理员, 后端只记录"已留存"标记 |
 | 质检阈值判定, 训练数据转换 | 阈值由数据使用方决定(3.5.3) | 数据使用方 |
@@ -131,16 +135,17 @@ flowchart TB
 
 | 现有资产 | 后端如何使用 | 使用方 | 是否需要改动 repository |
 | --- | --- | --- | :-: |
-| `scripts/run_pnlink.sh`, `scripts/run_pico_controller.sh` 及参数 `--publish --recording --dj06 --gamepad` | 作为子进程启动, 参数按所选设备由 B3 拼装(1.6) | B3 | 否 |
-| 键盘控制: 标准输入为管道时, `keyboard_worker` 按字节读取, 与终端按键同义 | B3 向子进程写入单个字符 `A X E B S C N F R` | B3 | 否 |
-| 终端结构化日志 `[control] [state] [recording] [pn] [dj06] [worker]` | B3 逐行解析为事实(见 5.5 日志契约) | B3 | 否 |
-| `logs/performance/*.log`(每个进程每秒一行 JSON) | B3 读取输入频率, 发布频率和耗时, 生成遥测 | B3 | 否 |
-| Viser 只读预览 `127.0.0.1:8083`(PN) / `:8082`(PICO) | 前端用 iframe 嵌入, 由 B1 反向代理, **端口对前端不可见** | B1 | 否 |
-| `/recording/status` 话题, `/recording/start`, `/recording/stop` 服务 | B4 的**只读 ROS 探针**订阅状态; 开始 / 停止仍由遥操内的录制客户端发起 | B4 | 否 |
+| `rp_teleop` 入口 (`python -m rp_teleop`) 及 `scripts/ros_environment.sh` | 加载 ROS 环境后由 B3 以 `uv run --locked --inexact` + 覆盖层配置启动, 按所选设备与硬件探测装配 `--recording --hardware-gate [--publish] [--dj06] [--gamepad]` (详见 [capture.md §3.1](../backend/docs/capture.md#3-遥操服务待机预览与-pico-pc-service-b3)) | B3 | 否 |
+| `configs/teleop/preview.yaml` | 后端启动时由 B3 拉起待机只读 Viser 3D 预览子进程; 实时遥操就绪后由 B1 无缝切换至实时预览 (详见 [capture.md §3.4](../backend/docs/capture.md#3-遥操服务待机预览与-pico-pc-service-b3)) | B3, B1 | 否 |
+| 键盘控制与硬件门禁: 标准输入为管道时按字节读取 | B3 向子进程 stdin 写入单字节 `a x e b s c n f r { }` 与 `Esc` (含 `--hardware-gate` 门禁锁/解锁) | B3 | 否 |
+| 终端结构化日志 `[control] [state] [recording] [pn] [dj06] [gamepad] [worker] [pico]` | B3 逐行解析为事实 (契约见 [capture.md §3.3](../backend/docs/capture.md#3-遥操服务待机预览与-pico-pc-service-b3)) | B3 | 否 |
+| `logs/performance/*.log`(每秒一行 JSON, 覆盖层重定向至 `data/logs/performance/`) | B3 读取三路 `body/left/right.log` 实测频率与数据年龄, 生成遥测 | B3 | 否 |
+| Viser 只读预览 (`127.0.0.1:8083` PN / `:8082` PICO / `:8080` 待机) | 前端用 iframe 嵌入 `/preview/`, 由 B1 HTTP/WS 反向代理, **端口对前端不可见** | B1 | 否 |
+| `/recording/status` 话题, `/recording/start`, `/recording/stop` 服务 | B4 独立 ROS 2 Humble 探针订阅状态并在 `RP_APP_TAKEOVER_STOP=1` 时承接 `takeover_stop`; 日常开始/停止仍由遥操内录制客户端发起 | B4 | 否 |
 | `src/rp_teleop/recording/transfer.py`(仅标准库; 远端辅助代码经 SSH 传入) | 导入 `list_recordings`, `Remote.query`, `deletion_plan`, `delete_recording`, `transfer_lock`; 下载以子进程执行 `--session` | B4, B7, B9 | 否 |
 | `scripts/replay_recording.sh <session> --output <dir> --save-only` | 子进程生成 `replay.rrd` 与 `report.json`, 不打开查看器 | B9 | 否 |
 | `scripts/smooth_recording.py` | 子进程生成 `processed/<新目录>` | B9 | 否 |
-| `configs/**/*.yaml`, `fastdds_robot_link.xml` | 作为**只读基线**; 需要变更时生成**覆盖层副本**(绝对路径引用), 不改仓库文件(见 5.13) | B10 | 否 |
+| `configs/**/*.yaml`, `fastdds_robot_link.xml` | 作为**只读基线**; 需要变更时由 B10 生成**不可变覆盖层副本**(绝对路径引用), 不改仓库文件(见 5.13 与 [capture.md §7.2](../backend/docs/capture.md#72-不可变运行覆盖层-storeoverlayspy)) | B10 | 否 |
 | `recordings/{raw,replay,.incoming,transfers}` 目录布局, `session.json`, `report.json`, `transfers/<编号>.json` | 事实来源. 录制数据适配器调用 repository 工具或解析文件, 向 B7 / B8 提供规范化事实; 布局, 命名, 文件锁仍由 repository 工具维护 | 录制数据适配器 → B7 / B8 | 否 |
 
 #### 不改变的实现
@@ -231,284 +236,56 @@ B2 从实际用于序列化的 Pydantic 消息模型导出 WebSocket JSON Schema
 
 #### 视图模型: 前端只渲染
 
-采集页, 数据页的每个动作都由后端给出**是否可用, 为什么不可用, 是否需要确认**, 前端不做判断. 采集页"采集中, 正在执行任务"时的状态示例:
-
-```json
-{
-  "rev": 18342,
-  "capture": {
-    "mode": "capturing",
-    "step": 3,
-    "step_label": "执行任务中",
-    "primary": {
-      "id": "stop_save", "label": "停止并保存", "key_hint": "DJ06 左滑",
-      "enabled": true
-    },
-    "actions": [
-      {"id": "record_start", "label": "开始录制", "enabled": false,
-       "reason": "正在录制中"},
-      {"id": "restore", "label": "复原", "enabled": true}
-    ],
-    "segment": {"id": "20261201_143015_a1b2c3d4", "elapsed_s": 42.3, "trial": true},
-    "banners": [
-      {"level": "warn", "object": "PN-Link 右手", "problem": "输入已中断 320 ms",
-       "next_step": "检查手套连接, 恢复后点击「重新跟随」"}
-    ]
-  },
-  "statusbar": {
-    "connection": {"robot": "connected", "input": "connected", "aux": [{"name": "DJ06", "state": "connected"}]},
-    "teleop": "following",
-    "recording": {"state": "recording", "text": "录制中", "elapsed_s": 42.3},
-    "telemetry": [{"channel": "body", "hz": 49.8, "age_ms": 12, "state": "live"}],
-    "publish": {"enabled": true}
-  }
-}
-```
-
-说明: `mode` 对应[采集页页面模式](../frontend/feature/capture/design.md#3-页面模式), `step` 对应[单段采集流程](../frontend/feature/capture/design.md#53-单段采集流程)的步骤, `key_hint` 只显示**当前设备**的对应按键. 所有可见文案(含异常的"对象 + 问题 + 下一步")由后端按第 4 节词表给出.
+采集页, 数据页的每个动作都由后端直接给出**是否可用, 为什么不可用, 是否需要确认**, 前端不做业务判断. 采集页的完整生产视图模型 (`AppSnapshot` / `CaptureStateView`, 包含 7 项准备清单, `beats`, `statusbar`, `telemetry`, `preview`, `log`, `more`, `board_services`, `calib`, `wizard`) 与 WebSocket 增量回放 / 100 ms 合并推送细节已拆分至 **[采集模块后端设计 §2.4](../backend/docs/capture.md#24-状态推送与前端视图模型-statehub--contractspy)** (前端渲染见[采集页设计](../frontend/docs/capture/design.md#3-页面模式)).
 
 ### 5.5 遥操服务(B3)
 
-B3 是后端与 `rp_teleop` 之间**唯一**的接口. 它负责让遥操进程"按所选设备启动, 能被控制, 状态可观察", 不关心这些状态在业务上意味着什么.
+B3 是后端与 `rp_teleop` 之间**唯一**的接口, 同时负责**待机 3D 预览**与 **PICO PC Service (`RoboticsServiceProcess`)** 守护管理. 它只负责按所选设备启动/控制子进程并将日志与性能数据归一化为事实, 不关心业务流程语义.
 
-#### 进程生命周期
+核心生产实现要点:
+- **进程与环境隔离**: 以干净环境加载 `ros_environment.sh` 并通过 `uv run --locked --inexact python -m rp_teleop --config <overlay>` 启动, 自动装配 `--recording --hardware-gate [--publish] [--dj06] [--gamepad]` (`--publish` 严格受 B5 `robotReady` 确认门控), `PR_SET_PDEATHSIG(SIGTERM)` 防止孤儿进程; 启动超时 60 s, 异常退出**不自动重启**, 录制中拒绝 `stop` (`RECORDING_ACTIVE`).
+- **档位 A 命令与硬件门禁**: 经 `stdin` 串行注入单字节 (`a x e b s c n f r { }` 与 `Esc`), 间隔 45 ms 并按 `source=keyboard seq=N` 匹配回执; 配合 `--hardware-gate` 由 B6 动态锁定/解锁采集手柄按键.
+- **日志契约、遥测与辅助服务**: 解析 `[worker] [control-received] [control] [state] [pn] [recording] [dj06] [gamepad] [pico]` 与 `RP1 preview:` (兼容旧版 PICO 手柄静止待机 `idle`), 从 `data/logs/performance/{body,left,right}.log` 读取实测频率与数据年龄 (2 s 过期); 启动时拉起 `configs/teleop/preview.yaml` 待机 3D 预览; 选择 PICO 时自动检测/启动 PC Service 并按 5 s 周期监控.
 
-```mermaid
-stateDiagram-v2
-    [*] --> stopped
-    stopped --> starting: start(设备)
-    starting --> running: 五个进程均 ready
-    starting --> failed: 启动超时 60 秒 / 进程异常退出
-    running --> stopping: stop / restart
-    stopping --> stopped: 进程退出
-    running --> failed: 进程异常退出 / 控制队列溢出
-    failed --> stopped: 清理
-```
-
-- **启动成功的判定**: 日志依次出现 `[worker] name=... ready`(source, body, left, right), 与遥操自身的 `startup_timeout_s` 一致. 之后 B3 向 B2 发布 `teleop.running`.
-- **进程异常退出**: 遥操的控制队列溢出会使其停止运行(2.5). B3 发布 `failed` 和原因, 由 B6 决定页面表现, **B3 不自动重启**, 以免在录制中重复拉起遥操.
-- **退出的硬限制**: 录制中, 保存中, 或状态未知且此前在录制时, B3 拒绝 `stop`, 返回 `RECORDING_ACTIVE`. 因为**退出遥操不会停止板端录制**(2.8). 仅崩溃恢复路径可强制清理.
-
-#### 启动参数与环境装配
-
-这些内容对前端完全不可见(4.8). B3 根据"所选输入设备 + 当前事实"拼装:
-
-| 项 | 取值规则 | 对应 |
-| --- | --- | --- |
-| 入口脚本 | PN-Link → `run_pnlink.sh`; PICO → `run_pico_controller.sh` | 1.6 ② |
-| `--recording` | **始终带上**, 否则无法远端控制录制 | 1.6 ② |
-| `--publish` | **仅当** B5 中"机器人已就绪"的人工确认有效时才带上; 否则不带(发布许可关闭), 确认后再由 B6 发布 `publish.set(on)` | 1.6 ②, [采集页准备清单](../frontend/feature/capture/design.md#51-准备清单)的“机器人已就绪” |
-| `--dj06` | 启动时探测到 `DJ-06` 设备可读才带上 | 1.5.1 ③ |
-| `--gamepad` | 启动时探测到 Xbox 手柄才带上 | 2.5 |
-| `ROS_DOMAIN_ID`, `ROS_LOCALHOST_ONLY`, `RMW_IMPLEMENTATION` | 取设置(默认 `0 / 0 / rmw_fastrtps_cpp`) | 1.6 ② |
-| `FASTRTPS_DEFAULT_PROFILES_FILE` | 默认指向仓库的 `fastdds_robot_link.xml`; 经诊断修复后指向**覆盖层**副本 | 1.6 ①, 5.7 |
-| `CAPTURE_SETUP` | 取设置或自动发现(本机编译的 Humble 接口), 不使用板端 ARM64 的 install | 1.6 ② |
-| `NO_COLOR=1` | 让日志没有颜色转义, 便于解析 | - |
-| 环境 | 以**干净环境**启动, 不继承 conda / uv 的激活环境, 作用等同 1.6 的 `ros_humble` | 1.6 ② |
-| 配置文件 | 仓库基线; 任务名变更时使用**覆盖层**(5.13) | 3.4.2 |
-
-> **启动顺序保护**: `--publish` 会在遥操启动时**立即向机器人发送站姿目标**(1.6). 所以"启动遥操并发布"必须晚于"机器人已就绪"的人工确认, 这条规则由 B3 在启动前强制检查, 而不是靠前端控制按钮顺序.
-
-#### 重启策略
-
-对应 3.4.3 的"复用规则". 前端只看到"处理中", 是否重启, 何时重启由后端决定:
-
-| 触发 | 是否重启遥操 | 前置守卫 |
-| --- | :-: | --- |
-| 切换输入设备 | 是 | 待录制, 无进行中的录制 |
-| 修改任务名(随批次提交) | 是 | 同上. 在"开始本批次"时自动完成 |
-| PICO 重新校准 / 更换穿戴者 | 是 | 同上 |
-| DJ06 蓝牙重连 | 是(重连后才能被识别) | **无进行中的录制**; 有则先走停止流程 |
-| 应用网口 / 连接类配置 | 是 | 录制中, 保存中**不允许应用**(4.6) |
-| PN-Link 重新标定 | 否 | 作为 `C` 命令执行 |
-| 输入中断后恢复 | 否 | 候选自动恢复, 由 B6 提示"重新跟随" |
-
-重启流程: 优雅停止(发 `Esc` 字符, 等待 `shutdown_timeout_s`, 超时发 SIGTERM)→ 清理 → 按新参数启动 → 等待 ready.
-
-#### 命令目录
-
-B3 对外暴露**语义命令**, 内部映射为按键. 其他模块只使用左列.
-
-| 命令 | 注入(档位 A) | 确认信号 | 失败信号 |
-| --- | --- | --- | --- |
-| `follow` | `A` | `[control]` 行 `action=A`, `mode=follow`, 且至少一路为 `armed` | 无有效输入时所有通路均非 `armed` → 回执带 `NO_FRESH_INPUT`(2.6: 无输入时 A 不预约恢复) |
-| `restore` | `X` | `action=X`, `mode=stand` | `ignored` / `rejected` |
-| `publish.set(on/off)` | `E`(仅当当前状态与目标不同时发送, **按状态而不是按切换**) | `E=on/off` 与目标一致 | 超时未变化 |
-| `record.start` | `B` | `result=recording request queued`; 最终以 B4 的 `recording` 为准 | `recording request ignored: ...`, `recording disabled` |
-| `record.stop` | `S` | `recording request queued`; 最终以 B4 的 `saving → idle + result` 为准 | 同上 |
-| `pn.calibrate` | 若非站姿先 `X`, 待 `mode=stand` 后 `C` | `[pn] calibration starts in Ns` → 进度 → `calibration complete` | `calibration failed: <原因>`, `rejected: calibration requires stand mode` |
-| `pn.capture.start / stop` | `N` / `F` | `[pn] command=n/f result=...` | 对应 `code != 0` |
-| `pn.hand_reset` | `R` | `[pn] command=r result=...` | 同上 |
-| `exit` | `Esc`(或 SIGINT) | 进程退出 | 超时后 SIGTERM, 仍存活 SIGKILL |
-
-**回执三态**(对应 4.1 "以系统确认为准"):
-
-| 回执 | 含义 | 判定 |
-| --- | --- | --- |
-| `accepted` | 后端已受理并送达遥操 | 已写入 stdin, 并看到对应 `[control-received] source=keyboard seq=N` |
-| `confirmed` | 系统确认生效 | 对应 `[control] source=keyboard seq=N` 的 `result` 为应用成功, 且运行状态符合预期; **录制类命令还需 B4 的状态变化** |
-| `failed` | 失败, 或超时未确认 | `ignored / rejected`, 超时(录制类 45 秒, 与录制客户端一致, 其余 3 秒) |
-
-**发布许可状态**: 初始值取自启动参数(`--publish`), 之后以 `[control]` 行中的 `E=on/off` 为准(档位 B 由快照直接给出). `publish.set` 因此是按目标状态幂等的, 不会因重复点击而来回切换.
-
-**命令串行**: 同一遥操的命令逐条发送, 每两条之间至少间隔两个控制周期(`tick_hz` 50 → 40 ms), 避免落入同一个控制批次: 同批次内 `RECORD_STOP` 会优先于 `RECORD_START`, 事件按来源与序号去重排序(2.5). 后端是 `keyboard` 源的**唯一写入者**, 因此事件序号 `seq` 与后端发出的有效按键数一一对应, 用于匹配回执.
-
-#### 日志契约(档位 A)
-
-B3 把遥操输出逐行解析为事实. 这是隐式契约, 由契约测试覆盖(见 5.17):
-
-| 日志前缀 | 示例 | 提取的事实 |
-| --- | --- | --- |
-| `[worker]` | `name=body ready: ...` | 各进程是否就绪 |
-| `[control-received]` | `source=dj06 ... action=RECORD_START` | 设备按键已被接收(**含来源**) |
-| `[control]` | `source=keyboard seq=7 action=A result=applied mode=stand E=on -> mode=follow E=on; body=armed left=armed right=armed` | 控制结果, 运行状态, 发布许可, 每路通道的资格 |
-| `[state]` | `body: live; publication permitted` | 通道新鲜度与原因 |
-| `[recording]` | `recording: saving; pending=- ... \| recording session: ... \| recording path: ...` | 录制客户端视角的状态(交叉验证) |
-| `[pn]` | `calibration starts in 7s`, `V-Pose: 35%`, `calibration complete; press A to follow`, `calibration failed: ... (code=...)`, `capture stream detected` | 标定阶段, 进度, 结果; 动捕数据流 |
-| `[dj06]`, `[gamepad]` | `connected name=...`, `device disconnected` | 辅助设备在线状态 |
-| `[pico]`, `[pico-button]` | 数据模式, 按键边沿 | PICO 输入与按键 |
-| `[control] action=STOP result=publication-revoked` | - | 遥操正在退出 |
-
-#### 遥测与设备事实
-
-- **遥测**: 读取 `logs/performance/{source,body,left,right,runtime}.log` 的最新一行(每秒一行 JSON), 得到三路输入频率, 输入距今, 发布频率和本机发布延迟. 超过 2 秒(默认, 可配置)没有更新 → `数据过期`; 文件缺失或遥操未运行 → `数据不可用`(前端显示 `—`). 配置频率只是设定值, **以实测为准**(2.11).
-- **输入设备事实**: PN-Link 来自 `[pn] capture stream detected`, `avatar stream resumed` 和三路通道的 `[state]`; PICO 来自三路通道的 `[state]`. 头显客户端是否显示 `WORKING`, 后端**看不到**, 只能是人工确认项(见[采集页准备清单](../frontend/feature/capture/design.md#51-准备清单)的输入设备与标定).
-- **辅助设备**: `[dj06] connected`, `[dj06] device disconnected`, `[gamepad] ...`. DJ06 断连后重连需要重启遥操才能识别, B3 发布 `aux.dj06 = reconnected_needs_restart`, 由 B6 按重启策略处理.
+完整的进程状态机, 启动参数, 命令表, 日志契约, 遥测, 待机预览与 PICO PC Service 详见 **[采集模块后端设计 §3](../backend/docs/capture.md#3-遥操服务待机预览与-pico-pc-service-b3)**.
 
 ### 5.6 机器人链路(B4)
 
-B4 负责与机器人板端的所有通信, 并**把它们隐藏成与具体协议无关的接口**: `recording_status()`, `check_board_services()`, `start_board_services(ego, password)`, `stop_board_services()`, `execute_control(action)`, `list_recordings()`, `disk_usage()`, `read_session(id)`, `takeover_stop(id)`.
+B4 负责与机器人板端的所有通信, 并**把它们隐藏成与具体协议无关的接口**: 采集侧涵盖独立 ROS 2 Humble 探针 (`recording_status`, `takeover_stop`), 板端 SSH 服务启停 (`check_board_services`, `start_board_services`, `stop_board_services`), 白名单 `std_srvs/Trigger` 分步控制 (`execute_control`) 与磁盘检查 (`refresh_disk`); 数据页侧涵盖板端录制清单 (`list_recordings`), 元数据读取 (`read_session`) 与配合 B9 的下载/删除.
 
-```mermaid
-flowchart LR
-    B4["<b>B4 机器人链路</b>"]
-    subgraph ROS["ROS 探针 (独立小进程)"]
-        P["Humble + CAPTURE_SETUP<br/>订阅 /recording/status<br/>RELIABLE · TRANSIENT_LOCAL · depth 1"]
-    end
-    subgraph SSH["SSH 通道 (BatchMode, 仅密钥 / agent)"]
-        S["可达性 · 磁盘 df<br/>录制清单 · session.json<br/>(经 B9: 下载 · 删除)"]
-    end
-    R1["板端 capture_recorder<br/>(DDS)"]
-    R2["板端 recordings/raw<br/>(SSH + rsync)"]
-    B4 --> P --> R1
-    B4 --> S --> R2
-```
+#### 采集侧通信 (ROS 探针、板端启停、分步使能与孤立录制接管)
 
-#### ROS 探针
+采集侧 B4 生产实现 (`robotlink/service.py`, `probe_worker.py`, `board_services.py`, `control.py`) 已全部落地, 要点如下:
+- **独立 ROS 2 Humble 探针**: 使用系统 `/usr/bin/python3` 运行独立子进程, 经 JSON Lines IPC 向主后端上报 `/recording/status` (QoS `depth=1, RELIABLE, TRANSIENT_LOCAL`, 3 s 无更新判 `unknown`), 并内置网卡 `carrier_changes` / FastDDS 白名单 IP / 8 s 静默自愈重启机制.
+- **孤立录制接管**: 经 `RP_APP_TAKEOVER_STOP=1` 开关启用, 在主服务与探针内双重校验 `(session_id, request_id)` 后调用 `/recording/stop`, 超时不重试; 未启用或失败时引导操作员在板端处理并刷新状态.
+- **板端服务 SSH 启停与白名单 Trigger 控制**: 全部为固定白名单 SSH 操作 (`BatchMode=yes`, `StrictHostKeyChecking=yes`). 启动前新鲜复核 4 个 `screen` 会话拒绝重复启动, 仅在透传一次性 sudo 密码时使用 `ssh -tt` 且不落盘 PTY 输出; 停止前同步校验遥操已退出与录制空闲; 分步使能控制按 `normal` / `stop` / `disable` 三组锁与 `_epoch` 抢占执行, 超时一律判 `unknown` 永不自动重试.
 
-| 项 | 内容 |
-| --- | --- |
-| 进程 | 独立进程, 加载 Humble 与 `CAPTURE_SETUP`. **不依赖遥操是否运行**, 所以准备阶段(遥操还没启动)就能读到录制状态, 支撑[采集页准备清单](../frontend/feature/capture/design.md#51-准备清单)的“机器人链路与录制服务” |
-| 订阅 | `/recording/status`, QoS 与遥操内的录制客户端一致 |
-| 输出 | `state, result, error, elapsed_seconds, session_id, path, request_id, missing_topics, counts_final`, 以及消息时间戳 |
-| 过期 | 3 秒无消息 → `unknown`(与 `status_timeout_s` 一致) |
-| 写能力 | **默认只读**. 唯一的写操作是 `takeover_stop`(见下) |
-| 不可用 | 接口导入失败 / DDS 不通 → `probe.unavailable(原因)`, 进入诊断项"录制接口已加载", 采集页对应准备项失败 |
+完整协议, 探针自愈逻辑, 孤立录制接管时序, 5 个白名单 Trigger 动作表与能力边界详见 **[采集模块后端设计 §4](../backend/docs/capture.md#4-机器人链路板端服务与分步使能-b4)**.
 
-**为什么探针独立, 而不是复用遥操里的录制客户端**: 遥操里的录制客户端保留了请求关联, 只停自己的录制, 超时语义, 这些**都不改**. 探针只补充三件它做不到的事: 遥操未运行时读状态; 遥操崩溃或后端重启后发现孤立录制; 完整读取 `counts_final`, `missing_topics`, `request_id` 等字段.
+#### 数据页侧 SSH 通道 (待拆分 / 待实现)
 
-#### SSH 通道
+数据页所需的板端文件查询与传输复用 `rp_teleop/src/rp_teleop/recording/transfer.py`:
 
 | 能力 | 实现 | 说明 |
 | --- | --- | --- |
 | 可达性 | `ssh` + `BatchMode=yes` + `ConnectTimeout` | 后端没有交互终端, **必须使用密钥 / agent**. 未配置时进入诊断"回传通道可用" |
 | 板端清单 | `Remote.query("list")` | 每项: 编号, `session.json` 状态, 开始时间, 时长, 字节数, 是否可读; 不做哈希 |
 | 读取元数据 | 读 `session.json` | 任务名, 话题, 各话题消息数, `ego_enabled`, `queue_dropped`, 错误 |
-| 磁盘 | 板端 `df` | 供批次前检查和诊断 |
-| 板端服务启停 | `screen -ls` + `start_rp1_teleop.sh` / `stop_rp1_teleop.sh` | 启动前新鲜复核 `screen -ls`, 有任意目标会话即拒绝重复启动; 仅在透传一次性 `sudo` 密码时使用 `ssh -tt`, 交互终端输出只用于识别 sudo 提示, 文件日志仅记录退出状态或超时; 停止前重新检查 screen 与录制状态, 确认本机遥操已退出。录制状态未知时, 仅标准会话配置下确认 `capture_session` 已退出才允许清理剩余会话; 超时不自动重试, 回执为 `unknown` 并给出日志路径; `screen` 会话只作重复启动保护, 不代表组件健康 |
-| 机器人使能控制 | 远端 `rclpy` + 白名单 `std_srvs/Trigger` | 正常组单锁串行, 停止推理/失能独立通道并递增 epoch 跳过剩余子步骤; 回执仅代表已受理 |
 | 下载, 删除 | 经 B9 | 见 5.10 |
 
 `Remote.query` 等同步 SSH 调用在线程池或子进程中执行, 让主事件循环继续推送状态和处理命令. SSH 结果**缓存并限频**(清单默认 15 秒内复用, 保存完成, 任务结束时主动失效); 连接失败时 B4 返回最近一次缓存和 `offline` 标记, 本机相关功能不受影响.
 
-#### 接管孤立录制
-
-对应[采集异常处理](../frontend/feature/capture/design.md#72-异常的页面表现)中的“页面或后端重启时已有录制”以及 3.6.3 #7.
-
-```mermaid
-sequenceDiagram
-    participant FE as 前端
-    participant WF as B6 采集编排
-    participant RL as B4 机器人链路
-    participant RB as 板端 capture_recorder
-    Note over RL,RB: 探针看到 state=recording, 其 request_id 不属于当前遥操
-    RL->>WF: 事实 orphan_recording(session_id)
-    WF-->>FE: 最近操作写入 "发现一段进行中的录制 编号"
-    FE->>WF: 命令 record_start
-    WF-->>FE: ORPHAN_RECORDING, 弹窗给出处理命令
-    FE->>WF: 命令 takeover_stop (弹窗中确认)
-    WF->>RL: takeover_stop(session_id)
-    RL->>RB: /recording/stop (新 request_id, session_id)
-    RB-->>RL: /recording/status = saving → idle + result
-    RL->>WF: recording_finished
-    WF-->>FE: 最近操作写入 "该录制已保存, 请在数据页补记" (不进入段验收)
-```
-
-- 判定孤立: 状态为 `starting / recording / saving`, 且其 `request_id` 不是当前遥操的录制客户端所发起(遥操未运行, 或遥操重启过).
-- 守卫: 只允许操作端发起; 需用户确认; 同一时刻只处理一个; 超时视为结果未知, **不重试开始**, 先刷新状态. 确认仍在录制后, 只有 B3 仍持有该请求时才经 B3 停止; 请求已孤立时才经 B4 尝试接管停止. 接管未经验证或失败时, 停止入口置灰并提示在板端处理.
-- 处置入口: `record_start` 通过本页录制状态、就绪与批次检查后, 若有孤立录制则返回弹窗内容和处理命令. 草稿期间选择输入设备, 或 `batch_start` 需要应用新任务名或更换穿戴者时, 同样返回处置信息.
-- 记录: 段事件中写入 `takeover`. 这段录制不进入本页的段验收, 由操作员在数据页补记(3.6.3 #7). 处理后由操作员重试原操作.
-- **待现场验证**: 板端 `/recording/stop` 是否接受非发起方以 `session_id` 发起的停止, 目前依据是 3.6.3 #7 的人工做法. 若板端拒绝, 接管按钮置灰并给出"在板端处理"的指引(见[采集异常处理](../frontend/feature/capture/design.md#72-异常的页面表现)).
-
-#### 能知道与不能知道
-
-| 后端**能**确认 | 后端**不能**确认, 只能由人确认或如实标注 |
-| --- | --- |
-| 录制状态, 时长, 编号, 保存结果 | 实机是否已使能, 是否在推理, 实际站姿是否正常 → **人工确认项**(见[采集页准备清单](../frontend/feature/capture/design.md#51-准备清单)的“机器人已就绪”) |
-| 板端录制文件, 磁盘空间, 链路是否可达 | 机器人是否收到并**执行**了目标 → 预览常驻标注"显示的是目标"(见[实时预览](../frontend/feature/capture/design.md#61-实时预览)) |
-| 遥操的运行状态, 三路输入, 发布许可 | 头显客户端是否 `WORKING`, 追踪器是否校准 → 人工确认项 |
-| 本机数据, 回放缓存 | 数据是否适合训练 → 由人质检 |
-
 ### 5.7 就绪与诊断(B5)
 
-B5 把 1.8 的就绪检查和 1.9 的常见问题, 变成**可注册, 可评估, 可修复**的检查项. 就绪是**结论**, 不是步骤列表(4.1).
+B5 分为两部分: **采集页就绪评估 (已实现)** 与 **设置页一键自检与修复 (规划中)**.
 
-#### 检查项模型
+#### 采集就绪评估 (已拆分)
 
-每个检查项是一个注册项, 自带判定逻辑:
-
-| 字段 | 含义 |
-| --- | --- |
-| `id`, `scope` | 标识, 适用的设备(`pnlink` / `pico` / `both`) |
-| `mode` | `auto`(后端判定) / `manual`(人工确认) |
-| `depends_on` | 依赖的检查项, 依赖未通过时本项显示"等待" |
-| `evaluate()` | 返回 `pass / fail / unknown / pending`, 以及 **对象, 问题, 下一步** |
-| `invalidate_on` | 使人工确认**失效**的事件(见下) |
-| `fixes[]` | 可执行的修复动作(诊断用) |
-
-新增检查项只需注册, 前端按列表渲染.
-
-#### 就绪检查的组成
-
-```mermaid
-flowchart LR
-    C1["<b>C1 机器人链路</b><br/>auto · 读到录制状态 idle"] --> C2["<b>C2 机器人已就绪</b><br/>manual · 板端口令确认"]
-    C2 --> C3["<b>C3 输入设备</b><br/>auto · 已选且三路数据有效"]
-    C3 --> C4["<b>C4 标定</b><br/>PN: 引导 · PICO: manual"]
-    C4 --> C5["<b>C5 预览核对</b><br/>manual"]
-    C3 --> C6["<b>C6 发布许可与站姿</b><br/>auto"]
-    C5 & C6 --> R(["ready"])
-```
-
-| 检查项 | 类型 | 判定依据 | 人工确认的失效条件 |
-| --- | --- | --- | --- |
-| C1 机器人链路与录制服务 | auto | B4 探针 3 秒内读到 `idle` | - |
-| C2 机器人已就绪 | **manual** | 勾选"已使能, 推理中, 站姿正常, 周围无人". 是对板端口令"机器人就绪"的电子确认(3.2) | **链路重连**, 遥操重启, 长时间无活动(默认 30 分钟, 可配置) |
-| C3 输入设备 | auto + 选择 | B3 中三路通道均 `live`; DJ06, Xbox 自动识别并显示为辅助设备 | 更换设备时重置 |
-| C4 标定 | PN: 引导(B3 的 `[pn]` 进度); PICO: manual | PN 出现 `calibration complete`; PICO 勾选"已在头显内校准" | 更换穿戴者, 更换设备, 重新标定, 遥操重启(PICO) |
-| C5 预览核对 | **manual** | 勾选"预览正常" | 更换设备或穿戴者, 重新标定 |
-| C6 发布许可与站姿 | auto | 发布许可为开且运行状态为站姿(只在开始跟随前检查) | - |
-
-#### 评估规则
-
-- `ready` = C1 - C6 全部通过. 全部通过自动发布 `readiness: ready`, 不需要"完成"按钮.
-- **开始跟随前快检**(3.4.3): 每段开始跟随前只复核 C1, C3, C6, 不要求重做人工项.
-- **采集中不退回未就绪**(见[采集页页面模式](../frontend/feature/capture/design.md#3-页面模式)): 一段已开始跟随后某项失效时, B5 发布 `degraded` 和失效项, **不撤销 `ready`**; 页面如何表现由 B6 决定. 这样 B5 不需要知道页面有哪些模式.
-- 评估由事实变化触发, 不轮询; 人工确认记录入库, 后端重启后保留有效期内的确认.
+采集页的 7 项准备清单 (`task` 任务, `link` 机器人链路与录制服务, `robot` 机器人使能, `device` 输入设备, `calib` 标定, `preview` 预览核对, `publish` 发布许可与站姿), 人工确认持久化 (`acks` 表, `robotReady` 30 分钟 TTL 自动续期), 失效条件以及"采集中不退回未就绪"规则已在 `readiness/service.py` 实现, 详见 **[采集模块后端设计 §5](../backend/docs/capture.md#5-采集就绪评估-b5-采集侧)** (前端呈现见[采集页准备清单](../frontend/docs/capture/design.md#51-准备清单)).
 
 #### 一键自检与修复(设置页)
 
-对应 4.6. 每项自检都同样走检查项模型, 并附修复动作:
+对应 4.6 (尚未拆分/实现). 每项自检走统一检查项模型 (`id`, `scope`, `mode`, `depends_on`, `evaluate()`, `fixes[]`), 并附修复动作:
 
 | 自检项 | 判定实现 | 修复动作 |
 | --- | --- | --- |
@@ -525,143 +302,15 @@ flowchart LR
 
 ### 5.8 采集编排(B6)
 
-B6 是采集页的"大脑": 它把 B3(怎么按键), B4(录制状态), B5(是否就绪)组合成**批次 → 段 → 流程步骤**的业务流程, 并持有全部**顺序规则和防错规则**. 前端不需要知道"先跟随再开录"这类规则, 只渲染 B6 给出的 `mode`, `step`, `primary`, `actions`.
+B6 (`workflow/engine.py`) 是采集页的"大脑": 它把 B3 (遥操控制与硬件门禁), B4 (录制状态与板端控制), B5 (7 项就绪评估) 与 B10 (持久化) 组合成**批次 → 段 → 四步节拍流程 → 段验收 → 结束向导**的完整业务编排, 并持有全部**顺序规则, 软硬守卫与确认令牌**. 前端不维护状态机, 只渲染 B6 产出的 `CaptureStateView`.
 
-#### 实体
+核心生产实现要点:
+- **页面模式与段状态机**: 推导 `not_ready | ready | capturing | saving | review`; 保存完成后留在单段流程由操作员手动 `open_review` 进入验收; 支持 45 s 开录超时 (`result_unknown`), 早到保存竞态对账 (`_early_finish`), `settings["active_segment"]` 重启恢复, 以及外部/孤立录制归档为 `origin="external", status="deferred"`.
+- **四步节拍与多源协同**: 推导 `跟随 → 开录 → 保存 → 复原` 及过渡窗口 (`transition_ms + 300 ms`), 页面/键盘/采集设备按键 (DJ06 / Xbox / PICO) 共享同一套状态, 并经 `--hardware-gate` 在非采集期自动锁定硬件按键.
+- **守卫与确认令牌**: 硬限制直接拒绝 (`409 ErrorDetail`); 软限制 (`RECORD_BEFORE_FOLLOW`, `PUBLISH_OFF`), 孤立录制处置 (`ORPHAN_RECORDING`), 停止板端服务与板端分步使能控制返回 `409 confirm_required`, 下发单次有效, 60 秒 TTL, 绑定领域状态指纹的确认令牌.
+- **批次、体验与向导**: 自动创建 `draft` 批次, 支持任务绑定 / 体验一段 (`trial_HHMMSS`, 1 段, `TRIAL_DONE`), 三时机磁盘告警 (`< 3` 段或 `< 剩余计划段数`), 一键收尾 (`wrap_up`), 异常标记 (`mark`), PN-Link 5 阶段标定引导 (`calib_*`) 与持久化 5 步结束批次向导 (`wizard_*`).
 
-| 实体 | 关键字段 | 说明 |
-| --- | --- | --- |
-| **批次** | `id`, 名称, `task_id`(绑定的下发任务, 体验批次为空), 任务名, `trial`(是否体验批次), 输入设备, 计划段数, 状态(`draft / open / ending / closed`), 开始 / 结束时间 | 对应 3.4 的"一次启动 + 多段采集"; 用户不手动创建(见[采集页批次条](../frontend/feature/capture/design.md#42-批次条)). `task_id` 在 `draft` 期间可改, 置为 `open` 时锁定 |
-| **任务(引用)** | `task_id`, 任务名, 目标段数, 累计有效段数(按 `task_id` 汇总各批次 `accepted + deferred` 的段) | 任务由云端下发, 归任务模块管理; B6 只读取任务名与目标段数, 并提供累计段数. 哪些段最终算数(如是否要求质检合格)由任务模块或云端判定 |
-| **段** | `session_id`(录制编号, 绑定后才有), `request_id`, 批次, 序号, 是否试采, 来源(`page / device:<源> / external / takeover`), 状态, 所属运行 `run_id` | 一次开始到停止并保存, 与板端 session 目录一一对应 |
-| **验收** | 任务完成情况, 穿戴者, 备注, 修订历史 | 对应记录单的人工项(3.3.2) |
-| **标记** | 标签, 备注, 墙钟时间, 录制内秒数 | 对应[标记异常](../frontend/feature/capture/design.md#标记异常) |
-
-段的状态: `pending_accept`(待验收), `accepted`, `deferred`(稍后补记), `redo`(标记需重采). 待补记 = `deferred` 的段, 待重采 = `redo` 的段, 供批次条使用.
-
-#### 段状态机
-
-```mermaid
-stateDiagram-v2
-    [*] --> Ready: 就绪 且 上一段已处理
-    Ready --> Starting: record.start
-    Starting --> Recording: B4 状态 recording, 绑定 session_id
-    Starting --> Unknown: 45 秒无结果
-    Unknown --> Recording: 刷新后确认已开始
-    Unknown --> Ready: 刷新后确认未开始
-    Unknown --> Saving: B3 仍持有请求时由 B3 停止
-    Unknown --> Saving: 确认请求孤立后由 B4 takeover_stop
-    Recording --> Saving: record.stop
-    Saving --> Review: idle 且给出最终结果
-    Review --> Ready: 确认 / 稍后补记
-    Review --> Ready: 标记需重采
-```
-
-录制进行中不会因为输入中断或状态变为未知而退出, 只增加告警(见[采集页页面模式](../frontend/feature/capture/design.md#3-页面模式)); 状态流过期时, 段仍保持 `Recording`, 按步骤推导表保留停止入口. 段状态机中的 `Unknown` **仅表示开录请求超时, 是否生效尚不确定**; 此时禁止重试开录, 只允许刷新状态. 刷新确认已开始后, 若 B3 仍持有发起请求则通过 B3 停止; 若遥操 / 后端重启导致请求不再归当前客户端所有, 则按 5.6 的孤立录制流程经确认后由 B4 尝试接管停止. B4 接管能力未验证或不可用时, 停止入口置灰并引导在板端处理(见[采集异常处理](../frontend/feature/capture/design.md#72-异常的页面表现)).
-
-#### 流程步骤推导
-
-"步骤"由 B6 根据**录制状态 × 遥操运行状态 × 段内标志**推导, 前端只读 `step` 和 `primary`. 一段从"开始跟随"起算, 开录前的跟随状态也属于本段进行中:
-
-| 录制状态 | 遥操状态 | 段内标志 | 步骤 | 主动作 |
-| --- | --- | --- | :-: | --- |
-| `idle` | 站姿 | - | 1 | **开始跟随** |
-| `idle` | 跟随, 过渡未结束 | - | 1(处理中) | "过渡中", 置灰 |
-| `idle` | 跟随, 过渡已结束 | - | 2 | **开始录制**; 次要按钮"直接复原"(放弃本段) |
-| `idle` | 保持(输入中断后恢复) | - | 1 | **重新跟随**; 次要按钮"直接复原" |
-| `idle` | 复原中 | - | 1(处理中) | "复原中…", 置灰 |
-| `starting` | 跟随 | 已跟随 | 2(处理中) | 无; 开录结果未知时并排保留"直接复原" |
-| `recording` | 跟随, 过渡已结束 | 已跟随 | 3 | **停止并保存**(第 2 步完成后到此为"执行任务") |
-| `recording` | 跟随, 过渡未结束 | - | 1(处理中) | "过渡中", 置灰(重新跟随后的过渡) |
-| `recording` | 保持 | - | 1 | **重新跟随**; 次要按钮"停止并保存" |
-| `recording` | 站姿 | 未跟随过(违序开录) | 1 | **开始跟随**, 次要按钮"停止并保存", 提示"尚未跟随, 当前录到的是站姿静止数据" |
-| `recording` | 站姿(设备已复原) | 已跟随 | 3 | **停止并保存**, 提示"目标已回站姿, 仍在录制" |
-| `saving` | 跟随 | - | 4 | **复原**(保存同时进行, 不等保存结果) |
-| `saving` | 复原中 | - | 4(处理中) | "复原中…", 置灰 |
-| `saving` | 站姿 | - | 3(处理中) | "保存中…", 置灰 |
-| `idle` + 最终结果 | 站姿 | - | 验收 | **进入验收** → **确认, 准备下一段** |
-| `idle` + 最终结果 | 跟随 / 复原中 | - | 4 / 验收 | **复原**(建议) \| 进入验收; 验收卡顶部提示"机器人仍在跟随", 提供"复原", 确认, 补记, 重采不置灰 |
-| `unknown` 且此前在录制 | 请求仍由 B3 持有 | - | 保持当前步骤, 变灰 | B3 停止入口可用, 标注"板端可能仍在录制" |
-| `unknown` 且录制请求已孤立 | 请求不再由 B3 持有 | - | 保持当前步骤, 变灰 | 经确认后由 B4 尝试接管停止; 未验证 / 不可用时置灰并提示在板端处理 |
-
-- **过渡窗口**: 遥操没有"过渡结束"信号, B6 以命令确认时刻加配置的 `transition_ms`(身体 2000 ms, 双手 300 ms)再加一个小余量计算. 该值来自生效的配置, 不写死. **开录要等跟随过渡结束**, 过渡窗口内 `record_start` 被硬限制.
-- **设备按键同样推进步骤**: 穿戴者用 DJ06 按 A, B3 解析出 `source=dj06 action=A` 并确认 `mode=follow`, B6 同样推进步骤并把 `followed` 置位. 页面与设备**同一套状态**, 页面不假设自己是唯一的控制者(见[设备按键与操作来源](../frontend/feature/capture/design.md#设备按键与操作来源)).
-
-#### 守卫: 软限制与硬限制
-
-所有"能不能做"的判断都在 B6. 命令被拒或需要确认时返回**结构化结果**, 前端只展示, 不需要知道规则:
-
-| 守卫码 | 触发 | 级别 | 后端返回 |
-| --- | --- | --- | --- |
-| `NOT_READY` | 未就绪时开始跟随(一段从跟随起算) | 硬 | 未通过的检查项, 各自的对象 / 问题 / 下一步 |
-| `RECORD_UNKNOWN` | 录制状态未知时开始跟随或开录 | 硬 | "无法读取录制状态, 请检查机器人连接" |
-| `PENDING_ACCEPT` | 上一段未确认也未选稍后补记 | 硬 | "请先确认上一段" |
-| `RESULT_UNKNOWN` | 开录请求超时(45 秒)结果未知 | 硬 | 仅允许刷新状态, **不允许重试开录** |
-| `NO_FRESH_INPUT` | 输入无效时跟随 | 硬 | 具体哪一路无数据(2.6) |
-| `RECORDING_ACTIVE` | 跟随 / 录制 / 保存中切换设备, 应用配置, 退出遥操, 回传, 清理 | 硬 | "录制期间不可执行" |
-| `RECORD_BEFORE_FOLLOW` | 尚未跟随就点开始录制 | **软** | "尚未跟随, 开录后到开始跟随之间录到的是站姿静止数据. 仍要开始录制?" |
-| `RECORD_IN_TRANSITION` | 跟随过渡未结束就点开始录制 | 硬 | "跟随过渡中, 请保持站稳, 过渡结束后再开始录制" |
-| `PUBLISH_OFF` | 发布许可关闭时跟随 | 软 | "发布许可已关闭, 目标不会发给机器人" |
-| `ORPHAN_RECORDING` | 板端有孤立录制时开录、切换设备、更换穿戴者、应用任务名, 或在 `batch_start` 中提交不同的任务名或穿戴者 | 硬(开录、草稿期间选择输入设备及开批次时可附处理命令) | 弹窗说明录制编号, 能接管时给出 `takeover_stop`, 否则提示在板端处理后刷新状态. 处理后由操作员重试原操作 |
-
-**软限制的确认流程**: 命令返回 `409 confirm_required {code, text, token}`; 前端展示一次确认后, 带 `confirm_token` 重发同一命令. 令牌**单次有效**(60 秒), 并绑定命令与状态版本 `rev`, 状态变化后失效, 防止过期确认. 前端不持有任何规则.
-
-#### 一键收尾
-
-"一键收尾"是 B6 的**组合命令**: 停止并保存, 紧接着复原(不等保存结果). 两步分别调用 B4 / B3, 各有回执, 一步失败不影响另一步, 并分别报告.
-
-```mermaid
-flowchart LR
-    S(["一键收尾"]) --> ST["record.stop<br/>(S)"]
-    S --> G{"机器人仍在跟随?"}
-    G -->|是| R["restore<br/>(X)"] --> W["等待过渡结束<br/>transition_ms + 余量"]
-    ST --> F{"B4 最终状态"}
-    F -->|"idle + saved / incomplete"| V(["进入验收<br/>(手动进入, 建议先复原)"])
-    F -->|"45 秒无结果"| U["结果未知<br/>只允许刷新<br/>按请求所有权选择停止路径"]
-```
-
-页面在[一键收尾](../frontend/feature/capture/design.md#更多菜单与一键收尾)旁标注"不等于停机": 一键收尾只是软件动作, 不是急停.
-
-#### 录制与段的绑定, 标记异常
-
-- **页面开录**: B6 先创建待绑定的段并记录 `request_id`; B4 的状态里 `request_id` 匹配后, 绑定 `session_id`.
-- **设备按键开录**: B3 的控制事件(`source=dj06 action=RECORD_START`)触发 B6 创建 `origin=device:dj06` 的待绑定段, 同样以录制状态绑定.
-- **无来源的录制**(其他客户端, 其他机器, 后端未观察到开始): 创建 `origin=external` 的段并标记"待补记", 不丢弃.
-- **标记异常**: `mark(tag, note)` 记录墙钟时间和**录制内秒数**(取 B4 最近状态的 `elapsed_seconds` 加本机单调时钟推算). 该时刻**近似到秒级, 用于定位**, 不等同于 MCAP 时间戳; 回放里以录制开头为零点, 与回放零点可能相差数百毫秒到秒(2.9: 时间轴以接收时间为准).
-
-#### 段验收卡
-
-保存结束后, B6 生成验收卡数据(见[采集页段验收](../frontend/feature/capture/design.md#54-段验收)): **机器能算的自动带出, 人只补两三项**.
-
-| 区域 | 来源 | 模块 |
-| --- | --- | --- |
-| 录制编号, 路径, 结果, `counts_final`, 缺失话题 | `recording_finished` 事件 | B4 |
-| 时长, 任务名, 各话题消息数, `ego_enabled`, `queue_dropped` | 板端 `session.json` | B4 读取 |
-| 批次, 输入设备, 是否试采 | 批次与运行记录 | B6 / B10 |
-| 任务完成情况, 穿戴者, 备注 | 用户输入; 穿戴者默认上一次; 备注自动列出本段"标记异常" | 前端提交, B6 写入 |
-
-- **异常形态**: `incomplete`, 缺失话题非空或保存出错时, B6 将卡片标为错误形态, 附原因和建议, 并允许"标记需重采". 规则与 3.6.4 一致.
-- **补记**: "稍后补记"的段进入 `deferred`; 之后在数据页详情补填, 修订**追加历史**不覆盖(5.12).
-- **首段试采**: 每个批次第一段默认 `trial=true`, 验收卡附"去质检"入口, 不强制(3.4.1).
-
-#### 批次
-
-- **自动创建草稿**: 没有当前 `draft / open / ending` 批次时(采集页进入时, 上一批次结束后)立即创建 `draft` 批次, 任务为空, 名称为 `日期-上午 / 下午 / 晚上`(按本地时间 12 点, 18 点分段), 可改名. 这一步不启动录制, 也不表示批次已经开始.
-- **绑定任务**: `draft` 批次通过 `PATCH /batches/{id}`(`task_id`)绑定下发任务, 可改选; 可选任务只含未采完的(累计有效段数 < 目标段数). 准备清单第 1 项"任务"在绑定任务或选择体验后通过. 批次置为 `open` 后拒绝修改 `task_id`(硬限制, 原因"本批次已绑定任务, 不可更换").
-- **体验批次**: `trial=true`, 不绑定任务, 任务名由后端生成 `trial_HHMMSS`, 计划段数为 1. 不经过批次前检查, "开始体验"即置为 `open`(同样按任务名决定是否重启遥操). 已有一段后, 开始跟随与开录为硬限制 `TRIAL_DONE`("体验批次只含一段, 请结束体验"); 该段验收后打开结束批次向导. 体验数据照常进入待回传, 标注由数据模块处理.
-- **磁盘空间检查**: 进入就绪、提交开批次和每段保存后检查, 提交时按填写的计划段数计算. 约可再录段数 < 3 或 < 本批次剩余计划段数时, 在最近操作写一条警告(所有批次, 含体验).
-- **批次前检查**(3.4.2)由 B6 聚合: 板端与本机磁盘(B4, B10), 按历史平均体积估算"约可再录 N 段"; 上一批次未回传段数(B7); 绑定的任务与累计进度; 计划段数(默认为任务剩余段数). 用户提交"开始本批次"后, B6 锁定任务并应用任务名, 期间拒绝打开结束向导; 若任务名与遥操当前生效值不同, 先请求 B3 重启遥操并确认配置生效, 成功后才将批次从 `draft` 置为 `open` 并允许开录(5.5). 重启失败时批次保持 `draft`, 不开始采集.
-- **结束批次向导**(3.4.4)的顺序由后端强制, 前一步未完成时后一步锁定:
-
-| 步骤 | 内容 | 方式 | 后端执行 |
-| :-: | --- | --- | --- |
-| 1 | 核对没有进行中或待完成的录制 | 自动 | B6 读取 B4; 仍在录制时引导走一键收尾 |
-| 2 | 机器人已支撑, 板端已停止推理并失能 | 人工确认 | 写入确认记录 |
-| 3 | 退出遥操 | 自动 | B3 `exit`, 前置守卫 `RECORDING_ACTIVE` |
-| 4 | 板端已关闭遥操并退出采集服务 | 人工确认 | 写入确认记录 |
-| 5 | 批次摘要, 跳转数据页并筛选本批次 | 自动 | B7 生成本批次编号清单; 本批次有效段数计入任务累计 |
-
-向导进度持久化, 刷新页面或后端重启后从当前步骤继续.
+完整状态机, 节拍推导表, 守卫码清单, 全部 40 条采集命令目录与确认协议详见 **[采集模块后端设计 §6](../backend/docs/capture.md#6-采集编排状态机与命令清单-b6)** (前端交互见[采集页设计](../frontend/docs/capture/design.md)).
 
 ### 5.9 录制库(B7)
 
@@ -915,6 +564,8 @@ flowchart LR
 
 B10 保存**只有人才知道**的业务信息, 取代 3.3.2 的人工记录单. 原则: **录制编号是唯一关联键; 修订追加不覆盖; 机器数据不进库**.
 
+> **已实现范围 (采集侧)**: `store/database.py` 已实现 Migration v1 的 **11 张表** (`schema_migrations`, `tasks`, `batches`, `runs`, `segments`, `acceptances`, `marks`, `acks`, `segment_events`, `settings`, `wizard_state`) 以及 512 条写失败内存缓冲队列, 详见 **[采集模块后端设计 §7.1](../backend/docs/capture.md#71-sqlite-wal-存储模型-storedatabasepy)**. 下图为覆盖数据页与质检归档的全域概念模型 (`QC_RECORD`, `ARCHIVE_MARK`, `DERIVED` 与 CSV 导出随数据页分期补齐).
+
 ```mermaid
 erDiagram
     BATCH ||--o{ SEGMENT : contains
@@ -1054,15 +705,7 @@ flowchart BT
 
 #### 覆盖层的生成
 
-遥操用 `_resource(owner, value)` 以**配置文件所在目录**解析相对路径, 绝对路径原样生效. 因此覆盖层**不需要修改仓库文件**:
-
-1. 读取基线配置(如 `configs/teleop/pnlink.yaml`).
-2. 把顶层的相对引用(`robot, hands, body, controller, dexpilot, dj06, gamepad, recording`, 以及 `pn.provider.path` 等)改写为仓库内的**绝对路径**.
-3. 应用覆盖: 录制任务名(生成独立的 `recording.yaml`), PN 地址与端口, 预览端口, 性能日志目录.
-4. 写入 `data/overlays/<哈希>/`, 同时记录基线版本和差异清单; 覆盖层**不可变**, 内容变化则生成新目录, 过期目录定期回收.
-5. B3 以 `--config <覆盖层>` 启动遥操, 并把哈希写入 `RUN`(5.12).
-
-DDS 网口白名单同理: 生成覆盖层 `fastdds_robot_link.xml`, 并让 `FASTRTPS_DEFAULT_PROFILES_FILE` 指向它.
+遥操用 `_resource(owner, value)` 以**配置文件所在目录**解析相对路径, 绝对路径原样生效. 因此覆盖层**不需要修改仓库文件**. 生产实现 `store/overlays.py` 已提供 `build_teleop_overlay()` 与 `build_dds_overlay()`, 生成不可变目录 `data/overlays/<16位哈希>/{recording.yaml, <device>.yaml, manifest.json}` 与 `data/overlays/dds_<12位哈希>/fastdds_robot_link.xml` 并由 B3 写入 `runs.config_hash`, 完整细节见 **[采集模块后端设计 §7.2](../backend/docs/capture.md#72-不可变运行覆盖层-storeoverlayspy)**.
 
 > 凭据: 后端**不保存任何密码**. SSH 使用密钥或 agent; 设置页只存主机, 端口和路径.
 
@@ -1074,129 +717,38 @@ B1 只做协议适配和通用能力, **不含业务判断**: 每个接口把请
 
 | 项 | 约定 |
 | --- | --- |
-| 形态 | REST(`/api/v1/...`)用于查询和命令, WebSocket(`/api/v1/stream`)用于推送(5.4) |
-| 命令 | `POST /api/v1/commands/{name}`, 带 `command_id`(幂等键). 回执 `accepted / confirmed / failed / unknown`, 状态变化经推送送达; 同时支持同步等待 `?wait=accepted` |
-| 软限制确认 | `409 {code: "confirm_required", confirm: {code, text, token}}`, 带 `confirm_token` 重发(5.8) |
+| 形态 | REST(`/api/v1/...`)用于查询和命令, WebSocket(`/api/v1/stream?client_id=&since=`)用于推送(5.4) |
+| 命令 | `POST /api/v1/commands/{command_name}`, 携带 `X-RP-Client-Id` 与幂等键 `command_id` (按 `(client_id, command_id)` 去重并 `asyncio.shield` 保护在途任务). 返回 `CommandReceipt` (当前生产网关实际赋值为 `confirmed / failed / unknown`; `accepted` 仅保留在类型声明中, 机器人控制的“已受理”是子步骤状态), 状态变化同步推送 `delta` 与 `command_receipt` 事件 |
+| 二次确认 | `409 {code: "confirm_required", confirm: {code, title, text, confirm_label, token, rev, resolve_cmd}}`, 令牌单次有效 60 秒并绑定领域状态指纹, 带 `confirm_token` 重发(见 [capture.md §2.3](../backend/docs/capture.md#23-命令幂等在途屏蔽与确认令牌协议)) |
 | 错误 | `{code, object, problem, next_step}`, 与 4.3 的"对象 + 问题 + 下一步"一致, 前端直接展示 |
-| 操作端令牌 | 同一时刻只有**一个操作端**可发送网页命令, 其余自动为只读观看, 可"接管"(4.3). 令牌与浏览器会话绑定. 未持有令牌的网页命令返回 `NOT_OPERATOR`. 采集设备按键触发的遥操和录制状态变化推送给所有页面 |
-| 预览 | `/preview/` 反向代理到遥操的只读 Viser 页面; 前端不知道端口 |
-| 版本 | 路径带版本号; 状态快照带 `rev` |
-
-#### 命令回执流程
-
-```mermaid
-sequenceDiagram
-    participant FE as 前端
-    participant GW as B1 网关
-    participant WF as B6 采集编排
-    participant TS as B3 遥操服务
-    participant TP as 遥操进程
-    FE->>GW: POST commands/follow (command_id)
-    GW->>GW: 校验操作端令牌, 幂等检查
-    GW->>WF: follow
-    WF->>WF: 守卫检查 (硬 / 软限制)
-    WF->>TS: follow
-    TS->>TP: 写入按键 A
-    GW-->>FE: 回执 accepted
-    TP-->>TS: 日志 control-received 与 control (mode=follow)
-    TS-->>GW: 确认, 经状态中枢
-    GW-->>FE: 推送 回执 confirmed + 状态 delta
-```
+| 操作端令牌 | 同一时刻只有**一个操作端**可发送网页写请求, 其余自动为只读观看, 可"接管"(4.3); 断连后保留 3 秒租约宽限. 未持有令牌返回 `403 NOT_OPERATOR`. 采集设备按键触发的状态变化推送给所有页面 |
+| 预览 | `/preview` 与 `/preview/*` (HTTP + WS) 反向代理到本机回环 Viser 页面(优先实时遥操, 未启动时回落待机 3D 预览); 前端不知道端口 |
+| 版本 | 路径带版本号 `/api/v1`; 状态快照带单调 `rev`, 后端导出 `openapi.json` 与 `ws-stream.schema.json` |
 
 #### 接口一览
 
-下表按前端页面列出, 并标注责任模块:
+下表按前端页面列出, 并标注责任模块与实现状态:
 
-| 页面 | 方法与路径 | 模块 | 说明 |
-| --- | --- | --- | --- |
-| 全局 | `WS /stream`, `GET /state` | B2 | 快照与增量推送 |
-| 全局 | `POST /operator/claim`, `/operator/release` | B1 | 获取 / 释放操作端 |
-| 全局 | `GET /preview/*` | B1 | 预览反向代理 |
-| 采集 | `GET /readiness`, `POST /readiness/acks/{item}` | B5 | 准备清单, 人工确认 |
-| 采集 | `POST /commands/{select_robot_mode, robot_control}` | B6 → B4 | 选择使能方式 (网页 / 板端), 分步调用白名单板端 Trigger 服务 (使能并回零双手, 复位关节, 开始推理, 独立通道停止推理 / 失能) |
-| 采集 | `POST /commands/select_device` | B6 → B3 | 选择输入设备(必要时重启遥操) |
-| 采集 | `POST /commands/calibrate_start` | B6 → B3 | PN-Link 标定, 进度经推送 |
-| 采集 | `POST /commands/{follow, record_start, restore, stop_save, one_click_finish, publish_set}` | B6 → B3 / B4 | 流程步骤与发布许可 |
-| 采集 | `POST /commands/{takeover_stop, teleop_exit}` | B6 → B4 / B3 | 孤立录制接管, 退出遥操 |
-| 采集 | `POST /commands/mark_anomaly` | B6 | 标记异常 |
-| 采集 | `GET /batches/current`, `PATCH /batches/{id}`, `POST /commands/{batch_start, batch_end_step}` | B6 | 批次, 批次前检查, 结束向导 |
-| 采集 | `GET /segments/{id}/acceptance`, `PUT ...`, `POST /commands/{segment_accept, segment_defer, segment_redo}` | B6 | 段验收 |
-| 数据 | `GET /recordings?tab=&batch=&q=`, `GET /recordings/{id}` | B7 | 统一列表, 详情与时间线 |
-| 数据 | `POST /jobs`, `GET /jobs`, `POST /jobs/{id}/{cancel, resume}` | B9 | 回传, 回放生成, 平滑等 |
-| 数据 | `POST /cleanup/plans`, `POST /cleanup/plans/{pid}/execute` | B9 | 清理计划与执行 |
-| 数据 | `GET /recordings/{id}/qc`, `PUT .../qc`, `POST .../qc/checks/{item}` | B8 | 质检清单与结论 |
-| 数据 | `POST /recordings/{id}/replay/open` | B8 | 打开回放视图 |
-| 数据 | `POST /recordings/{id}/{archive, redo}` | B10 / B6 | 标记已归档, 安排重采 |
-| 数据 | `GET /exports/sheet.csv?batch=` | B10 | 记录单导出 |
-| 设置 | `GET /diagnostics`, `POST /diagnostics/{id}/fix` | B5 | 一键自检与修复 |
-| 设置 | `GET /settings`, `PUT /settings`, `POST /settings/apply` | B10 | 设置与应用 |
+| 页面 | 方法与路径 | 模块 | 状态 | 说明 |
+| --- | --- | :-: | :-: | --- |
+| 全局 | `GET /api/v1/health`, `GET /api/v1/state`, `WS /api/v1/stream` | B1 / B2 | 已实现 | 健康检查, 全量 `AppSnapshot` 与增量/事件推送 |
+| 全局 | `POST /api/v1/operator/claim`, `/api/v1/operator/release` | B1 / B2 | 已实现 | 认领 / 释放操作端租约 |
+| 全局 | `ANY/WS /preview`, `/preview/*`, `GET /api/v1/pose-assets/{filename}`, `GET /*` | B1 | 已实现 | 预览反向代理, PN 标定姿态图与前端 `dist/` 静态托管 |
+| 采集 | `GET /api/v1/tasks`, `POST /api/v1/tasks` | B10 | 已实现 | 查询任务与累计进度, 新增/更新任务 |
+| 采集 | `POST /api/v1/commands/{command_name}` | B1 → B6 | 已实现 | 统一采集写命令入口 (共 40 条命令, 覆盖板端启停, 白名单 Trigger 使能, 人工确认, PICO PC Service, 设备选择, 跟随/开录/停录/复原/一键收尾/标定/批次/段验收/结束向导/孤立录制处理), 完整清单见 **[capture.md §6.5](../backend/docs/capture.md#65-采集命令全量清单-post-apiv1commandscommand_name)** |
+| 数据 | `GET /api/v1/recordings?tab=&batch=&q=`, `GET /api/v1/recordings/{id}` | B7 | 规划中 | 统一列表, 详情与时间线 |
+| 数据 | `POST /api/v1/jobs`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}/{cancel, resume}` | B9 | 规划中 | 回传, 回放生成, 平滑等 |
+| 数据 | `POST /api/v1/cleanup/plans`, `POST /api/v1/cleanup/plans/{pid}/execute` | B9 | 规划中 | 清理计划与执行 |
+| 数据 | `GET /api/v1/recordings/{id}/qc`, `PUT .../qc`, `POST .../qc/checks/{item}` | B8 | 规划中 | 质检清单与结论 |
+| 数据 | `POST /api/v1/recordings/{id}/replay/open` | B8 | 规划中 | 打开回放视图 |
+| 数据 | `POST /api/v1/recordings/{id}/{archive, redo}` | B10 / B6 | 规划中 | 标记已归档, 安排重采 |
+| 数据 | `GET /api/v1/exports/sheet.csv?batch=` | B10 | 规划中 | 记录单导出 |
+| 设置 | `GET /api/v1/diagnostics`, `POST /api/v1/diagnostics/{id}/fix` | B5 | 规划中 | 一键自检与修复 |
+| 设置 | `GET /api/v1/settings`, `PUT /api/v1/settings`, `POST /api/v1/settings/apply` | B10 | 规划中 | 设置与应用 |
 
 ### 5.15 关键场景时序
 
-#### 场景 1: 从选择设备到就绪
-
-重点是**启动顺序保护**: 机器人已就绪的人工确认**早于**遥操启动, 因为 `--publish` 会立即发送站姿目标(1.6).
-
-```mermaid
-sequenceDiagram
-    participant FE as 前端
-    participant WF as B6 采集编排
-    participant RD as B5 就绪
-    participant TS as B3 遥操服务
-    participant RL as B4 机器人链路
-    participant TP as 遥操进程
-    RL-->>RD: 录制状态 idle (C1 通过)
-    FE->>WF: 选择输入设备 PN-Link
-    FE->>RD: 勾选 "机器人已就绪" (C2)
-    RD-->>WF: C2 有效, 允许启动并发布
-    WF->>TS: start(pnlink)
-    TS->>TP: 启动脚本, 参数 --publish --recording (--dj06)
-    TP-->>TS: worker ready (source, body, left, right)
-    TS-->>RD: 三路通道 live (C3)
-    FE->>WF: 开始标定
-    WF->>TS: pn.calibrate
-    TS->>TP: X, 等待站姿, 再 C
-    TP-->>TS: 倒计时, 进度, calibration complete
-    TS-->>RD: C4 通过
-    FE->>RD: 勾选 "预览正常" (C5)
-    RD-->>WF: ready (C1 - C6 全部通过)
-    WF->>WF: 自动创建批次
-    WF-->>FE: 页面进入 "就绪"
-```
-
-#### 场景 2: 单段采集流程(页面与设备共同驱动)
-
-```mermaid
-sequenceDiagram
-    participant FE as 前端
-    participant WF as B6 采集编排
-    participant TS as B3 遥操服务
-    participant RL as B4 机器人链路
-    participant TP as 遥操进程
-    participant RB as 板端 capture_recorder
-    Note over FE,WF: 穿戴者用 DJ06 按 A
-    TP-->>TS: control-received source=dj06 action=A
-    TS-->>WF: 控制事件 (来源 dj06), 确认 mode=follow
-    WF-->>FE: 步骤进入 2, 最近操作 "穿戴者(DJ06) 开始跟随"
-    Note over WF: 等待过渡结束 (transition_ms + 余量), 之后才允许开录
-    FE->>WF: 开始录制
-    WF->>TS: record.start
-    TS->>TP: B
-    TP->>RB: /recording/start (request_id)
-    RB-->>RL: /recording/status = recording
-    RL-->>WF: 事实 recording + session_id, 绑定到段
-    WF-->>FE: 步骤进入 3, 执行任务
-    FE->>WF: 复原
-    WF->>TS: restore
-    Note over WF: 等待过渡结束 (transition_ms + 余量)
-    FE->>WF: 停止并保存
-    WF->>TS: record.stop
-    TS->>TP: S
-    TP->>RB: /recording/stop
-    RB-->>RL: saving, 然后 idle + saved
-    RL-->>WF: recording_finished
-    WF-->>FE: 段验收卡 (自动带出编号, 时长, 完整性)
-```
+- **场景 1 (从准备清单到开始批次)** 与 **场景 2 (单段采集与设备按键协同)** 已随采集模块拆分并按生产代码更新, 见 **[采集模块后端设计 §8.1](../backend/docs/capture.md#81-关键场景时序)**.
 
 #### 场景 3: 保存之后到质检完成
 
@@ -1224,18 +776,14 @@ sequenceDiagram
 
 ### 5.16 异常与降级
 
-故障按模块隔离. 每一行都给出**影响域, 降级行为, 前端表现**, 与 3.6.3 和[采集异常处理](../frontend/feature/capture/design.md#72-异常的页面表现)的处置一致:
+故障按模块隔离. 采集模块已落地的详细异常降级表 (含遥操崩溃, 后端重启恢复 `active_segment`, 探针网卡自愈, 开录 45 s 超时, 输入中断, PICO PC Service 失败, 板端 SSH/Trigger 超时与 SQLite 写缓冲) 见 **[采集模块后端设计 §8.2](../backend/docs/capture.md#82-异常与降级策略)** 与 [采集异常处理](../frontend/docs/capture/design.md#72-异常的页面表现); 跨模块与数据/设置域降级约定如下:
 
 | 故障 | 影响域 | 降级行为 | 前端表现 | 对应 |
 | --- | --- | --- | --- | --- |
-| 遥操进程崩溃, 控制队列溢出 | B3 → `failed` | **不自动重启**. 若 B4 显示录制仍在进行 → 按"孤立录制"处理, 用户确认后接管停止 | 状态栏"遥操已停止"; "发现一段进行中的录制"(见[采集异常处理](../frontend/feature/capture/design.md#72-异常的页面表现)) | 3.6.3 #7 |
-| 后端进程重启 | 全部模块重建派生状态 | 从 B10 恢复批次, 任务, 确认; B4 重新读取录制状态. 档位 A 下遥操子进程**无法重新接管**: 标为残留, 若正在录制先接管停止, 再回收并重启遥操 | 采集页进入"恢复中"; 发现进行中的录制时同上 | [采集异常处理](../frontend/feature/capture/design.md#72-异常的页面表现) |
-| ROS 探针不可用 | B4 录制状态 → `unknown` | 开录被硬限制; B3 的 `[recording]` 行仍可展示但**不作权威**; 数据页不受影响 | 准备项 1 失败, 附"查看诊断" | 3.6.3 #3 |
+| 采集链路 / 遥操 / 探针 / 板端服务异常 | B3, B4, B5, B6 | 模块独立降级, 不自动重启遥操或重试超时控制; 探针支持网卡与静默自愈; 录制中状态未知保留停止入口 | 见 [capture.md §8.2](../backend/docs/capture.md#82-异常与降级策略) | 3.6.3 #1, #3, #4, #7 |
 | SSH 不可用 / 板端离线 | B4 板端清单, B9 回传, 板端清理 | 返回最近缓存并标 `offline`; 本机回放, 质检, 本机清理照常 | 板端列"未连接", 回传按钮置灰并附"查看诊断" | 3.5.2, 3.6.3 #13 |
-| 录制中状态变为未知 | B4 | 保留 `last_known` 与停止入口; 不提示"录制已停止"; 不允许退出遥操 | 计时变灰, "板端可能仍在录制" | 3.6.3 #4 |
-| 输入中断 | B3 通道状态 | B6 发布告警, 不退出采集模式, **不自动停录** | 状态栏"输入中断, 保持", 告警条写明哪一路 | 3.6.3 #1 |
-| 日志格式变化(档位 A) | B3 解析 | 发布 `facts.degraded`; **未解析的状态不用于推进 B6**; 回执按超时判 `failed`; 契约测试在发布前拦截 | 诊断项报"遥操状态解析异常" | - |
-| 业务库不可写 | B10 | 不阻止录制; 写入进入缓冲与补写队列 | "记录单暂不可保存" | - |
+| 日志格式变化(档位 A) | B3 解析 | 未解析行不推进 B6; 命令回执按超时判 `failed`; 契约测试在发布前拦截 | 命令报错或状态滞后 | - |
+| 业务库不可写 | B10 | 不阻止录制; 写入进入 512 条内存缓冲队列 (`write_degraded=True`) | "记录单暂不可保存" | - |
 | 回传中断 | B9 | 任务转 `interrupted`, 保留暂存, 可续传; 板端文件不受影响 | 行显示"继续" | 3.6.3 #13 |
 | 本机磁盘不足 | B9 | 回传失败 `NO_SPACE`, 保留已有数据 | 提示先清理, 附入口 | 3.6.3 #12 |
 | 清理计划过期, 数据变化 | B9 | 拒绝执行, 要求重新选择 | "数据已变化, 请刷新列表核对" | 3.5.6 |
@@ -1273,32 +821,43 @@ flowchart TB
 - 后端语言和框架不在本节约束, 具体工程目录与技术栈选型见 [Part VI 工程结构与技术栈](./06-engineering.md). 建议使用 **Python 3.10+(asyncio)**, 便于直接导入 `transfer.py` 等标准库工具; ROS 探针必须使用系统 Python 与 Humble; 离线工具保持各自的独立环境, **后端不改变遥操 `.venv` 和回放 `.venv-replay`**.
 - 后端只监听 `127.0.0.1`. 需要给穿戴者或负责人看大屏时, 在受控局域网中显式开启, 仍只有一个操作端.
 
-#### 建议目录
+#### 目录结构 (`app/backend/`)
+
+生产工程目录与模块实现状态如下 (采集模块详细落点见 [capture.md §1.2](../backend/docs/capture.md#12-生产代码目录与模块映射)):
 
 ```text
 app/backend/
-  gateway/     B1  REST, WebSocket, 操作端令牌, 预览反向代理
-  hub/         B2  状态中枢
-  teleop/      B3  supervisor, bridge (档位 A / B), 日志解析, 遥测
-  robotlink/   B4  ssh 通道, probe/ (ROS 探针, 独立进程)
-  readiness/   B5  检查项注册, 诊断与修复
-  workflow/    B6  批次, 段, 守卫, 一键收尾
-  library/     B7  合并, 阶段, 动作可用性
-  qc/          B8  清单, 结论, 回放视图服务
-  jobs/        B9  队列, 锁, 执行体 (transfer / replay / cleanup / smooth)
-  store/       B10 SQLite, 设置, 覆盖层生成
-  data/        运行数据 (app.db, overlays/, jobs/, logs/), 不入版本库
-  tests/       契约测试, 假遥操, 假机器人
+  docs/
+    capture.md       采集模块后端详细设计 (以生产代码为准)
+  src/rp_app/
+    config.py        运行时路径、环境变量与阈值配置
+    contracts.py     Pydantic v2 REST/WS 与视图模型契约
+    export_schemas.py 导出 OpenAPI 与 WS JSON Schema
+    main.py          CLI 入口 (rp-app)
+    gateway/         B1  [已实现] REST, WebSocket, 操作端租约, /preview 反代, dist 托管
+    hub/             B2  [已实现] StateHub 状态中枢
+    teleop/          B3  [已实现] 档位 A 遥操桥, 日志解析, 遥测, 待机 3D 预览, PICO PC Service
+    robotlink/       B4  [已实现采集侧] 独立 ROS 探针, SSH 板端启停, 白名单 Trigger, df (数据侧待补)
+    readiness/       B5  [已实现采集侧] 7 项就绪评估与人工确认 (设置页诊断修复待补)
+    workflow/        B6  [已实现] 批次, 段状态机, 节拍步骤, 守卫与确认令牌, 标定与结束向导
+    store/           B10 [已实现采集侧] SQLite WAL (11 表) + 写缓冲, 不可变覆盖层 (QC/归档/导出待补)
+    library/         B7  [规划中] 合并, 阶段, 动作可用性
+    qc/              B8  [规划中] 清单, 结论, 回放视图服务
+    jobs/            B9  [规划中] 队列, 锁, 执行体 (transfer / replay / cleanup / smooth)
+  data/              运行数据 (production/ · mock/: app.db, overlays/, logs/), 不入版本库
+  tests/             8 个已落地采集后端测试套件 (见 capture.md §8.3) + 后续数据/任务测试
 ```
 
 #### 测试策略
 
+采集模块已落地 8 套自动化测试 (`test_parser_contract.py`, `test_fake_teleop.py`, `test_robotlink_probe.py`, `test_board_services.py`, `test_robot_control.py`, `test_pico_service.py`, `test_overlays_and_store.py`, `test_api_workflow.py`, 详见 [capture.md §8.3](../backend/docs/capture.md#83-生产测试覆盖-appbackendtests)); 全系统测试分层如下:
+
 | 测试 | 方法 | 保护的风险 |
 | --- | --- | --- |
-| **日志契约测试** | 用真实遥操日志样本(含 `[control]`, `[recording]`, `[pn]`, `[dj06]`)校验解析结果 | 遥操日志格式变化(档位 A 的主要风险) |
-| **假遥操** | 一个小脚本: 读 stdin 按键, 输出与真实遥操相同格式的日志 | 不接硬件即可测 B3, B6 的全部命令, 回执, 守卫 |
-| **假机器人** | 本机目录模拟板端 `recordings/raw`, 模拟录制状态消息 | 测 B4, B7, B9 的回传, 删除, 续传(repository 的传输测试也用合成文件) |
-| **状态机测试** | 对"拍的推导", 段状态机, 阶段规则做穷举 / 属性测试 | 规则回归 |
+| **日志契约测试** | 用真实遥操日志样本(含 `[control]`, `[recording]`, `[pn]`, `[dj06]`)校验解析结果 (`test_parser_contract.py`) | 遥操日志格式变化(档位 A 的主要风险) |
+| **假遥操与探针/SSH 模拟** | 假遥操脚本 + 探针恢复测试 + SSH 板端启停与 Trigger 抢占单测 (`test_fake_teleop.py`, `test_robotlink_probe.py`, `test_board_services.py`, `test_robot_control.py`, `test_pico_service.py`) | 不接硬件即可测 B3, B4, B6 的全部命令, 回执, 守卫与自愈 |
+| **假机器人(数据页)** | 本机目录模拟板端 `recordings/raw`, 模拟录制状态消息 | 测 B4, B7, B9 的回传, 删除, 续传(repository 的传输测试也用合成文件) |
+| **状态机与工作流测试** | 对节拍推导, 7 项就绪, 确认令牌指纹, 阶段规则做端到端测试 (`test_api_workflow.py`) | 规则回归 |
 | **任务引擎测试** | 假执行体, 注入中断, 锁冲突, 后端重启 | 并发与恢复 |
 | **现场验收** | 5.18 的待验证事项不能用模拟替代 | 与 STATUS.md "待现场验收" 同类 |
 
@@ -1308,25 +867,25 @@ app/backend/
 
 | # | 前端依赖的能力(4.8) | 责任模块 | 接口 | 降级 |
 | :-: | --- | --- | --- | --- |
-| 1 | **状态推送** | B2(汇聚), 各模块(发布事实) | `WS /stream`, `GET /state` | 断线重连带 `since`, 缺口重发全量 |
-| 2 | **控制命令**, 含回执 | B6(编排与守卫), B3 / B4(执行) | `POST /commands/{name}` | 回执 `accepted / confirmed / failed / unknown`; 超时 = 结果未知 |
-| 3 | **批次与记录单存储**(新增能力) | B6(业务), B10(存储) | 批次, 验收, 标记, 质检, 归档接口; CSV 导出 | 库不可写时缓冲补写, 不阻止录制 |
-| 4 | **统一录制库** | B7 | `GET /recordings` | 板端离线返回缓存并标记 |
-| 5 | **长任务** | B9 | `POST /jobs`, `GET /jobs`, 取消 / 继续 | 重启后转 `interrupted`, 可续传 |
-| 6 | **诊断与修复** | B5, B10(覆盖层), B3(重启) | `GET /diagnostics`, `POST .../fix` | 修复失败时保留原配置 |
-| 7 | **任务名随批次生效** | B6(提交), B10(覆盖层), B3(重启) | `PATCH /batches/{id}` | 前端不出现"重启"概念 |
-| 8 | **回放视图** | B8 | `POST /recordings/{id}/replay/open` | 回退为标记列表加手动定位 |
+| 1 | **状态推送** | B2(汇聚), 各模块(发布事实) | `WS /api/v1/stream`, `GET /api/v1/state` | 断线重连带 `since`, 缺口重发全量 |
+| 2 | **控制命令**, 含回执 | B6(编排与守卫), B3 / B4(执行) | `POST /api/v1/commands/{command_name}` | 回执 `accepted / confirmed / failed / unknown`; 超时 = 结果未知 |
+| 3 | **批次与记录单存储**(新增能力) | B6(业务), B10(存储) | 采集命令 + `GET/POST /api/v1/tasks`; 后续补质检/归档/CSV 导出 | 库不可写时 512 条缓冲补写, 不阻止录制 |
+| 4 | **统一录制库** | B7 | `GET /api/v1/recordings` (规划中) | 板端离线返回缓存并标记 |
+| 5 | **长任务** | B9 | `POST /api/v1/jobs`, `GET /api/v1/jobs`, 取消 / 继续 (规划中) | 重启后转 `interrupted`, 可续传 |
+| 6 | **诊断与修复** | B5, B10(覆盖层), B3(重启) | `GET /api/v1/diagnostics`, `POST .../fix` (规划中) | 修复失败时保留原配置 |
+| 7 | **任务名随批次生效** | B6(提交), B10(覆盖层), B3(重启) | `POST /api/v1/commands/batch_start` | 前端不出现"重启"概念 |
+| 8 | **回放视图** | B8 | `POST /api/v1/recordings/{id}/replay/open` (规划中) | 回退为标记列表加手动定位 |
 
-#### 交付顺序
+#### 交付顺序与当前进度
 
-模块的解耦使得后端可以**分期交付**, 每期都能独立使用:
+模块的解耦使得后端可以**分期交付**, 每期都能独立使用 (当前已按 [Part VI §6.5](./06-engineering.md#65-工程实施顺序) 优先落地 **P0 底座 + P3 采集页后端**):
 
-| 期 | 内容 | 依赖 | 价值 |
-| :-: | --- | --- | --- |
-| P1 | **数据页后端**: B1, B2, B4(SSH 部分), B7, B8, B9, B10 | **不需要遥操和 ROS** | 先取代 `./record` 菜单, 回放工具和记录单的质检部分 |
-| P2 | **设置与诊断**: B5(诊断), 配置覆盖层 | P1 的存储 | 取代 YAML, 环境变量和 `ip` 命令排查 |
-| P3 | **采集页后端**: B3(档位 A), B4(ROS 探针), B5(就绪), B6 | P1, P2 | 取代启动命令, 键盘控制和记录单的采集部分 |
-| P4 | **增强**: 档位 B 控制接口, 孤立录制接管强化, 抽检提醒, 回放按时刻跳转 | P3 | 提高稳定性, 补足体验 |
+| 期 | 内容 | 状态 | 依赖 | 价值 |
+| :-: | --- | :-: | --- | --- |
+| P0 + P3 | **底座与采集页后端**: B1, B2, B3(档位 A + 待机预览 + PICO PC Service), B4(ROS 探针 + 板端 SSH 启停/Trigger), B5(7 项就绪), B6, B10(11 表 + 覆盖层) | **已实现** ([capture.md](../backend/docs/capture.md)) | 现场环境与 `rp_teleop` | 取代启动命令, 键盘控制, 板端启停/分步使能与记录单的采集部分 |
+| P1 | **数据页后端**: B4(SSH 录制清单), B7, B8, B9, B10(质检/归档/导出) | 规划中 | **不需要遥操和 ROS** | 取代 `./record` 菜单, 回放工具和记录单的质检部分 |
+| P2 | **设置与诊断**: B5(设置页自检与一键修复), 设置页配置应用 | 规划中 | B10 覆盖层与存储 | 取代 YAML, 环境变量和 `ip` 命令排查 |
+| P4 | **增强**: 档位 B 控制接口, 孤立录制接管强化, 抽检提醒, 回放按时刻跳转 | 规划中 | P1–P3 | 提高稳定性, 补足体验 |
 
 #### 待验证事项
 
@@ -1334,7 +893,7 @@ app/backend/
 
 | # | 待验证 | 依据 | 若不成立 |
 | :-: | --- | --- | --- |
-| 1 | 板端 `/recording/stop` 接受非发起方以 `session_id` 发起的停止 | 3.6.3 #7 的人工做法 | 接管按钮置灰, 给出"在板端处理"指引(见[采集异常处理](../frontend/feature/capture/design.md#72-异常的页面表现)) |
+| 1 | 板端 `/recording/stop` 接受非发起方以 `session_id` 发起的停止 (验证通过后可设置 `RP_APP_TAKEOVER_STOP=1` 启用真机接管) | 3.6.3 #7 的人工做法 | 保持默认关闭, 给出"在板端处理"指引(见[采集异常处理](../frontend/docs/capture/design.md#72-异常的页面表现)与 [capture.md §4.2](../backend/docs/capture.md#42-孤立录制接管停止-takeover_stop)) |
 | 2 | Rerun 查看器可通过 URL 参数跳转到指定时刻, 并可被 iframe 嵌入 | `replay.py --mode web` 已提供 `--serve-web` | 回退为标记列表加手动定位 |
 | 3 | 覆盖层配置中的绝对路径对遥操内所有资源引用生效(含 `pn.provider.path`, 性能日志目录) | `_resource` 以配置所在目录拼接, 绝对路径原样生效 | 覆盖层与基线放在同一目录结构下, 用符号链接引用 |
 | 4 | `logs/performance/*.log` 每行 JSON 的字段足以得出输入 / 发布频率, 数据年龄和发布延迟 | 2.11 的性能日志描述 | 档位 B 的快照导出补足 |
