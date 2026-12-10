@@ -26,10 +26,19 @@ const ENABLE_OPTS: Array<{ id: "web" | "board"; name: string; icon: IconName; su
 
 const STATUS_SR: Record<string, string> = { ok: "已通过", active: "进行中", warn: "待处理" };
 
-function SubStatus({ text, tone }: { text: string; tone?: "busy" | "ok" | "warn" }): React.ReactElement {
+function SubStatus({
+  text,
+  tone,
+  spinner,
+}: {
+  text: string;
+  tone?: "busy" | "ok" | "warn";
+  spinner?: boolean;
+}): React.ReactElement {
+  const showSpinner = spinner ?? tone === "busy";
   return (
     <span className={`dev__sub${tone ? ` dev__sub--${tone}` : ""}`}>
-      {tone === "busy" ? <span className="spin" aria-hidden="true" /> : tone ? <i className="dev__dot" aria-hidden="true" /> : null}
+      {showSpinner ? <span className="spin" aria-hidden="true" /> : tone ? <i className="dev__dot" aria-hidden="true" /> : null}
       {text}
     </span>
   );
@@ -37,10 +46,12 @@ function SubStatus({ text, tone }: { text: string; tone?: "busy" | "ok" | "warn"
 
 function DeviceSelector({
   select,
+  picoService,
   readOnly,
   onSelectDevice,
 }: {
   select: DeviceSelectView;
+  picoService?: PicoServiceView | null;
   readOnly: boolean;
   onSelectDevice: (device: "pnlink" | "pico") => void;
 }): React.ReactElement {
@@ -51,6 +62,11 @@ function DeviceSelector({
     <div className="dev-list" role="radiogroup" aria-label="输入设备" onKeyDown={handleRadioGroupKeyDown}>
       {DEVICE_OPTS.map((o, idx) => {
         const checked = select.value === o.id;
+        const isPico = o.id === "pico";
+        const picoStarting =
+          isPico && Boolean(picoService && (picoService.busy_action === "start" || picoService.state === "starting"));
+        const picoButtonBusy =
+          !readOnly && isPico && Boolean(picoService && (picoService.busy || picoService.state === "starting"));
         return (
           <button
             key={o.id}
@@ -68,8 +84,10 @@ function DeviceSelector({
             <span className="dev__txt">
               <span className="dev__name">{o.name}</span>
               {checked ? (
-                select.state === "connecting" ? (
-                  <SubStatus text="正在连接…" tone="busy" />
+                picoStarting ? (
+                  <SubStatus text="正在启动 PC Service…" tone="busy" spinner={readOnly} />
+                ) : select.state === "connecting" ? (
+                  <SubStatus text="正在连接…" tone="busy" spinner={!picoButtonBusy} />
                 ) : select.ok ? (
                   <SubStatus text="已连接" tone="ok" />
                 ) : select.state === "connected" ? (
@@ -129,7 +147,7 @@ function EnableSelector({
                 {checked ? (
                   o.id === "web" ? (
                     select.busy ? (
-                      <SubStatus text="正在下发服务…" tone="busy" />
+                      <SubStatus text="正在下发服务…" tone="busy" spinner={false} />
                     ) : select.ok ? (
                       <SubStatus text="已人工确认" tone="ok" />
                     ) : (
@@ -236,7 +254,7 @@ function PicoServicePanel({
     <div className="robot-ctrl pico-svc" aria-label="PICO PC Service 状态">
       <div className="pico-svc__head">
         <span className={pillCls}>
-          {isStarting ? <span className="spin" aria-hidden="true" /> : <i className="dev__dot" aria-hidden="true" />}
+          <i className="dev__dot" aria-hidden="true" />
           <span>XRoboToolkit PC Service · {stateLabel}</span>
         </span>
         {recommendedIp && (
@@ -308,7 +326,7 @@ function BoardServicesPanel({
   onStop: () => void;
 }): React.ReactElement | null {
   if (readOnly) return null;
-  const showStop = bs.state === "running" || bs.state === "partial" || Boolean(bs.can_stop);
+  const showStop = bs.state === "running" || bs.state === "partial" || Boolean(bs.can_stop) || bs.busy_action === "stop";
 
   return (
     <div className="robot-ctrl board-svc">
@@ -450,7 +468,7 @@ export function ChecklistItems({
               <div className="cl-body">
                 {c.blocked && <p className="help">{c.blocked}</p>}
                 {c.problem &&
-                  !(c.device_select && !inDialog) &&
+                  !(c.device_select && (!inDialog || c.problem.processing)) &&
                   !(c.board_services && c.problem.processing && !inDialog) && (
                   <p className={`cl-problem${c.problem.processing ? " is-busy" : ""}`}>
                     {c.problem.processing && <span className="spin" aria-hidden="true" />}
@@ -481,6 +499,7 @@ export function ChecklistItems({
                   <>
                     <DeviceSelector
                       select={c.device_select}
+                      picoService={c.pico_service}
                       readOnly={inDialog}
                       onSelectDevice={(device) => onCommand("select_device", { device })}
                     />

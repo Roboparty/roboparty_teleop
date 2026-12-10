@@ -132,6 +132,9 @@ export function BeatsCard({
     (p) => Boolean(p && p.cmd === "restore" && p.enabled && !p.processing),
   );
   const reason = !capture.result_unknown && bt.primary && !bt.primary.enabled ? bt.primary.reason : null;
+  const footerBusy = capture.result_unknown
+    ? Boolean(bt.alt?.cmd === "restore" && bt.alt.processing)
+    : Boolean(bt.primary?.processing || bt.alt?.processing);
 
   return (
     <section className="card panel panel--beats" aria-labelledby="beats-title">
@@ -244,10 +247,7 @@ export function BeatsCard({
               ) : capture.rec_unknown ? (
                 <span className="tag tag--warn">状态未知</span>
               ) : capture.mode === "saving" ? (
-                <span className="tag tag--primary">
-                  <span className="spin" aria-hidden="true" />
-                  保存中
-                </span>
+                <span className="tag tag--primary">保存中</span>
               ) : live ? (
                 <span className="tag tag--rec">
                   <i className="rec-dot" aria-hidden="true" />
@@ -357,7 +357,7 @@ export function BeatsCard({
                   <span className="beat__dot" aria-hidden="true">
                     {st.state === "done" ? (
                       <Icon name="check" className="ico--sm" />
-                    ) : st.state === "processing" ? (
+                    ) : st.state === "processing" && !footerBusy ? (
                       <span className="spin" aria-hidden="true" />
                     ) : st.state === "active" ? null : (
                       st.n

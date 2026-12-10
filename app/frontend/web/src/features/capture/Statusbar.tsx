@@ -35,10 +35,9 @@ function StatusPill({
   title?: string;
 }): React.ReactElement {
   const cls = `sb-pill ${TONE_CLASS[pill.tone] || ""}${lead ? " sb-pill--lead" : ""}`;
-  const dot = pill.tone === "busy" ? <span className="spin" aria-hidden="true" /> : <span className="sb-dot" aria-hidden="true" />;
   const content = (
     <>
-      {dot}
+      <span className="sb-dot" aria-hidden="true" />
       {k && <span className="k">{k}</span>}
       <span className="v">{pill.text}</span>
       {extra}

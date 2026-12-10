@@ -754,4 +754,321 @@ describe("CapturePage", () => {
     expect(screen.getByText("PICO 已连接, 暂无人体数据")).toBeInTheDocument();
     expect(screen.getByText(/发布许可已关闭/)).toBeInTheDocument();
   });
+
+  it("keeps spinner only on the busy robot control button without a duplicate spinner in the web-enable option", () => {
+    const snap = makeBaseSnapshot();
+    const robotCheck = snap.capture.checks.find((c) => c.id === "robot")!;
+    robotCheck.enable_select = {
+      ...robotCheck.enable_select!,
+      busy: true,
+      busy_action: "enable",
+      locked: true,
+      controls: (robotCheck.enable_select!.controls || []).map((btn) =>
+        btn.action === "enable"
+          ? { ...btn, enabled: false, busy: true, reason: "正在执行" }
+          : btn.group === "normal"
+            ? { ...btn, enabled: false, busy: false, reason: "上一个板端操作尚未完成" }
+            : btn,
+      ),
+    };
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /机器人使能/ }));
+    const webOption = screen.getByRole("radio", { name: /网页使能/ });
+    expect(within(webOption).getByText("正在下发服务…")).toBeInTheDocument();
+    expect(webOption.querySelector(".spin")).toBeNull();
+    expect(webOption.querySelector(".dev__dot")).not.toBeNull();
+
+    const enableBtn = screen.getByRole("button", { name: "使能并回零双手" });
+    expect(enableBtn).toBeDisabled();
+    expect(enableBtn.querySelector(".spin")).not.toBeNull();
+
+    const mainPane = document.getElementById("cp-main")!;
+    expect(mainPane.querySelectorAll(".spin")).toHaveLength(1);
+  });
+
+  it("keeps spinner only on the busy PICO start button without a duplicate spinner in the PC Service status pill", () => {
+    const snap = makeBaseSnapshot();
+    snap.capture.device = "pico";
+    snap.capture.checks.push({
+      id: "device",
+      no: 4,
+      name: "输入设备",
+      method: "选择 + 自动",
+      pass: false,
+      device_select: {
+        value: "pico",
+        state: "none",
+        ok: false,
+        locked: false,
+        lock_reason: "",
+      },
+      pico_service: {
+        installed: true,
+        state: "starting",
+        managed_by_app: false,
+        busy: true,
+        busy_action: "start",
+        pc_server_ips: ["10.43.21.46"],
+        checked_at: "2026-12-09T14:20:00Z",
+        message: "正在启动 PC Service",
+        log_path: null,
+        can_start: false,
+        start_reason: "PC Service 操作正在进行, 请等待完成",
+      },
+      aux: [],
+    });
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /输入设备/ }));
+    const picoOption = screen.getByRole("radio", { name: /PICO/ });
+    expect(within(picoOption).getByText("正在启动 PC Service…")).toBeInTheDocument();
+    expect(within(picoOption).queryByText("启动失败或已断开")).toBeNull();
+    expect(picoOption.querySelector(".spin")).toBeNull();
+    expect(picoOption.querySelector(".dev__dot")).not.toBeNull();
+
+    const panel = screen.getByLabelText("PICO PC Service 状态");
+    const statusPill = within(panel).getByText(/XRoboToolkit PC Service · 正在启动…/).closest(".board-svc__pill")!;
+    expect(statusPill.querySelector(".spin")).toBeNull();
+    expect(statusPill.querySelector(".dev__dot")).not.toBeNull();
+
+    const startBtn = within(panel).getByRole("button", { name: "正在启动 PC Service…" });
+    expect(startBtn).toBeDisabled();
+    expect(startBtn.querySelector(".spin")).not.toBeNull();
+    expect(panel.querySelectorAll(".spin")).toHaveLength(1);
+    expect(document.getElementById("cp-main")!.querySelectorAll(".spin")).toHaveLength(1);
+  });
+
+  it("suppresses DeviceSelector spinner when PICO is connecting while PC Service button is busy", () => {
+    const snap = makeBaseSnapshot();
+    snap.capture.device = "pico";
+    snap.capture.checks.push({
+      id: "device",
+      no: 4,
+      name: "输入设备",
+      method: "选择 + 自动",
+      pass: false,
+      device_select: {
+        value: "pico",
+        state: "connecting",
+        ok: false,
+        locked: false,
+        lock_reason: "",
+      },
+      pico_service: {
+        installed: true,
+        state: "running",
+        managed_by_app: true,
+        busy: true,
+        busy_action: "check",
+        pc_server_ips: ["10.43.21.46"],
+        checked_at: "2026-12-09T14:20:00Z",
+        message: "正在检查 PC Service",
+        log_path: null,
+        can_start: false,
+        start_reason: "PC Service 操作正在进行, 请等待完成",
+      },
+      aux: [],
+    });
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /输入设备/ }));
+    const picoOption = screen.getByRole("radio", { name: /PICO/ });
+    expect(within(picoOption).getByText("正在连接…")).toBeInTheDocument();
+    expect(picoOption.querySelector(".spin")).toBeNull();
+    expect(picoOption.querySelector(".dev__dot")).not.toBeNull();
+
+    const panel = screen.getByLabelText("PICO PC Service 状态");
+    const checkBtn = within(panel).getByRole("button", { name: "重新检查" });
+    expect(checkBtn).toBeDisabled();
+    expect(checkBtn.querySelector(".spin")).not.toBeNull();
+    expect(document.getElementById("cp-main")!.querySelectorAll(".spin")).toHaveLength(1);
+  });
+
+  it("keeps the stopping board-services button visible with a single spinner even when session state is unknown", () => {
+    const snap = makeBaseSnapshot();
+    const linkCheck = snap.capture.checks.find((c) => c.id === "link")!;
+    linkCheck.pass = false;
+    linkCheck.problem = { object: "板端服务", text: "正在停止板端服务…", processing: true };
+    linkCheck.board_services = {
+      ...snap.capture.board_services!,
+      state: "unknown",
+      busy: true,
+      busy_action: "stop",
+      can_start: false,
+      can_stop: false,
+    };
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /机器人链路与录制服务/ }));
+    const stopBtn = screen.getByRole("button", { name: "正在停止…" });
+    expect(stopBtn).toBeDisabled();
+    expect(stopBtn).toHaveClass("is-busy");
+    expect(stopBtn.querySelector(".spin")).not.toBeNull();
+    expect(document.getElementById("cp-main")!.querySelectorAll(".spin")).toHaveLength(1);
+  });
+
+  it("avoids duplicate spinners in BeatsCard when restoring during result_unknown", () => {
+    const snap = makeBaseSnapshot();
+    snap.capture.mode = "capturing";
+    snap.capture.disk_alert = null;
+    snap.capture.batch!.state = "open";
+    snap.capture.result_unknown = true;
+    snap.capture.beats = {
+      step: 4,
+      steps: [
+        { n: 1, label: "跟随", state: "done", meta: "完成" },
+        { n: 2, label: "开录", state: "done", meta: "完成" },
+        { n: 3, label: "保存", state: "pending", meta: "" },
+        { n: 4, label: "复原", state: "processing", meta: "复原中…" },
+      ],
+      primary: { cmd: "refresh_status", label: "刷新状态", enabled: true, processing: false },
+      alt: { cmd: "restore", label: "复原中…", enabled: false, processing: true },
+    };
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    const mainPane = document.getElementById("cp-main")!;
+    const restoreBtn = within(mainPane).getByRole("button", { name: "复原中…" });
+    expect(restoreBtn).toBeDisabled();
+    expect(restoreBtn).toHaveClass("is-busy");
+    expect(restoreBtn.querySelector(".spin")).not.toBeNull();
+    expect(mainPane.querySelector(".beat--processing .beat__dot .spin")).toBeNull();
+    expect(mainPane.querySelectorAll(".spin")).toHaveLength(1);
+  });
+
+  it("keeps a single spinner in BeatsCard and avoids duplicate spinners in statusbar and saving tag", () => {
+    const snap = makeBaseSnapshot();
+    snap.capture.mode = "saving";
+    snap.capture.disk_alert = null;
+    snap.capture.batch!.state = "open";
+    snap.capture.statusbar.recording = { text: "保存中…", tone: "busy" };
+    snap.capture.beats = {
+      step: 3,
+      steps: [
+        { n: 1, label: "跟随", state: "done", meta: "完成" },
+        { n: 2, label: "开录", state: "done", meta: "完成" },
+        { n: 3, label: "保存", state: "processing", meta: "保存中…" },
+        { n: 4, label: "复原", state: "done", meta: "完成" },
+      ],
+      primary: { cmd: null, label: "保存中…", enabled: false, processing: true },
+      alt: null,
+    };
+    useAppStore.setState({ snapshot: snap });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    const statusbar = screen.getByLabelText("状态");
+    expect(statusbar.querySelectorAll(".spin")).toHaveLength(0);
+
+    const mainPane = document.getElementById("cp-main")!;
+    expect(mainPane.querySelectorAll(".spin")).toHaveLength(1);
+    const savingBtn = within(mainPane).getByRole("button", { name: "保存中…" });
+    expect(savingBtn.querySelector(".spin")).not.toBeNull();
+
+    // When footer offers an actionable restore button while saving runs in background,
+    // the single spinner lives on step 3 ("保存") rather than disappearing or duplicating.
+    const bgSnap = makeBaseSnapshot();
+    bgSnap.capture.mode = "saving";
+    bgSnap.capture.disk_alert = null;
+    bgSnap.capture.batch!.state = "open";
+    bgSnap.capture.statusbar.recording = { text: "保存中…", tone: "busy" };
+    bgSnap.capture.beats = {
+      step: 4,
+      steps: [
+        { n: 1, label: "跟随", state: "done", meta: "完成" },
+        { n: 2, label: "开录", state: "done", meta: "完成" },
+        { n: 3, label: "保存", state: "processing", meta: "保存中…" },
+        { n: 4, label: "复原", state: "next", meta: "" },
+      ],
+      primary: { cmd: "restore", label: "复原", enabled: true, processing: false, tone: "warn" },
+      alt: null,
+    };
+    useAppStore.setState({ snapshot: bgSnap });
+    rerender(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    expect(mainPane.querySelectorAll(".spin")).toHaveLength(1);
+    expect(mainPane.querySelector(".beat--processing .beat__dot .spin")).not.toBeNull();
+  });
+
+  it("shows spinner on EndBatchWizard step 4 recheck button while checking board sessions", () => {
+    const snap = makeBaseSnapshot();
+    const checkingBoard = {
+      ...snap.capture.board_services!,
+      state: "unknown" as const,
+      busy: true,
+      busy_action: "check" as const,
+      can_stop: false,
+    };
+    snap.capture.board_services = checkingBoard;
+    snap.capture.wizard = {
+      step1: { pass: true, text: "已确认: 没有进行中或待完成的录制", wrap_up: false },
+      robot_supported: true,
+      exited: true,
+      exiting: false,
+      board_closed: false,
+      board_services: checkingBoard,
+      summary: {
+        batch: "20261209-上午",
+        task: "pick_cup",
+        trial: false,
+        segments: 1,
+        success: 1,
+        failed: 0,
+        interrupted: 0,
+        deferred: 0,
+        redo: 0,
+        upload: 1,
+      },
+    };
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    const checkBtn = screen.getByRole("button", { name: "重新检查板端会话" });
+    expect(checkBtn).toBeDisabled();
+    expect(checkBtn).toHaveClass("is-busy");
+    expect(checkBtn.querySelector(".spin")).not.toBeNull();
+  });
 });

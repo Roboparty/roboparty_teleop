@@ -28,6 +28,8 @@
 .btn--secondary[disabled], .btn--danger[disabled] { border-color: var(--rp-divider); color: var(--rp-text-secondary); background: var(--rp-surface); }
 .btn--link[disabled] { color: var(--rp-text-secondary); text-decoration: none; }
 .btn--primary.is-busy[disabled] { background: var(--rp-brand-100); color: var(--rp-primary); }
+.btn--secondary.is-busy[disabled] { background: var(--rp-selected-bg); border-color: var(--rp-brand-200); color: var(--rp-primary); }
+.btn--danger.is-busy[disabled] { background: var(--rp-err-bg); border-color: var(--rp-err-line); color: var(--rp-err); }
 .btn--warn { background: var(--cp-warn-solid); color: #fff; }
 .btn--warn:hover { background: var(--rp-warn); }
 .btn--warn:active { background: #78350f; }
@@ -65,15 +67,14 @@ button.sb-pill:hover { border-color: var(--rp-divider); background: #f1f5f9; }
 .sb-pill.is-ok { background: var(--rp-ok-bg); border-color: var(--rp-ok-line); color: var(--rp-ok); }
 .sb-pill.is-warn { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
 .sb-pill.is-err { background: var(--rp-err-bg); border-color: var(--rp-err-line); color: var(--rp-err); }
-.sb-pill.is-primary { background: var(--rp-selected-bg); border-color: var(--rp-brand-200); color: var(--rp-primary); }
-.sb-pill.is-ok .k, .sb-pill.is-warn .k, .sb-pill.is-err .k, .sb-pill.is-primary .k { color: inherit; opacity: 0.8; }
+.sb-pill.is-primary, .sb-pill.is-busy { background: var(--rp-selected-bg); border-color: var(--rp-brand-200); color: var(--rp-primary); }
+.sb-pill.is-ok .k, .sb-pill.is-warn .k, .sb-pill.is-err .k, .sb-pill.is-primary .k, .sb-pill.is-busy .k { color: inherit; opacity: 0.8; }
 .sb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cp-dot-idle); flex: none; }
 .is-ok > .sb-dot { background: var(--cp-dot-ok); box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16); }
 .is-warn > .sb-dot { background: var(--cp-dot-warn); box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.16); }
 .is-err > .sb-dot { background: var(--cp-dot-err); box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.16); }
-.is-primary > .sb-dot { background: var(--rp-primary); box-shadow: 0 0 0 2px rgba(10, 60, 150, 0.16); }
-.sb-pill.is-primary .sb-dot { animation: cp-pulse 1.6s ease-in-out infinite; }
-.sb-pill.is-busy .spin { width: 12px; height: 12px; border-width: 1.5px; }
+.is-primary > .sb-dot, .is-busy > .sb-dot { background: var(--rp-primary); box-shadow: 0 0 0 2px rgba(10, 60, 150, 0.16); }
+.sb-pill.is-primary .sb-dot, .sb-pill.is-busy .sb-dot { animation: cp-pulse 1.6s ease-in-out infinite; }
 .sb-pill .is-stale { color: var(--rp-text-secondary); }
 @keyframes cp-pulse { 50% { opacity: 0.3; } }
 .sb-pill--lead { height: 32px; padding: 0 14px 0 12px; border-radius: 16px; font-size: 14px; line-height: 22px; }
@@ -304,7 +305,6 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 
 /* ===================== 单段采集流程 ===================== */
 .rec-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cp-dot-err); animation: cp-pulse 1.2s ease-in-out infinite; }
-.tag .spin { width: 10px; height: 10px; border-width: 1.5px; }
 .beats { --bt-gap: 4px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--bt-gap); }
 .beats.is-gray { opacity: 0.55; filter: grayscale(1); }
 .beat { position: relative; display: grid; grid-template-columns: 28px auto minmax(0, 1fr); align-items: center; column-gap: 12px; min-height: 28px; padding: 6px 12px 6px 8px; border-radius: 10px; transition: background-color 180ms ease, box-shadow 180ms ease; }
@@ -316,7 +316,7 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .beat--done .beat__dot { border-color: var(--cp-dot-ok); background: var(--cp-dot-ok); color: #fff; }
 .beat--active .beat__dot { border-color: var(--rp-primary); background: var(--rp-primary); box-shadow: 0 0 0 4px rgba(10, 60, 150, 0.13); }
 .beat--active .beat__dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
-.beat--processing .beat__dot { border-color: var(--rp-primary); color: var(--rp-primary); }
+.beat--processing .beat__dot { border-color: var(--rp-primary); background: var(--rp-selected-bg); color: var(--rp-primary); box-shadow: 0 0 0 3px var(--rp-selected-bg); }
 .beat__dot .spin { width: 14px; height: 14px; }
 .beat--next .beat__dot { border-color: var(--rp-primary); color: var(--rp-primary); box-shadow: 0 0 0 3px var(--rp-selected-bg); }
 .beat--pending .beat__dot { border-color: var(--rp-divider); }
@@ -447,6 +447,7 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .dev__sub--ok { color: var(--rp-ok); }
 .dev__sub--warn { color: var(--rp-warn); }
 .dev__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--cp-dot-idle); }
+.dev__sub--busy .dev__dot { background: var(--rp-primary); }
 .dev__sub--ok .dev__dot { background: var(--cp-dot-ok); }
 .dev__sub--warn .dev__dot { background: var(--cp-dot-warn); }
 .dev__radio { flex: none; width: 18px; height: 18px; box-sizing: border-box; border: 1.5px solid var(--rp-divider); border-radius: 50%; background: var(--rp-surface); }
@@ -479,7 +480,8 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .board-svc__pill.is-warn .dev__dot { background: var(--cp-dot-warn, var(--rp-warn)); }
 .board-svc__pill.is-err { border-color: var(--rp-err-line); background: var(--rp-err-bg); color: var(--rp-err); }
 .board-svc__pill.is-err .dev__dot { background: var(--cp-dot-err); }
-.board-svc__pill.is-busy { border-color: var(--cp-line); background: var(--rp-subtle-bg); color: var(--rp-text); }
+.board-svc__pill.is-busy { border-color: var(--rp-brand-200); background: var(--rp-selected-bg); color: var(--rp-primary); }
+.board-svc__pill.is-busy .dev__dot { background: var(--rp-primary); }
 .pico-svc__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pico-svc__ip code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--rp-text); }
 .board-svc__log { margin-top: 4px; font-size: 11px; line-height: 16px; word-break: break-all; opacity: 0.88; }

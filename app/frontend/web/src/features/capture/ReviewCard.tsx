@@ -126,7 +126,7 @@ export function ReviewCard({
               <span>{review.robot_restoring ? "机器人正在复原中…" : "机器人仍在跟随, 建议先复原"}</span>
               <button
                 type="button"
-                className="btn btn--secondary btn--sm"
+                className={`btn btn--secondary btn--sm${review.robot_restoring ? " is-busy" : ""}`}
                 disabled={Boolean(review.robot_restoring)}
                 onClick={() => onCommand("restore")}
               >

@@ -425,15 +425,16 @@ export function EndBatchWizardModal({
                   >
                     停止板端服务
                   </button>
-                ) : bs.state === "stopped" ? (
+                ) : bs.state === "stopped" && bs.busy_action !== "check" ? (
                   <span style={{ color: "var(--rp-ok)", fontSize: 13 }}>已确认 4 个板端 screen 会话均已退出</span>
                 ) : (
                   <button
                     type="button"
-                    className="btn btn--secondary btn--sm"
+                    className={`btn btn--secondary btn--sm${bs.busy_action === "check" ? " is-busy" : ""}`}
                     disabled={Boolean(bs.busy)}
                     onClick={() => void onCommand("board_services_check")}
                   >
+                    {bs.busy_action === "check" && <span className="spin" aria-hidden="true" />}
                     重新检查板端会话
                   </button>
                 )}
