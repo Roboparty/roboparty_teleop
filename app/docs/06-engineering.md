@@ -5,9 +5,9 @@
 [← 上一 Part: 后端功能与交付方案](./05-backend.md)
 
 - **目标**: 明确 `app` 生产代码的目录落点, 前后端技术栈选型, 环境边界与开发部署形态.
-- **输入**: Part IV 的前端交互边界, Part V 的后端模块设计, `app/frontend/DESIGN.md` 视觉规范及 `app/frontend/feature/` 现有原型.
+- **输入**: Part IV 的前端交互边界, Part V 的后端模块设计, `app/frontend/DESIGN.md` 视觉规范及 `app/frontend/docs/` 模块设计文档.
 - **输出**: 可直接据此初始化前后端工程和联调的工程基线.
-- **关联**: 业务语义以 Part III 为准, 页面交互以 Part IV 和 `feature/*/design.md` 为准, 后端模块与接口契约以 Part V 为准.
+- **关联**: 业务语义以 Part III 为准, 页面交互以 Part IV 和 `app/frontend/docs/*/design.md` 为准, 后端模块与接口契约以 Part V 和 `app/backend/docs/capture.md` 为准.
 
 ## 6 工程结构与技术栈
 
@@ -24,7 +24,7 @@ app/
 ├── frontend/
 │   ├── DESIGN.md               # 视觉与交互规范
 │   ├── assets/                 # 品牌标识, Barlow 字体, 线框图
-│   ├── feature/                # 各功能模块设计文档与静态原型 (仅用于设计与交互评审)
+│   ├── docs/                   # 各功能模块设计文档 (capture 仅保留 design.md; 未落地模块可附评审原型)
 │   └── web/                    # 前端生产工程 (Vite + React + TypeScript)
 │       ├── package.json
 │       ├── pnpm-lock.yaml
@@ -58,7 +58,7 @@ app/
 
 | 目录 | 定位 | 边界约定 |
 | --- | --- | --- |
-| `app/frontend/feature/` | 设计文档与可点击静态原型 | 保持无构建可独立打开, 保留 `demo/` 演示面板与 `mock-backend.js`, 不直接改成生产代码 |
+| `app/frontend/docs/` | 模块设计文档 (及未落地模块的评审原型) | 采集模块前后端已落地, `docs/capture/` 仅保留 `design.md`; 未落地模块可附静态原型仅作评审, 不直接改成生产代码 |
 | `app/frontend/web/` | 生产前端工程 | 承载统一 SPA (采集 / 数据 / 设置); 复用 `app/frontend/assets/` 的字体与标识, 打包输出到 `dist/` |
 | `app/backend/` | 生产后端工程 | 独立 `pyproject.toml` 与 `.venv`; 通过导入标准库工具或子进程调用复用 `rp_teleop`, 不改写 `rp_teleop` 运行时 |
 | `app/backend/data/` | 本机运行态目录 | 存放 SQLite 数据库, 配置覆盖层, 任务与运行日志; 与 `recordings/` 分离, 加入 `.gitignore` |
@@ -187,7 +187,7 @@ flowchart LR
 1. **P0 工程底座**: 初始化 `app/backend/` (B1 骨架, B2 状态中枢, B10 SQLite 与迁移, 静态托管与反代) 与 `app/frontend/web/` (Vite + React + TS, 外壳与侧边导航, 全局状态栏, WS 客户端, `DESIGN.md` tokens).
 2. **业务模块落地**:
    - 按硬件解耦优先 (Part V 5.18 默认顺序): **P1 数据页** (B4-SSH, B7, B8, B9, B10) → **P2 设置与诊断** (B5 诊断, 覆盖层) → **P3 采集页** (B3 档位 A, B4-ROS 探针, B5 就绪, B6) → **P4 增强** (档位 B 控制接口, 孤立录制接管强化, 回放按时刻跳转).
-   - 若优先让现有采集页原型对接真链路, 也可在 P0 后先切入 P3 (将 `app/frontend/feature/capture/` 迁移到 `app/frontend/web/src/features/capture/`), 再补齐 P1 数据页与 P2 设置页.
+   - 当前已完成 P0 底座与 P3 采集页 (`app/frontend/web/src/features/capture/` + `app/backend/src/rp_app/`), 后续按序补齐 P1 数据页与 P2 设置页.
 
 
 [← 返回总览](../README.md)
