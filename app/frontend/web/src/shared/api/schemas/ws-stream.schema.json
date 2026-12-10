@@ -627,7 +627,7 @@
           "title": "Stop Reason"
         },
         "default_ego": {
-          "default": true,
+          "default": false,
           "title": "Default Ego",
           "type": "boolean"
         },
@@ -1132,6 +1132,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/DeviceSelectView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pico_service": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PicoServiceView"
             },
             {
               "type": "null"
@@ -1788,6 +1799,102 @@
         }
       },
       "title": "OperatorView",
+      "type": "object"
+    },
+    "PicoServiceView": {
+      "properties": {
+        "installed": {
+          "default": false,
+          "title": "Installed",
+          "type": "boolean"
+        },
+        "state": {
+          "default": "unknown",
+          "enum": [
+            "unknown",
+            "not_installed",
+            "stopped",
+            "starting",
+            "running",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "managed_by_app": {
+          "default": false,
+          "title": "Managed By App",
+          "type": "boolean"
+        },
+        "busy": {
+          "default": false,
+          "title": "Busy",
+          "type": "boolean"
+        },
+        "busy_action": {
+          "anyOf": [
+            {
+              "enum": [
+                "check",
+                "start"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busy Action"
+        },
+        "pc_server_ips": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Pc Server Ips",
+          "type": "array"
+        },
+        "checked_at": {
+          "default": "",
+          "title": "Checked At",
+          "type": "string"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        },
+        "log_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Log Path"
+        },
+        "can_start": {
+          "default": false,
+          "title": "Can Start",
+          "type": "boolean"
+        },
+        "start_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Reason"
+        }
+      },
+      "title": "PicoServiceView",
       "type": "object"
     },
     "PrecheckView": {

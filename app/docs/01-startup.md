@@ -100,7 +100,7 @@ sequenceDiagram
 
 已按 Part VI 6.4 配置好机器人免密 SSH (无口令专用密钥 + `known_hosts`, `robo` 不配置免密 sudo) 后, **推荐直接在采集页准备清单第 2 项「机器人链路与录制服务」点击「启动板端服务」**:
 
-- 弹窗默认勾选「启用 EGO 双目相机 (`--ego`)」(只录机器人数据时取消勾选), 并输入本次 `robo` SSH 用户密码完成 `inference_session` 的 `sudo` 验证. 密码仅用于本次启动, 不保存, 不写入日志.
+- 「启用 EGO 双目相机 (`--ego`)」默认关闭。需要录制双目数据时，按上电顺序接好 EGO 相机，再勾选后启动。弹窗预填默认密码，可按现场配置修改，用于本次 `inference_session` 的 `sudo` 验证。
 - 启动前后端会自动复核 `screen -ls`, 发现残留会话时拒绝重复启动, 可直接点击「停止板端服务」清理后再启; 启动完成后需等待录制状态上报 `idle`.
 - 收尾时可在结束批次向导第 4 步 (或单段流程右上角「更多 → 停止板端服务」, 需先退出本机遥操) 直接停止板端服务.
 
@@ -278,7 +278,9 @@ PICO 的校准在头显内完成. 电脑终端的 `C` 键只用于 PN-Link.
 | `Network` → `PC Server` | 填写 **PICO 能访问到的电脑 IPv4 地址** |
 | `Network` | 点击 **`Reconnect`** |
 
-电脑上用 `ip -br -4 address` 查看地址, 填写与 PICO 无线网络互通的那块网卡. **不要填机器人板子的地址**, 截图中的地址仅为示例. `High Acc` 和 `Switch w/ A Button` 保持不勾选; `Remote Vision` 和 `Data Collection` 保持关闭. 头显的 `Data Collection` 不是本系统的录制开关, 录制由机器人板端服务完成.
+选择 PICO 后，在采集页「输入设备」查看推荐的 PC Server IP。系统排除机器人网段和 PN-Link 专用网段，优先推荐采集机的无线网卡地址。若连接不上，从备用地址中选与头显同网段的地址，或在采集机上用 `ip -br -4 address` 核对。固定部署可在启动采集后端前设置 `RP_PICO_PC_SERVER_IP`，指定一个当前可用的本机候选地址为首选。截图中的地址仅为示例。
+
+`High Acc` 和 `Switch w/ A Button` 保持不勾选。`Remote Vision` 和 `Data Collection` 保持关闭。采集系统的录制由机器人板端服务完成。
 
 ![选择 FullBody](../../rp_teleop/docs/assets/pico_sop/09-client-options.png)
 

@@ -59,6 +59,7 @@ class AppConfig:
     takeover_stop_enabled: bool = False
     capture_setup: str = ""
     ros_setup_local: str = "/opt/ros/humble/setup.bash"
+    pico_service_dir: Path = Path("/opt/apps/roboticsservice")
     robot: RobotConfig = field(default_factory=RobotConfig)
     default_wearers: tuple[str, ...] = DEFAULT_WEARERS
     ack_ttl_s: float = 1800.0
@@ -66,6 +67,7 @@ class AppConfig:
     status_timeout_s: float = 3.0
     telemetry_stale_s: float = 2.0
     per_seg_gb: float = DEFAULT_PER_SEG_GB
+    pico_pc_server_ip: str = ""
 
 
 def _read_transfer_defaults(teleop_dir: Path) -> dict[str, Any]:
@@ -181,5 +183,7 @@ def load_config(
         mock_mode=use_mock,
         takeover_stop_enabled=os.environ.get("RP_APP_TAKEOVER_STOP", "").lower() in ("1", "true", "yes"),
         capture_setup=os.environ.get("CAPTURE_SETUP", ""),
+        pico_service_dir=Path(os.environ.get("RP_PICO_SERVICE_DIR", "/opt/apps/roboticsservice")).expanduser(),
+        pico_pc_server_ip=os.environ.get("RP_PICO_PC_SERVER_IP", "").strip(),
         robot=robot,
     )

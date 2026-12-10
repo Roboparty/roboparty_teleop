@@ -170,6 +170,7 @@ export function CapturePage(): React.ReactElement {
     <main className="cp" id="capture" aria-label="采集">
       <Statusbar
         sb={capture.statusbar}
+        boardServices={capture.board_services ?? null}
         onRecheck={() => {
           if (showChecklist) {
             document.getElementById("cl-title")?.scrollIntoView({ behavior: "smooth", block: "start" });

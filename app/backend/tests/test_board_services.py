@@ -11,11 +11,14 @@ from fastapi.testclient import TestClient
 import pytest
 
 from rp_app.config import RobotConfig, load_config
+from rp_app.contracts import OperatorView
 from rp_app.gateway.app import AppRuntime, create_app
 from rp_app.robotlink.board_services import (
     BoardServiceManager,
     BoardServiceOutcome,
     CommandRunResult,
+    _extract_session_log_failure,
+    extract_start_failure,
 )
 from rp_app.robotlink.service import RecordingStatusFact, RobotLinkService
 from rp_app.workflow.engine import ConfirmRequiredError, WorkflowError
@@ -238,7 +241,7 @@ def test_api_board_services_guards_confirm_and_wizard_step4(tmp_path: Path) -> N
         # Initial mock state: board services running, teleop not started.
         snap = client.get("/api/v1/state").json()
         assert snap["capture"]["board_services"]["state"] == "running"
-        assert snap["capture"]["board_services"]["default_ego"] is True
+        assert snap["capture"]["board_services"]["default_ego"] is False
         assert snap["capture"]["board_services"]["can_start"] is False
         assert snap["capture"]["board_services"]["can_stop"] is True
         assert snap["capture"]["more"]["stop_board_services"]["enabled"] is True
@@ -290,22 +293,26 @@ def test_api_board_services_guards_confirm_and_wizard_step4(tmp_path: Path) -> N
         assert snap["capture"]["wizard"]["board_closed"] is True
         assert snap["capture"]["board_services"]["state"] == "stopped"
         assert snap["capture"]["board_services"]["can_start"] is True
+        stopped_link = next(c for c in snap["capture"]["checks"] if c["id"] == "link")
+        assert stopped_link["pass"] is False
+        assert all(a["label"] != "查看诊断" for a in stopped_link.get("actions", []))
 
-        # Close wizard, then start board services with ego=True from web API.
+        # Close wizard, then start board services with default ego=False from web API.
         assert client.post("/api/v1/commands/wizard_close", headers=headers, json={"args": {}}).status_code == 200
         r_start = client.post(
             "/api/v1/commands/board_services_start",
             headers=headers,
-            json={"args": {"ego": True}},
+            json={"args": {}},
         )
         assert r_start.status_code == 200
         assert r_start.json()["data"]["status"] == "succeeded"
-        assert r_start.json()["data"]["ego"] is True
+        assert r_start.json()["data"]["ego"] is False
 
         snap = client.get("/api/v1/state").json()
         assert snap["capture"]["board_services"]["state"] == "running"
         link_item = next(c for c in snap["capture"]["checks"] if c["id"] == "link")
         assert link_item["pass"] is True
+        assert any("start_rp1_teleop.sh --capture" in entry["text"] and "sudo 验证" in entry["text"] for entry in snap["capture"]["log"])
 
 
 async def test_stop_revalidates_recording_and_blocks_concurrent_starts(tmp_path: Path) -> None:
@@ -467,5 +474,171 @@ async def test_stop_with_unknown_recording_only_cleans_non_capture_leftovers(
             assert len(stop_calls) == 1
             assert robot.board_sessions.state == "stopped"
     finally:
+        workflow.shutdown_timers()
+        runtime.store.close()
+
+
+async def test_start_services_interactive_failure_diagnoses_missing_capture_ego(tmp_path: Path) -> None:
+    cfg = RobotConfig()
+    check_calls = 0
+    diag_argvs: list[list[str]] = []
+    start_log = tmp_path / "board-start_test.log"
+
+    def fake_cmd(argv: list[str], _timeout: float, name: str) -> CommandRunResult:
+        nonlocal check_calls
+        if name == "board-diag":
+            diag_argvs.append(argv)
+            return CommandRunResult(
+                0,
+                "__RP_APP_LOG__:capture_session\n"
+                "^C\x1b[0m[INFO] [1796788039.401] [rclcpp]: signal_handler(SIGINT/SIGTERM)\x1b[0m\n"
+                "\x1b[33m[WARN] [1796815620.351] [rcl]: ROS_LOCALHOST_ONLY is deprecated\x1b[0m\n"
+                "\x1b[31m[FATAL] [1796815622.603] [capture]: No EGO connected\x1b[0m\n",
+            )
+        check_calls += 1
+        if check_calls == 1:
+            return CommandRunResult(0, _screen_out([]))
+        return CommandRunResult(
+            0, _screen_out(["inference_session", "joy_session", "dexhand_session"]),
+        )
+
+    def fake_interactive(_argv, responder, _timeout: float, _name: str) -> CommandRunResult:
+        assert responder("[sudo] password for robo: ") == b"super-secret-pw\n"
+        # Simulate PTY exit output with ANSI red error and a leaked secret echo.
+        responder(
+            "super-secret-pw\n"
+            "\x1b[0;31m错误: 采集未就绪；查看 screen -r capture_session，其他组件可能仍在运行\x1b[0m\n"
+        )
+        start_log.write_text("Interactive SSH: exit code 1\n", encoding="utf-8")
+        return CommandRunResult(1, "", log_path=str(start_log))
+
+    mgr = BoardServiceManager(
+        cfg,
+        log_dir=tmp_path,
+        command_runner=fake_cmd,
+        interactive_runner=fake_interactive,
+    )
+    outcome, fact = await mgr.start_services(ego=True, password="super-secret-pw")
+
+    assert outcome.status == "failed"
+    assert fact.state == "partial"
+    assert "缺少会话: capture_session" in outcome.message
+    assert "No EGO connected" in outcome.message
+    assert "取消勾选" in outcome.message
+    assert "super-secret-pw" not in outcome.message
+    assert len(diag_argvs) == 1
+    assert "capture_session.log" in diag_argvs[0][-1]
+    assert "inference_session.log" not in diag_argvs[0][-1]
+
+    persisted_log = start_log.read_text(encoding="utf-8")
+    assert "Interactive SSH: exit code 1" in persisted_log
+    assert "missing_sessions: capture_session" in persisted_log
+    assert "No EGO connected" in persisted_log
+    assert "super-secret-pw" not in persisted_log
+
+
+async def test_start_services_interactive_failure_before_sessions_uses_safe_hint_only(tmp_path: Path) -> None:
+    cfg = RobotConfig()
+    diag_calls = 0
+    start_log = tmp_path / "board-start_early.log"
+
+    def fake_cmd(_argv: list[str], _timeout: float, name: str) -> CommandRunResult:
+        nonlocal diag_calls
+        if name == "board-diag":
+            diag_calls += 1
+        return CommandRunResult(0, _screen_out([]))
+
+    def fake_interactive(_argv, responder, _timeout: float, _name: str) -> CommandRunResult:
+        responder("raw-secret-token\n\x1b[0;31m错误: 先运行 ./tools/setup_capture.sh\x1b[0m\n")
+        start_log.write_text("Interactive SSH: exit code 1\n", encoding="utf-8")
+        return CommandRunResult(1, "", log_path=str(start_log))
+
+    mgr = BoardServiceManager(
+        cfg,
+        log_dir=tmp_path,
+        command_runner=fake_cmd,
+        interactive_runner=fake_interactive,
+    )
+    outcome, fact = await mgr.start_services(ego=True, password="raw-secret-token")
+
+    assert outcome.status == "failed"
+    assert fact.state == "stopped"
+    assert diag_calls == 0
+    assert "./tools/setup_capture.sh" in outcome.message
+    assert "缺少会话:" not in outcome.message
+    assert "raw-secret-token" not in outcome.message
+    assert "raw-secret-token" not in start_log.read_text(encoding="utf-8")
+
+
+def test_extract_start_failure_strips_ansi_and_ignores_stale_session_errors() -> None:
+    msg = extract_start_failure(
+        "\x1b[0;31m错误: 采集未就绪；查看 screen -r capture_session\x1b[0m\n",
+        1,
+        "/tmp/board-start.log",
+    )
+    assert "\x1b" not in msg
+    assert "采集未就绪" in msg
+
+    stale_then_clean = (
+        "[FATAL] [1] [capture]: No EGO connected\n"
+        "^C[INFO] [2] [rclcpp]: signal_handler(SIGINT/SIGTERM)\n"
+        "[INFO] [3] [recorder]: Capture ready (EGO off)\n"
+    )
+    assert _extract_session_log_failure("capture_session", stale_then_clean, ego=True) is None
+
+
+async def test_link_check_stays_pending_while_board_start_is_busy_even_after_idle_arrives(
+    tmp_path: Path,
+) -> None:
+    cfg = load_config(mock_mode=True, data_dir=tmp_path)
+    runtime = AppRuntime(cfg, fast_mock=True)
+    workflow = runtime.workflow
+    start_entered = asyncio.Event()
+    release_start = asyncio.Event()
+    sessions: list[str] = []
+
+    async def ssh_runner(_argv: list[str], _timeout: float, name: str) -> CommandRunResult:
+        if name == "board-start":
+            start_entered.set()
+            await release_start.wait()
+            sessions[:] = list(cfg.robot.sessions)
+            return CommandRunResult(0, "started")
+        return CommandRunResult(0, _screen_out(sessions))
+
+    manager = BoardServiceManager(cfg.robot, command_runner=ssh_runner)
+    robot = RobotLinkService(cfg, runtime._on_robot_status, board_service_manager=manager)
+    workflow.robot = robot
+
+    try:
+        robot.status = RecordingStatusFact(state="unknown", received_mono=0.0, probe_available=False)
+        workflow.on_robot_status(robot.status)
+        await robot.check_board_services()
+
+        start_task = asyncio.create_task(workflow.execute_command("board_services_start", {"ego": False}))
+        await start_entered.wait()
+
+        # Simulate DDS /recording/status reporting idle before start_rp1_teleop.sh exits.
+        robot.status = RecordingStatusFact(state="idle", received_mono=time.monotonic(), probe_available=True)
+        workflow.on_robot_status(robot.status)
+
+        mid_snap = workflow.build_snapshot(1, OperatorView())
+        mid_link = next(c for c in mid_snap.capture.checks if c.id == "link")
+        assert mid_snap.capture.board_services is not None
+        assert mid_snap.capture.board_services.busy_action == "start"
+        assert mid_link.pass_ is False
+
+        # Once start completes, link.pass and button state flip together.
+        release_start.set()
+        res = await start_task
+        assert res["status"] == "succeeded"
+
+        done_snap = workflow.build_snapshot(2, OperatorView())
+        done_link = next(c for c in done_snap.capture.checks if c.id == "link")
+        assert done_snap.capture.board_services is not None
+        assert done_snap.capture.board_services.busy is False
+        assert done_snap.capture.board_services.can_start is False
+        assert done_link.pass_ is True
+    finally:
+        release_start.set()
         workflow.shutdown_timers()
         runtime.store.close()

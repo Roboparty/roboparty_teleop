@@ -33,6 +33,7 @@ from ..contracts import (
     MoreMenuView,
     OldBatchNoticeView,
     OperatorView,
+    PicoServiceView,
     PrecheckView,
     PreviewView,
     PublishSwitchView,
@@ -52,6 +53,7 @@ from ..robotlink.board_services import BoardServiceOutcome, BoardSessionFact, va
 from ..robotlink.control import CONTROL_BY_ID, RobotControlOutcome
 from ..robotlink.service import BaseRobotLinkService, MockRobotLinkService, RecordingStatusFact
 from ..store.database import AppStore
+from ..teleop.pico_service import BasePicoPcServiceManager, MockPicoPcServiceManager, PicoPcServiceManager, PicoServiceFact
 from ..teleop.service import BaseTeleopService, MockTeleopService
 
 
@@ -174,12 +176,21 @@ class CaptureWorkflowEngine:
         robot: BaseRobotLinkService,
         on_change: Callable[[], None],
         get_rev: Callable[[], int],
+        pico_service: BasePicoPcServiceManager | None = None,
     ) -> None:
         self.config = config
         self.store = store
         self.readiness = readiness
         self.teleop = teleop
         self.robot = robot
+        self.pico_service: BasePicoPcServiceManager = pico_service or (
+            MockPicoPcServiceManager(config.pico_service_dir)
+            if config.mock_mode
+            else PicoPcServiceManager(
+                config.pico_service_dir, config.data_dir / "logs",
+                robot_host=config.robot.host, preferred_ip=config.pico_pc_server_ip,
+            )
+        )
         self._on_change = on_change
         self._get_rev = get_rev
 
@@ -191,6 +202,7 @@ class CaptureWorkflowEngine:
         self._robot_control_last: RobotControlOutcome | None = None
         self._board_service_busy_action: str | None = None
         self._board_service_last: BoardServiceOutcome | None = None
+        self._pico_service_busy_action: str | None = None
 
         self._teleop_phase: str = "standby"  # standby | following | restoring | hold
         self._transition_until_mono: float = 0.0
@@ -1004,6 +1016,10 @@ class CaptureWorkflowEngine:
                 return ("BATCH_ALREADY_OPEN", "本批次已开始")
             if self._batch_applying:
                 return ("BUSY", self._batch_applying)
+            if "select_device" in self._pending_cmds or (
+                self.teleop.device == "pico" and self._pico_service_busy_action is not None
+            ):
+                return ("BUSY", "正在连接输入设备或检查 PC Service, 请等待结果")
             if self._seg is not None:
                 return ("BUSY", "请先确认当前录制结果")
             if self._wizard is not None:
@@ -1013,6 +1029,10 @@ class CaptureWorkflowEngine:
             return None
 
         if cmd == "select_device":
+            if self._batch_applying or "exit_teleop" in self._pending_cmds:
+                return ("BUSY", "正在开始批次或退出遥操, 请等待结果")
+            if args.get("device") == "pico" and self._pico_service_busy_action is not None:
+                return ("BUSY", "PC Service 操作正在进行, 请等待完成")
             if self._seg is not None and self._orphan is None:
                 return ("BUSY", "已有开录请求尚未完成确认")
             if self._orphan is not None:
@@ -1039,6 +1059,9 @@ class CaptureWorkflowEngine:
             if self._board_service_busy_action == "stop":
                 return ("BUSY", "正在停止板端服务, 请等待结果")
             return None
+
+        if cmd == "exit_teleop" and (self._batch_applying or "select_device" in self._pending_cmds):
+            return ("BUSY", "正在开始批次或连接输入设备, 请等待结果")
 
         if cmd == "board_services_check":
             if self._board_service_busy_action is not None:
@@ -1074,6 +1097,11 @@ class CaptureWorkflowEngine:
             if bs.state == "unknown" and not probe_connected:
                 return ("BOARD_UNKNOWN", "板端 SSH/screen 状态未知, 请先点击重新检查")
             return self._board_stop_safety_guard(bs)
+
+        if cmd in ("pico_service_check", "pico_service_start"):
+            if self._pico_service_busy_action is not None or self._batch_applying:
+                return ("BUSY", "PC Service 操作正在进行, 请等待完成")
+            return None
 
         if cmd == "orphan_stop":
             if self._orphan is None:
@@ -1224,11 +1252,14 @@ class CaptureWorkflowEngine:
         )
         self._board_service_last = outcome
         level = "ok" if outcome.status == "succeeded" else "warn"
-        self.append_log(who, f"检查板端会话: {fact.message}", level)
+        log_msg = fact.message
+        if fact.log_path and fact.log_path not in log_msg:
+            log_msg = f"{log_msg}; 日志: {fact.log_path}"
+        self.append_log(who, f"检查板端会话: {log_msg}", level)
         return {"action": "check", "state": fact.state, "ssh_ok": fact.ssh_ok, "message": fact.message}
 
     async def _cmd_board_services_start(self, args: dict[str, Any], who: str) -> dict[str, Any]:
-        ego_raw = args.get("ego", True)
+        ego_raw = args.get("ego", False)
         if not isinstance(ego_raw, bool):
             raise WorkflowError("INVALID_EGO", "启动板端服务", "ego 参数必须为布尔值.")
         raw_pw = args.get("password")
@@ -1243,20 +1274,33 @@ class CaptureWorkflowEngine:
 
         self._board_service_busy_action = "start"
         self.readiness.invalidate("robotReady")
-        self.append_log(who, f"启动板端服务 ({'带 EGO 相机' if ego_raw else '不含 EGO 相机'})")
+        target = f"{self.config.robot.user}@{self.config.robot.host}"
+        script_args = "--capture --ego" if ego_raw else "--capture"
+        self.append_log(
+            who,
+            f"启动板端服务 ({'带 EGO 相机' if ego_raw else '不含 EGO 相机'}): "
+            f"将通过 SSH 在 {target} 执行 ./tools/start_rp1_teleop.sh {script_args}, "
+            f"拉起 WBC 推理, 手柄, 灵巧手与录制采集服务; 启动可能需要数分钟. "
+            f"推理的实时隔离程序需要 sudo 验证, 密码仅用于本次启动, 不保存, 不写入日志.",
+        )
         self._on_change()
         try:
             outcome = await self.robot.start_board_services(ego=ego_raw, password=password)
         finally:
             self._board_service_busy_action = None
+            self._on_change()
         self._board_service_last = outcome
+        level = "ok" if outcome.status == "succeeded" else "warn" if outcome.status == "unknown" else "error"
+        log_msg = outcome.message
+        if outcome.log_path and outcome.log_path not in log_msg:
+            log_msg = f"{log_msg}; 日志: {outcome.log_path}"
+        self.append_log("系统", f"{outcome.label}: {log_msg}", level)
+        self._on_change()
         if outcome.status == "succeeded":
             try:
                 await self.robot.refresh_disk()
             except Exception:
                 pass
-        level = "ok" if outcome.status == "succeeded" else "warn" if outcome.status == "unknown" else "error"
-        self.append_log("系统", f"{outcome.label}: {outcome.message}", level)
         return {
             "action": "start",
             "status": outcome.status,
@@ -1280,7 +1324,10 @@ class CaptureWorkflowEngine:
             self._wizard["board_closed"] = True
             self.store.save_wizard(self._batch["id"], self._wizard)
         level = "ok" if outcome.status == "succeeded" else "warn" if outcome.status == "unknown" else "error"
-        self.append_log("系统", f"{outcome.label}: {outcome.message}", level)
+        log_msg = outcome.message
+        if outcome.log_path and outcome.log_path not in log_msg:
+            log_msg = f"{log_msg}; 日志: {outcome.log_path}"
+        self.append_log("系统", f"{outcome.label}: {log_msg}", level)
         return {
             "action": "stop",
             "status": outcome.status,
@@ -1316,7 +1363,11 @@ class CaptureWorkflowEngine:
             self._robot_controls_inflight.pop(operation)
         self._robot_control_last = outcome
         level = "ok" if outcome.status == "succeeded" else "warn" if outcome.status == "unknown" else "error"
-        self.append_log("系统", f"{outcome.label}: {outcome.message}", level)
+        step_details = "; ".join(f"{s.label}: {s.message}" for s in outcome.steps if s.message)
+        log_text = f"{outcome.label} (服务回执, 非实时状态): {outcome.message}"
+        if step_details:
+            log_text = f"{log_text} [{step_details}]"
+        self.append_log("系统", log_text, level)
         if outcome.status != "succeeded" and spec.group == "normal":
             self.readiness.invalidate("robotReady")
         return {"action": outcome.action, "status": outcome.status, "message": outcome.message}
@@ -1333,38 +1384,152 @@ class CaptureWorkflowEngine:
         self.append_log(who, f"{'确认' if value else '取消确认'}: {labels[field]}")
         return {"field": field, "value": value}
 
+    async def _cmd_pico_service_check(self, _args: dict[str, Any], who: str) -> dict[str, Any]:
+        self._pico_service_busy_action = "check"
+        self._on_change()
+        try:
+            fact = await self.pico_service.check()
+        finally:
+            self._pico_service_busy_action = None
+        level = "ok" if fact.state == "running" else "warn"
+        self.append_log(who, f"检查 PICO PC Service: {fact.message}", level)
+        return {
+            "action": "check",
+            "state": fact.state,
+            "installed": fact.installed,
+            "message": fact.message,
+            "pc_server_ips": list(fact.pc_server_ips),
+        }
+
+    async def _ensure_pico_service(self, who: str) -> PicoServiceFact:
+        self._pico_service_busy_action = "start"
+        self._on_change()
+        try:
+            fact = await self.pico_service.ensure_running()
+        except Exception as exc:
+            message = f"检查或启动 PC Service 失败: {exc}"
+            self.append_log(who, message, "error")
+            raise WorkflowError(
+                "PICO_SERVICE_FAILED", "PICO PC Service", message,
+                "请检查 XRoboToolkit PC Service 安装与状态后点击重试.", status_code=500,
+            ) from exc
+        finally:
+            self._pico_service_busy_action = None
+            self._on_change()
+
+        log_msg = fact.message
+        if fact.log_path and fact.log_path not in log_msg:
+            log_msg = f"{log_msg}; 日志: {fact.log_path}"
+        self.append_log(who, f"启动 PICO PC Service: {log_msg}", "ok" if fact.state == "running" else "error")
+        return fact
+
+    async def _cmd_pico_service_start(self, _args: dict[str, Any], who: str) -> dict[str, Any]:
+        fact = await self._ensure_pico_service(who)
+        ok = fact.state == "running"
+        message = fact.message
+        teleop_retried = False
+        if (
+            ok
+            and self.teleop.device == "pico"
+            and self.teleop.status in ("failed", "stopped")
+            and self._orphan is None
+            and self._wizard is None
+            and self._check_hard_guard("select_device", {"device": "pico"}) is None
+        ):
+            teleop_retried = True
+            self._pending_cmds.add("select_device")
+            self._on_change()
+            try:
+                await self._start_teleop_for_device("pico")
+            except Exception as exc:
+                ok = False
+                message = f"PC Service 已运行，重连 PICO 遥操失败: {exc}"
+                self.append_log("系统", message, "error")
+            finally:
+                self._pending_cmds.discard("select_device")
+                self._on_change()
+
+        return {
+            "action": "start",
+            "status": "succeeded" if ok else "failed",
+            "state": fact.state,
+            "installed": fact.installed,
+            "message": message,
+            "log_path": fact.log_path,
+            "teleop_retried": teleop_retried,
+        }
+
+    async def _start_teleop_for_device(self, device: str) -> None:
+        task_name = str(self._batch.get("task") or "teleop")
+        publish = self.readiness.is_checked("robotReady")
+        try:
+            overlay = await self.teleop.start(device=device, task=task_name, publish=publish)
+        except Exception as exc:
+            if device == "pico" and self.teleop.status != "running":
+                self.teleop.status = "failed"
+                self.teleop.last_error = str(exc)
+            raise
+        self._last_teleop_task = task_name
+        self._batch["device"] = device
+        self.store.save_batch(self._batch)
+        if self.teleop.run_id:
+            self.store.record_run_start(
+                self.teleop.run_id,
+                device,
+                overlay.config_hash if overlay else (self.teleop.config_hash or ""),
+                ["--recording", *(["--publish"] if publish else [])],
+            )
+
     async def _cmd_select_device(self, args: dict[str, Any], who: str) -> dict[str, Any]:
         device = str(args.get("device") or "")
         if device not in DEVICE_LABELS:
             raise WorkflowError("INVALID_DEVICE", "输入设备", f"不支持的输入设备: {device}")
-        if self.teleop.device == device and self.teleop.status in ("starting", "running"):
+        same_active_device = self.teleop.device == device and self.teleop.status in ("starting", "running")
+        if same_active_device and device != "pico":
             return {"device": device}
 
-        had = self.teleop.device is not None
         self._pending_cmds.add("select_device")
-        self.readiness.invalidate("calibrated", "previewOk")
-        self.append_log(who, f"选择输入设备 {DEVICE_LABELS[device]}" + (" (需重新标定并核对预览)" if had else ""))
-        self._on_change()
         try:
-            task_name = str(self._batch.get("task") or "teleop")
-            publish = self.readiness.is_checked("robotReady")
-            overlay = await self.teleop.start(device=device, task=task_name, publish=publish)
-            self._last_teleop_task = task_name
-            self._batch["device"] = device
-            self.store.save_batch(self._batch)
-            if self.teleop.run_id:
-                self.store.record_run_start(
-                    self.teleop.run_id,
-                    device,
-                    overlay.config_hash if overlay else (self.teleop.config_hash or ""),
-                    ["--recording", *(["--publish"] if publish else [])],
-                )
+            if not same_active_device:
+                had = self.teleop.device is not None
+                self.readiness.invalidate("calibrated", "previewOk")
+                self.append_log(who, f"选择输入设备 {DEVICE_LABELS[device]}" + (" (需重新标定并核对预览)" if had else ""))
+                self._on_change()
+
+            if device == "pico":
+                if not same_active_device:
+                    if self.teleop.active:
+                        await self.teleop.stop(force=True)
+                    self.teleop.device = "pico"
+                try:
+                    await self._require_pico_service(who)
+                except WorkflowError as exc:
+                    if not same_active_device:
+                        self.teleop.status = "failed"
+                        self.teleop.last_error = exc.detail.problem
+                    raise
+                if self._orphan is not None:
+                    raise ConfirmRequiredError(self._orphan_confirm_prompt("select_device", "选择输入设备"))
+
+            if not same_active_device:
+                await self._start_teleop_for_device(device)
+        except (WorkflowError, ConfirmRequiredError):
+            raise
         except Exception as exc:
             self.append_log("系统", f"启动 {DEVICE_LABELS[device]} 失败: {exc}", "error")
             raise WorkflowError("TELEOP_START_FAILED", DEVICE_LABELS[device], str(exc), "请检查设备连接与环境配置.", status_code=500) from exc
         finally:
             self._pending_cmds.discard("select_device")
+            self._on_change()
         return {"device": device}
+
+    async def _require_pico_service(self, who: str) -> None:
+        fact = await self._ensure_pico_service(who)
+        if fact.state != "running":
+            raise WorkflowError(
+                "PICO_SERVICE_FAILED", "PICO PC Service", fact.message,
+                "请检查 XRoboToolkit PC Service 安装与状态后点击重试.", status_code=500,
+            )
 
     async def _cmd_publish_toggle(self, args: dict[str, Any], who: str) -> dict[str, Any]:
         if self.teleop.status != "running":
@@ -1669,6 +1834,8 @@ class CaptureWorkflowEngine:
         self._on_change()
         try:
             await self.robot.refresh_disk()
+            if restart and self.teleop.device == "pico" and self._orphan is None:
+                await self._require_pico_service(who)
             if self._orphan is not None and (restart or (wearer and wearer != self._last_wearer)):
                 raise ConfirmRequiredError(self._orphan_confirm_prompt("batch_start", f"开始{what}"))
             if restart and self.teleop.device:
@@ -1684,7 +1851,7 @@ class CaptureWorkflowEngine:
                     )
             else:
                 self._last_teleop_task = str(b.get("task") or self._last_teleop_task or "teleop")
-        except ConfirmRequiredError:
+        except (ConfirmRequiredError, WorkflowError):
             raise
         except Exception as exc:
             self.append_log("系统", f"应用任务名重启遥操失败: {exc}", "error")
@@ -1923,11 +2090,36 @@ class CaptureWorkflowEngine:
             start_reason=start_hard[1] if start_hard else None,
             can_stop=stop_hard is None,
             stop_reason=stop_hard[1] if stop_hard else None,
-            default_ego=True,
+            default_ego=False,
             requires_password=not self.config.mock_mode,
             robot_user=self.config.robot.user,
             robot_host=self.config.robot.host,
             last_result=last_view,
+        )
+
+    def _build_pico_service_view(self) -> PicoServiceView:
+        fact = self.pico_service.current_fact()
+        busy = self._pico_service_busy_action is not None
+        can_start = (not busy) and (fact.state != "running")
+        start_reason = (
+            "PC Service 操作正在进行, 请等待完成"
+            if busy
+            else "PC Service 已在运行"
+            if fact.state == "running"
+            else None
+        )
+        return PicoServiceView(
+            installed=fact.installed,
+            state="starting" if self._pico_service_busy_action == "start" else fact.state,
+            managed_by_app=fact.managed_by_app,
+            busy=busy,
+            busy_action=self._pico_service_busy_action,  # type: ignore[arg-type]
+            pc_server_ips=list(fact.pc_server_ips),
+            checked_at=fact.checked_at,
+            message=fact.message,
+            log_path=fact.log_path,
+            can_start=can_start,
+            start_reason=start_reason,
         )
 
     def _readiness_facts(self) -> ReadinessFacts:
@@ -1968,6 +2160,7 @@ class CaptureWorkflowEngine:
             in_segment=in_seg,
             has_review=self._review is not None,
             restore_keys=self._keys_for("restore"),
+            pico_service=self._build_pico_service_view(),
         )
 
     def _page_mode(self, all_pass: bool) -> str:

@@ -920,7 +920,7 @@
           "default_ego": {
             "type": "boolean",
             "title": "Default Ego",
-            "default": true
+            "default": false
           },
           "requires_password": {
             "type": "boolean",
@@ -1404,6 +1404,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DeviceSelectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pico_service": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicoServiceView"
               },
               {
                 "type": "null"
@@ -2054,6 +2064,99 @@
         },
         "type": "object",
         "title": "OperatorView"
+      },
+      "PicoServiceView": {
+        "properties": {
+          "installed": {
+            "type": "boolean",
+            "title": "Installed",
+            "default": false
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "not_installed",
+              "stopped",
+              "starting",
+              "running",
+              "failed"
+            ],
+            "title": "State",
+            "default": "unknown"
+          },
+          "managed_by_app": {
+            "type": "boolean",
+            "title": "Managed By App",
+            "default": false
+          },
+          "busy": {
+            "type": "boolean",
+            "title": "Busy",
+            "default": false
+          },
+          "busy_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "check",
+                  "start"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busy Action"
+          },
+          "pc_server_ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pc Server Ips"
+          },
+          "checked_at": {
+            "type": "string",
+            "title": "Checked At",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          },
+          "log_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Path"
+          },
+          "can_start": {
+            "type": "boolean",
+            "title": "Can Start",
+            "default": false
+          },
+          "start_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Reason"
+          }
+        },
+        "type": "object",
+        "title": "PicoServiceView"
       },
       "PrecheckView": {
         "properties": {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 import re
 from typing import Any
@@ -27,6 +27,7 @@ from ..hub.state_hub import StateHub
 from ..readiness.service import ReadinessService
 from ..robotlink.service import BaseRobotLinkService, MockRobotLinkService, RobotLinkService
 from ..store.database import AppStore
+from ..teleop.pico_service import BasePicoPcServiceManager, MockPicoPcServiceManager, PicoPcServiceManager
 from ..teleop.service import BaseTeleopService, MockTeleopService, TeleopService
 from ..workflow.engine import CaptureWorkflowEngine, ConfirmRequiredError, WorkflowError
 from .proxy import proxy_http_preview, proxy_ws_preview
@@ -34,6 +35,7 @@ from .proxy import proxy_http_preview, proxy_ws_preview
 
 POSE_NAME_RE = re.compile(r"^[a-z0-9_]+\.webp$")
 LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "testclient", ""})
+PICO_SERVICE_POLL_S = 5.0
 
 
 class TaskCreateRequest(BaseModel):
@@ -52,6 +54,7 @@ class AppRuntime:
         self.readiness = ReadinessService(self.store, ack_ttl_s=config.ack_ttl_s)
         self._receipts: OrderedDict[tuple[str, str], CommandReceipt | JSONResponse] = OrderedDict()
         self._inflight: dict[tuple[str, str], asyncio.Task[CommandReceipt | JSONResponse]] = {}
+        self._pico_monitor: asyncio.Task[None] | None = None
 
         # Late-bound callbacks so B3/B4 can forward events into B6 once constructed.
         self.workflow: CaptureWorkflowEngine | None = None
@@ -60,9 +63,16 @@ class AppRuntime:
         if config.mock_mode:
             self.teleop: BaseTeleopService = MockTeleopService(self._on_teleop_event, fast=fast_mock)
             self.robot: BaseRobotLinkService = MockRobotLinkService(config, self._on_robot_status, fast=fast_mock)
+            self.pico_service: BasePicoPcServiceManager = MockPicoPcServiceManager(config.pico_service_dir)
         else:
             self.teleop = TeleopService(config, self._on_teleop_event)
             self.robot = RobotLinkService(config, self._on_robot_status)
+            self.pico_service = PicoPcServiceManager(
+                config.pico_service_dir,
+                config.data_dir / "logs",
+                robot_host=config.robot.host,
+                preferred_ip=config.pico_pc_server_ip,
+            )
 
         self.workflow = CaptureWorkflowEngine(
             config=config,
@@ -70,6 +80,7 @@ class AppRuntime:
             readiness=self.readiness,
             teleop=self.teleop,
             robot=self.robot,
+            pico_service=self.pico_service,
             on_change=self.hub.mark_dirty,
             get_rev=lambda: self.hub.rev,
         )
@@ -96,9 +107,30 @@ class AppRuntime:
             await self.robot.check_board_services()
         except Exception:
             pass
+        try:
+            await self.pico_service.check()
+        except Exception:
+            pass
         self.hub.publish_state_change("capture")
+        self._pico_monitor = asyncio.create_task(self._monitor_pico_service(), name="rp-pico-service-monitor")
+
+    async def _monitor_pico_service(self) -> None:
+        while True:
+            await asyncio.sleep(PICO_SERVICE_POLL_S)
+            if self.teleop.device != "pico" or self.pico_service.current_fact().state != "running":
+                continue
+            try:
+                await self.pico_service.check()
+            except OSError:
+                continue
+            self.hub.mark_dirty()
 
     async def stop(self) -> None:
+        if self._pico_monitor is not None:
+            self._pico_monitor.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._pico_monitor
+            self._pico_monitor = None
         if self._inflight:
             await asyncio.gather(*self._inflight.values(), return_exceptions=True)
         if self.workflow is not None:
@@ -159,6 +191,21 @@ class AppRuntime:
                         problem=data["message"],
                         next_step="请先点击重新检查, 再决定后续操作." if result == "unknown" else "",
                     )
+            elif command == "pico_service_start":
+                if data.get("status") == "failed":
+                    status = "failed"
+                    if data.get("teleop_retried"):
+                        error = ErrorDetail(
+                            code="TELEOP_START_FAILED", object="PICO 遥操", problem=data["message"],
+                            next_step="请检查遥操进程日志后重新选择 PICO.",
+                        )
+                    else:
+                        error = ErrorDetail(
+                            code="PICO_SERVICE_NOT_INSTALLED" if data.get("state") == "not_installed" else "PICO_SERVICE_FAILED",
+                            object="PICO PC Service",
+                            problem=data["message"],
+                            next_step="请按 README 安装或检查 XRoboToolkit PC Service 后重试.",
+                        )
             snap = self.hub.publish_state_change("capture")
             receipt = CommandReceipt(
                 command_id=key[1], command=command, status=status,

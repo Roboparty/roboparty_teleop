@@ -6,6 +6,7 @@ import type {
   ChecklistItemView,
   DeviceSelectView,
   EnableSelectView,
+  PicoServiceView,
   RobotControlButton,
 } from "../../shared/api/generated/ws-stream";
 
@@ -103,7 +104,6 @@ function EnableSelector({
   const hasValue = ENABLE_OPTS.some((o) => o.id === select.value);
   const normalBtns = (select.controls || []).filter((c) => c.group === "normal");
   const stopBtns = (select.controls || []).filter((c) => c.group === "stop");
-  const lr = select.last_result;
 
   return (
     <>
@@ -184,43 +184,115 @@ function EnableSelector({
               ))}
             </div>
           )}
-          {lr && (
-            <div
-              className={`robot-ctrl__receipt ${
-                lr.status === "succeeded"
-                  ? "robot-ctrl__receipt--ok"
-                  : lr.status === "unknown"
-                    ? "robot-ctrl__receipt--warn"
-                    : "robot-ctrl__receipt--err"
-              }`}
-              role="status"
-            >
-              <div>
-                <strong>上次服务回执 ({lr.label}, 非实时状态):</strong> {lr.message}
-              </div>
-              {lr.steps && lr.steps.length > 0 && (
-                <ul className="robot-ctrl__steps">
-                  {lr.steps.map((s) => (
-                    <li key={s.service}>
-                      {s.label}: {s.message}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
         </div>
       )}
     </>
   );
 }
 
-const SESSION_LABELS: Record<string, string> = {
-  inference_session: "推理 (WBC)",
-  joy_session: "手柄",
-  dexhand_session: "灵巧手",
-  capture_session: "录制采集",
-};
+function PicoServicePanel({
+  ps,
+  readOnly,
+  onStart,
+  onCheck,
+}: {
+  ps: PicoServiceView;
+  readOnly: boolean;
+  onStart: () => void;
+  onCheck: () => void;
+}): React.ReactElement {
+  const isStarting = ps.busy_action === "start" || ps.state === "starting";
+  const isRunning = ps.state === "running" && !isStarting;
+  const isErr = ps.state === "failed" || ps.state === "not_installed";
+  const pillCls = isRunning
+    ? "board-svc__pill is-ok"
+    : isErr
+      ? "board-svc__pill is-err"
+      : isStarting
+        ? "board-svc__pill is-busy"
+        : "board-svc__pill is-warn";
+  const stateLabel = isStarting
+    ? "正在启动…"
+    : isRunning
+      ? ps.managed_by_app
+        ? "运行中 · 应用已拉起"
+        : "运行中"
+      : ps.state === "not_installed"
+        ? "未安装"
+        : ps.state === "failed"
+          ? "启动失败"
+          : ps.state === "stopped"
+            ? "未运行"
+            : "状态未知";
+  const startLabel = isStarting
+    ? "正在启动 PC Service…"
+    : isErr
+      ? "重试启动 PC Service"
+      : "启动 PC Service";
+  const ips = ps.pc_server_ips || [];
+  const [recommendedIp, ...alternateIps] = ips;
+
+  return (
+    <div className="robot-ctrl pico-svc" aria-label="PICO PC Service 状态">
+      <div className="pico-svc__head">
+        <span className={pillCls}>
+          {isStarting ? <span className="spin" aria-hidden="true" /> : <i className="dev__dot" aria-hidden="true" />}
+          <span>XRoboToolkit PC Service · {stateLabel}</span>
+        </span>
+        {recommendedIp && (
+          <span className="board-svc__pill pico-svc__ip" title="在头显的 PC Server 设置中优先尝试此地址">
+            <span>推荐 PC Server IP</span> <code>{recommendedIp}</code>
+          </span>
+        )}
+      </div>
+      {alternateIps.length > 0 && (
+        <div className="pico-svc__head">
+          <span className="help">备用 IP</span>
+          {alternateIps.map((ip) => (
+            <span key={ip} className="board-svc__pill pico-svc__ip"><code>{ip}</code></span>
+          ))}
+        </div>
+      )}
+      {!recommendedIp && (
+        <p className="help">未检测到可推荐的地址，请确认采集机和头显已接入同一局域网。</p>
+      )}
+
+      {!isRunning && ps.message && (
+        <div className={`robot-ctrl__receipt ${isErr ? "robot-ctrl__receipt--err" : "robot-ctrl__receipt--warn"}`}>
+          <div>{ps.message}</div>
+          {ps.log_path && <div className="board-svc__log">日志: {ps.log_path}</div>}
+        </div>
+      )}
+
+      {!readOnly && (
+        <div className="robot-ctrl__row">
+          {(!isRunning || isStarting) && (
+            <button
+              type="button"
+              className={`btn btn--primary btn--sm${isStarting ? " is-busy" : ""}`}
+              disabled={!ps.can_start || Boolean(ps.busy)}
+              title={ps.start_reason || undefined}
+              onClick={onStart}
+            >
+              {isStarting && <span className="spin" aria-hidden="true" />}
+              {startLabel}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`btn btn--secondary btn--sm${ps.busy_action === "check" ? " is-busy" : ""}`}
+            disabled={Boolean(ps.busy)}
+            onClick={onCheck}
+          >
+            {ps.busy_action === "check" && <span className="spin" aria-hidden="true" />}
+            重新检查
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function BoardServicesPanel({
   bs,
@@ -234,82 +306,47 @@ function BoardServicesPanel({
   onOpenStart?: () => void;
   onCheck: () => void;
   onStop: () => void;
-}): React.ReactElement {
-  const lr = bs.last_result;
+}): React.ReactElement | null {
+  if (readOnly) return null;
   const showStop = bs.state === "running" || bs.state === "partial" || Boolean(bs.can_stop);
 
   return (
     <div className="robot-ctrl board-svc">
-      {bs.sessions && bs.sessions.length > 0 && (
-        <div className="board-svc__sessions" aria-label="板端 screen 会话状态">
-          {bs.sessions.map((s) => (
-            <span key={s.name} className={`board-svc__pill${s.alive ? " is-ok" : ""}`} title={s.name}>
-              <i className="dev__dot" aria-hidden="true" />
-              <span>{SESSION_LABELS[s.name] ?? s.name}</span>
-            </span>
-          ))}
-        </div>
-      )}
-
-      {!readOnly && (
-        <div className="robot-ctrl__row">
-          <button
-            type="button"
-            className={`btn btn--primary btn--sm${bs.busy_action === "start" ? " is-busy" : ""}`}
-            disabled={!bs.can_start || Boolean(bs.busy)}
-            title={bs.start_reason || undefined}
-            onClick={() => onOpenStart?.()}
-          >
-            {bs.busy_action === "start" && <span className="spin" aria-hidden="true" />}
-            {bs.busy_action === "start" ? "正在启动板端服务…" : "启动板端服务"}
-          </button>
-
-          <button
-            type="button"
-            className={`btn btn--secondary btn--sm${bs.busy_action === "check" ? " is-busy" : ""}`}
-            disabled={Boolean(bs.busy)}
-            onClick={onCheck}
-          >
-            {bs.busy_action === "check" && <span className="spin" aria-hidden="true" />}
-            重新检查
-          </button>
-
-          {showStop && (
-            <button
-              type="button"
-              className={`btn btn--danger btn--sm${bs.busy_action === "stop" ? " is-busy" : ""}`}
-              disabled={!bs.can_stop || Boolean(bs.busy)}
-              title={bs.stop_reason || "停止板端全部 teleop/capture 会话"}
-              onClick={onStop}
-            >
-              {bs.busy_action === "stop" && <span className="spin" aria-hidden="true" />}
-              {bs.busy_action === "stop" ? "正在停止…" : "停止板端服务"}
-            </button>
-          )}
-        </div>
-      )}
-
-      <p className="help" style={{ margin: 0 }}>
-        screen 会话仅作重复启动保护, 不代表组件健康; 需等待录制状态就绪.
-      </p>
-
-      {lr && (
-        <div
-          className={`robot-ctrl__receipt ${
-            lr.status === "succeeded"
-              ? "robot-ctrl__receipt--ok"
-              : lr.status === "unknown"
-                ? "robot-ctrl__receipt--warn"
-                : "robot-ctrl__receipt--err"
-          }`}
-          role="status"
+      <div className="robot-ctrl__row">
+        <button
+          type="button"
+          className={`btn btn--primary btn--sm${bs.busy_action === "start" ? " is-busy" : ""}`}
+          disabled={!bs.can_start || Boolean(bs.busy)}
+          title={bs.start_reason || undefined}
+          onClick={() => onOpenStart?.()}
         >
-          <div>
-            <strong>{lr.label}:</strong> {lr.message}
-          </div>
-          {lr.log_path && <div className="board-svc__log">日志: {lr.log_path}</div>}
-        </div>
-      )}
+          {bs.busy_action === "start" && <span className="spin" aria-hidden="true" />}
+          {bs.busy_action === "start" ? "正在启动板端服务…" : "启动板端服务"}
+        </button>
+
+        <button
+          type="button"
+          className={`btn btn--secondary btn--sm${bs.busy_action === "check" ? " is-busy" : ""}`}
+          disabled={Boolean(bs.busy)}
+          onClick={onCheck}
+        >
+          {bs.busy_action === "check" && <span className="spin" aria-hidden="true" />}
+          重新检查
+        </button>
+
+        {showStop && (
+          <button
+            type="button"
+            className={`btn btn--danger btn--sm${bs.busy_action === "stop" ? " is-busy" : ""}`}
+            disabled={!bs.can_stop || Boolean(bs.busy)}
+            title={bs.stop_reason || "停止板端全部 teleop/capture 会话"}
+            onClick={onStop}
+          >
+            {bs.busy_action === "stop" && <span className="spin" aria-hidden="true" />}
+            {bs.busy_action === "stop" ? "正在停止…" : "停止板端服务"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -412,7 +449,9 @@ export function ChecklistItems({
             {expanded && (
               <div className="cl-body">
                 {c.blocked && <p className="help">{c.blocked}</p>}
-                {c.problem && !(c.device_select && !inDialog) && (
+                {c.problem &&
+                  !(c.device_select && !inDialog) &&
+                  !(c.board_services && c.problem.processing && !inDialog) && (
                   <p className={`cl-problem${c.problem.processing ? " is-busy" : ""}`}>
                     {c.problem.processing && <span className="spin" aria-hidden="true" />}
                     <span>
@@ -445,6 +484,14 @@ export function ChecklistItems({
                       readOnly={inDialog}
                       onSelectDevice={(device) => onCommand("select_device", { device })}
                     />
+                    {c.pico_service && (
+                      <PicoServicePanel
+                        ps={c.pico_service}
+                        readOnly={inDialog}
+                        onStart={() => onCommand("pico_service_start")}
+                        onCheck={() => onCommand("pico_service_check")}
+                      />
+                    )}
                     {!inDialog && (
                       <p className="help">
                         {c.device_select.locked

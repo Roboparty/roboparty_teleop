@@ -142,6 +142,8 @@ export function ChangeWearerModal({
   );
 }
 
+const DEFAULT_BOARD_PASSWORD = "robo";
+
 export function StartBoardServicesModal({
   open,
   onClose,
@@ -153,19 +155,19 @@ export function StartBoardServicesModal({
   boardServices: BoardServiceView | null;
   onSubmit: (payload: { ego: boolean; password?: string; require_password?: boolean }) => void;
 }): React.ReactElement {
-  const defaultEgo = boardServices?.default_ego ?? true;
+  const defaultEgo = boardServices?.default_ego ?? false;
   const requiresPassword = boardServices?.requires_password ?? true;
   const robotUser = boardServices?.robot_user || "robo";
   const robotHost = boardServices?.robot_host || "192.168.137.250";
 
   const [ego, setEgo] = useState(defaultEgo);
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(DEFAULT_BOARD_PASSWORD);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (open) {
       setEgo(defaultEgo);
-      setPassword("");
+      setPassword(DEFAULT_BOARD_PASSWORD);
       setError("");
     }
   }, [open, defaultEgo]);
@@ -173,7 +175,7 @@ export function StartBoardServicesModal({
   const handleSubmit = (ev?: React.FormEvent) => {
     ev?.preventDefault();
     if (requiresPassword && !password) {
-      setError(`请输入板端 SSH 用户 ${robotUser} 的密码以完成 sudo 验证.`);
+      setError(`请输入板端 SSH 用户 ${robotUser} 的密码.`);
       return;
     }
     const payload: { ego: boolean; password?: string; require_password?: boolean } = { ego };
@@ -181,7 +183,7 @@ export function StartBoardServicesModal({
       payload.password = password;
       payload.require_password = true;
     }
-    setPassword("");
+    setPassword(DEFAULT_BOARD_PASSWORD);
     onClose();
     onSubmit(payload);
   };
@@ -191,12 +193,11 @@ export function StartBoardServicesModal({
       open={open}
       onOpenChange={(next) => {
         if (!next) {
-          setPassword("");
+          setPassword(DEFAULT_BOARD_PASSWORD);
           onClose();
         }
       }}
       title="启动板端服务"
-      description={`将通过 SSH 在 ${robotUser}@${robotHost} 执行 ./tools/start_rp1_teleop.sh --capture${ego ? " --ego" : ""}, 拉起 WBC 推理, 手柄, 灵巧手与录制采集服务. 启动可能需要数分钟.`}
       focusCloseOnOpen={false}
       footer={
         <button
@@ -211,17 +212,26 @@ export function StartBoardServicesModal({
     >
       <form className="board-start-form" onSubmit={handleSubmit}>
         <p className="help" style={{ margin: 0 }}>
-          请先确认机器人已物理支撑且周围无人. 使用 EGO 相机时需按上电顺序: 先拔 USB → 上电启动完成 → 插回 USB, 再启动采集.
+          启动前请确认机器人已物理支撑且周围无人。
         </p>
 
-        <label className="check">
-          <input type="checkbox" checked={ego} onChange={(ev) => setEgo(ev.target.checked)} />
-          <span>启用 EGO 双目相机 (--ego)</span>
+        <label className="board-start-form__field" htmlFor="dlg-board-host">
+          <span className="board-start-form__label-row">
+            <span>机器人 IP</span>
+            <span className="board-start-form__meta">{robotUser}</span>
+          </span>
+          <input
+            id="dlg-board-host"
+            type="text"
+            className="board-start-form__input board-start-form__input--readonly tnum"
+            value={robotHost}
+            readOnly
+          />
         </label>
 
         {requiresPassword && (
           <label className="board-start-form__field" htmlFor="dlg-board-password">
-            <span>机器人 SSH 用户密码 ({robotUser})</span>
+            <span>密码</span>
             <input
               id="dlg-board-password"
               type="password"
@@ -236,10 +246,18 @@ export function StartBoardServicesModal({
                 if (error) setError("");
               }}
             />
-            <span className="help" style={{ margin: 0 }}>
-              推理的实时隔离程序需要 sudo 验证. 密码仅用于本次启动, 不保存, 不写入日志.
-            </span>
           </label>
+        )}
+
+        <label className="check board-start-form__check">
+          <input type="checkbox" checked={ego} onChange={(ev) => setEgo(ev.target.checked)} />
+          <span>启用 EGO 双目相机</span>
+        </label>
+
+        {ego && (
+          <p className="help" style={{ margin: 0 }}>
+            使用 EGO 相机时请先拔下 USB，待机器人上电启动完成后再插回，然后启动采集。
+          </p>
         )}
 
         {error && (
@@ -432,7 +450,9 @@ export function EndBatchWizardModal({
                 <div>
                   <strong>{bs.last_result.label}:</strong> {bs.last_result.message}
                 </div>
-                {bs.last_result.log_path && <div className="board-svc__log">日志: {bs.last_result.log_path}</div>}
+                {bs.last_result.log_path && !bs.last_result.message.includes(bs.last_result.log_path) && (
+                  <div className="board-svc__log">日志: {bs.last_result.log_path}</div>
+                )}
               </div>
             )}
             <label className="check">

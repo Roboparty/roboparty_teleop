@@ -17,6 +17,7 @@ from ..contracts import (
     DeviceSelectView,
     EnableSelectView,
     KeyHint,
+    PicoServiceView,
     RobotControlButton,
     RobotControlLastResult,
     RobotControlStepReceipt,
@@ -63,6 +64,7 @@ class ReadinessFacts:
     in_segment: bool
     has_review: bool
     restore_keys: list[KeyHint]
+    pico_service: PicoServiceView | None = None
 
 
 class ReadinessService:
@@ -172,7 +174,12 @@ class ReadinessService:
 
     def _eval_link(self, facts: ReadinessFacts) -> ChecklistItemView:
         bs = facts.board_services
-        link_ok = facts.probe_available and facts.rec_state in ("idle", "recording", "saving", "starting")
+        starting_or_stopping = bs is not None and bs.busy_action in ("start", "stop")
+        link_ok = (
+            not starting_or_stopping
+            and facts.probe_available
+            and facts.rec_state in ("idle", "recording", "saving", "starting")
+        )
         if link_ok:
             summary = "已读到录制状态: 待录制" if facts.rec_state == "idle" else f"已读到录制状态: {facts.rec_state}"
             return ChecklistItemView(
@@ -200,17 +207,20 @@ class ReadinessService:
                 text="SSH 已连通, 板端服务尚未启动. 可直接点击「启动板端服务」一键拉起 (也兼容板端手动启动).",
             )
         elif bs is not None and bs.state == "partial":
+            missing = [s.name for s in bs.sessions if not s.alive]
+            missing_desc = f" (缺少: {', '.join(missing)})" if missing else ""
             problem = CheckProblem(
                 object="板端服务",
-                text="检测到部分残留 screen 会话, 录制服务未就绪. 请查看日志或先停止板端服务再重新启动.",
+                text=f"检测到部分残留 screen 会话{missing_desc}, 录制服务未就绪. 请查看下方日志或先停止板端服务再重新启动.",
             )
         elif bs is not None and bs.state == "running":
+            session_count = len(bs.sessions)
             problem = CheckProblem(
                 object="板端服务",
-                text="4 个板端 screen 会话已在运行, 等待录制服务上报待录制状态; 若长时间未就绪请查看诊断或先停止再重启.",
+                text=f"{session_count} 个板端 screen 会话已在运行, 等待录制服务上报待录制状态; 若长时间未就绪请查看下方日志或先停止再重启.",
             )
         else:
-            detail = (bs.message if bs and bs.message else "") or facts.probe_error or "未连接到机器人. 请检查网线与板端采集服务, 然后查看诊断."
+            detail = (bs.message if bs and bs.message else "") or facts.probe_error or "未连接到机器人. 请检查网线与板端采集服务."
             problem = CheckProblem(object="机器人", text=detail)
 
         return ChecklistItemView(
@@ -221,7 +231,6 @@ class ReadinessService:
             **{"pass": False},
             problem=problem,
             board_services=bs,
-            actions=[ActionSpec(act="nav", target="/settings", label="查看诊断")],
         )
 
     def _eval_robot(self, facts: ReadinessFacts) -> ChecklistItemView:
@@ -296,7 +305,7 @@ class ReadinessService:
         if mode == "web":
             hint = (
                 "按真机顺序执行: 使能并回零双手 → 复位关节 → 开始推理. "
-                "网页仅展示上次服务回执 (非实时状态), 不等于急停; 完成后请现场目视核对再勾选确认."
+                "服务回执记录在下方最近操作 (非实时状态), 不等于急停; 完成后请现场目视核对再勾选确认."
             )
         elif mode == "board":
             hint = "请向板端操作员确认口令后勾选. 链路重连, 遥操重启或长时间暂停后自动取消勾选, 需重新确认."
@@ -325,18 +334,34 @@ class ReadinessService:
     def _eval_device(self, facts: ReadinessFacts) -> tuple[ChecklistItemView, bool]:
         dev_name = DEVICE_LABELS.get(facts.device or "", "")
         bad_channels = [ch for ch in ("body", "left", "right") if (facts.lanes.get(ch) or {}).get("health") != "live"]
-        dev_ok = facts.device in DEVICE_LABELS and facts.device_state == "connected" and not bad_channels
+        pico_svc = facts.pico_service if facts.device == "pico" else None
+        dev_ok = (
+            facts.device in DEVICE_LABELS
+            and facts.device_state == "connected"
+            and not bad_channels
+            and (pico_svc is None or pico_svc.state == "running")
+        )
 
         problem: CheckProblem | None = None
         if not facts.device:
             problem = CheckProblem(text="请选择本批次使用的输入设备.")
+        elif pico_svc is not None and (pico_svc.busy_action == "start" or pico_svc.state == "starting"):
+            problem = CheckProblem(text="正在启动 XRoboToolkit PC Service…", processing=True)
         elif facts.device_state == "connecting":
             problem = CheckProblem(text=f"正在启动并连接 {dev_name}…", processing=True)
+        elif pico_svc is not None and pico_svc.state != "running":
+            problem = CheckProblem(
+                object="PICO PC Service",
+                text=pico_svc.message or "PC Service 未运行, 请先启动后重试.",
+            )
         elif facts.device_state == "failed":
             problem = CheckProblem(object=dev_name, text="遥操进程启动失败或已退出. 请检查设备连接后重试.")
         elif bad_channels:
             names = ", ".join(CHANNEL_LABELS[c] for c in bad_channels)
-            extra = "请在头显内完成校准并点击 Send." if facts.device == "pico" else "请检查设备连接与数据流."
+            if facts.device == "pico":
+                extra = "请在头显内核对 PC Server 地址、完成校准并开启 Send."
+            else:
+                extra = "请检查设备连接与数据流."
             problem = CheckProblem(object=f"{dev_name} {names}", text=f"无有效数据. {extra}")
 
         locked = (
@@ -359,6 +384,7 @@ class ReadinessService:
                 locked=locked,
                 lock_reason="仅在待录制且目标处于站姿时可更换设备",
             ),
+            pico_service=pico_svc,
             aux=[
                 AuxDeviceView(name="DJ06", state=facts.aux_dj06),  # type: ignore[arg-type]
                 AuxDeviceView(name="Xbox", state=facts.aux_xbox),  # type: ignore[arg-type]

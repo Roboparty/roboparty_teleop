@@ -371,7 +371,7 @@ export interface components {
             stop_reason?: string | null;
             /**
              * Default Ego
-             * @default true
+             * @default false
              */
             default_ego: boolean;
             /**
@@ -544,6 +544,7 @@ export interface components {
             check?: components["schemas"]["CheckToggle"] | null;
             board_services?: components["schemas"]["BoardServiceView"] | null;
             device_select?: components["schemas"]["DeviceSelectView"] | null;
+            pico_service?: components["schemas"]["PicoServiceView"] | null;
             enable_select?: components["schemas"]["EnableSelectView"] | null;
             /** Aux */
             aux?: components["schemas"]["AuxDeviceView"][];
@@ -790,6 +791,53 @@ export interface components {
              * @default 0
              */
             connected_clients: number;
+        };
+        /** PicoServiceView */
+        PicoServiceView: {
+            /**
+             * Installed
+             * @default false
+             */
+            installed: boolean;
+            /**
+             * State
+             * @default unknown
+             * @enum {string}
+             */
+            state: "unknown" | "not_installed" | "stopped" | "starting" | "running" | "failed";
+            /**
+             * Managed By App
+             * @default false
+             */
+            managed_by_app: boolean;
+            /**
+             * Busy
+             * @default false
+             */
+            busy: boolean;
+            /** Busy Action */
+            busy_action?: ("check" | "start") | null;
+            /** Pc Server Ips */
+            pc_server_ips?: string[];
+            /**
+             * Checked At
+             * @default
+             */
+            checked_at: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Log Path */
+            log_path?: string | null;
+            /**
+             * Can Start
+             * @default false
+             */
+            can_start: boolean;
+            /** Start Reason */
+            start_reason?: string | null;
         };
         /** PrecheckView */
         PrecheckView: {

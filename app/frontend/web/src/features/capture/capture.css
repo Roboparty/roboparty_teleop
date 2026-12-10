@@ -102,6 +102,9 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
   .sb-sep { margin: 0 2px; }
 }
 .sb-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--rp-primary); color: #fff; font-size: 12px; }
+.sb-board { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sb-pill--board { color: var(--rp-text-secondary); }
+.sb-pill--board.is-ok { color: var(--rp-ok); }
 
 /* ===================== 磁盘空间告警 (design.md §7.2 批次条上方) ===================== */
 .cp-disk-banner {
@@ -493,11 +496,22 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .board-svc__pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px; line-height: 18px; border: 1px solid var(--cp-line); background: var(--rp-subtle-bg); color: var(--rp-text-secondary); }
 .board-svc__pill.is-ok { border-color: var(--rp-ok-line); background: var(--rp-ok-bg); color: var(--rp-ok); }
 .board-svc__pill.is-ok .dev__dot { background: var(--cp-dot-ok); }
+.board-svc__pill.is-warn { border-color: var(--rp-warn-line); background: var(--rp-warn-bg); color: var(--rp-warn); }
+.board-svc__pill.is-warn .dev__dot { background: var(--cp-dot-warn, var(--rp-warn)); }
+.board-svc__pill.is-err { border-color: var(--rp-err-line); background: var(--rp-err-bg); color: var(--rp-err); }
+.board-svc__pill.is-err .dev__dot { background: var(--cp-dot-err); }
+.board-svc__pill.is-busy { border-color: var(--cp-line); background: var(--rp-subtle-bg); color: var(--rp-text); }
+.pico-svc__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pico-svc__ip code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--rp-text); }
 .board-svc__log { margin-top: 4px; font-size: 11px; line-height: 16px; word-break: break-all; opacity: 0.88; }
 .board-start-form { display: flex; flex-direction: column; gap: 12px; }
 .board-start-form__field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--rp-text); }
+.board-start-form__label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.board-start-form__meta { font-size: 12px; color: var(--rp-text-secondary); }
 .board-start-form__input { width: 100%; box-sizing: border-box; height: 36px; padding: 0 10px; border: 1px solid var(--cp-line); border-radius: var(--cp-radius-sm); background: var(--rp-surface); color: var(--rp-text); font: inherit; }
 .board-start-form__input:focus { outline: none; border-color: var(--rp-primary); box-shadow: var(--cp-ring); }
+.board-start-form__input--readonly { background: var(--rp-subtle-bg); color: var(--rp-text-secondary); }
+.board-start-form__check { margin-top: 2px; }
 .wz-board-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 
 .card.checklist { display: flex; flex-direction: column; container: checklist / inline-size; }

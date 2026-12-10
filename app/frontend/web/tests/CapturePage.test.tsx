@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSnapshot } from "../src/shared/api/generated/ws-stream";
@@ -41,7 +41,7 @@ function makeBaseSnapshot(): AppSnapshot {
           name: "机器人使能",
           method: "选择 + 确认",
           pass: false,
-          hint: "网页仅展示上次服务回执 (非实时状态), 完成后请现场核对再勾选确认.",
+          hint: "服务回执记录在下方最近操作 (非实时状态), 不等于急停; 完成后请现场目视核对再勾选确认.",
           check: {
             field: "robotReady",
             label: "已使能, 双手已回零, 推理中, 站姿正常, 周围无人",
@@ -166,7 +166,7 @@ function makeBaseSnapshot(): AppSnapshot {
         start_reason: "已连接到板端录制服务, 无需重复启动",
         can_stop: false,
         stop_reason: "请先退出本机遥操, 再停止板端服务",
-        default_ego: true,
+        default_ego: false,
         requires_password: true,
         robot_user: "robo",
         robot_host: "192.168.137.250",
@@ -212,9 +212,9 @@ describe("CapturePage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("存储空间偏低");
     expect(screen.getByRole("button", { name: "去数据页回传并清理" })).toBeInTheDocument();
 
-    // Expand checklist item #3 ("机器人使能").
+    // Expand checklist item #3 ("机器人使能"): receipt stays in bottom ActivityLog, not inline.
     fireEvent.click(screen.getByRole("button", { name: /机器人使能/ }));
-    expect(screen.getByText(/上次服务回执 \(使能并回零双手, 非实时状态\):/)).toBeInTheDocument();
+    expect(screen.queryByText(/上次服务回执/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "使能并回零双手" }));
     expect(sendCommand).toHaveBeenCalledWith("robot_control", { action: "enable" }, { who: undefined });
@@ -321,14 +321,14 @@ describe("CapturePage", () => {
     expect(sendCommand).toHaveBeenCalledWith("orphan_stop", {}, { confirmToken: "session-token", who: undefined });
   });
 
-  it("opens StartBoardServicesModal from checklist #2 with --ego checked by default and submits sudo password", () => {
+  it("shows board service session statuses in top statusbar and opens StartBoardServicesModal with robot IP, default password robo, and ego unchecked", () => {
     const snap = makeBaseSnapshot();
     const stoppedBoard = {
       ssh_ok: true,
       state: "stopped" as const,
       sessions: [
         { name: "inference_session", alive: false },
-        { name: "joy_session", alive: false },
+        { name: "joy_session", alive: true },
         { name: "dexhand_session", alive: false },
         { name: "capture_session", alive: false },
       ],
@@ -340,7 +340,7 @@ describe("CapturePage", () => {
       start_reason: null,
       can_stop: false,
       stop_reason: "当前未发现运行中的板端会话",
-      default_ego: true,
+      default_ego: false,
       requires_password: true,
       robot_user: "robo",
       robot_host: "192.168.137.250",
@@ -355,7 +355,7 @@ describe("CapturePage", () => {
       pass: false,
       problem: { object: "板端服务", text: "SSH 已连通, 板端服务尚未启动." },
       board_services: stoppedBoard,
-      actions: [{ act: "nav", target: "/settings", label: "查看诊断" }],
+      actions: [],
     };
     useAppStore.setState({ snapshot: snap });
 
@@ -365,16 +365,44 @@ describe("CapturePage", () => {
       </MemoryRouter>,
     );
 
-    // Expand checklist item #2 and open start dialog.
+    // Session statuses live in top statusbar (#capture > section.cp-statusbar).
+    const statusbar = screen.getByLabelText("状态");
+    expect(within(statusbar).getByText("推理 (WBC)")).toBeInTheDocument();
+    expect(within(statusbar).getByText("手柄")).toBeInTheDocument();
+    expect(within(statusbar).getByText("灵巧手")).toBeInTheDocument();
+    expect(within(statusbar).getByText("录制采集")).toBeInTheDocument();
+
+    // Expand checklist item #2: no diagnostics link, no inline session pills, open start dialog.
     fireEvent.click(screen.getByRole("button", { name: /机器人链路与录制服务/ }));
+    expect(screen.queryByRole("button", { name: "查看诊断" })).not.toBeInTheDocument();
+    const mainPane = document.getElementById("cp-main")!;
+    expect(within(mainPane).queryByText("推理 (WBC)")).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "启动板端服务" }));
 
-    const egoCheckbox = screen.getByLabelText(/启用 EGO 双目相机/) as HTMLInputElement;
-    expect(egoCheckbox.checked).toBe(true);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByText(/start_rp1_teleop\.sh/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/密码仅用于本次启动/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/已物理支撑且周围无人/)).toBeVisible();
 
-    const pwInput = screen.getByLabelText(/机器人 SSH 用户密码/);
-    const submitBtns = screen.getAllByRole("button", { name: "启动板端服务" });
-    const modalSubmit = submitBtns[submitBtns.length - 1];
+    const ipInput = within(dialog).getByLabelText(/机器人 IP/) as HTMLInputElement;
+    expect(ipInput.value).toBe("192.168.137.250");
+    expect(ipInput).toHaveAttribute("readonly");
+
+    const pwInput = within(dialog).getByLabelText("密码") as HTMLInputElement;
+    expect(pwInput.value).toBe("robo");
+
+    const egoCheckbox = within(dialog).getByLabelText("启用 EGO 双目相机") as HTMLInputElement;
+    expect(egoCheckbox.checked).toBe(false);
+    expect(within(dialog).queryByText(/先拔下 USB/)).not.toBeInTheDocument();
+    fireEvent.click(egoCheckbox);
+    expect(within(dialog).getByText(/先拔下 USB.*上电启动完成后再插回/)).toBeVisible();
+    fireEvent.click(egoCheckbox);
+
+    const modalSubmit = within(dialog).getByRole("button", { name: "启动板端服务" });
+    expect(modalSubmit).not.toBeDisabled();
+
+    fireEvent.change(pwInput, { target: { value: "" } });
     expect(modalSubmit).toBeDisabled();
 
     fireEvent.change(pwInput, { target: { value: "robo" } });
@@ -383,7 +411,7 @@ describe("CapturePage", () => {
     fireEvent.click(modalSubmit);
     expect(sendCommand).toHaveBeenCalledWith(
       "board_services_start",
-      { ego: true, password: "robo", require_password: true },
+      { ego: false, password: "robo", require_password: true },
       { who: undefined },
     );
   });
@@ -426,5 +454,200 @@ describe("CapturePage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "停止板端服务" }));
     expect(sendCommand).toHaveBeenCalledWith("board_services_stop", {}, { who: undefined });
+  });
+
+  it("does not render board service receipts inline inside checklist #2 (receipts live in activity log)", () => {
+    const snap = makeBaseSnapshot();
+    const logPath = "/tmp/board-start_20261209.log";
+    const partialBoard = {
+      ...snap.capture.board_services!,
+      state: "partial" as const,
+      sessions: [
+        { name: "inference_session", alive: true },
+        { name: "joy_session", alive: true },
+        { name: "dexhand_session", alive: true },
+        { name: "capture_session", alive: false },
+      ],
+      can_start: false,
+      can_stop: true,
+      last_result: {
+        action: "start" as const,
+        label: "启动板端服务",
+        status: "failed" as const,
+        message: `板端启动脚本失败 (退出码 1); 缺少会话: capture_session; 日志: ${logPath}`,
+        updated_at: "2026-12-09T11:26:35Z",
+        log_path: logPath,
+      },
+    };
+    snap.capture.board_services = partialBoard;
+    snap.capture.checks = snap.capture.checks.map((c) =>
+      c.id === "link" ? { ...c, pass: false, board_services: partialBoard } : c,
+    );
+    snap.capture.log = [
+      {
+        id: 2,
+        time: "11:26:35",
+        who: "系统",
+        text: `启动板端服务: 板端启动脚本失败 (退出码 1); 缺少会话: capture_session; 日志: ${logPath}`,
+        level: "error",
+      },
+    ];
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /机器人链路与录制服务/ }));
+    const mainPane = document.getElementById("cp-main")!;
+    expect(mainPane.querySelector(".robot-ctrl__receipt")).toBeNull();
+    expect(within(mainPane).queryByText(new RegExp(logPath))).not.toBeInTheDocument();
+
+    const logList = screen.getByRole("log", { name: "最近操作" });
+    expect(within(logList).getByText(new RegExp(logPath))).toBeInTheDocument();
+  });
+
+  it("keeps spinner only on the start board services button without duplicate processing banner above", () => {
+    const snap = makeBaseSnapshot();
+    const startingBoard = {
+      ...snap.capture.board_services!,
+      state: "stopped" as const,
+      busy: true,
+      busy_action: "start" as const,
+      can_start: false,
+      can_stop: false,
+    };
+    snap.capture.board_services = startingBoard;
+    snap.capture.checks = snap.capture.checks.map((c) =>
+      c.id === "link"
+        ? {
+            ...c,
+            pass: false,
+            problem: { object: "板端服务", text: "正在启动板端服务 (可能需要数分钟)…", processing: true },
+            board_services: startingBoard,
+          }
+        : c,
+    );
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /机器人链路与录制服务/ }));
+    const mainPane = document.getElementById("cp-main")!;
+    expect(mainPane.querySelector(".cl-problem.is-busy")).toBeNull();
+    const startBtn = within(mainPane).getByRole("button", { name: "正在启动板端服务…" });
+    expect(startBtn).toBeDisabled();
+    expect(startBtn.querySelector(".spin")).not.toBeNull();
+  });
+
+  it("renders PICO PC Service status, host IP, and manual retry/check buttons inside checklist #4", () => {
+    const snap = makeBaseSnapshot();
+    snap.capture.device = "pico";
+    snap.capture.checks.push({
+      id: "device",
+      no: 4,
+      name: "输入设备",
+      method: "选择 + 自动",
+      pass: false,
+      device_select: {
+        value: "pico",
+        state: "failed",
+        ok: false,
+        locked: false,
+        lock_reason: "",
+      },
+      pico_service: {
+        installed: true,
+        state: "failed",
+        managed_by_app: false,
+        busy: false,
+        busy_action: null,
+        pc_server_ips: ["10.43.21.46", "192.168.31.100", "172.20.1.40"],
+        checked_at: "2026-12-09T14:20:00Z",
+        message: "PC Service 启动后退出 (退出码 1)",
+        log_path: "/tmp/pico-service.log",
+        can_start: true,
+        start_reason: null,
+      },
+      aux: [],
+    });
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /输入设备/ }));
+    const panel = screen.getByLabelText("PICO PC Service 状态");
+    expect(within(panel).getByText(/XRoboToolkit PC Service · 启动失败/)).toBeInTheDocument();
+    const recommendation = within(panel).getByText("推荐 PC Server IP").parentElement!;
+    expect(within(recommendation).getByText("10.43.21.46")).toBeVisible();
+    const alternatives = within(panel).getByText("备用 IP").parentElement!;
+    expect(within(alternatives).getByText("192.168.31.100")).toBeVisible();
+    expect(within(alternatives).getByText("172.20.1.40")).toBeVisible();
+    expect(within(panel).getByText(/退出码 1/)).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "重试启动 PC Service" }));
+    expect(sendCommand).toHaveBeenCalledWith("pico_service_start", {}, { who: undefined });
+
+    fireEvent.click(within(panel).getByRole("button", { name: "重新检查" }));
+    expect(sendCommand).toHaveBeenCalledWith("pico_service_check", {}, { who: undefined });
+  });
+
+  it("hides start button when PICO PC Service is running and displays running pill", () => {
+    const snap = makeBaseSnapshot();
+    snap.capture.device = "pico";
+    snap.capture.checks.push({
+      id: "device",
+      no: 4,
+      name: "输入设备",
+      method: "选择 + 自动",
+      pass: false,
+      device_select: {
+        value: "pico",
+        state: "connected",
+        ok: false,
+        locked: false,
+        lock_reason: "",
+      },
+      pico_service: {
+        installed: true,
+        state: "running",
+        managed_by_app: true,
+        busy: false,
+        busy_action: null,
+        pc_server_ips: [],
+        checked_at: "2026-12-09T14:20:00Z",
+        message: "PC Service 已启动 (PID 12345)",
+        log_path: null,
+        can_start: false,
+        start_reason: "PC Service 已在运行",
+      },
+      aux: [],
+    });
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /输入设备/ }));
+    const panel = screen.getByLabelText("PICO PC Service 状态");
+    expect(within(panel).getByText(/XRoboToolkit PC Service · 运行中 · 应用已拉起/)).toBeInTheDocument();
+    expect(within(panel).getByText(/未检测到可推荐的地址/)).toBeVisible();
+    expect(within(panel).queryByText("推荐 PC Server IP")).not.toBeInTheDocument();
+    expect(within(panel).queryByText("备用 IP")).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /启动 PC Service/ })).not.toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "重新检查" })).toBeInTheDocument();
   });
 });

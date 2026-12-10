@@ -37,9 +37,51 @@ SUDO_REJECTED = re.compile(
     r"Sorry, try again|incorrect password|Authentication failure|重试|密码错误|认证失败",
     re.IGNORECASE,
 )
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 SESSION_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+# Only non-sudo screen logs may be tailed for post-failure diagnostics (inference_session runs sudo).
+SAFE_DIAG_SESSIONS = frozenset({"capture_session", "dexhand_session", "joy_session"})
+LOG_MARKER_PREFIX = "__RP_APP_LOG__:"
 MAX_LOG_BYTES = 512 * 1024
 MAX_OUTPUT_CHARS = 256 * 1024
+MAX_DIAG_TAIL_CHARS = 4096
+
+INTERACTIVE_FAILURE_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("采集未就绪", "采集服务 capture_session 未就绪 (其他组件可能仍在运行)"),
+    ("capture_session 已在运行", "板端 capture_session 已在运行, 请先停止后再启动"),
+    ("/recorder 已在运行", "板端 /recorder 节点已在运行, 请先停止后再启动"),
+    ("先运行 ./tools/setup_capture.sh", "板端尚未编译采集程序, 请先在板端运行 ./tools/setup_capture.sh"),
+    ("dexhand_session 未就绪", "灵巧手会话 dexhand_session 未就绪 (其他组件可能仍在运行)"),
+    ("无法检查 ROS 节点", "板端无法检查 ROS 2 节点 (ros2 node list 失败或超时)"),
+    ("实时管理程序尚未退出", "板端实时隔离管理程序尚未退出或锁不可访问, 请检查推理进程及权限"),
+    ("sudo 非交互授权", "推理的实时隔离程序需要 sudo 验证; 请在启动弹窗输入机器人 SSH 用户密码"),
+    ("未安装 colcon", "板端缺少 colcon 命令"),
+    ("未安装 ros2", "板端缺少 ros2 命令"),
+    ("未安装 screen", "板端缺少 screen 命令"),
+)
+
+ERROR_LINE_MARKERS: tuple[str, ...] = (
+    "[FATAL]",
+    "[ERROR]",
+    "错误:",
+    "std::runtime_error",
+    "Exception",
+    "Traceback",
+    "No EGO connected",
+    "failed",
+    "Failed",
+    "失败",
+    "拒绝",
+    "超时",
+    "不存在",
+    "未就绪",
+    "未安装",
+    "已在运行",
+    "需要",
+    "sudo",
+    "No such file",
+    "Permission denied",
+)
 
 SSH_ERROR_PATTERNS: tuple[tuple[str, str], ...] = (
     (
@@ -110,20 +152,135 @@ def ssh_failure_message(text: str, returncode: int, target: str) -> str:
     return f"SSH 检查失败 (退出码 {returncode}), 请检查网络连接与 SSH 免密配置"
 
 
-def extract_start_failure(output: str, returncode: int, log_path: str | None) -> str:
-    lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
+def _strip_ansi(text: str) -> str:
+    return ANSI_ESCAPE_RE.sub("", text or "").replace("\r", "")
+
+
+def _parse_session_log_tails(text: str) -> dict[str, str]:
+    if LOG_MARKER_PREFIX not in (text or ""):
+        return {}
+    tails: dict[str, str] = {}
+    current: str | None = None
+    buf: list[str] = []
+
+    def _flush() -> None:
+        if current is None:
+            return
+        cleaned_lines = [
+            line for line in buf
+            if not SUDO_PROMPT.search(line)
+        ]
+        tails[current] = "\n".join(cleaned_lines).strip()[-MAX_DIAG_TAIL_CHARS:]
+
+    for raw_line in _strip_ansi(text).splitlines():
+        if raw_line.startswith(LOG_MARKER_PREFIX):
+            _flush()
+            name = raw_line[len(LOG_MARKER_PREFIX):].strip()
+            current = name if name in SAFE_DIAG_SESSIONS else None
+            buf = []
+        elif current is not None:
+            buf.append(raw_line)
+    _flush()
+    return tails
+
+
+def _extract_session_log_failure(session: str, tail: str, *, ego: bool) -> str | None:
+    lines = [line.strip() for line in _strip_ansi(tail).splitlines() if line.strip()]
+    if not lines:
+        return None
+    # Screen logs append across runs; focus on lines after the last clean shutdown marker.
+    last_stop = -1
+    for idx, line in enumerate(lines):
+        if "signal_handler(SIGINT/SIGTERM)" in line or line.startswith("^C"):
+            last_stop = idx
+    recent = lines[last_stop + 1:] if last_stop >= 0 and last_stop + 1 < len(lines) else lines
+    recent_text = "\n".join(recent)
+    if "No EGO connected" in recent_text:
+        if ego:
+            return (
+                "未检测到 EGO 双目相机 (No EGO connected): "
+                "请确认已按「先拔 USB → 上电完成 → 插回 USB」接入相机, "
+                "或先停止板端服务并取消勾选「启用 EGO 双目相机 (--ego)」后重试"
+            )
+        return "未检测到 EGO 双目相机 (No EGO connected)"
+    if "Multiple devices connected" in recent_text:
+        return "检测到多个 EGO 相机设备 (Multiple devices connected), 请在板端 capture.yaml 配置 serial"
+    if "Nothing to record" in recent_text:
+        return "板端采集配置无有效录制项 (Nothing to record)"
+    failures = [
+        line
+        for line in recent
+        if any(marker in line for marker in ERROR_LINE_MARKERS)
+    ]
+    if failures:
+        return f"{session}: {failures[-1][:240]}"
+    return None
+
+
+def _append_start_diagnostics(
+    log_path: str | None,
+    *,
+    ego: bool,
+    alive_sessions: list[str],
+    missing_sessions: list[str],
+    hints: list[str],
+    session_tails: dict[str, str],
+) -> None:
+    if not log_path:
+        return
+    path = Path(log_path)
+    if not path.is_file():
+        return
+    blocks = [
+        "",
+        "--- Post-failure diagnostics ---",
+        f"ego: {'true' if ego else 'false'}",
+    ]
+    if alive_sessions:
+        blocks.append(f"alive_sessions: {', '.join(alive_sessions)}")
+    if missing_sessions:
+        blocks.append(f"missing_sessions: {', '.join(missing_sessions)}")
+    if hints:
+        blocks.append("hints:")
+        blocks.extend(f"  - {h}" for h in hints)
+    for name, tail in session_tails.items():
+        if not tail:
+            continue
+        blocks.append(f"--- Remote log tail: log/teleop/{name}.log ---")
+        blocks.append(tail)
+    try:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write("\n".join(blocks) + "\n")
+    except OSError:
+        pass
+
+
+def extract_start_failure(
+    output: str,
+    returncode: int,
+    log_path: str | None,
+    *,
+    hints: list[str] | None = None,
+    missing_sessions: list[str] | None = None,
+    session_errors: list[str] | None = None,
+) -> str:
+    clean_output = _strip_ansi(output)
+    lines = [line.strip() for line in clean_output.splitlines() if line.strip()]
     failures = [
         line
         for line in lines
-        if any(
-            marker in line
-            for marker in ("[ERROR]", "failed", "Failed", "失败", "拒绝", "超时", "不存在", "需要", "sudo")
-        )
+        if any(marker in line for marker in ERROR_LINE_MARKERS)
     ]
     parts = [f"板端启动脚本失败 (退出码 {returncode})"]
-    if failures:
+    if missing_sessions:
+        parts.append(f"缺少会话: {', '.join(missing_sessions)}")
+    if session_errors:
+        parts.extend(err[:280] for err in session_errors)
+    elif failures:
         parts.append(failures[-1][:240])
-    if "sudo 非交互授权" in (output or ""):
+    elif hints:
+        parts.append(hints[-1][:240])
+    if "sudo 非交互授权" in clean_output and not any("sudo 验证" in p for p in parts):
         parts.append("推理的实时隔离程序需要 sudo 验证; 请在启动弹窗输入机器人 SSH 用户密码")
     if log_path:
         parts.append(f"日志: {log_path}")
@@ -353,10 +510,17 @@ class BoardServiceManager:
             raise ValueError("机器人端仅验证过 Fast DDS (rmw_fastrtps_cpp)")
         return domain, rmw
 
-    async def _run_command(self, argv: list[str], *, timeout_s: float, log_name: str) -> CommandRunResult:
+    async def _run_command(
+        self,
+        argv: list[str],
+        *,
+        timeout_s: float,
+        log_name: str,
+        persist_log: bool = True,
+    ) -> CommandRunResult:
         if self._command_runner is not None:
             return await _maybe_await(self._command_runner(argv, timeout_s, log_name))
-        log_path = self._new_log_path(log_name)
+        log_path = self._new_log_path(log_name) if persist_log else None
         cmd = _ManagedCommand(argv, log_path=log_path, interactive=False)
         try:
             rc = await cmd.wait_done(timeout_s)
@@ -374,6 +538,51 @@ class BoardServiceManager:
             )
         finally:
             await cmd.stop_group()
+
+    async def _inspect_missing_session_logs(
+        self,
+        deploy: str,
+        missing_sessions: list[str],
+        *,
+        max_age_s: int | None = None,
+    ) -> dict[str, str]:
+        inspectable = [s for s in missing_sessions if s in SAFE_DIAG_SESSIONS]
+        if not inspectable:
+            return {}
+        cmds: list[str] = ["now=$(date +%s)"]
+        base = deploy.rstrip("/")
+        for name in inspectable:
+            validated = validate_session_name(name)
+            remote_log = f"{base}/log/teleop/{validated}.log"
+            quoted = shlex.quote(remote_log)
+            if max_age_s is not None:
+                freshness_guard = (
+                    f"mt=$(stat -c %Y {quoted} 2>/dev/null || echo 0); "
+                    f"if [ $((now - mt)) -le {int(max_age_s)} ]; then "
+                )
+                freshness_end = "; fi"
+            else:
+                freshness_guard = ""
+                freshness_end = ""
+            cmds.append(
+                f"if [ -f {quoted} ]; then "
+                f"{freshness_guard}"
+                f"printf '{LOG_MARKER_PREFIX}{validated}\\n'; "
+                f"tail -n 30 {quoted} 2>/dev/null || true; "
+                f"printf '\\n'{freshness_end}; fi"
+            )
+        try:
+            res = await self._run_command(
+                self._build_ssh_argv("; ".join(cmds)),
+                timeout_s=min(self.robot.service_check_timeout_s, 10.0),
+                log_name="board-diag",
+                persist_log=False,
+            )
+        except (OSError, ValueError):
+            return {}
+        if res.timed_out or res.returncode != 0:
+            return {}
+        return _parse_session_log_tails(res.stdout or "")
 
     async def _run_interactive(
         self,
@@ -577,6 +786,7 @@ class BoardServiceManager:
             deploy = validate_remote_path(self.robot.deploy_dir)
             ros_setup = validate_remote_path(self.robot.ros_setup)
             domain, rmw = self._validated_dds()
+            target = self._display_target()
             script = (
                 f"cd {shlex.quote(deploy)} && source {shlex.quote(ros_setup)} && "
                 f"export ROS_DOMAIN_ID={shlex.quote(domain)} ROS_LOCALHOST_ONLY=0 "
@@ -585,8 +795,20 @@ class BoardServiceManager:
             )
 
             sudo_state = {"sent": False, "rejected": False}
+            diag_hints: list[str] = []
+            start_mono = time.monotonic()
             if validated_pw is not None:
                 def responder(text: str) -> bytes | None:
+                    # Record only static allowlisted diagnostic hints; never copy PTY bytes.
+                    clean = _strip_ansi(text)
+                    for needle, msg in SSH_ERROR_PATTERNS:
+                        if needle in clean:
+                            rendered = msg.format(target=target)
+                            if rendered not in diag_hints:
+                                diag_hints.append(rendered)
+                    for needle, msg in INTERACTIVE_FAILURE_PATTERNS:
+                        if needle in clean and msg not in diag_hints:
+                            diag_hints.append(msg)
                     if sudo_state["sent"] and not sudo_state["rejected"] and SUDO_REJECTED.search(text):
                         sudo_state["rejected"] = True
                         return b"\x03"
@@ -650,13 +872,58 @@ class BoardServiceManager:
 
             if res.returncode != 0:
                 after = await self.check_sessions()
+                elapsed_window_s = max(30, int(time.monotonic() - start_mono) + 15)
+                alive_sessions = (
+                    [name for name, alive in after.sessions.items() if alive]
+                    if after.ssh_ok and after.sessions_known
+                    else []
+                )
+                missing_sessions = (
+                    [name for name, alive in after.sessions.items() if not alive]
+                    if after.ssh_ok and after.sessions_known
+                    else []
+                )
+                # Only tail logs for sessions that could plausibly have run during this attempt.
+                diag_candidates: list[str] = []
+                if after.ssh_ok and missing_sessions:
+                    for name in missing_sessions:
+                        if name not in SAFE_DIAG_SESSIONS:
+                            continue
+                        if alive_sessions or any(name in h for h in diag_hints):
+                            diag_candidates.append(name)
+                session_tails = (
+                    await self._inspect_missing_session_logs(
+                        deploy, diag_candidates, max_age_s=elapsed_window_s,
+                    )
+                    if diag_candidates
+                    else {}
+                )
+                session_errors = [
+                    err
+                    for name in missing_sessions
+                    if name in session_tails
+                    and (err := _extract_session_log_failure(name, session_tails[name], ego=ego))
+                ]
+                _append_start_diagnostics(
+                    res.log_path,
+                    ego=ego,
+                    alive_sessions=alive_sessions,
+                    missing_sessions=missing_sessions,
+                    hints=diag_hints,
+                    session_tails=session_tails,
+                )
                 return (
                     BoardServiceOutcome(
                         action="start",
                         label="启动板端服务",
                         status="failed",
                         message=extract_start_failure(
-                            "" if validated_pw is not None else res.stdout, res.returncode, res.log_path,
+                            "" if validated_pw is not None else res.stdout,
+                            res.returncode,
+                            res.log_path,
+                            hints=diag_hints,
+                            missing_sessions=missing_sessions if alive_sessions else None,
+                            session_errors=session_errors,
                         ),
                         updated_at=_utc_now(),
                         log_path=res.log_path,
@@ -688,7 +955,10 @@ class BoardServiceManager:
                         action="start",
                         label="启动板端服务",
                         status="succeeded",
-                        message="板端启动脚本已返回; 4 个 screen 会话均在运行 (screen 不代表组件健康, 等待录制状态就绪)",
+                        message=(
+                            f"板端启动脚本已返回; {len(after.sessions)} 个 screen 会话均在运行 "
+                            "(screen 不代表组件健康, 等待录制状态就绪)"
+                        ),
                         updated_at=_utc_now(),
                         log_path=res.log_path,
                         sessions=dict(after.sessions),

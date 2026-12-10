@@ -64,31 +64,42 @@ export type State1 = "none" | "connecting" | "connected" | "failed";
 export type Ok = boolean;
 export type Locked = boolean;
 export type LockReason = string;
+export type Installed = boolean;
+export type State2 = "unknown" | "not_installed" | "stopped" | "starting" | "running" | "failed";
+export type ManagedByApp = boolean;
+export type Busy1 = boolean;
+export type BusyAction1 = ("check" | "start") | null;
+export type PcServerIps = string[];
+export type CheckedAt1 = string;
+export type Message2 = string;
+export type LogPath1 = string | null;
+export type CanStart1 = boolean;
+export type StartReason1 = string | null;
 export type Value1 = ("web" | "board") | null;
 export type Ok1 = boolean;
-export type Busy1 = boolean;
-export type BusyAction1 = ("enable" | "reset" | "start_inference" | "stop_inference" | "disable") | null;
+export type Busy2 = boolean;
+export type BusyAction2 = ("enable" | "reset" | "start_inference" | "stop_inference" | "disable") | null;
 export type Locked1 = boolean;
 export type LockReason1 = string;
 export type Action1 = "enable" | "reset" | "start_inference" | "stop_inference" | "disable";
 export type Label3 = string;
 export type Group = "normal" | "stop";
 export type Enabled = boolean;
-export type Busy2 = boolean;
+export type Busy3 = boolean;
 export type Reason = string | null;
 export type Controls = RobotControlButton[];
 export type Action2 = "enable" | "reset" | "start_inference" | "stop_inference" | "disable";
 export type Label4 = string;
 export type Status1 = "succeeded" | "failed" | "unknown";
-export type Message2 = string;
+export type Message3 = string;
 export type UpdatedAt1 = string;
 export type Service = string;
 export type Label5 = string;
 export type Status2 = "succeeded" | "accepted" | "failed" | "unknown" | "skipped";
-export type Message3 = string;
+export type Message4 = string;
 export type Steps = RobotControlStepReceipt[];
 export type Name2 = string;
-export type State2 = "none" | "connected" | "disconnected";
+export type State3 = "none" | "connected" | "disconnected";
 export type Aux = AuxDeviceView[];
 export type Checks = ChecklistItemView[];
 export type PassCount = number;
@@ -97,7 +108,7 @@ export type Device = ("pnlink" | "pico") | null;
 export type RobotMode = ("web" | "board") | null;
 export type Id1 = string;
 export type Name3 = string;
-export type State3 = "draft" | "open" | "ending" | "closed";
+export type State4 = "draft" | "open" | "ending" | "closed";
 export type Wearer = string;
 export type Task = string | null;
 export type TaskId = string | null;
@@ -123,7 +134,7 @@ export type LocalGb = number;
 export type PerSegGb = number;
 export type Segs = number | null;
 export type Low = boolean;
-export type Message4 = string;
+export type Message5 = string;
 export type Name5 = string;
 export type Pending = number;
 export type TaskId1 = string;
@@ -148,7 +159,7 @@ export type Text1 = string;
 export type Step = number;
 export type N = number;
 export type Label6 = string;
-export type State4 = "pending" | "next" | "active" | "processing" | "done";
+export type State5 = "pending" | "next" | "active" | "processing" | "done";
 export type Meta = string;
 export type Tone = "warn" | null;
 export type Steps1 = BeatStepView[];
@@ -206,7 +217,7 @@ export type Processing2 = boolean;
 export type Todo = number;
 export type Ch = "body" | "left" | "right";
 export type Name7 = string;
-export type State5 = "live" | "stale" | "na";
+export type State6 = "live" | "stale" | "na";
 export type Hz = number | null;
 export type AgeMs = number | null;
 export type Telemetry = TelemetryChannelView[];
@@ -256,7 +267,7 @@ export type Upload = number;
 export type Wearers1 = string[];
 export type LastWearer = string;
 export type ShortcutsEnabled = boolean;
-export type Message5 = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage;
+export type Message6 = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage;
 export type Type = "snapshot";
 export type Rev1 = number;
 export type Type1 = "delta";
@@ -290,7 +301,7 @@ export type ResolveCmd = string | null;
  */
 export interface StreamSchemaBundle {
   snapshot: AppSnapshot;
-  message: Message5;
+  message: Message6;
   command_request: CommandRequest;
   command_receipt: CommandReceipt;
   confirm_required: ConfirmRequiredResponse;
@@ -357,6 +368,7 @@ export interface ChecklistItemView {
   check?: CheckToggle | null;
   board_services?: BoardServiceView | null;
   device_select?: DeviceSelectView | null;
+  pico_service?: PicoServiceView | null;
   enable_select?: EnableSelectView | null;
   aux?: Aux;
   [k: string]: unknown;
@@ -430,11 +442,25 @@ export interface DeviceSelectView {
   lock_reason?: LockReason;
   [k: string]: unknown;
 }
+export interface PicoServiceView {
+  installed?: Installed;
+  state?: State2;
+  managed_by_app?: ManagedByApp;
+  busy?: Busy1;
+  busy_action?: BusyAction1;
+  pc_server_ips?: PcServerIps;
+  checked_at?: CheckedAt1;
+  message?: Message2;
+  log_path?: LogPath1;
+  can_start?: CanStart1;
+  start_reason?: StartReason1;
+  [k: string]: unknown;
+}
 export interface EnableSelectView {
   value?: Value1;
   ok?: Ok1;
-  busy?: Busy1;
-  busy_action?: BusyAction1;
+  busy?: Busy2;
+  busy_action?: BusyAction2;
   locked?: Locked1;
   lock_reason?: LockReason1;
   controls?: Controls;
@@ -446,7 +472,7 @@ export interface RobotControlButton {
   label: Label3;
   group: Group;
   enabled: Enabled;
-  busy?: Busy2;
+  busy?: Busy3;
   reason?: Reason;
   [k: string]: unknown;
 }
@@ -454,7 +480,7 @@ export interface RobotControlLastResult {
   action: Action2;
   label: Label4;
   status: Status1;
-  message: Message2;
+  message: Message3;
   updated_at: UpdatedAt1;
   steps?: Steps;
   [k: string]: unknown;
@@ -463,18 +489,18 @@ export interface RobotControlStepReceipt {
   service: Service;
   label: Label5;
   status: Status2;
-  message: Message3;
+  message: Message4;
   [k: string]: unknown;
 }
 export interface AuxDeviceView {
   name: Name2;
-  state: State2;
+  state: State3;
   [k: string]: unknown;
 }
 export interface BatchView {
   id: Id1;
   name: Name3;
-  state: State3;
+  state: State4;
   wearer: Wearer;
   task?: Task;
   task_id?: TaskId;
@@ -521,7 +547,7 @@ export interface DiskSummaryView {
   per_seg_gb: PerSegGb;
   segs?: Segs;
   low?: Low;
-  message?: Message4;
+  message?: Message5;
   [k: string]: unknown;
 }
 export interface OldBatchNoticeView {
@@ -557,7 +583,7 @@ export interface BeatsView {
 export interface BeatStepView {
   n: N;
   label: Label6;
-  state: State4;
+  state: State5;
   meta?: Meta;
   tone?: Tone;
   [k: string]: unknown;
@@ -644,7 +670,7 @@ export interface PublishSwitchView {
 export interface TelemetryChannelView {
   ch: Ch;
   name: Name7;
-  state: State5;
+  state: State6;
   hz?: Hz;
   age_ms?: AgeMs;
   [k: string]: unknown;

@@ -14,6 +14,8 @@ RobotMode = Literal["web", "board"]
 RobotControlActionId = Literal["enable", "reset", "start_inference", "stop_inference", "disable"]
 BoardServiceActionId = Literal["check", "start", "stop"]
 BoardServiceState = Literal["unknown", "stopped", "partial", "running"]
+PicoServiceActionId = Literal["check", "start"]
+PicoServiceState = Literal["unknown", "not_installed", "stopped", "starting", "running", "failed"]
 PageMode = Literal["not_ready", "ready", "capturing", "saving", "review"]
 AuxState = Literal["none", "connected", "disconnected"]
 ChannelId = Literal["body", "left", "right"]
@@ -98,6 +100,20 @@ class DeviceSelectView(BaseModel):
     lock_reason: str = ""
 
 
+class PicoServiceView(BaseModel):
+    installed: bool = False
+    state: PicoServiceState = "unknown"
+    managed_by_app: bool = False
+    busy: bool = False
+    busy_action: PicoServiceActionId | None = None
+    pc_server_ips: list[str] = Field(default_factory=list)
+    checked_at: str = ""
+    message: str = ""
+    log_path: str | None = None
+    can_start: bool = False
+    start_reason: str | None = None
+
+
 class RobotControlStepReceipt(BaseModel):
     service: str
     label: str
@@ -160,7 +176,7 @@ class BoardServiceView(BaseModel):
     start_reason: str | None = None
     can_stop: bool = False
     stop_reason: str | None = None
-    default_ego: bool = True
+    default_ego: bool = False
     requires_password: bool = True
     robot_user: str = "robo"
     robot_host: str = "192.168.137.250"
@@ -181,6 +197,7 @@ class ChecklistItemView(BaseModel):
     check: CheckToggle | None = None
     board_services: BoardServiceView | None = None
     device_select: DeviceSelectView | None = None
+    pico_service: PicoServiceView | None = None
     enable_select: EnableSelectView | None = None
     aux: list[AuxDeviceView] = Field(default_factory=list)
 
