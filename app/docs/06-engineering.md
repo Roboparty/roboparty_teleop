@@ -149,7 +149,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 安装后端依赖 | `app/backend` | `uv sync --locked` | 按 `uv.lock` 创建独立 `.venv` |
 | 模拟模式启动 | `app/backend` | `uv run rp-app --mock --port 8090` | 启用无硬件 B3/B4 模拟适配器, 并托管 `web/dist` |
-| 真机模式启动 | `app/backend` | `uv run rp-app --port 8090` | 默认仅监听 `127.0.0.1`; 局域网只读查看需显式加 `--host 0.0.0.0 --allow-lan` |
+| 真机模式启动 | `app/backend` | `uv run rp-app --port 8090` | 默认仅监听 `127.0.0.1`; 局域网访问需显式加 `--host 0.0.0.0 --allow-lan`, 写操作仍受单操作端租约控制 |
 | 后端测试 | `app/backend` | `uv run pytest -v` | 运行日志契约, 假遥操, SSH Trigger, 覆盖层, SQLite 与工作流测试 |
 | 安装前端依赖 | `app/frontend/web` | `pnpm install --frozen-lockfile` | 按 `pnpm-lock.yaml` 安装 (需 Node.js 24 LTS) |
 | 导出并生成 TS 类型 | `app/frontend/web` | `pnpm run gen:types` | 导出 `openapi.json` 与 `ws-stream.schema.json` 并生成 `.d.ts` (使用临时目录, 不污染 `backend/data`) |
