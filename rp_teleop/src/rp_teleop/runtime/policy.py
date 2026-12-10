@@ -212,7 +212,10 @@ class RuntimePolicy:
             health = "live" if fresh else "waiting/stale"
             reason = self.failures.get(channel)
             if reason is None:
-                if self.stopping:
+                frame = self.inputs.get(channel)
+                if not fresh and frame is not None and not frame.valid and frame.reason:
+                    reason = frame.reason
+                elif self.stopping:
                     reason = "stopping"
                 elif self.mode == "follow" and not fresh:
                     reason = "no fresh target"

@@ -10,6 +10,7 @@ from typing import Any
 
 CHANNELS = ("body", "left", "right")
 WORKERS = ("source", "body", "left", "right")
+STANDBY_STALE_REASONS = frozenset({"publication permitted", "E off"})
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MARKERS = (
@@ -91,6 +92,9 @@ class TeleopFacts:
     lanes: dict[str, dict[str, str]] = field(
         default_factory=lambda: {c: {"health": "unknown", "reason": "", "arm": "unknown"} for c in CHANNELS}
     )
+    lane_seen_live: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(CHANNELS, False))
+    legacy_controller_freshness: bool = False
+    hardware_controls_unlocked: bool = False
     preview_url: str | None = None
     pn_capture_stream: bool = False
     calib: CalibrationFacts = field(default_factory=CalibrationFacts)
@@ -99,6 +103,34 @@ class TeleopFacts:
     recording_cross_check: dict[str, Any] = field(default_factory=dict)
     stop_requested_by_teleop: bool = False
     last_updated_mono: float = field(default_factory=time.monotonic)
+
+    def is_legacy_controller_idle(self, channel: str) -> bool:
+        """True when a legacy PICO controller is stationary while headset body stream is live in stand mode."""
+        if channel not in ("left", "right") or not self.legacy_controller_freshness:
+            return False
+        if self.mode != "stand":
+            return False
+        if (self.lanes.get("body") or {}).get("health") != "live":
+            return False
+        if not self.lane_seen_live.get(channel, False):
+            return False
+        lane = self.lanes.get(channel) or {}
+        return lane.get("health") == "waiting/stale" and lane.get("reason", "") in STANDBY_STALE_REASONS
+
+    def effective_lane_health(self, channel: str) -> str:
+        lane = self.lanes.get(channel) or {}
+        health = lane.get("health", "unknown")
+        if health == "live":
+            return "live"
+        if self.is_legacy_controller_idle(channel):
+            return "idle"
+        return health
+
+    def effective_lanes(self) -> dict[str, dict[str, str]]:
+        return {
+            c: {**(self.lanes.get(c) or {}), "health": self.effective_lane_health(c)}
+            for c in CHANNELS
+        }
 
 
 class TeleopLogParser:
@@ -161,6 +193,10 @@ class TeleopLogParser:
                             recording_request_id = v
                 result = m["result"].strip()
                 ok = not any(w in result for w in ("ignored", "rejected", "overflow"))
+                if ok and m["action"] == "HW_LOCK":
+                    self.facts.hardware_controls_unlocked = False
+                elif ok and m["action"] == "HW_UNLOCK":
+                    self.facts.hardware_controls_unlocked = True
                 events.append(
                     ParsedEvent(
                         "control",
@@ -187,6 +223,8 @@ class TeleopLogParser:
                 ch = m["channel"]
                 self.facts.lanes[ch]["health"] = m["health"]
                 self.facts.lanes[ch]["reason"] = m["reason"]
+                if m["health"] == "live":
+                    self.facts.lane_seen_live[ch] = True
                 events.append(
                     ParsedEvent(
                         "state",
@@ -199,6 +237,8 @@ class TeleopLogParser:
             m = WORKER_READY_RE.match(line)
             if m and m["name"] in self.facts.workers:
                 self.facts.workers[m["name"]] = True
+                if m["name"] == "source" and "legacy controller freshness" in line:
+                    self.facts.legacy_controller_freshness = True
                 events.append(ParsedEvent("worker_ready", {"name": m["name"]}))
             return
 
@@ -216,6 +256,12 @@ class TeleopLogParser:
 
         if line.startswith("[gamepad] "):
             self._parse_aux("xbox", line[len("[gamepad] "):], events)
+            return
+
+        if "device missing" in line:
+            for ch in CHANNELS:
+                self.facts.lane_seen_live[ch] = False
+            events.append(ParsedEvent("pico_disconnected", {"text": line}))
             return
 
         m = PREVIEW_RE.match(line)

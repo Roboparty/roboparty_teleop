@@ -55,7 +55,7 @@ class PerformanceTelemetryReader:
             lane_health = (lanes.get(ch) or {}).get("health", "unknown")
             hz: float | None = None
             age_ms: int | None = None
-            state = "live" if lane_health == "live" else "stale"
+            state = "live" if lane_health in ("live", "idle") else "stale"
 
             if self.performance_dir is not None:
                 log_path = self.performance_dir / f"{ch}.log"

@@ -223,6 +223,8 @@ export type AgeMs = number | null;
 export type Telemetry = TelemetryChannelView[];
 export type Available = boolean;
 export type Url = string | null;
+export type State7 = "starting" | "running" | "failed" | "stopped";
+export type Error = string;
 export type Human = boolean;
 export type RobotFollow = boolean;
 export type HeldCh = ("body" | "left" | "right") | null;
@@ -678,6 +680,8 @@ export interface TelemetryChannelView {
 export interface PreviewView {
   available?: Available;
   url?: Url;
+  state?: State7;
+  error?: Error;
   human?: Human;
   robot_follow?: RobotFollow;
   held_ch?: HeldCh;

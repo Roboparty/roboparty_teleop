@@ -29,6 +29,8 @@ KEY_MAP: dict[str, bytes] = {
     "pn_capture_start": b"n",
     "pn_capture_stop": b"f",
     "pn_hand_reset": b"r",
+    "hw_lock": b"{",
+    "hw_unlock": b"}",
 }
 ESC_BYTE = b"\x1b"
 STOP_ESCALATION = ((5.0, signal.SIGINT), (3.0, signal.SIGTERM), (2.0, signal.SIGKILL))
@@ -114,6 +116,11 @@ class BaseTeleopService:
             return TeleopCommandResult(ok=True, status="confirmed", message="发布许可已处于目标状态")
         return await self.send_command("publish_toggle")
 
+    async def set_hardware_controls(self, unlocked: bool) -> TeleopCommandResult:
+        if self.facts.hardware_controls_unlocked == unlocked:
+            return TeleopCommandResult(ok=True, status="confirmed", message="硬件控制门禁已处于目标状态")
+        return await self.send_command("hw_unlock" if unlocked else "hw_lock")
+
     async def shutdown(self) -> None:
         await self.stop(recording_active=False, force=True)
 
@@ -146,7 +153,7 @@ class TeleopService(BaseTeleopService):
 
     def telemetry_channels(self) -> list[dict[str, Any]]:
         connected = self.status == "running"
-        return self._telemetry.read(self.facts.lanes, connected=connected)
+        return self._telemetry.read(self.facts.effective_lanes(), connected=connected)
 
     async def start(
         self,
@@ -168,7 +175,7 @@ class TeleopService(BaseTeleopService):
             task=task,
             performance_dir=perf_dir,
         )
-        flags = ["--recording"]
+        flags = ["--recording", "--hardware-gate"]
         if publish:
             flags.append("--publish")
         if _probe_evdev_device("DJ-06") or _probe_evdev_device("DJ06"):
@@ -508,6 +515,8 @@ class MockTeleopService(BaseTeleopService):
             self.facts.workers[worker] = True
         for ch in CHANNELS:
             self.facts.lanes[ch] = {"health": "live", "reason": "live", "arm": "requires-A"}
+            self.facts.lane_seen_live[ch] = True
+        self.facts.hardware_controls_unlocked = False
         self.facts.pn_capture_stream = device == "pnlink"
         self.status = "running"
         self.on_event("teleop_status", {"status": "running", "device": device, "run_id": self.run_id})
@@ -519,8 +528,10 @@ class MockTeleopService(BaseTeleopService):
         self._cancel_calib()
         self.status = "stopped"
         self.facts.mode = "stand"
+        self.facts.hardware_controls_unlocked = False
         for ch in CHANNELS:
             self.facts.lanes[ch] = {"health": "unknown", "reason": "", "arm": "unknown"}
+            self.facts.lane_seen_live[ch] = False
         self.on_event("teleop_status", {"status": "stopped"})
 
     async def send_command(self, cmd: str, **kwargs: Any) -> TeleopCommandResult:
@@ -529,20 +540,34 @@ class MockTeleopService(BaseTeleopService):
         self._seq += 1
         seq = self._seq
         source = str(kwargs.get("source") or "keyboard")
+        if cmd in ("hw_lock", "hw_unlock"):
+            self.facts.hardware_controls_unlocked = cmd == "hw_unlock"
+            self.on_event("teleop_control", {
+                "source": source,
+                "seq": seq,
+                "action": "HW_UNLOCK" if self.facts.hardware_controls_unlocked else "HW_LOCK",
+                "ok": True,
+                "mode_before": self.facts.mode,
+                "mode": self.facts.mode,
+                "publish": self.facts.publish,
+            })
+            return TeleopCommandResult(ok=True, status="confirmed", seq=seq)
         await asyncio.sleep(self._delay(0.12))
 
         if cmd == "follow":
             if self._fault_channel is not None:
                 return TeleopCommandResult(ok=False, status="failed", code="NO_FRESH_INPUT", message="输入已超时, 无法跟随", seq=seq)
+            mode_before = self.facts.mode
             self.facts.mode = "follow"
             for ch in CHANNELS:
                 self.facts.lanes[ch]["arm"] = "armed"
-            self.on_event("teleop_control", {"source": source, "seq": seq, "action": "A", "ok": True, "mode": "follow", "publish": self.facts.publish})
+            self.on_event("teleop_control", {"source": source, "seq": seq, "action": "A", "ok": True, "mode_before": mode_before, "mode": "follow", "publish": self.facts.publish})
             return TeleopCommandResult(ok=True, status="confirmed", seq=seq)
 
         if cmd == "restore":
+            mode_before = self.facts.mode
             self.facts.mode = "stand"
-            self.on_event("teleop_control", {"source": source, "seq": seq, "action": "X", "ok": True, "mode": "stand", "publish": self.facts.publish})
+            self.on_event("teleop_control", {"source": source, "seq": seq, "action": "X", "ok": True, "mode_before": mode_before, "mode": "stand", "publish": self.facts.publish})
             return TeleopCommandResult(ok=True, status="confirmed", seq=seq)
 
         if cmd == "publish_toggle":

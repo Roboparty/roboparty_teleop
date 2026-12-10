@@ -81,6 +81,21 @@ def test_outage_recovery_requires_new_a_and_is_independent():
     assert not any(p.decide(later+6).allowed)
 
 
+def test_explicit_controller_disconnect_is_reported_as_a_real_fault():
+    config, now = settings(), 1_000_000_000
+    p = policy(config)
+    frames, candidates = samples(config, now)
+    p.observe(frames, candidates, {}, now)
+    disconnected = SourceFrame("left", 2, 2, now + 1, 0, (), False, "Controller disconnected")
+    p.observe(
+        {**frames, "left": disconnected},
+        {**candidates, "left": TargetCandidate(disconnected, now + 1, None, "Controller disconnected")},
+        {}, now + 1,
+    )
+    status = p.decide(now + 1).snapshot.status
+    assert "left: waiting/stale; Controller disconnected" in status
+
+
 @pytest.mark.parametrize("publish", (False, True))
 def test_initial_e_and_manual_toggle_are_independent_of_follow_mode(publish):
     config, now = settings(), 1_000_000_000

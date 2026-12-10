@@ -342,3 +342,22 @@ def test_camera_fits_portrait_landscape_and_preserves_manual_view(monkeypatch, p
         viewer.layers.mode.value = "世界位置"
         viewer._refresh(None)
         assert not np.array_equal(camera.position, (8, -9, 10))
+
+
+def test_viser_main_panel_starts_docked_right_and_minimized(preview):
+    from viser._messages import GuiSetPanelCollapsedMessage, GuiSetPanelPositionMessage
+
+    config = PreviewConfig.load(CONFIG)
+    snapshot = diagnostic_snapshot(config)
+    with preview(config, snapshot) as viewer:
+        messages = list(viewer.server._websock_server._broadcast_buffer.message_from_id.values())
+        positions = [m for m in messages if isinstance(m, GuiSetPanelPositionMessage)]
+        collapses = [m for m in messages if isinstance(m, GuiSetPanelCollapsedMessage)]
+        assert any(
+            m.uuid == "viser-control-panel" and m.position == {"kind": "edge", "edge": "right"}
+            for m in positions
+        )
+        assert any(
+            m.uuid == "viser-control-panel" and m.collapsed is True
+            for m in collapses
+        )

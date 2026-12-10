@@ -30,13 +30,14 @@ def test_keyboard_routes_all_shortcuts_including_recording_and_help(monkeypatch)
     read_fd, write_fd = os.pipe()
     events, stop = queue.Queue(), threading.Event()
     try:
-        os.write(write_fd, b"axbsenfcrh\x1b")
+        os.write(write_fd, b"axbsenfcrh{}\x1b")
         os.close(write_fd)
         write_fd = None
         monkeypatch.setattr(keyboard.sys, "stdin", SimpleNamespace(fileno=lambda: read_fd))
         keyboard.keyboard_worker(events, stop)
         assert [events.get_nowait().action for _ in range(events.qsize())] == [
-            "A", "X", "RECORD_START", "RECORD_STOP", "E", "N", "F", "C", "R", "HELP", "STOP"]
+            "A", "X", "RECORD_START", "RECORD_STOP", "E", "N", "F", "C", "R", "HELP",
+            "HW_LOCK", "HW_UNLOCK", "STOP"]
         assert stop.is_set()
     finally:
         os.close(read_fd)

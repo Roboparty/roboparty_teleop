@@ -2004,6 +2004,22 @@
           "default": null,
           "title": "Url"
         },
+        "state": {
+          "default": "stopped",
+          "enum": [
+            "starting",
+            "running",
+            "failed",
+            "stopped"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "error": {
+          "default": "",
+          "title": "Error",
+          "type": "string"
+        },
         "human": {
           "default": false,
           "title": "Human",

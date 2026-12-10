@@ -2261,6 +2261,22 @@
             ],
             "title": "Url"
           },
+          "state": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "running",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "default": "stopped"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
           "human": {
             "type": "boolean",
             "title": "Human",

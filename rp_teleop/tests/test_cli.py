@@ -103,3 +103,100 @@ def test_gamepad_requires_live_config_name_and_explicit_flag(monkeypatch):
     config = replace(config, gamepad={**config.gamepad, "name": ""})
     with pytest.raises(ValueError, match="--gamepad requires gamepad.name"):
         TeleopSession.from_config("configs/teleop/pnlink.yaml", gamepad_enabled=True)
+
+
+def test_hardware_gate_blocks_external_buttons_until_unlocked_and_preserves_safety(monkeypatch, capsys):
+    with pytest.raises(ValueError, match="require a live"):
+        TeleopSession.from_config("configs/teleop/preview.yaml", hardware_gate=True)
+
+    config = LiveConfig.load("configs/teleop/pico.yaml")
+    config = replace(config, performance_log=False)
+    monkeypatch.setattr(LiveConfig, "load", lambda _: config)
+    session = TeleopSession.from_config("configs/teleop/pico.yaml", recording_enabled=True, hardware_gate=True)
+    runtime = session.live
+    monkeypatch.setattr(runtime, "_health", lambda _: None)
+    monkeypatch.setattr(runtime.ros, "publish_once", lambda _: None)
+
+    rec_state = {"state": "idle", "pending": None, "error": "", "request_id": "req-1"}
+    start_calls = []
+    stop_calls = []
+
+    class FakeRecording:
+        def start_recording(self):
+            start_calls.append(True)
+            rec_state["state"] = "recording"
+            return True
+
+        def stop_recording(self):
+            stop_calls.append(True)
+            rec_state["state"] = "idle"
+            return True
+
+        def snapshot(self):
+            return dict(rec_state)
+
+        def diagnostics(self):
+            return ("recording: fake",)
+
+        def close(self):
+            pass
+
+    runtime.recording = FakeRecording()
+    try:
+        assert runtime.config.hardware_gate is True
+        assert runtime.hardware_controls_enabled is False
+
+        # While locked in stand/idle: PICO A, RECORD_START, X (already stand), RECORD_STOP (idle) are all ignored.
+        for seq, action in enumerate(("A", "RECORD_START", "X", "RECORD_STOP", "E"), 1):
+            runtime.keys.put(ControlEvent(action, "pico", seq, time.monotonic_ns()))
+            runtime.tick()
+        out = capsys.readouterr().out
+        assert out.count("ignored: hardware controls locked") == 5
+        assert runtime.policy.mode == "stand"
+        assert runtime.policy.enabled is False
+        assert not start_calls
+        assert not stop_calls
+
+        # Keyboard bridge controls still work while hardware gate is locked.
+        runtime.keys.put(ControlEvent("E", "keyboard", 1, time.monotonic_ns()))
+        runtime.tick()
+        assert runtime.policy.enabled is True
+
+        # Unlock via stdin bridge -> PICO A works, but recording remains blocked
+        # during the configured follow transition.
+        runtime.keys.put(ControlEvent("HW_UNLOCK", "keyboard", 2, time.monotonic_ns()))
+        runtime.tick()
+        assert runtime.hardware_controls_enabled is True
+        assert "hardware controls unlocked" in capsys.readouterr().out
+
+        runtime.keys.put(ControlEvent("A", "pico", 6, time.monotonic_ns()))
+        runtime.keys.put(ControlEvent("RECORD_START", "pico", 7, time.monotonic_ns()))
+        runtime.tick()
+        assert runtime.policy.mode == "follow"
+        assert len(start_calls) == 0
+        assert "follow transition in progress" in capsys.readouterr().out
+
+        # After the transition, recording is accepted normally.
+        runtime._hardware_follow_ready_ns = 0
+        runtime.keys.put(ControlEvent("RECORD_START", "pico", 8, time.monotonic_ns()))
+        runtime.tick()
+        assert len(start_calls) == 1
+
+        # Re-lock while following & recording: A/RECORD_START blocked, but safety X (restore) and RECORD_STOP still work!
+        runtime.keys.put(ControlEvent("HW_LOCK", "keyboard", 3, time.monotonic_ns()))
+        runtime.tick()
+        assert runtime.hardware_controls_enabled is False
+        capsys.readouterr()
+
+        runtime.keys.put(ControlEvent("RECORD_START", "pico", 9, time.monotonic_ns()))
+        runtime.tick()
+        assert "ignored: hardware controls locked" in capsys.readouterr().out
+        assert len(start_calls) == 1
+
+        runtime.keys.put(ControlEvent("RECORD_STOP", "pico", 10, time.monotonic_ns()))
+        runtime.keys.put(ControlEvent("X", "pico", 11, time.monotonic_ns()))
+        runtime.tick()
+        assert len(stop_calls) == 1
+        assert runtime.policy.mode == "stand"
+    finally:
+        session.close()

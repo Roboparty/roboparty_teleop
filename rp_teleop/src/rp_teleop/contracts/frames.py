@@ -162,6 +162,7 @@ class ControlEvent:
 
     def __post_init__(self):
         if (self.action not in {"A", "X", "E", "STOP", "HELP",
-                               "RECORD_START", "RECORD_STOP", *PN_COMMANDS}
+                               "RECORD_START", "RECORD_STOP",
+                               "HW_LOCK", "HW_UNLOCK", *PN_COMMANDS}
                 or min(self.sequence, self.created_ns) < 0):
             raise ValueError("Invalid control event")

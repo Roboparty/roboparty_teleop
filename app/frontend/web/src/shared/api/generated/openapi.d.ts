@@ -873,6 +873,17 @@ export interface components {
             /** Url */
             url?: string | null;
             /**
+             * State
+             * @default stopped
+             * @enum {string}
+             */
+            state: "starting" | "running" | "failed" | "stopped";
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /**
              * Human
              * @default false
              */

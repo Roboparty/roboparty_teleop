@@ -77,6 +77,24 @@ class LiveRuntime:
         self.cleanup_notes = []
         self._last_health = {}
         self._stop_reported = False
+        self.hardware_controls_enabled = not config.hardware_gate
+        self._hardware_follow_ready_ns = 0
+
+    def _hardware_event_blocked(self, event, now_ns):
+        if event.source == "keyboard" or self.hardware_controls_enabled:
+            if event.action == "RECORD_START" and now_ns < self._hardware_follow_ready_ns:
+                return True
+            return False
+        if event.action == "STOP":
+            return False
+        if event.action == "X" and self.policy.mode != "stand":
+            return False
+        if event.action == "RECORD_STOP" and self.recording is not None:
+            if self.recording.snapshot()["state"] in ("starting", "recording"):
+                return False
+        if event.action == "RECORD_START" and now_ns < self._hardware_follow_ready_ns:
+            return True
+        return True
 
     def start(self):
         self.started_ns = time.monotonic_ns()
@@ -143,11 +161,26 @@ class LiveRuntime:
                 except queue.Empty:
                     break
                 pending.append(event)
-        recording_stop = any(event.action == "RECORD_STOP" for event in pending)
+        recording_stop = any(
+            event.action == "RECORD_STOP" and not self._hardware_event_blocked(event, time.monotonic_ns())
+            for event in pending
+        )
         for event in sorted(pending, key=lambda e: (e.created_ns, e.source, e.sequence)):
             before = f"mode={self.policy.mode} E={self.policy.enabled}"
-            result = self.policy.event(event, now)
             recording_request = ""
+            if event.source == "keyboard" and event.action in ("HW_LOCK", "HW_UNLOCK"):
+                self.hardware_controls_enabled = event.action == "HW_UNLOCK"
+                result = "hardware controls unlocked" if self.hardware_controls_enabled else "hardware controls locked"
+            elif self._hardware_event_blocked(event, now):
+                result = (
+                    "ignored: follow transition in progress"
+                    if event.action == "RECORD_START" and now < self._hardware_follow_ready_ns
+                    else "ignored: hardware controls locked"
+                )
+            else:
+                result = self.policy.event(event, now)
+                if event.action == "A" and self.policy.mode == "follow" and result == "applied":
+                    self._hardware_follow_ready_ns = now + max(self.config.transition_ns.values()) + 300_000_000
             if result == "show-controls":
                 print_controls(self.config)
                 result = "shown"

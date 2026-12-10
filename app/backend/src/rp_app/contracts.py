@@ -378,6 +378,8 @@ class TelemetryChannelView(BaseModel):
 class PreviewView(BaseModel):
     available: bool = False
     url: str | None = None
+    state: Literal["starting", "running", "failed", "stopped"] = "stopped"
+    error: str = ""
     human: bool = False
     robot_follow: bool = False
     held_ch: ChannelId | None = None

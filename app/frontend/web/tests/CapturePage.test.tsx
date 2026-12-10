@@ -650,4 +650,108 @@ describe("CapturePage", () => {
     expect(within(panel).queryByRole("button", { name: /启动 PC Service/ })).not.toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "重新检查" })).toBeInTheDocument();
   });
+
+  it("loads the standby 3D Viser iframe before any input device connects without showing the demo diagram", () => {
+    const snap = makeBaseSnapshot();
+    snap.mock_mode = false;
+    snap.capture.preview = {
+      available: true,
+      url: "/preview/?src=standby_1234",
+      state: "running",
+      error: "",
+      human: false,
+      robot_follow: false,
+      held_ch: null,
+      publish_off: false,
+      device: null,
+      mock_mode: false,
+    };
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    const iframe = screen.getByTitle("Viser 只读实时预览");
+    expect(iframe).toBeInTheDocument();
+    expect(iframe).toHaveAttribute("src", "/preview/?src=standby_1234");
+    expect(screen.getByText("尚未连接输入设备, 暂无人体数据")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "人体骨架与机器人目标示意" })).not.toBeInTheDocument();
+  });
+
+  it("shows a loading placeholder while 3D preview is starting and device-specific empty text before human data arrives", () => {
+    const loadingSnap = makeBaseSnapshot();
+    loadingSnap.mock_mode = false;
+    loadingSnap.capture.preview = {
+      available: false,
+      url: null,
+      state: "starting",
+      error: "",
+      human: false,
+      robot_follow: false,
+      held_ch: null,
+      publish_off: false,
+      device: null,
+      mock_mode: false,
+    };
+    useAppStore.setState({ snapshot: loadingSnap });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("正在加载 3D 预览…")).toBeInTheDocument();
+    expect(screen.queryByTitle("Viser 只读实时预览")).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "人体骨架与机器人目标示意" })).not.toBeInTheDocument();
+
+    const failedSnap = makeBaseSnapshot();
+    failedSnap.mock_mode = false;
+    failedSnap.capture.preview = {
+      available: false,
+      url: null,
+      state: "failed",
+      error: "无法打开待机预览日志",
+      human: false,
+      robot_follow: false,
+      held_ch: null,
+      publish_off: false,
+      device: null,
+      mock_mode: false,
+    };
+    useAppStore.setState({ snapshot: failedSnap });
+    rerender(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("3D 预览启动失败")).toBeInTheDocument();
+    expect(screen.getByText("无法打开待机预览日志")).toBeInTheDocument();
+
+    const connectedNoHumanSnap = makeBaseSnapshot();
+    connectedNoHumanSnap.mock_mode = false;
+    connectedNoHumanSnap.capture.preview = {
+      available: true,
+      url: "/preview/?src=run_abcd",
+      human: false,
+      robot_follow: false,
+      held_ch: null,
+      publish_off: true,
+      device: "PICO",
+      mock_mode: false,
+    };
+    useAppStore.setState({ snapshot: connectedNoHumanSnap });
+    rerender(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTitle("Viser 只读实时预览")).toHaveAttribute("src", "/preview/?src=run_abcd");
+    expect(screen.getByText("PICO 已连接, 暂无人体数据")).toBeInTheDocument();
+    expect(screen.getByText(/发布许可已关闭/)).toBeInTheDocument();
+  });
 });

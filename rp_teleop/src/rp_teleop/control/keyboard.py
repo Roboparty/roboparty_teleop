@@ -11,6 +11,8 @@ import tty
 from ..contracts.frames import ControlEvent
 from .console import KEYBOARD_ACTIONS
 
+BRIDGE_ACTIONS = {"{": "HW_LOCK", "}": "HW_UNLOCK"}
+
 
 def keyboard_worker(events, stop):
     try:
@@ -30,7 +32,9 @@ def keyboard_worker(events, stop):
             if not data:
                 break
             for value in data:
-                action = "STOP" if value in (27, 3) else KEYBOARD_ACTIONS.get(chr(value).upper())
+                char = chr(value)
+                action = ("STOP" if value in (27, 3)
+                          else KEYBOARD_ACTIONS.get(char.upper()) or BRIDGE_ACTIONS.get(char))
                 if action is None:
                     continue
                 sequence += 1

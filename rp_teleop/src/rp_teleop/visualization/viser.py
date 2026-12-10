@@ -32,6 +32,7 @@ class ViserBackend:
             self.server.gui.configure_theme(show_logo=False, show_share_button=False,
                                             brand_color=(32, 140, 116), control_width="medium")
             self.server.gui.main_panel.dock_right()
+            self.server.gui.main_panel.minimize()
             self.server.scene.set_up_direction("+z")
             self.server.scene.world_axes.visible = False
             self.server.scene.add_grid("/ground", plane="xy", width=12, height=12,

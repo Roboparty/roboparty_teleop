@@ -20,10 +20,13 @@ def main():
                         help="start with E enabled; publishing is still toggled by E (default: disabled)")
     parser.add_argument("--recording", action=argparse.BooleanOptionalAction, default=False,
                         help="enable robot recording controls; does not start recording (default: disabled)")
+    parser.add_argument("--hardware-gate", action=argparse.BooleanOptionalAction, default=False,
+                        help="start with external hardware controls locked until unlocked via stdin (default: disabled)")
     args = parser.parse_args()
     session = TeleopSession.from_config(args.config, dj06_enabled=args.dj06,
                                        gamepad_enabled=args.gamepad,
-                                       initial_e=args.publish, recording_enabled=args.recording)
+                                       initial_e=args.publish, recording_enabled=args.recording,
+                                       hardware_gate=args.hardware_gate)
     config = session.config
     if args.host is not None:
         config = replace(config, host=args.host)

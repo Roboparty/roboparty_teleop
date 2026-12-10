@@ -333,7 +333,14 @@ class ReadinessService:
 
     def _eval_device(self, facts: ReadinessFacts) -> tuple[ChecklistItemView, bool]:
         dev_name = DEVICE_LABELS.get(facts.device or "", "")
-        bad_channels = [ch for ch in ("body", "left", "right") if (facts.lanes.get(ch) or {}).get("health") != "live"]
+        bad_channels = [
+            ch for ch in ("body", "left", "right")
+            if (facts.lanes.get(ch) or {}).get("health") not in ("live", "idle")
+        ]
+        idle_channels = [
+            ch for ch in ("body", "left", "right")
+            if (facts.lanes.get(ch) or {}).get("health") == "idle"
+        ]
         pico_svc = facts.pico_service if facts.device == "pico" else None
         dev_ok = (
             facts.device in DEVICE_LABELS
@@ -369,13 +376,19 @@ class ReadinessService:
             or facts.has_review
             or facts.teleop_phase != "standby"
         )
+        if dev_ok and idle_channels:
+            summary = f"{dev_name} 已连接, 身体在线 (手柄静止待机)"
+        elif dev_ok:
+            summary = f"{dev_name} 已连接, 三路数据有效"
+        else:
+            summary = ""
         item = ChecklistItemView(
             id="device",
             no=4,
             name="输入设备",
             method="选择 + 自动",
             **{"pass": dev_ok},
-            summary=f"{dev_name} 已连接, 三路数据有效" if dev_ok else "",
+            summary=summary,
             problem=problem,
             device_select=DeviceSelectView(
                 value=facts.device,  # type: ignore[arg-type]

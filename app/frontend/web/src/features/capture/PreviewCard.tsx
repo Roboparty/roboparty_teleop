@@ -32,49 +32,54 @@ function PreviewStageContent({
   preview: PreviewView;
   reloadKey: number;
 }): React.ReactElement {
+  const emptyText = preview.device
+    ? `${preview.device} 已连接, 暂无人体数据`
+    : "尚未连接输入设备, 暂无人体数据";
   return (
     <>
       {preview.available && preview.url ? (
         <iframe
-          key={reloadKey}
+          key={`${preview.url}:${reloadKey}`}
           className="pv-iframe"
           src={preview.url}
           title="Viser 只读实时预览"
         />
       ) : (
-        <div className="pv-diagram">
-          <div className="pv-figures">
-            <svg viewBox="76 0 360 246" role="img" aria-label="人体骨架与机器人目标示意">
-              <g className="pv-fig pv-human">
-                <circle cx="150" cy="62" r="18" />
-                <path d="M150 80v86" />
-                <path className="arm-l" d="M150 96l-44 40" />
-                <path className="arm-r" d="M150 96l44 40" />
-                <path d="M150 166l-26 68M150 166l26 68" />
-              </g>
-              <g className="pv-fig pv-robot">
-                <rect className="solid" x="324" y="40" width="32" height="30" rx="7" />
-                <rect className="solid" x="314" y="78" width="52" height="82" rx="9" />
-                <path className="arm-l" d="M314 100l-30 46" />
-                <path className="arm-r" d="M366 100l30 46" />
-                <path d="M328 160l-4 74M352 160l4 74" />
-              </g>
-            </svg>
-            <div className="pv-captions">
-              <span className="pv-caption">人体骨架{preview.human ? "" : " (无数据)"}</span>
-              <span className="pv-caption pv-caption--robot">机器人目标</span>
-            </div>
-          </div>
+        <div className="pv-placeholder" role="status">
+          {preview.state === "failed" ? (
+            <>
+              <Icon name="alert" />
+              <span className="pv-placeholder__title">3D 预览启动失败</span>
+              <span className="pv-placeholder__sub">
+                {preview.error || "请查看待机预览日志并重启应用"}
+              </span>
+            </>
+          ) : preview.mock_mode ? (
+            <>
+              <span className="pv-placeholder__title">3D 预览未启动</span>
+              <span className="pv-placeholder__sub">当前为模拟模式, 启动真实模式后将自动加载机器人 3D 预览</span>
+            </>
+          ) : (
+            <>
+              <span className="spin" aria-hidden="true" />
+              <span className="pv-placeholder__title">正在加载 3D 预览…</span>
+              <span className="pv-placeholder__sub">等待机器人三维视图就绪</span>
+            </>
+          )}
         </div>
       )}
 
-      {preview.publish_off && (
-        <div className="pv-overlay" role="status">
-          <Icon name="alert" />
-          发布许可已关闭: 目标不会发给机器人
+      {(preview.publish_off || (!preview.human && preview.available)) && (
+        <div className="pv-banners">
+          {preview.publish_off && (
+            <div className="pv-overlay" role="status">
+              <Icon name="alert" />
+              发布许可已关闭: 目标不会发给机器人
+            </div>
+          )}
+          {!preview.human && preview.available && <div className="pv-empty">{emptyText}</div>}
         </div>
       )}
-      {!preview.human && <div className="pv-empty">尚未连接输入设备, 暂无人体数据</div>}
     </>
   );
 }

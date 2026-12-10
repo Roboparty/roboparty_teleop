@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
+import logging
 from pathlib import Path
 import re
 from typing import Any
@@ -28,6 +29,7 @@ from ..readiness.service import ReadinessService
 from ..robotlink.service import BaseRobotLinkService, MockRobotLinkService, RobotLinkService
 from ..store.database import AppStore
 from ..teleop.pico_service import BasePicoPcServiceManager, MockPicoPcServiceManager, PicoPcServiceManager
+from ..teleop.preview import BaseStandbyPreviewService, MockStandbyPreviewService, StandbyPreviewService
 from ..teleop.service import BaseTeleopService, MockTeleopService, TeleopService
 from ..workflow.engine import CaptureWorkflowEngine, ConfirmRequiredError, WorkflowError
 from .proxy import proxy_http_preview, proxy_ws_preview
@@ -36,6 +38,7 @@ from .proxy import proxy_http_preview, proxy_ws_preview
 POSE_NAME_RE = re.compile(r"^[a-z0-9_]+\.webp$")
 LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "testclient", ""})
 PICO_SERVICE_POLL_S = 5.0
+logger = logging.getLogger(__name__)
 
 
 class TaskCreateRequest(BaseModel):
@@ -55,6 +58,7 @@ class AppRuntime:
         self._receipts: OrderedDict[tuple[str, str], CommandReceipt | JSONResponse] = OrderedDict()
         self._inflight: dict[tuple[str, str], asyncio.Task[CommandReceipt | JSONResponse]] = {}
         self._pico_monitor: asyncio.Task[None] | None = None
+        self._standby_preview_task: asyncio.Task[None] | None = None
 
         # Late-bound callbacks so B3/B4 can forward events into B6 once constructed.
         self.workflow: CaptureWorkflowEngine | None = None
@@ -64,6 +68,7 @@ class AppRuntime:
             self.teleop: BaseTeleopService = MockTeleopService(self._on_teleop_event, fast=fast_mock)
             self.robot: BaseRobotLinkService = MockRobotLinkService(config, self._on_robot_status, fast=fast_mock)
             self.pico_service: BasePicoPcServiceManager = MockPicoPcServiceManager(config.pico_service_dir)
+            self.standby_preview: BaseStandbyPreviewService = MockStandbyPreviewService(self.hub.mark_dirty)
         else:
             self.teleop = TeleopService(config, self._on_teleop_event)
             self.robot = RobotLinkService(config, self._on_robot_status)
@@ -73,6 +78,7 @@ class AppRuntime:
                 robot_host=config.robot.host,
                 preferred_ip=config.pico_pc_server_ip,
             )
+            self.standby_preview = StandbyPreviewService(config, on_change=self.hub.mark_dirty)
 
         self.workflow = CaptureWorkflowEngine(
             config=config,
@@ -81,9 +87,15 @@ class AppRuntime:
             teleop=self.teleop,
             robot=self.robot,
             pico_service=self.pico_service,
+            standby_preview=self.standby_preview,
             on_change=self.hub.mark_dirty,
             get_rev=lambda: self.hub.rev,
         )
+
+    def active_preview_url(self) -> str | None:
+        if self.teleop.status == "running" and self.teleop.facts.preview_url:
+            return self.teleop.facts.preview_url
+        return self.standby_preview.preview_url
 
     def _build_snapshot(self, rev: int, operator: OperatorView) -> AppSnapshot:
         assert self.workflow is not None
@@ -112,6 +124,7 @@ class AppRuntime:
         except Exception:
             pass
         self.hub.publish_state_change("capture")
+        self._standby_preview_task = asyncio.create_task(self.standby_preview.start(), name="rp-standby-preview")
         self._pico_monitor = asyncio.create_task(self._monitor_pico_service(), name="rp-pico-service-monitor")
 
     async def _monitor_pico_service(self) -> None:
@@ -131,14 +144,32 @@ class AppRuntime:
             with suppress(asyncio.CancelledError):
                 await self._pico_monitor
             self._pico_monitor = None
+        if self._standby_preview_task is not None:
+            self._standby_preview_task.cancel()
+            try:
+                await self._standby_preview_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.exception("待机 3D 预览后台任务异常退出")
+            self._standby_preview_task = None
         if self._inflight:
             await asyncio.gather(*self._inflight.values(), return_exceptions=True)
         if self.workflow is not None:
             self.workflow.shutdown_timers()
-        await self.teleop.shutdown()
-        await self.robot.stop()
-        await self.hub.stop()
-        self.store.close()
+        try:
+            await self.standby_preview.stop()
+        finally:
+            try:
+                await self.teleop.shutdown()
+            finally:
+                try:
+                    await self.robot.stop()
+                finally:
+                    try:
+                        await self.hub.stop()
+                    finally:
+                        self.store.close()
 
     async def run_command(
         self, client_id: str, command_id: str, command: str, payload: CommandRequest,
@@ -408,12 +439,12 @@ def create_app(
     @app.api_route("/preview", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"], include_in_schema=False)
     @app.api_route("/preview/{subpath:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"], include_in_schema=False)
     async def preview_http(request: Request, subpath: str = "") -> Response:
-        return await proxy_http_preview(request, rt.teleop.facts.preview_url, subpath)
+        return await proxy_http_preview(request, rt.active_preview_url(), subpath)
 
     @app.websocket("/preview")
     @app.websocket("/preview/{subpath:path}")
     async def preview_ws(websocket: WebSocket, subpath: str = "") -> None:
-        await proxy_ws_preview(websocket, rt.teleop.facts.preview_url, subpath)
+        await proxy_ws_preview(websocket, rt.active_preview_url(), subpath)
 
     # -- Static frontend hosting (app/frontend/web/dist) ------------------------
 

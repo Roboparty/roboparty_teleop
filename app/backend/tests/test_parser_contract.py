@@ -86,3 +86,60 @@ def test_performance_telemetry_reader(tmp_path: Path) -> None:
 
     na_rows = reader.read(lanes, connected=False)
     assert all(r["state"] == "na" and r["hz"] is None for r in na_rows)
+
+
+def test_legacy_pico_idle_controller_and_hardware_gate_parsing(tmp_path: Path) -> None:
+    parser = TeleopLogParser()
+    parser.feed("[worker] name=source ready: SDK connected; legacy controller freshness may use payload changes")
+    assert parser.facts.legacy_controller_freshness is True
+    assert parser.facts.hardware_controls_unlocked is False
+
+    # Before controllers have ever reported live, waiting/stale remains waiting/stale.
+    parser.feed("[state] body: live; publication permitted")
+    parser.feed("[state] left: waiting/stale; publication permitted")
+    parser.feed("[state] right: waiting/stale; publication permitted")
+    assert parser.facts.effective_lane_health("body") == "live"
+    assert parser.facts.effective_lane_health("left") == "waiting/stale"
+    assert parser.facts.effective_lane_health("right") == "waiting/stale"
+
+    # Once controllers report live, stationary waiting/stale in stand mode becomes "idle" while body stays live.
+    parser.feed("[state] left: live; publication permitted")
+    parser.feed("[state] right: live; publication permitted")
+    parser.feed("[state] left: waiting/stale; publication permitted")
+    assert parser.facts.effective_lane_health("left") == "idle"
+    assert parser.facts.effective_lane_health("right") == "live"
+
+    # Explicit disconnect and invalid-frame reasons must never be treated as stationary idle.
+    parser.feed("[state] left: waiting/stale; Controller disconnected")
+    assert parser.facts.effective_lane_health("left") == "waiting/stale"
+    parser.feed("[state] left: live; publication permitted")
+    parser.feed("[state] left: waiting/stale; publication permitted")
+    assert parser.facts.effective_lane_health("left") == "idle"
+
+    reader = PerformanceTelemetryReader(tmp_path, stale_s=2.0)
+    rows = {r["ch"]: r for r in reader.read(parser.facts.effective_lanes(), connected=True)}
+    assert rows["left"]["state"] == "live"
+
+    # Real headset disconnect (body stale or device missing) immediately invalidates idle tolerance.
+    parser.feed("[state] body: waiting/stale; publication permitted")
+    assert parser.facts.effective_lane_health("body") == "waiting/stale"
+    assert parser.facts.effective_lane_health("left") == "waiting/stale"
+
+    parser.feed("[state] body: live; publication permitted")
+    assert parser.facts.effective_lane_health("left") == "idle"
+
+    parser.feed("device missing TestDevice")
+    assert all(not seen for seen in parser.facts.lane_seen_live.values())
+    assert parser.facts.effective_lane_health("left") == "waiting/stale"
+
+    # Hardware gate unlock/lock receipts update facts.hardware_controls_unlocked.
+    parser.feed(
+        "[control] source=keyboard seq=1 action=HW_UNLOCK result=hardware controls unlocked "
+        "mode=stand E=True -> mode=stand E=True; body=requires-A left=requires-A right=requires-A"
+    )
+    assert parser.facts.hardware_controls_unlocked is True
+    parser.feed(
+        "[control] source=keyboard seq=2 action=HW_LOCK result=hardware controls locked "
+        "mode=stand E=True -> mode=stand E=True; body=requires-A left=requires-A right=requires-A"
+    )
+    assert parser.facts.hardware_controls_unlocked is False

@@ -87,6 +87,7 @@ class LiveConfig:
     })
     recording: dict = field(default_factory=lambda: recording_settings({}))
     gamepad: dict = field(default_factory=lambda: gamepad_settings({}, set()))
+    hardware_gate: bool = False
 
     @classmethod
     def load(cls, path):

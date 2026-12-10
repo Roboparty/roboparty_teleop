@@ -31,7 +31,8 @@ class TeleopSession:
     @classmethod
     def from_config(cls, path: str | Path, *, dj06_enabled: bool = False,
                     gamepad_enabled: bool = False,
-                    initial_e: bool = False, recording_enabled: bool = False) -> "TeleopSession":
+                    initial_e: bool = False, recording_enabled: bool = False,
+                    hardware_gate: bool = False) -> "TeleopSession":
         mode = _document(Path(path).expanduser().resolve()).get("mode", "preview")
         if mode == "live":
             from ..live_config import LiveConfig
@@ -43,12 +44,13 @@ class TeleopSession:
             config = replace(config, dj06={**config.dj06, "enabled": dj06_enabled},
                              gamepad={**config.gamepad, "enabled": gamepad_enabled},
                              initial_e=initial_e,
-                             recording={**config.recording, "enabled": recording_enabled})
+                             recording={**config.recording, "enabled": recording_enabled},
+                             hardware_gate=hardware_gate)
             return cls(config.preview, live_config=config)
         if mode != "preview":
             raise ValueError(f"Unsupported session mode: {mode}")
-        if dj06_enabled or gamepad_enabled or initial_e or recording_enabled:
-            raise ValueError("DJ06, gamepad, publishing and recording require a live teleoperation configuration")
+        if dj06_enabled or gamepad_enabled or initial_e or recording_enabled or hardware_gate:
+            raise ValueError("DJ06, gamepad, publishing, recording and hardware gate require a live teleoperation configuration")
         return cls(PreviewConfig.load(path))
 
     def start(self) -> None:

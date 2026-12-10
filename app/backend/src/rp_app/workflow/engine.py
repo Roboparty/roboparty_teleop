@@ -54,6 +54,7 @@ from ..robotlink.control import CONTROL_BY_ID, RobotControlOutcome
 from ..robotlink.service import BaseRobotLinkService, MockRobotLinkService, RecordingStatusFact
 from ..store.database import AppStore
 from ..teleop.pico_service import BasePicoPcServiceManager, MockPicoPcServiceManager, PicoPcServiceManager, PicoServiceFact
+from ..teleop.preview import BaseStandbyPreviewService
 from ..teleop.service import BaseTeleopService, MockTeleopService
 
 
@@ -177,12 +178,14 @@ class CaptureWorkflowEngine:
         on_change: Callable[[], None],
         get_rev: Callable[[], int],
         pico_service: BasePicoPcServiceManager | None = None,
+        standby_preview: BaseStandbyPreviewService | None = None,
     ) -> None:
         self.config = config
         self.store = store
         self.readiness = readiness
         self.teleop = teleop
         self.robot = robot
+        self.standby_preview = standby_preview
         self.pico_service: BasePicoPcServiceManager = pico_service or (
             MockPicoPcServiceManager(config.pico_service_dir)
             if config.mock_mode
@@ -235,6 +238,9 @@ class CaptureWorkflowEngine:
         self._active_alerts: set[str] = set()
         self._input_fault_channel: str | None = None
         self._last_teleop_task: str | None = None
+        self._desired_hw_unlocked: bool = False
+        self._hw_gate_task: asyncio.Task[None] | None = None
+        self._hw_restore_task: asyncio.Task[None] | None = None
 
     # -- lifecycle & restoration ------------------------------------------------
 
@@ -305,7 +311,7 @@ class CaptureWorkflowEngine:
         return {"name": closed["name"], "pending": saved}
 
     def shutdown_timers(self) -> None:
-        for timer in (self._transition_timer, self._start_timeout_timer):
+        for timer in (self._transition_timer, self._start_timeout_timer, self._hw_gate_task, self._hw_restore_task):
             if timer is not None and not timer.done():
                 timer.cancel()
 
@@ -407,17 +413,18 @@ class CaptureWorkflowEngine:
                 self.on_robot_status(self.robot.current_status())
         elif kind == "teleop_state":
             ch = data.get("channel")
-            health = data.get("health")
-            if health == "waiting/stale" and ch in ("body", "left", "right"):
-                self._input_fault_channel = ch
-                if self._teleop_phase == "following":
-                    self._teleop_phase = "hold"
-            elif health == "live" and ch == self._input_fault_channel:
-                all_live = all(
-                    (self.teleop.facts.lanes.get(c) or {}).get("health") == "live" for c in ("body", "left", "right")
-                )
-                if all_live:
-                    self._input_fault_channel = None
+            if ch in ("body", "left", "right"):
+                eff = self.teleop.facts.effective_lane_health(ch)
+                if eff not in ("live", "idle"):
+                    if self._teleop_phase == "following":
+                        self._input_fault_channel = ch
+                        self._teleop_phase = "hold"
+                    elif self.teleop.facts.lane_seen_live.get(ch, False):
+                        self._input_fault_channel = ch
+                    else:
+                        self._input_fault_channel = self._first_fault_channel()
+                else:
+                    self._input_fault_channel = self._first_fault_channel()
         elif kind == "teleop_control":
             source = str(data.get("source") or "keyboard")
             action = str(data.get("action") or "")
@@ -425,9 +432,18 @@ class CaptureWorkflowEngine:
             who = SOURCE_LABELS.get(source, f"设备 ({source})")
             if ok:
                 if action == "A" and data.get("mode") == "follow":
-                    self._enter_following(who if source != "keyboard" else None)
+                    if (
+                        source != "keyboard"
+                        and self._teleop_phase == "standby"
+                        and not self._hardware_controls_should_be_unlocked()
+                    ):
+                        self.append_log(who, "准备清单未通过或批次未开始, 已忽略跟随按键", "warn")
+                        self._schedule_guard_restore()
+                    else:
+                        self._enter_following(who if source != "keyboard" else None)
                 elif action == "X" and data.get("mode") == "stand":
-                    self._enter_restoring(who if source != "keyboard" else None)
+                    if self._teleop_phase != "standby":
+                        self._enter_restoring(who if source != "keyboard" else None)
                 elif action == "RECORD_START" and (request_id := str(data.get("request_id") or "")):
                     if source == "keyboard" and self._seg and self._seg.origin == "page" and not self._seg.request_id:
                         self._seg.request_id = request_id
@@ -451,6 +467,8 @@ class CaptureWorkflowEngine:
                         self.append_log(who, "开始录制")
                 elif action == "RECORD_STOP" and source != "keyboard":
                     self.append_log(who, "停止并保存")
+            elif source != "keyboard" and "hardware controls locked" in str(data.get("result") or ""):
+                self.append_log(who, "准备清单未通过或当前阶段不可操作, 已忽略手柄按键", "warn")
         elif kind == "teleop_pn_calib":
             self._handle_calib_event(data)
         elif kind == "teleop_aux":
@@ -650,11 +668,77 @@ class CaptureWorkflowEngine:
         remaining = max(0, int(plan) - done) if plan else 0
         self._disk_low = disk.segs < 3 or (remaining > 0 and disk.segs < remaining)
 
+    def _first_fault_channel(self) -> str | None:
+        for ch in ("body", "left", "right"):
+            eff = self.teleop.facts.effective_lane_health(ch)
+            if eff not in ("live", "idle") and (
+                self._teleop_phase in ("following", "hold")
+                or self.teleop.facts.lane_seen_live.get(ch, False)
+            ):
+                return ch
+        return None
+
+    def _hardware_controls_should_be_unlocked(self, *, all_pass: bool | None = None) -> bool:
+        if self.teleop.status != "running":
+            return False
+        if self._batch["state"] != "open":
+            return False
+        if self._batch_applying is not None:
+            return False
+        if self._wizard is not None or self._calib is not None:
+            return False
+        if self._review is not None or self._trial_done():
+            return False
+        if self._orphan is not None or self._result_unknown:
+            return False
+        if all_pass is None:
+            all_pass = self.readiness.all_pass(self._readiness_facts())
+        return all_pass
+
+    def _sync_hardware_gate(self, *, all_pass: bool | None = None) -> None:
+        desired = self._hardware_controls_should_be_unlocked(all_pass=all_pass)
+        self._desired_hw_unlocked = desired
+        if self.teleop.status != "running":
+            return
+        if self.teleop.facts.hardware_controls_unlocked == desired:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._hw_gate_task is None or self._hw_gate_task.done():
+            self._hw_gate_task = loop.create_task(self._apply_hardware_gate())
+
+    async def _apply_hardware_gate(self) -> None:
+        while (
+            self.teleop.status == "running"
+            and self.teleop.facts.hardware_controls_unlocked != self._desired_hw_unlocked
+        ):
+            target = self._desired_hw_unlocked
+            res = await self.teleop.set_hardware_controls(target)
+            if not res.ok:
+                break
+
+    def _schedule_guard_restore(self) -> None:
+        if self.teleop.status != "running":
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._hw_restore_task is None or self._hw_restore_task.done():
+            self._hw_restore_task = loop.create_task(self._run_guard_restore())
+
+    async def _run_guard_restore(self) -> None:
+        if self.teleop.status == "running" and self.teleop.facts.mode != "stand":
+            await self.teleop.send_command("restore")
+
     def _check_readiness_transition(self) -> None:
         now_ready = self.readiness.all_pass(self._readiness_facts())
         if not self._prev_ready and now_ready:
             self._evaluate_disk_low()
         self._prev_ready = now_ready
+        self._sync_hardware_gate(all_pass=now_ready)
 
     # -- timing helpers ---------------------------------------------------------
 
@@ -1477,7 +1561,7 @@ class CaptureWorkflowEngine:
                 self.teleop.run_id,
                 device,
                 overlay.config_hash if overlay else (self.teleop.config_hash or ""),
-                ["--recording", *(["--publish"] if publish else [])],
+                ["--recording", "--hardware-gate", *(["--publish"] if publish else [])],
             )
 
     async def _cmd_select_device(self, args: dict[str, Any], who: str) -> dict[str, Any]:
@@ -1847,7 +1931,7 @@ class CaptureWorkflowEngine:
                         self.teleop.run_id,
                         self.teleop.device,
                         overlay.config_hash if overlay else (self.teleop.config_hash or ""),
-                        ["--recording", *(["--publish"] if publish else [])],
+                        ["--recording", "--hardware-gate", *(["--publish"] if publish else [])],
                     )
             else:
                 self._last_teleop_task = str(b.get("task") or self._last_teleop_task or "teleop")
@@ -2152,7 +2236,7 @@ class CaptureWorkflowEngine:
             robot_control_last=self._robot_control_last,
             device=self.teleop.device,
             device_state=dev_state,
-            lanes=self.teleop.facts.lanes,
+            lanes=self.teleop.facts.effective_lanes(),
             aux_dj06=self.teleop.facts.aux_dj06,
             aux_xbox=self.teleop.facts.aux_xbox,
             publish=self.teleop.facts.publish,
@@ -2656,14 +2740,38 @@ class CaptureWorkflowEngine:
             hard = self._check_hard_guard(cmd)
             return MoreGuardView(enabled=hard is None, reason=hard[1] if hard else None)
 
-        preview_available = self.teleop.status == "running" and bool(self.teleop.facts.preview_url)
+        live_preview_ready = self.teleop.status == "running" and bool(self.teleop.facts.preview_url)
+        standby_preview_ready = bool(self.standby_preview and self.standby_preview.preview_url)
+        preview_available = live_preview_ready or standby_preview_ready
+        if live_preview_ready:
+            preview_src = self.teleop.run_id or "live"
+            preview_url: str | None = f"/preview/?src={preview_src}"
+        elif standby_preview_ready:
+            assert self.standby_preview is not None
+            preview_src = self.standby_preview.instance_id or "standby"
+            preview_url = f"/preview/?src={preview_src}"
+        else:
+            preview_url = None
+        has_human = (
+            self.teleop.status == "running"
+            and self.teleop.facts.effective_lane_health("body") == "live"
+        )
         preview = PreviewView(
             available=preview_available,
-            url="/preview/" if preview_available else None,
-            human=self.teleop.status == "running",
+            url=preview_url,
+            state=(
+                "running" if live_preview_ready else
+                self.standby_preview.status if self.standby_preview is not None else "stopped"
+            ),
+            error=(
+                self.standby_preview.last_error
+                if not live_preview_ready and self.standby_preview is not None
+                else ""
+            ),
+            human=has_human,
             robot_follow=self._teleop_phase == "following",
             held_ch=self._input_fault_channel,  # type: ignore[arg-type]
-            publish_off=not self.teleop.facts.publish,
+            publish_off=self.teleop.status == "running" and not self.teleop.facts.publish,
             device=DEVICE_LABELS.get(self.teleop.device or ""),
             mock_mode=self.config.mock_mode,
         )

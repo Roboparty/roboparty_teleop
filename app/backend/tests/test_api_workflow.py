@@ -585,3 +585,129 @@ async def test_batch_start_rechecks_board_after_disk_refresh(tmp_path: Path, mon
     finally:
         resume.set()
         await rt.stop()
+
+
+async def test_pico_stationary_controllers_stay_ready_without_false_incomplete(tmp_path: Path) -> None:
+    rt = AppRuntime(load_config(mock_mode=True, data_dir=tmp_path), fast_mock=True)
+    capture = rt.workflow
+    assert capture is not None
+    try:
+        await rt.start()
+        await capture.execute_command("select_device", {"device": "pico"})
+        rt.teleop.facts.legacy_controller_freshness = True
+
+        # Stationary PICO controllers in stand mode while body stays live must NOT show incomplete or input fault.
+        for side in ("left", "right"):
+            rt.teleop.facts.lanes[side] = {"health": "waiting/stale", "reason": "publication permitted", "arm": "requires-A"}
+            capture.on_teleop_event("teleop_state", {"channel": side, "health": "waiting/stale", "reason": "publication permitted"})
+
+        snap = rt.hub.snapshot().capture
+        dev_item = next(c for c in snap.checks if c.id == "device")
+        assert dev_item.pass_ is True
+        assert dev_item.device_select is not None and dev_item.device_select.ok is True
+        assert "静止待机" in dev_item.summary
+        assert capture._input_fault_channel is None
+        assert snap.statusbar.input.text == "已连接"
+
+        # A real body outage must immediately fail device readiness and mark body fault.
+        rt.teleop.facts.lanes["body"] = {"health": "waiting/stale", "reason": "publication permitted", "arm": "requires-A"}
+        capture.on_teleop_event("teleop_state", {"channel": "body", "health": "waiting/stale", "reason": "publication permitted"})
+        snap = rt.hub.snapshot().capture
+        dev_item = next(c for c in snap.checks if c.id == "device")
+        assert dev_item.pass_ is False
+        assert dev_item.device_select is not None and dev_item.device_select.ok is False
+        assert capture._input_fault_channel == "body"
+
+        # Once body recovers, stationary controllers return to idle and fault clears.
+        rt.teleop.facts.lanes["body"] = {"health": "live", "reason": "publication permitted", "arm": "requires-A"}
+        capture.on_teleop_event("teleop_state", {"channel": "body", "health": "live", "reason": "publication permitted"})
+        snap = rt.hub.snapshot().capture
+        dev_item = next(c for c in snap.checks if c.id == "device")
+        assert dev_item.pass_ is True
+        assert capture._input_fault_channel is None
+    finally:
+        await rt.stop()
+
+
+async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path: Path) -> None:
+    rt = AppRuntime(load_config(mock_mode=True, data_dir=tmp_path), fast_mock=True)
+    capture = rt.workflow
+    assert capture is not None
+    try:
+        await rt.start()
+        await capture.execute_command("task_select", {"taskId": "t_pick_cup"})
+        await capture.execute_command("select_robot_mode", {"mode": "board"})
+        await capture.execute_command("set_check", {"field": "robotReady", "value": True})
+        await capture.execute_command("select_device", {"device": "pico"})
+
+        # Checklist not yet complete (calib & preview unchecked) -> hardware controls locked.
+        await asyncio.sleep(0)
+        assert rt.teleop.facts.hardware_controls_unlocked is False
+        assert rt.hub.snapshot().capture.mode == "not_ready"
+
+        # Stray PICO A or X before readiness must NOT kick the UI into capturing.
+        rt.teleop.facts.mode = "follow"
+        capture.on_teleop_event("teleop_control", {
+            "source": "pico", "seq": 1, "action": "A", "ok": True,
+            "mode_before": "stand", "mode": "follow", "publish": True,
+        })
+        await asyncio.sleep(0.05)
+        assert capture._teleop_phase == "standby"
+        assert rt.hub.snapshot().capture.mode == "not_ready"
+        assert rt.teleop.facts.mode == "stand"
+
+        capture.on_teleop_event("teleop_control", {
+            "source": "pico", "seq": 2, "action": "X", "ok": True,
+            "mode_before": "stand", "mode": "stand", "publish": True,
+        })
+        assert capture._teleop_phase == "standby"
+        assert rt.hub.snapshot().capture.mode == "not_ready"
+
+        # Complete checklist, still draft -> hardware controls STILL locked until batch_start.
+        await capture.execute_command("set_check", {"field": "calibrated", "value": True})
+        await capture.execute_command("set_check", {"field": "previewOk", "value": True})
+        await asyncio.sleep(0)
+        assert rt.hub.snapshot().capture.mode == "ready"
+        assert rt.teleop.facts.hardware_controls_unlocked is False
+
+        # Start batch -> hardware controls unlock!
+        await capture.execute_command("batch_start", {})
+        await asyncio.sleep(0)
+        assert rt.teleop.facts.hardware_controls_unlocked is True
+
+        # Now PICO A enters following and transitions page to capturing.
+        rt.teleop.facts.mode = "follow"
+        capture.on_teleop_event("teleop_control", {
+            "source": "pico", "seq": 3, "action": "A", "ok": True,
+            "mode_before": "stand", "mode": "follow", "publish": True,
+        })
+        assert capture._teleop_phase == "following"
+        assert rt.hub.snapshot().capture.mode == "capturing"
+
+        # Recording finishes -> pending review -> hardware controls re-lock!
+        capture.on_teleop_event("teleop_control", {
+            "source": "pico", "seq": 4, "action": "RECORD_START", "ok": True, "request_id": "req-hw-1",
+        })
+        capture.on_robot_status(RecordingStatusFact(
+            state="recording", request_id="req-hw-1", session_id="sess-hw-1", probe_available=True,
+        ))
+        capture.on_robot_status(RecordingStatusFact(
+            state="idle", request_id="req-hw-1", session_id="sess-hw-1", result="saved",
+            elapsed_seconds=5.0, probe_available=True,
+        ))
+        await asyncio.sleep(0)
+        assert capture._review is not None
+        assert rt.teleop.facts.hardware_controls_unlocked is False
+
+        # Restore to stand and accept review -> hardware controls unlock again!
+        capture.on_teleop_event("teleop_control", {
+            "source": "pico", "seq": 5, "action": "X", "ok": True,
+            "mode_before": "follow", "mode": "stand", "publish": True,
+        })
+        await asyncio.sleep(0.1)
+        await capture.execute_command("accept", {"completion": "成功", "tags": []})
+        await asyncio.sleep(0)
+        assert capture._review is None
+        assert rt.teleop.facts.hardware_controls_unlocked is True
+    finally:
+        await rt.stop()
