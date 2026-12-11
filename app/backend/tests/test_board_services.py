@@ -25,6 +25,7 @@ from rp_app.robotlink.board_diagnostics import (
     extract_start_failure,
 )
 from rp_app.workflow.engine import ConfirmRequiredError, WorkflowError
+from support.robot import BoardShell, install_board_shell, publish_status, recording
 
 
 def _screen_out(sessions: list[str]) -> str:
@@ -322,28 +323,11 @@ async def test_stop_revalidates_recording_and_blocks_concurrent_starts(tmp_path:
     cfg = load_config(mock_mode=True, data_dir=tmp_path)
     runtime = AppRuntime(cfg, fast_mock=True)
     workflow = runtime.workflow
-    preflight_started = asyncio.Event()
-    pause_preflight = False
-    finish_preflight = asyncio.Event()
-    stop_calls = []
-
-    async def ssh_runner(argv: list[str], _timeout: float, name: str) -> CommandRunResult:
-        if name == "board-stop":
-            stop_calls.append(argv)
-        elif pause_preflight:
-            preflight_started.set()
-            await finish_preflight.wait()
-        return CommandRunResult(0, _screen_out(list(cfg.robot.sessions)))
-
-    manager = BoardServiceManager(cfg.robot, command_runner=ssh_runner)
-    robot = RobotLinkService(cfg, runtime._on_robot_status, board_service_manager=manager)
-    workflow.robot = robot
+    shell = BoardShell(cfg.robot.sessions)
+    robot = install_board_shell(runtime, shell)
 
     def publish(state: str, *, age_s: float = 0.0) -> None:
-        robot.status = RecordingStatusFact(
-            state=state, received_mono=time.monotonic() - age_s, probe_available=True,
-        )
-        workflow.on_robot_status(robot.status)
+        publish_status(runtime, recording(state=state, received_mono=time.monotonic() - age_s))
 
     try:
         await robot.check_board_services()
@@ -364,13 +348,13 @@ async def test_stop_revalidates_recording_and_blocks_concurrent_starts(tmp_path:
 
         with pytest.raises(ConfirmRequiredError) as confirm:
             await workflow.execute_command("board_services_stop")
-        pause_preflight = True
+        preflight = shell.gate("board-check")
         stop = asyncio.create_task(workflow.execute_command(
             "board_services_stop", confirm_token=confirm.value.prompt.token,
         ))
         # Wait until the manager is inside its awaited SSH preflight.
         try:
-            await asyncio.wait_for(preflight_started.wait(), timeout=2)
+            await asyncio.wait_for(preflight.entered.wait(), timeout=2)
             for command, args in (
                 ("select_device", {"device": "pico"}),
                 ("batch_start", {}),
@@ -382,15 +366,14 @@ async def test_stop_revalidates_recording_and_blocks_concurrent_starts(tmp_path:
                 assert busy.value.detail.code == "BUSY"
             publish("saving")
         finally:
-            finish_preflight.set()
-            with pytest.raises(WorkflowError) as recording:
+            preflight.release()
+            with pytest.raises(WorkflowError) as recording_active:
                 await stop
-        assert recording.value.detail.code == "RECORDING_ACTIVE"
-        assert stop_calls == []
+        assert recording_active.value.detail.code == "RECORDING_ACTIVE"
+        assert shell.count("board-stop") == 0
         assert workflow._board_service_busy_action is None
     finally:
-        workflow.shutdown_timers()
-        runtime.store.close()
+        await runtime.stop()
 
 
 @pytest.mark.parametrize("result", ["failed", "unknown"])
@@ -445,19 +428,8 @@ async def test_stop_with_unknown_recording_only_cleans_non_capture_leftovers(
     cfg = load_config(mock_mode=True, data_dir=tmp_path)
     runtime = AppRuntime(cfg, fast_mock=True)
     workflow = runtime.workflow
-    sessions = ["inference_session"]
-    stop_calls = []
-
-    def ssh_runner(argv: list[str], _timeout: float, name: str) -> CommandRunResult:
-        if name == "board-stop":
-            stop_calls.append(argv)
-            sessions.clear()
-            return CommandRunResult(0, "")
-        return CommandRunResult(0, _screen_out(sessions))
-
-    manager = BoardServiceManager(cfg.robot, command_runner=ssh_runner)
-    robot = RobotLinkService(cfg, runtime._on_robot_status, board_service_manager=manager)
-    workflow.robot = robot
+    shell = BoardShell(["inference_session"])
+    robot = install_board_shell(runtime, shell)
 
     try:
         await robot.check_board_services()
@@ -465,20 +437,19 @@ async def test_stop_with_unknown_recording_only_cleans_non_capture_leftovers(
             await workflow.execute_command("board_services_stop")
         token = confirm.value.prompt.token
         if capture_reappears:
-            sessions.append("capture_session")
+            shell.sessions.append("capture_session")
             with pytest.raises(WorkflowError) as unknown:
                 await workflow.execute_command("board_services_stop", confirm_token=token)
             assert unknown.value.detail.code == "RECORD_UNKNOWN"
-            assert stop_calls == []
+            assert shell.count("board-stop") == 0
             assert robot.board_sessions.sessions["capture_session"] is True
         else:
             result = await workflow.execute_command("board_services_stop", confirm_token=token)
             assert result["status"] == "succeeded"
-            assert len(stop_calls) == 1
+            assert shell.count("board-stop") == 1
             assert robot.board_sessions.state == "stopped"
     finally:
-        workflow.shutdown_timers()
-        runtime.store.close()
+        await runtime.stop()
 
 
 async def test_start_services_interactive_failure_diagnoses_missing_capture_ego(tmp_path: Path) -> None:
@@ -596,33 +567,19 @@ async def test_link_check_stays_pending_while_board_start_is_busy_even_after_idl
     cfg = load_config(mock_mode=True, data_dir=tmp_path)
     runtime = AppRuntime(cfg, fast_mock=True)
     workflow = runtime.workflow
-    start_entered = asyncio.Event()
-    release_start = asyncio.Event()
-    sessions: list[str] = []
-
-    async def ssh_runner(_argv: list[str], _timeout: float, name: str) -> CommandRunResult:
-        if name == "board-start":
-            start_entered.set()
-            await release_start.wait()
-            sessions[:] = list(cfg.robot.sessions)
-            return CommandRunResult(0, "started")
-        return CommandRunResult(0, _screen_out(sessions))
-
-    manager = BoardServiceManager(cfg.robot, command_runner=ssh_runner)
-    robot = RobotLinkService(cfg, runtime._on_robot_status, board_service_manager=manager)
-    workflow.robot = robot
+    shell = BoardShell([], all_sessions=cfg.robot.sessions)
+    start_gate = shell.gate("board-start")
+    robot = install_board_shell(runtime, shell)
 
     try:
-        robot.status = RecordingStatusFact(state="unknown", received_mono=0.0, probe_available=False)
-        workflow.on_robot_status(robot.status)
+        publish_status(runtime, RecordingStatusFact(state="unknown", received_mono=0.0, probe_available=False))
         await robot.check_board_services()
 
         start_task = asyncio.create_task(workflow.execute_command("board_services_start", {"ego": False}))
-        await start_entered.wait()
+        await start_gate.entered.wait()
 
         # Simulate DDS /recording/status reporting idle before start_rp1_teleop.sh exits.
-        robot.status = RecordingStatusFact(state="idle", received_mono=time.monotonic(), probe_available=True)
-        workflow.on_robot_status(robot.status)
+        publish_status(runtime, recording(state="idle"))
 
         mid_snap = workflow.build_snapshot(1, OperatorView())
         mid_link = next(c for c in mid_snap.capture.checks if c.id == "link")
@@ -631,7 +588,7 @@ async def test_link_check_stays_pending_while_board_start_is_busy_even_after_idl
         assert mid_link.pass_ is False
 
         # Once start completes, link.pass and button state flip together.
-        release_start.set()
+        start_gate.release()
         res = await start_task
         assert res["status"] == "succeeded"
 
@@ -642,9 +599,8 @@ async def test_link_check_stays_pending_while_board_start_is_busy_even_after_idl
         assert done_snap.capture.board_services.can_start is False
         assert done_link.pass_ is True
     finally:
-        release_start.set()
-        workflow.shutdown_timers()
-        runtime.store.close()
+        start_gate.release()
+        await runtime.stop()
 
 
 async def test_stop_services_reports_dynamic_session_count() -> None:

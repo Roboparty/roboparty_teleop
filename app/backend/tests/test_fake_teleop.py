@@ -9,6 +9,8 @@ import pytest
 
 from rp_app.config import load_config
 from rp_app.teleop.service import TeleopService
+from support.runtime import install
+from support.waiting import eventually
 
 
 FAKE_TELEOP_SCRIPT = r'''
@@ -182,9 +184,7 @@ async def test_standby_preview_service_lifecycle_and_snapshot_fallback(tmp_path:
         command_factory=lambda _cfg_path, port: ([sys.executable, "-u", str(script_path), str(port)], tmp_path),
     )
     rt = AppRuntime(cfg, fast_mock=True)
-    rt.standby_preview = standby
-    assert rt.workflow is not None
-    rt.workflow.standby_preview = standby
+    install(rt, standby_preview=standby)
 
     try:
         await standby.start()
@@ -240,9 +240,7 @@ async def test_preview_log_failure_is_reported_and_does_not_block_runtime_shutdo
     assert "日志" in standby.last_error
 
     rt = AppRuntime(cfg, fast_mock=True)
-    assert rt.workflow is not None
-    rt.standby_preview = standby
-    rt.workflow.standby_preview = standby
+    install(rt, standby_preview=standby)
     stopped = False
     try:
         await rt.start()
@@ -282,11 +280,12 @@ async def test_managed_subprocess_ignores_stale_callbacks_and_cleans_cancelled_w
     # Cancelled send_command must not leak its pending waiter future.
     script_path = tmp_path / "silent_teleop.py"
     script_path.write_text(
-        "import sys, time\n"
+        "import os, sys\n"
         "for name in ('source', 'body', 'left', 'right'):\n"
         "    print(f'[worker] name={name} ready: ok', flush=True)\n"
-        "while True:\n"
-        "    time.sleep(0.1)\n",
+        "# Never answers commands; exits on ESC (graceful stop) or stdin EOF.\n"
+        "while (data := os.read(sys.stdin.fileno(), 64)) and b'\\x1b' not in data:\n"
+        "    pass\n",
         encoding="utf-8",
     )
     cfg = load_config(mock_mode=False, data_dir=tmp_path / "data")
@@ -298,8 +297,7 @@ async def test_managed_subprocess_ignores_stale_callbacks_and_cleans_cancelled_w
     try:
         await svc.start(device="pico", task="pick_cup", publish=False)
         task = asyncio.create_task(svc.send_command("follow", timeout_s=5.0))
-        await asyncio.sleep(0.08)
-        assert len(svc._waiters) == 1
+        await eventually(lambda: len(svc._waiters) == 1)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

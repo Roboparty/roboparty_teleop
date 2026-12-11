@@ -23,6 +23,7 @@ from rp_app.teleop.pico_service import (
     find_running_pico_service_pids,
 )
 from rp_app.workflow.engine import ConfirmRequiredError, WorkflowError
+from support.runtime import install
 
 
 def _claim_headers(client: TestClient, client_id: str = "cli-pico") -> dict[str, str]:
@@ -238,9 +239,7 @@ def test_select_pico_failure_surfaces_retry_and_manual_start_recovers_teleop(tmp
     cfg = load_config(mock_mode=True, data_dir=tmp_path)
     rt = AppRuntime(cfg, fast_mock=True)
     mock_pico = MockPicoPcServiceManager(cfg.pico_service_dir, fail_start=True)
-    rt.pico_service = mock_pico
-    assert rt.workflow is not None
-    rt.workflow.pico_service = mock_pico
+    install(rt, pico_service=mock_pico)
 
     app = create_app(cfg, runtime=rt)
     with TestClient(app) as client:

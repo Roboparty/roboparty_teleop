@@ -12,7 +12,9 @@ import threading
 import time
 
 from rp_app.config import load_config
-from rp_app.robotlink import BoardServiceManager, CommandRunResult, RecordingStatusFact, RobotLinkService
+from rp_app.robotlink import BoardServiceManager, RecordingStatusFact, RobotLinkService
+from support.robot import BoardShell
+from support.waiting import eventually
 from rp_app.robotlink.probe import (
     local_ip_bindable,
     nic_carrier_snapshot,
@@ -120,13 +122,8 @@ async def test_probe_respawns_when_whitelist_ip_becomes_ready(tmp_path: Path) ->
         net_state[0] = True
         net_state[1] = (("enp131s0", "2"),)
 
-        for _ in range(40):
-            if svc.current_status().state == "idle":
-                break
-            await asyncio.sleep(0.05)
-
+        await eventually(lambda: svc.current_status().state == "idle")
         assert len(spawned) == 2
-        assert svc.current_status().state == "idle"
         assert svc.status.probe_available is True
 
         # While status is fresh, carrier changes must NOT restart a healthy probe.
@@ -167,11 +164,7 @@ async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path) ->
 
     spawned: list[int] = []
 
-    async def fake_ssh(_argv, _timeout, _name) -> CommandRunResult:
-        lines = "\n".join(f"\t100{i}.{name}\t(Detached)" for i, name in enumerate(cfg.robot.sessions))
-        return CommandRunResult(0, f"__RP_APP_SCREEN__\nThere are screens on:\n{lines}\n")
-
-    manager = BoardServiceManager(cfg.robot, command_runner=fake_ssh)
+    manager = BoardServiceManager(cfg.robot, command_runner=BoardShell(cfg.robot.sessions))
     net_state = [True, (("enp131s0", "10"),)]
     svc = RobotLinkService(
         cfg,
@@ -190,10 +183,7 @@ async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path) ->
 
         # 1) Carrier flap while stale triggers respawn #2.
         net_state[1] = (("enp131s0", "12"),)
-        for _ in range(40):
-            if len(spawned) >= 2:
-                break
-            await asyncio.sleep(0.05)
+        await eventually(lambda: len(spawned) >= 2)
         assert len(spawned) == 2
 
         # 2) Explicit board check finding 4 running sessions while status is still unknown triggers respawn #3 -> recovers.
@@ -202,11 +192,7 @@ async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path) ->
         assert fact.state == "running"
         assert len(spawned) == 3
 
-        for _ in range(40):
-            if svc.current_status().state == "idle":
-                break
-            await asyncio.sleep(0.05)
-        assert svc.current_status().state == "idle"
+        await eventually(lambda: svc.current_status().state == "idle")
     finally:
         await svc.stop()
 
@@ -247,11 +233,7 @@ async def test_probe_drains_large_stderr_without_deadlock(tmp_path: Path) -> Non
     )
     await svc.start()
     try:
-        for _ in range(60):
-            if svc.current_status().state == "idle":
-                break
-            await asyncio.sleep(0.05)
-        assert svc.current_status().state == "idle"
+        await eventually(lambda: svc.current_status().state == "idle")
         assert len(spawned) == 1
     finally:
         await svc.stop()
@@ -358,11 +340,7 @@ async def test_takeover_stop_fails_fast_when_probe_exits(tmp_path: Path) -> None
     )
     await svc.start()
     try:
-        for _ in range(40):
-            if svc.current_status().state == "recording":
-                break
-            await asyncio.sleep(0.05)
-        assert svc.current_status().state == "recording"
+        await eventually(lambda: svc.current_status().state == "recording")
 
         started = time.monotonic()
         ok, msg = await svc.takeover_stop("sess-1", "req-1")

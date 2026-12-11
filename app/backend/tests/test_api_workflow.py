@@ -22,6 +22,7 @@ from rp_app.gateway import proxy
 from rp_app.robotlink import DiskUsage, RecordingStatusFact
 from rp_app.teleop.service import TeleopCommandResult
 from rp_app.workflow.engine import WorkflowError
+from support.waiting import eventually
 
 
 def _post_cmd(
@@ -689,10 +690,9 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path
             "source": "pico", "seq": 1, "action": "A", "ok": True,
             "mode_before": "stand", "mode": "follow", "publish": True,
         })
-        await asyncio.sleep(0.05)
+        await eventually(lambda: rt.teleop.facts.mode == "stand")
         assert capture._teleop_phase == "standby"
         assert rt.hub.snapshot().capture.mode == "not_ready"
-        assert rt.teleop.facts.mode == "stand"
 
         capture.on_teleop_event("teleop_control", {
             "source": "pico", "seq": 2, "action": "X", "ok": True,
@@ -742,7 +742,7 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path
             "source": "pico", "seq": 5, "action": "X", "ok": True,
             "mode_before": "follow", "mode": "stand", "publish": True,
         })
-        await asyncio.sleep(0.1)
+        await eventually(lambda: capture._teleop_phase == "standby")
         await capture.execute_command("accept", {"completion": "成功", "tags": []})
         await asyncio.sleep(0)
         assert capture._review is None
@@ -768,7 +768,7 @@ async def test_open_review_and_restore_log_closure(tmp_path: Path) -> None:
         await capture.execute_command("batch_start", {"target": 5})
 
         await capture.execute_command("follow", {}, who="操作员 (页面)")
-        await asyncio.sleep(0.15)
+        await eventually(lambda: capture._teleop_phase == "following")
         capture.on_teleop_event("teleop_control", {
             "source": "dj06", "seq": 1, "action": "RECORD_START", "ok": True, "request_id": "req-log-1",
         })
@@ -790,9 +790,9 @@ async def test_open_review_and_restore_log_closure(tmp_path: Path) -> None:
         logs_mid = [e.text for e in rt.hub.snapshot().capture.log]
         assert any("复原只让目标回站姿" in text for text in logs_mid)
 
-        await asyncio.sleep(0.15)
-        logs_done = [(e.text, e.level) for e in rt.hub.snapshot().capture.log]
-        assert ("目标已回站姿", "ok") in logs_done
+        await eventually(lambda: any(
+            (e.text, e.level) == ("目标已回站姿", "ok") for e in rt.hub.snapshot().capture.log
+        ))
     finally:
         await rt.stop()
 
