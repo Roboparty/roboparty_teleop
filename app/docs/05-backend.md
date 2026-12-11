@@ -13,9 +13,10 @@
 
 本节面向**后端和前端开发者, 以及产品设计者**, 作为后端**总架构与交付概览**, 说明第 4 节三个页面背后的后端: 它由哪些模块组成, 各模块**负责什么, 不负责什么**, 模块之间如何协作, 以及如何**复用 `rp_teleop` 现有实现而不改变其行为**. 前端只渲染状态, 发送意图; 规则, 判定, 顺序, 防错和状态推导都在后端.
 
-已落地的模块详细设计按 `app/backend/docs/` 拆分并严格以生产代码为准, 本节保留总体架构, 跨模块协作, 尚未拆分的模块设计 (数据页 B7/B8/B9, 设置页诊断与配置) 以及部署交付方案:
+各模块详细设计与开发文档按 `app/backend/docs/` 拆分, 本节保留总体架构, 跨模块协作, 尚未拆分的模块设计 (设置页诊断与配置) 以及部署交付方案:
 
 - **采集模块后端 (已实现, 以 `app/backend/src/rp_app/` 生产代码为准)**: [capture.md](../backend/docs/capture.md)
+- **数据模块后端 (设计待审阅, B4 数据侧 / 录制数据适配器 / B7 / B8 / B9 / B10 数据侧)**: [data.md](../backend/docs/data.md)
 
 > **本节起点**: 第 4.8 节"前端依赖后端提供的能力"中的 8 项清单.
 > **本节终点**: 每项能力都有明确的责任模块, 数据来源, 接口形态和降级方式. 前端不需要知道环境变量, ROS, SSH, 目录结构和命令行参数.
@@ -262,18 +263,9 @@ B4 负责与机器人板端的所有通信, 并**把它们隐藏成与具体协�
 
 完整协议, 探针自愈逻辑, 孤立录制接管时序, 5 个白名单 Trigger 动作表与能力边界详见 **[采集模块后端设计 §4](../backend/docs/capture.md#4-机器人链路板端服务与分步使能-b4)**.
 
-#### 数据页侧 SSH 通道 (待拆分 / 待实现)
+#### 数据页侧 SSH 通道 (已拆分, 设计待审阅)
 
-数据页所需的板端文件查询与传输复用 `rp_teleop/src/rp_teleop/recording/transfer.py`:
-
-| 能力 | 实现 | 说明 |
-| --- | --- | --- |
-| 可达性 | `ssh` + `BatchMode=yes` + `ConnectTimeout` | 后端没有交互终端, **必须使用密钥 / agent**. 未配置时进入诊断"回传通道可用" |
-| 板端清单 | `Remote.query("list")` | 每项: 编号, `session.json` 状态, 开始时间, 时长, 字节数, 是否可读; 不做哈希 |
-| 读取元数据 | 读 `session.json` | 任务名, 话题, 各话题消息数, `ego_enabled`, `queue_dropped`, 错误 |
-| 下载, 删除 | 经 B9 | 见 5.10 |
-
-`Remote.query` 等同步 SSH 调用在线程池或子进程中执行, 让主事件循环继续推送状态和处理命令. SSH 结果**缓存并限频**(清单默认 15 秒内复用, 保存完成, 任务结束时主动失效); 连接失败时 B4 返回最近一次缓存和 `offline` 标记, 本机相关功能不受影响.
+数据页所需的板端录制清单 (`Remote.query("list")`), 单段 `session.json` 读取与 15 秒缓存/离线回退机制直接复用 `rp_teleop/src/rp_teleop/recording/transfer.py` (`BatchMode=yes`, 非阻塞线程池执行), 完整契约与降级策略见 **[数据模块后端开发文档 §3.1](../backend/docs/data.md#31-板端-ssh-数据通道-b4-扩展--robotlinkrecordings_sshpy)**.
 
 ### 5.7 就绪与诊断(B5)
 
@@ -314,257 +306,33 @@ B6 (`workflow/engine.py`) 是采集页的"大脑": 它把 B3 (遥操控制与硬
 
 ### 5.9 录制库(B7)
 
-B7 把 `./record` 的"机器人录制"和"本机录制"两个入口合并为**一个列表**(4.5). 它是**纯派生**的只读视图: 不保存自己的数据, 不执行任何写操作, 因此可以随时丢弃重建.
+B7 把 `./record` 的"机器人录制"和"本机录制"两个入口合并为**一个列表** (4.5). 它是**纯派生**的只读视图: 不保存自己的数据, 不执行任何写操作, 按录制编号 `session_id` 合并 **B4 板端清单 + 本机录制数据适配器 (`raw/.incoming/transfers/replay/processed`) + B10 业务库 + B9 活跃任务**, 并支撑前端"总-分"架构:
 
-#### 数据来源与合并
+- **总 (列表视图)**: 输出轻量 `RecordingSummaryView`, 统一在后端推导 8 级阶段, 进度四格 (`已保存 → 已回传 → 已质检 → 已归档`), `next_action` 主按钮, 可用性守卫原因, 标签筛选与待办分项计数 (同步驱动顶部状态栏 `todo`).
+- **分 (详情视图)**: 按需读取机器文件事实与 B10 修订历史, 组装 5 阶段追溯时间线, 话题完整性明细, 记录单补记入口, `incomplete` 取证指引与物理路径.
+- **降级与隔离**: 板端离线时返回缓存并标 `offline`, 本机数据照常可用; 单条损坏 `session.json` 隔离为 `unreadable` 不影响整体列表.
 
-```mermaid
-flowchart LR
-    R["板端<br/>B4.list_recordings()<br/>编号 · 状态 · 开始 · 时长 · 字节"]
-    L["本机目录 (只读)<br/>raw/ · .incoming/ · replay/ · transfers/"]
-    S["B10 业务库<br/>批次 · 验收 · 标记 · 质检 · 归档 · 派生"]
-    J["B9 任务引擎<br/>进行中的任务"]
-    R & L & S & J --> M["按录制编号合并"]
-    M --> V["Recording 视图模型<br/>阶段 · 下一步动作 · 动作可用性"]
-```
-
-#### 视图模型
-
-| 字段 | 来源 | 说明 |
-| --- | --- | --- |
-| `id` | 目录名 | 录制编号, 唯一主键 |
-| `batch, task, wearer, outcome, notes, marks` | B10(验收, 标记) | 无记录的录制显示"无记录单", 计入待补记 |
-| `robot.state` | 板端 `session.json` | `saved / incomplete / failed / recording / unreadable`; 板端离线时为 `offline` 并沿用最近缓存 |
-| `local.state` | `raw/`, `.incoming/` | `none / partial(暂存, 可续传) / present` |
-| `local.verified` | `transfers/<编号>.json` | 仅当记录 `status=complete` 且来源主机与路径匹配当前配置时为"下载时已校验", 逻辑与 `./record` 的 `backup_label` 一致. **文案不使用"完整""正常"** |
-| `replay.state` | `replay/<编号>/report.json` | `none / building / complete / failed`; `complete` 还要求 `.rrd` 大小与哈希匹配 |
-| `qc` | B10 | 无 / 合格 / 有条件可用 / 不合格(含原因, 时间, 人) |
-| `archive` | B10 | 是否已标记留存, 存放位置 |
-| `derived[]` | `processed/` 与 B10 | 平滑等派生版本, 作为**子条目** |
-| `flags` | 合并结果 | `cache_only`(只有缓存), `partial_download`, `unreadable`, `locked_by_job` |
-| `stage`, `progress_cells`, `next_action`, `actions[]` | **B7 推导** | 见下 |
-
-#### 阶段与进度四格
-
-进度四格(4.5.1): **已保存 → 已回传 → 已质检 → 已归档**. 阶段按下表**自上而下**取第一条匹配的规则:
-
-| 顺序 | 条件 | 阶段 |
-| :-: | --- | --- |
-| 1 | 板端 `recording / saving` 或状态未知 | 进行中(不可操作) |
-| 2 | 元数据不可读取 | 异常: 元数据损坏 |
-| 3 | 板端 `incomplete / failed`, 或本机只有 `.incoming` / `replay` | 异常 |
-| 4 | 有进行中的回传任务 | 回传中 |
-| 5 | 板端 `saved`, 本机没有 | 待回传 |
-| 6 | 本机 `present`, 无质检 | 待质检 |
-| 7 | 已质检, 未归档 | 待归档 |
-| 8 | 已归档 | 待清理 |
-
-#### 下一步动作与可用性
-
-主按钮和次要操作的规则**与 4.5.1 的表完全一致**, 由 B7 的 `next_action(row)` 实现. 在此之上, 后端统一附加**可用性守卫**, 不满足时返回 `enabled=false` 和 `reason`:
-
-| 守卫 | 影响的动作 | `reason` |
-| --- | --- | --- |
-| 录制中, 保存中, 录制状态未知(此前在录制) | 回传, 所有清理 | "录制期间不回传, 避免占用链路和磁盘"(默认策略, 可在设置中放开) |
-| 板端离线 | 回传, 清理板端 | "未连接到机器人", 附"查看诊断" |
-| 该段有进行中的任务 | 回传, 清理, 回放生成 | "该段正在回传, 请稍后再试"(4.5.4 规则 8) |
-| 板端 `incomplete` | 回传 | "仅已保存的录制可回传, 请先查看原因与取证指引"(3.6.4) |
-| 录制未明确结束, 元数据损坏 | 清理 | 与 `deletion_plan` 的规则一致 |
-| 未质检 | "标记已归档" | "请先质检" |
-
-#### 标签页与待办计数
-
-| 项 | 定义(由 B7 计算) |
-| --- | --- |
-| **待回传** | 板端 `saved` 且本机不是 `present` |
-| **待质检** | 本机 `present` 且无质检结论 |
-| **待补记** | 段为 `deferred`, 或录制无验收记录 |
-| **可清理** | 已归档且仍有板端 / 本机副本; 或质检不合格且已记录原因 |
-| **异常**(标签页) | 板端 `incomplete / failed / unreadable`, 未完成下载, 孤立缓存, 状态未知 |
-| 状态栏待办计数 | 待回传 + 待质检 + 待补记 + 可清理(4.3) |
-
-所有筛选, 排序, 计数都在后端完成: `GET /recordings?tab=pending&batch=...`.
-
-#### 刷新策略
-
-- 板端清单走 B4 的缓存(默认 15 秒); `recording_finished`, 任务结束, 用户点击刷新时**主动失效**.
-- 本机目录扫描很轻, 每次请求都读. 同一请求内先拍一份快照再合并, 避免合并过程中数据变化造成行状态不一致.
-- 板端离线时返回最近缓存并标 `robot: offline`, 数据页仍可用(4.5.1).
-
-#### 追溯时间线
-
-详情抽屉(4.5.5)的时间线由 B7 按录制编号组装, **每个阶段的数据只从它的权威来源读取**:
-
-| 阶段 | 来源 |
-| --- | --- |
-| 采集: 谁, 何时, 任务, 批次, 结论, 备注, 异常标记, 所用运行与配置 | B10(段, 验收, 标记, 运行记录) |
-| 回传: 时间, 来源, 文件哈希 | `transfers/<编号>.json` |
-| 完整性: `counts_final`, 缺失话题, 各话题消息数 | 板端 / 本机 `session.json` |
-| 回放报告摘要 | `replay/<编号>/report.json` |
-| 质检: 结论, 原因, 时间, 人 | B10(质检记录) |
-| 后处理: 派生版本, 参数 | `processed/<目录>/smoothing_report.json` |
-| 归档, 清理: 留存位置, 清理记录 | B10(归档标记, 事件) |
-| 不完整的原因 | 板端 `session.json` 的错误信息, 并指引查看板端日志(3.6.4) |
+完整合并模型, 阶段与守卫推导表, 总-分契约及本机录制数据适配器设计见 **[数据模块后端开发文档 §3–§4](../backend/docs/data.md#4-统一录制库-b7--library)** (前端交互见 [数据页设计](../frontend/docs/data/design.md)).
 
 ### 5.10 任务引擎(B9)
 
-回传, 回放生成, 清理, 平滑这些**长任务**都由 B9 统一调度(前端不设任务中心, 状态与进度只在数据页和质检工作区显示, 见 4.3). B9 只关心"任务如何排队, 加锁, 执行, 报告进度, 恢复", **不关心任务的业务含义**; 业务规则(能不能传, 能不能删)由发起方模块给出前置条件.
+B9 统一调度 `transfer`, `replay_build`, `cleanup_*`, `smooth`, `prepare_replay_env` 等长任务, 负责排队, 批量父子隔离 (一段失败继续其他段), 进度解析, 资源锁 (`local-root` / `robot-ssh` / `session:<id>` / `viewer:<id>`), 录制闸门与重启恢复 (`running -> interrupted`), 且**强制执行不可逆清理的两阶段协议** (计划冻结路径/字节数/文件指纹与风险码 → 10 分钟内逐项确认并输入"删除" → 持锁复核指纹并逐项删除, 不回滚).
 
-#### 任务模型与状态
-
-| 字段 | 说明 |
-| --- | --- |
-| `id`, `kind`, `targets[]`, `options` | 任务类型, 目标录制, 参数 |
-| `state` | 见下图 |
-| `progress` | 当前阶段, 百分比, 已完成 / 总数 |
-| `children[]` | 批量任务为每个目标生成一个子任务, **一段失败继续其他段**, 父任务汇总"成功 4, 失败 1" |
-| `resumable`, `error` | 是否可续传; 错误为 `{code, object, problem, next_step}` |
-
-```mermaid
-stateDiagram-v2
-    [*] --> queued
-    queued --> waiting: 资源锁被占用 / 录制闸门关闭
-    waiting --> queued: 条件满足
-    queued --> running
-    running --> succeeded
-    running --> failed
-    running --> interrupted: 取消 / 后端重启 / 网络中断
-    interrupted --> queued: 继续 (续传)
-    queued --> cancelled: 取消
-    failed --> queued: 重试
-    succeeded --> [*]
-    cancelled --> [*]
-```
-
-任务记录持久化到 B10. **后端重启后**: `running` 的任务一律转为 `interrupted`, 回收残留子进程; 可续传的任务由用户点"继续"重新入队. 页面刷新, 关闭都不影响任务(4.3).
-
-#### 任务类型(注册式)
-
-| 类型 | 执行体 | 前置条件(发起方给出) | 进度来源 | 取消与续传 |
-| --- | --- | --- | --- | --- |
-| `transfer` 回传 | `transfer.py --session <编号> --batch-mode` 子进程 | 板端 `saved`, 无进行中录制, SSH 可用 | 解析输出阶段 `Checking source hashes → Downloading → Verifying → Ready` 与 rsync `progress2` 百分比, 映射为"排队 → 传输中 → 校验中 → 完成" | **取消 = SIGINT**, 保留暂存; 再次提交同一段即**续传** |
-| `replay_build` 回放生成 | `replay_recording.sh <raw/编号> --output <replay/编号> --save-only` | 本机 `raw/<编号>` 存在 | 解析 `Read N messages (t s)` | 取消 = 终止子进程. 失败后**先清理失败缓存再重来**(`replay.py` 拒绝复用不完整的输出目录) |
-| `cleanup_robot / cleanup_local / cleanup_cache` 清理 | 导入 `deletion_plan`, `delete_recording`; 板端经 `Remote.query("delete", 计划)` | 见下"清理协议" | 逐段完成数 | 只能在段与段之间取消; **已删除的不回滚** |
-| `smooth` 上半身平滑 | `smooth_recording.py raw/<编号> processed/<编号>_upper_gaussian60ms` | 本机 `raw/<编号>` 为 `saved` 且单个 MCAP | 脚本输出 | 取消 = 终止并删除未完成输出 |
-| `prepare_replay_env` | 预热回放环境(首次需联网安装依赖) | 网络可用 | 阶段 | 可重试 |
-| `cleanup_processed`(新增能力) | 同清理协议, 范围限于本系统生成的 `processed/` 目录 | 同清理协议 | 同上 | 同上 |
-
-> 平滑输出目录目前**不在 `./record` 菜单管理范围内**(3.5.5). `cleanup_processed` 是后端新增的能力, 仅限 B10 登记过的派生目录, 不影响仍可手工管理的约定.
-
-新增任务类型只需注册: `kind`, 执行体, 资源声明, 进度解析器. 数据页按行渲染任务状态.
-
-#### 并发控制
-
-B9 在**队列层**预判资源冲突, 避免执行体报"另一个传输正在使用". 执行体自身仍保留 repository 的文件锁, 作为最后一道保护:
-
-| 资源 | 模式 | 持有者 | 与 repository 的对应 |
-| --- | --- | --- | --- |
-| `local-root`(`recordings/`) | 独占 | `transfer`, `replay_build`, `cleanup_*` | 同一把 `.transfer.lock`; 工具内 `flock` 为非阻塞, 冲突会直接报错, B9 将其映射为 `waiting` 并稍后重试 |
-| `robot-ssh` | 同时最多 1 个重操作 | `transfer`, `cleanup_robot` | 板端 `flock -n` 与 `.transfer.lock` |
-| `session:<编号>` | 读 / 写 | `smooth` 读 `raw`; `cleanup` 写 | 避免平滑中途被删除 |
-| **录制闸门** | 闸门而非锁 | B4 的录制状态 | 录制 / 保存中, `transfer` 与 `cleanup` 进入 `waiting`(默认拒绝并说明), 对应 4.5.2 |
-
-手工使用 `./record` 或手工拷贝同一目录**不受 B9 控制**, 与 3.5.6 规则 4 一致. B9 遇到外部持锁时给出"该段正在回传, 请稍后再试".
-
-#### 回传管线
-
-```mermaid
-sequenceDiagram
-    participant FE as 前端
-    participant B9 as B9 任务引擎
-    participant TR as transfer.py 子进程
-    participant RB as 板端 (SSH + rsync)
-    FE->>B9: POST jobs (transfer, 编号清单)
-    B9-->>FE: 父任务 + 每段子任务 (queued)
-    loop 逐段, 一段失败继续下一段
-        B9->>TR: 启动 (取得 local-root 与 robot-ssh)
-        TR->>RB: 读取源端 SHA256 (第一次)
-        TR->>RB: rsync 到 .incoming/<编号>
-        B9-->>FE: 进度 (传输中 xx%)
-        TR->>RB: 逐文件校验 + 再读源端 SHA256
-        TR->>TR: 移入 raw/<编号>, 写 transfers/<编号>.json
-        B9-->>FE: 完成, 行主按钮变为 "回放质检"
-    end
-    B9-->>FE: 汇总 成功 N, 失败 M (原因, 重试)
-```
-
-#### 清理协议: 计划 → 确认 → 执行
-
-清理是不可逆操作, 后端强制**两阶段**, 且**规则在后端, 前端不能绕过**:
-
-```mermaid
-sequenceDiagram
-    participant FE as 前端 (确认页)
-    participant B9 as B9 任务引擎
-    participant B7 as B7 录制库
-    participant RT as repository 工具
-    FE->>B9: POST cleanup/plans (范围, 编号清单)
-    B9->>B7: 逐项资格检查 (已明确结束? 有进行中的任务?)
-    B9->>RT: deletion_plan (路径, 字节数, 文件指纹)
-    B9-->>FE: plan (位置, 编号, 完整路径, 预计释放, 风险 risks, 被拒项 blocked)
-    Note over FE: 展示确认页. 用户核对并输入 "删除"
-    FE->>B9: POST plans/{plan_id}/execute (ack_risks, confirm_text)
-    B9->>B9: 校验 plan 未过期, 风险已逐项确认, confirm_text 为 "删除"
-    B9->>RT: delete_recording (复核指纹, 变化则拒绝)
-    B9-->>FE: 逐项结果 (成功 / 失败项与编号), 不回滚
-```
-
-- **风险由后端计算**并随计划返回, 每项带 `requires_ack`: `NO_LOCAL_COPY`(删板端而本机没有副本), `NOT_ARCHIVED`, `NOT_INSPECTED`, `INCOMPLETE_NOT_FORENSIC`(`incomplete` 尚未取证, 需额外勾选), 以及固定文案"下载时已校验不是备份. 删除永久, 没有回收站".
-- **执行条件**: `plan_id` 未过期(默认 10 分钟), 所有 `requires_ack` 风险都在 `ack_risks` 中, `confirm_text` 为"删除". 前端的"输入删除后才可点击"是体验层, **后端同样校验**.
-- **指纹复核**: 计划里的文件指纹与执行时不一致(期间数据有变化)→ 拒绝并返回 `DATA_CHANGED`, 提示"请刷新列表核对", 与 `delete_recording` 行为一致.
-- **被拒项**: 录制中, 保存中, 状态未知, 元数据损坏的行不会进入计划, 并写明原因(3.5.6 规则 1).
-- **不预选**: 计划接口只接受显式编号, 没有"最新一段"这类快捷选项.
+完整任务状态机, 注册式执行体清单, 并发锁, 回传管线与两阶段清理协议见 **[数据模块后端开发文档 §5](../backend/docs/data.md#5-任务引擎与两阶段清理-b9--jobs)**.
 
 ### 5.11 质检(B8)
 
-B8 回答"**这一段能不能用**"(4.5.3). 它自动算出能算的, 把需要人判断的留给管理员, 并**校验结论的完整性**. 它不判定通过与否的阈值, 阈值由数据使用方决定(3.5.3).
+B8 回答"**这一段能不能用**": 自动产出 L1 完整性核对与报告告警列表, 原样透传 L2 各路信号质量指标 (不替数据使用方判定阈值), 承载 L3 人工目检与 L4 采集结果引用; 计算建议结论并执行服务端强校验 (未确认告警禁选合格, 非合格必填原因, 有条件可用必填时间段), 追加写入质检记录并支持不合格段联动 B6 安排重采; 同时托管 `.venv-replay` Rerun Web 查看器, 经 B1 同源反代 `/replay/{viewer_id}/*` 提供离线回放视图并在查看器存活期间锁定缓存清理 (`locked_by_viewer`).
 
-#### L1 - L4 的后端产出
-
-| 层级 | 后端产出 | 数据来源 | 判定方式 |
-| --- | --- | --- | --- |
-| **L1 完整性** | 下载校验(记录 `complete`, 来源匹配); 板端结果 `saved`; 预期话题齐全且消息数大于 0; `report.json` 状态 `complete`; **告警列表** | `transfers`, `session.json`, `report.json` | 自动 `pass / fail`; 每条告警需管理员**逐条标记"已确认无影响"** |
-| **L2 信号质量** | 每路话题: 频率, 最大间隔, 序号缺口, 超阈值断流次数, 无效数值; 启用 EGO 时视频帧数与时长 | `report.json` 的 `topics`, `videos` | **只给数值和告警, 不判定通过与否** |
-| **L3 内容目检** | 检查项: 曲线连续; `reference` 与 `actual` 基本跟随无发散; 段尾为站姿, 段头已处于跟随状态; 双目视频连续清晰(启用 EGO 时) | 回放 | 管理员勾选; 提供"全部正常"一次提交 |
-| **L4 任务结果** | 采集结论, 备注, 现场异常标记(带录制内秒数) | B10(验收, 标记) | 只读, 来自采集页 |
-
-- **预期话题**依据 `session.json` 的 `topics` 和 `ego_enabled` 确定; 未启用 EGO 时, EGO 四路与视频相关项整体标记"不适用", 不显示(3.5.3).
-- **机器人时钟与 EGO 时钟没有自动跨设备同步**, B8 不据此给同步精度结论(2.9).
-
-#### 结论建议与校验
-
-| 项 | 规则 |
-| --- | --- |
-| 建议值 | L1 不通过 → **不合格**; L1 通过但存在告警 → **有条件可用**; 否则 **合格**. 采集结论为"失败"时附"任务失败, 通常不合格"提示 |
-| 可改 | 管理员可改变建议值 |
-| 必填校验 | 非"合格"必须写原因; "有条件可用"必须写**时间段和原因**; 告警未逐条确认时不能选"合格" |
-| 留痕 | 每次保存追加一条**质检记录**(结论, 原因, 时间段, 时间, 操作人), 不覆盖历史 |
-| 联动 | 选"不合格"时, B6 可接收"安排重采", 批次条"待重采"加一(4.2 关联 3) |
-
-#### 回放视图服务
-
-"可嵌入页面的回放视图"(4.8 #8)由 B8 提供:
-
-```mermaid
-flowchart LR
-    A["前端: 打开回放质检"] --> B{"replay/&lt;编号&gt; 已 complete?"}
-    B -->|否| C["B9: replay_build 任务"] --> D
-    B -->|是| D["B8: 托管 Rerun 查看器<br/>(serve-web + 同源 .rrd URL)"]
-    D --> E["返回同源 iframe 地址<br/>(B1 提供查看器与 .rrd 流)"]
-    E --> F["前端 iframe 嵌入"]
-    D -.->|"空闲超时 / 页面关闭"| G["B8 回收查看器进程"]
-```
-
-- 回放离线读取本机文件, **不加载 ROS, 不向机器人发送指令**(2.10); 页面据此固定提示.
-- B1 反代查看器页面及资源, 并将查看器的 `url` 参数指向同源 `.rrd` 数据流. 地址和会话映射见 [Part VI §6.3](./06-engineering.md#63-后端技术栈).
-- 查看器进程由 B8 管理, 空闲超时自动回收; **查看器打开期间, 该段的缓存清理被拒绝**(`locked_by_viewer`).
-- **按时刻跳转**(点击异常标记跳到对应时刻)依赖查看器的 URL 参数能力, 待验证(见 5.18). 回退方案: 质检页展示带录制内秒数的标记列表, 并提示在回放时间轴上手动定位.
+完整 L1–L4 规则, 结论校验与 Rerun 查看器托管/反代方案见 **[数据模块后端开发文档 §6](../backend/docs/data.md#6-质检与离线回放服务-b8--qc)** (前端呈现见 [质检工作区设计](../frontend/docs/data/design.md#52-全屏质检工作区-datasessionidqc)).
 
 ### 5.12 元数据存储(B10)
 
 B10 保存**只有人才知道**的业务信息, 取代 3.3.2 的人工记录单. 原则: **录制编号是唯一关联键; 修订追加不覆盖; 机器数据不进库**.
 
-> **已实现范围 (采集侧)**: `store/database.py` 已实现 Migration v1 的 **11 张表** (`schema_migrations`, `tasks`, `batches`, `runs`, `segments`, `acceptances`, `marks`, `acks`, `segment_events`, `settings`, `wizard_state`) 以及 512 条写失败内存缓冲队列, 详见 **[采集模块后端设计 §7.1](../backend/docs/capture.md#71-sqlite-wal-存储模型-storedatabasepy)**. 下图为覆盖数据页与质检归档的全域概念模型 (`QC_RECORD`, `ARCHIVE_MARK`, `DERIVED` 与 CSV 导出随数据页分期补齐).
+> **模块落点**:
+> - **采集侧 (已实现)**: `store/database.py` 已实现 Migration v1 的 **11 张表** (`schema_migrations`, `tasks`, `batches`, `runs`, `segments`, `acceptances`, `marks`, `acks`, `segment_events`, `settings`, `wizard_state`) 以及 512 条写失败内存缓冲队列, 详见 **[采集模块后端设计 §7.1](../backend/docs/capture.md#71-sqlite-wal-存储模型-storedatabasepy)**.
+> - **数据侧 (设计待审阅)**: Migration v2 新增的 5 张表 (`qc_records`, `archive_marks`, `derived_sessions`, `jobs`, `job_items`), 补记修订规则与 CSV 记录单导出详见 **[数据模块后端开发文档 §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)**. 下图为覆盖全系统的概念模型.
 
 ```mermaid
 erDiagram
@@ -736,47 +504,24 @@ B1 只做协议适配和通用能力, **不含业务判断**: 每个接口把请
 | 全局 | `ANY/WS /preview`, `/preview/*`, `GET /api/v1/pose-assets/{filename}`, `GET /*` | B1 | 已实现 | 预览反向代理, PN 标定姿态图与前端 `dist/` 静态托管 |
 | 采集 | `GET /api/v1/tasks`, `POST /api/v1/tasks` | B10 | 已实现 | 查询任务与累计进度, 新增/更新任务 |
 | 采集 | `POST /api/v1/commands/{command_name}` | B1 → B6 | 已实现 | 统一采集写命令入口 (共 40 条命令, 覆盖板端启停, 白名单 Trigger 使能, 人工确认, PICO PC Service, 设备选择, 跟随/开录/停录/复原/一键收尾/标定/批次/段验收/结束向导/孤立录制处理), 完整清单见 **[capture.md §6.5](../backend/docs/capture.md#65-采集命令全量清单-post-apiv1commandscommand_name)** |
-| 数据 | `GET /api/v1/recordings?tab=&batch=&q=`, `GET /api/v1/recordings/{id}` | B7 | 规划中 | 统一列表, 详情与时间线 |
-| 数据 | `POST /api/v1/jobs`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}/{cancel, resume}` | B9 | 规划中 | 回传, 回放生成, 平滑等 |
-| 数据 | `POST /api/v1/cleanup/plans`, `POST /api/v1/cleanup/plans/{pid}/execute` | B9 | 规划中 | 清理计划与执行 |
-| 数据 | `GET /api/v1/recordings/{id}/qc`, `PUT .../qc`, `POST .../qc/checks/{item}` | B8 | 规划中 | 质检清单与结论 |
-| 数据 | `POST /api/v1/recordings/{id}/replay/open` | B8 | 规划中 | 打开回放视图 |
-| 数据 | `POST /api/v1/recordings/{id}/{archive, redo}` | B10 / B6 | 规划中 | 标记已归档, 安排重采 |
-| 数据 | `GET /api/v1/exports/sheet.csv?batch=` | B10 | 规划中 | 记录单导出 |
+| 数据 | `GET /api/v1/recordings?tab=&batch=&q=`, `GET /api/v1/recordings/{id}`, `POST .../acceptance` | B7 / B10 | 设计中 | 总-分列表, 详情时间线与补记修订 (完整清单见 **[data.md §2.2](../backend/docs/data.md#22-rest-端点全量清单)**) |
+| 数据 | `POST /api/v1/jobs`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}/{cancel, resume}` | B9 | 设计中 | 回传, 回放生成, 平滑等长任务 ([data.md §5](../backend/docs/data.md#5-任务引擎与两阶段清理-b9--jobs)) |
+| 数据 | `POST /api/v1/cleanup/plans`, `POST /api/v1/cleanup/plans/{pid}/execute` | B9 | 设计中 | 两阶段清理计划与执行 ([data.md §5.5](../backend/docs/data.md#55-两阶段清理协议-计划--确认--执行-jobscleanuppy)) |
+| 数据 | `GET /api/v1/recordings/{id}/qc`, `PUT .../qc`, `POST .../qc/checks/{item}` | B8 | 设计中 | 质检清单, 告警确认与结论留痕 ([data.md §6](../backend/docs/data.md#6-质检与离线回放服务-b8--qc)) |
+| 数据 | `POST /api/v1/recordings/{id}/replay/open`, `GET /replay/{vid}/*` | B8 / B1 | 设计中 | 打开托管 Rerun 查看器与同源反代 ([data.md §6.3](../backend/docs/data.md#63-托管-rerun-回放查看器与同源反代-qcviewerpy--gatewayreplay_proxypy)) |
+| 数据 | `POST /api/v1/recordings/{id}/{archive, redo}` | B10 / B6 | 设计中 | 标记已归档, 安排重采 |
+| 数据 | `GET /api/v1/exports/sheet.csv?batch=` | B10 | 设计中 | 记录单 CSV 导出 ([data.md §7.2](../backend/docs/data.md#72-补记修订与记录单-csv-导出-storeexportpy)) |
 | 设置 | `GET /api/v1/diagnostics`, `POST /api/v1/diagnostics/{id}/fix` | B5 | 规划中 | 一键自检与修复 |
 | 设置 | `GET /api/v1/settings`, `PUT /api/v1/settings`, `POST /api/v1/settings/apply` | B10 | 规划中 | 设置与应用 |
 
 ### 5.15 关键场景时序
 
 - **场景 1 (从准备清单到开始批次)** 与 **场景 2 (单段采集与设备按键协同)** 已随采集模块拆分并按生产代码更新, 见 **[采集模块后端设计 §8.1](../backend/docs/capture.md#81-关键场景时序)**.
-
-#### 场景 3: 保存之后到质检完成
-
-```mermaid
-sequenceDiagram
-    participant FE as 前端
-    participant WF as B6 采集编排
-    participant LB as B7 录制库
-    participant JB as B9 任务引擎
-    participant QC as B8 质检
-    FE->>WF: 确认验收
-    WF-->>LB: 段已验收 (经 B10)
-    LB-->>FE: 状态栏待办计数 +1 (待回传)
-    FE->>JB: 回传 (选中编号)
-    JB-->>FE: 数据页该行: 排队, 传输中, 校验中, 完成
-    LB-->>FE: 行主按钮变为 "回放质检"
-    FE->>QC: 打开质检
-    QC->>JB: replay_build (如缓存不存在)
-    JB-->>QC: 缓存完成 (report.json)
-    QC-->>FE: L1 - L4 清单 + 嵌入回放
-    FE->>QC: 保存结论 (合格 / 有条件可用 / 不合格)
-    QC-->>LB: 质检记录 (经 B10)
-    LB-->>FE: 行主按钮变为 "标记已归档" 或 "安排重采"
-```
+- **场景 3 (保存之后 → 回传 → 质检 → 归档/重采)** 已随数据模块拆分, 见 **[数据模块后端开发文档 §8.1](../backend/docs/data.md#81-关键场景时序-保存后--回传--质检--归档重采)**.
 
 ### 5.16 异常与降级
 
-故障按模块隔离. 采集模块已落地的详细异常降级表 (含遥操崩溃, 后端重启恢复 `active_segment`, 探针网卡自愈, 开录 45 s 超时, 输入中断, PICO PC Service 失败, 板端 SSH/Trigger 超时与 SQLite 写缓冲) 见 **[采集模块后端设计 §8.2](../backend/docs/capture.md#82-异常与降级策略)** 与 [采集异常处理](../frontend/docs/capture/design.md#72-异常的页面表现); 跨模块与数据/设置域降级约定如下:
+故障按模块隔离. 采集模块详细降级表见 **[采集模块后端设计 §8.2](../backend/docs/capture.md#82-异常与降级策略)** 与 [采集异常处理](../frontend/docs/capture/design.md#72-异常的页面表现); 数据模块完整降级矩阵 (含 SSH 离线, 回传中断, 磁盘不足, 清理计划过期/指纹变化, 外部锁冲突, 损坏 JSON 隔离与查看器崩溃) 见 **[数据模块后端开发文档 §8.2](../backend/docs/data.md#82-异常与降级矩阵)**; 跨模块总览约定如下:
 
 | 故障 | 影响域 | 降级行为 | 前端表现 | 对应 |
 | --- | --- | --- | --- | --- |
@@ -829,23 +574,24 @@ flowchart TB
 app/backend/
   docs/
     capture.md       采集模块后端详细设计 (以生产代码为准)
+    data.md          数据模块后端开发文档 (设计待审阅)
   src/rp_app/
     config.py        运行时路径、环境变量与阈值配置
     contracts.py     Pydantic v2 REST/WS 与视图模型契约
     export_schemas.py 导出 OpenAPI 与 WS JSON Schema
     main.py          CLI 入口 (rp-app)
-    gateway/         B1  [已实现] REST, WebSocket, 操作端租约, /preview 反代, dist 托管
-    hub/             B2  [已实现] StateHub 状态中枢
+    gateway/         B1  [已实现采集侧] REST, WebSocket, 操作端租约, /preview 反代, dist 托管 (数据路由与 /replay 反代见 data.md)
+    hub/             B2  [已实现] StateHub 状态中枢 (data_summary/jobs 扩展见 data.md)
     teleop/          B3  [已实现] 档位 A 遥操桥, 日志解析, 遥测, 待机 3D 预览, PICO PC Service
-    robotlink/       B4  [已实现采集侧] 独立 ROS 探针, SSH 板端启停, 白名单 Trigger, df (数据侧待补)
+    robotlink/       B4  [已实现采集侧] 独立 ROS 探针, SSH 板端启停, 白名单 Trigger, df (数据侧 SSH 清单见 data.md)
     readiness/       B5  [已实现采集侧] 7 项就绪评估与人工确认 (设置页诊断修复待补)
     workflow/        B6  [已实现] 批次, 段状态机, 节拍步骤, 守卫与确认令牌, 标定与结束向导
-    store/           B10 [已实现采集侧] SQLite WAL (11 表) + 写缓冲, 不可变覆盖层 (QC/归档/导出待补)
-    library/         B7  [规划中] 合并, 阶段, 动作可用性
-    qc/              B8  [规划中] 清单, 结论, 回放视图服务
-    jobs/            B9  [规划中] 队列, 锁, 执行体 (transfer / replay / cleanup / smooth)
+    store/           B10 [已实现采集侧] SQLite WAL (v1 11 表) + 写缓冲, 不可变覆盖层 (v2 5 表与 CSV 导出见 data.md)
+    library/         B7  [设计待审阅, 见 data.md] 录制数据适配器, 合并, 阶段, 动作可用性与时间线
+    qc/              B8  [设计待审阅, 见 data.md] L1–L4 清单, 结论校验, Rerun 回放查看器托管
+    jobs/            B9  [设计待审阅, 见 data.md] 队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)
   data/              运行数据 (production/ · mock/: app.db, overlays/, logs/), 不入版本库
-  tests/             8 个已落地采集后端测试套件 (见 capture.md §8.3) + 后续数据/任务测试
+  tests/             8 个已落地采集后端测试套件 (见 capture.md §8.3) + 后续数据/任务测试 (见 data.md §9.3)
 ```
 
 #### 测试策略
@@ -883,7 +629,7 @@ app/backend/
 | 期 | 内容 | 状态 | 依赖 | 价值 |
 | :-: | --- | :-: | --- | --- |
 | P0 + P3 | **底座与采集页后端**: B1, B2, B3(档位 A + 待机预览 + PICO PC Service), B4(ROS 探针 + 板端 SSH 启停/Trigger), B5(7 项就绪), B6, B10(11 表 + 覆盖层) | **已实现** ([capture.md](../backend/docs/capture.md)) | 现场环境与 `rp_teleop` | 取代启动命令, 键盘控制, 板端启停/分步使能与记录单的采集部分 |
-| P1 | **数据页后端**: B4(SSH 录制清单), B7, B8, B9, B10(质检/归档/导出) | 规划中 | **不需要遥操和 ROS** | 取代 `./record` 菜单, 回放工具和记录单的质检部分 |
+| P1 | **数据页后端**: B4(SSH 录制清单), B7, B8, B9, B10(质检/归档/导出) | 设计待审阅 ([data.md](../backend/docs/data.md)) | **不需要遥操和 ROS** | 取代 `./record` 菜单, 回放工具和记录单的质检部分 |
 | P2 | **设置与诊断**: B5(设置页自检与一键修复), 设置页配置应用 | 规划中 | B10 覆盖层与存储 | 取代 YAML, 环境变量和 `ip` 命令排查 |
 | P4 | **增强**: 档位 B 控制接口, 孤立录制接管强化, 抽检提醒, 回放按时刻跳转 | 规划中 | P1–P3 | 提高稳定性, 补足体验 |
 

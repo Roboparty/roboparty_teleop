@@ -1,0 +1,335 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="700" viewBox="0 0 1120 700" font-family="HYQiHei, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13">
+  <title>数据页总览列表布局示意 (/data)</title>
+  <defs>
+    <pattern id="grid19" width="19" height="19" patternUnits="userSpaceOnUse">
+      <path d="M 19 0 L 0 0 0 19" fill="none" stroke="#E2E8F0" stroke-width="0.6" opacity="0.55"/>
+    </pattern>
+    <filter id="cardShadow" x="-2%" y="-4%" width="104%" height="112%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect width="1120" height="700" fill="#F5F7FA"/>
+  <rect x="56" y="48" width="1064" height="652" fill="url(#grid19)"/>
+
+  <!-- AppShell TopBar -->
+  <rect x="0" y="0" width="1120" height="48" fill="#FFFFFF"/>
+  <line x1="0" y1="48" x2="1120" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+  <rect x="16" y="13" width="22" height="22" rx="6" fill="#0A3C96"/>
+  <circle cx="27" cy="24" r="5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="31" cy="20" r="2" fill="#FFFFFF"/>
+  <text x="46" y="29" font-size="15" font-weight="700" fill="#0A3C96">RoboParty</text>
+  <text x="140" y="29" font-size="12" font-weight="400" fill="#475569">遥操作工作台 · 数据管理</text>
+
+  <!-- TopBar global status pills -->
+  <g font-size="11.5" font-weight="600">
+    <rect x="576" y="13" width="104" height="22" rx="11" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+    <circle cx="589" cy="24" r="3.5" fill="#166534"/>
+    <text x="598" y="28" fill="#166534">机器人 已连接</text>
+
+    <rect x="688" y="13" width="112" height="22" rx="11" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+    <circle cx="701" cy="24" r="3.5" fill="#166534"/>
+    <text x="710" y="28" fill="#166534">PN-Link 已连接</text>
+
+    <rect x="808" y="13" width="66" height="22" rx="11" fill="#F5F7FA" stroke="#64748B" stroke-width="1"/>
+    <circle cx="821" cy="24" r="3.5" fill="#475569"/>
+    <text x="830" y="28" fill="#475569">待录制</text>
+
+    <rect x="882" y="13" width="94" height="22" rx="11" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+    <circle cx="895" cy="24" r="3.5" fill="#166534"/>
+    <text x="904" y="28" fill="#166534">发布许可 开</text>
+
+    <rect x="984" y="13" width="118" height="22" rx="11" fill="#E6EEF9" stroke="#0A3C96" stroke-width="1"/>
+    <text x="1043" y="28" fill="#0A3C96" text-anchor="middle">操作端 · 本机</text>
+  </g>
+
+  <!-- AppShell Left SideNav (collapsed 56px) -->
+  <rect x="0" y="48" width="56" height="652" fill="#FFFFFF"/>
+  <line x1="56" y1="48" x2="56" y2="700" stroke="#E2E8F0" stroke-width="1"/>
+  <!-- Capture nav icon -->
+  <g transform="translate(18 76) scale(0.8333)" fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+    <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>
+    <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>
+  </g>
+  <!-- Data nav icon (active) -->
+  <circle cx="28" cy="138" r="19" fill="#E6EEF9"/>
+  <g transform="translate(18 128) scale(0.8333)" fill="none" stroke="#0A3C96" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="12" cy="5" rx="9" ry="3"/>
+    <path d="M3 5V19A9 3 0 0 0 21 19V5"/>
+    <path d="M3 12A9 3 0 0 0 21 12"/>
+  </g>
+  <rect x="34" y="114" width="20" height="16" rx="8" fill="#FFFBEB" stroke="#92400E" stroke-width="1"/>
+  <text x="44" y="126" font-size="10" font-weight="700" fill="#92400E" text-anchor="middle">10</text>
+  <!-- Settings nav icon -->
+  <g transform="translate(18 180) scale(0.8333)" fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+  </g>
+
+  <!-- Section 1: Overview Bar -->
+  <g filter="url(#cardShadow)">
+    <rect x="72" y="64" width="1032" height="56" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  </g>
+  <!-- Todo count filter pills -->
+  <g>
+    <rect x="88" y="76" width="96" height="32" rx="16" fill="#E6EEF9" stroke="#0A3C96" stroke-width="1.2"/>
+    <text x="103" y="96.5" font-size="12.5" font-weight="600" fill="#0A3C96">待回传</text>
+    <text x="166" y="96.5" font-size="13.5" font-weight="700" fill="#0A3C96" text-anchor="end">3</text>
+
+    <rect x="192" y="76" width="96" height="32" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="207" y="96.5" font-size="12.5" font-weight="600" fill="#1F2937">待质检</text>
+    <text x="270" y="96.5" font-size="13.5" font-weight="700" fill="#0A3C96" text-anchor="end">2</text>
+
+    <rect x="296" y="76" width="96" height="32" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="311" y="96.5" font-size="12.5" font-weight="600" fill="#1F2937">待补记</text>
+    <text x="374" y="96.5" font-size="13.5" font-weight="700" fill="#0A3C96" text-anchor="end">1</text>
+
+    <rect x="400" y="76" width="96" height="32" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="415" y="96.5" font-size="12.5" font-weight="600" fill="#1F2937">可清理</text>
+    <text x="478" y="96.5" font-size="13.5" font-weight="700" fill="#0A3C96" text-anchor="end">4</text>
+  </g>
+  <!-- Storage overview -->
+  <line x1="616" y1="76" x2="616" y2="108" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="634" y="88" font-size="12" font-weight="600" fill="#1F2937">本机 186 GB</text>
+  <text x="774" y="88" font-size="11" fill="#475569" text-anchor="end">剩 58%</text>
+  <rect x="634" y="96" width="140" height="6" rx="3" fill="#E2E8F0"/>
+  <rect x="634" y="96" width="81" height="6" rx="3" fill="#0A3C96"/>
+
+  <text x="798" y="88" font-size="12" font-weight="600" fill="#92400E">板端 42 GB</text>
+  <text x="938" y="88" font-size="11" font-weight="600" fill="#92400E" text-anchor="end">偏低 18%</text>
+  <rect x="798" y="96" width="140" height="6" rx="3" fill="#FEF3C7"/>
+  <rect x="798" y="96" width="25" height="6" rx="3" fill="#D97706"/>
+
+  <rect x="960" y="78" width="128" height="28" rx="8" fill="#FFFBEB" stroke="#92400E" stroke-width="1"/>
+  <text x="1024" y="96.5" font-size="12" font-weight="600" fill="#92400E" text-anchor="middle">清理建议 (4)</text>
+
+  <!-- Section 2: Filter & Batch Toolbar -->
+  <g filter="url(#cardShadow)">
+    <rect x="72" y="132" width="1032" height="86" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  </g>
+  <!-- Row 1: Tabs & Filters -->
+  <text x="122" y="159" font-size="13" font-weight="700" fill="#0A3C96" text-anchor="middle">待处理 (10)</text>
+  <rect x="88" y="172" width="68" height="3" rx="1.5" fill="#0A3C96"/>
+  <text x="204" y="159" font-size="13" font-weight="600" fill="#475569" text-anchor="middle">全部 (28)</text>
+  <text x="276" y="159" font-size="13" font-weight="600" fill="#475569" text-anchor="middle">异常 (1)</text>
+  <line x1="316" y1="143" x2="316" y2="167" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Batch selector -->
+  <rect x="330" y="141" width="124" height="28" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="342" y="159" font-size="12" fill="#1F2937">批次: 全部</text>
+  <text x="442" y="159" font-size="11" fill="#475569" text-anchor="end">▾</text>
+
+  <!-- Location segmented control -->
+  <rect x="464" y="141" width="180" height="28" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="466" y="143" width="52" height="24" rx="6" fill="#E6EEF9"/>
+  <text x="492" y="159" font-size="12" font-weight="600" fill="#0A3C96" text-anchor="middle">全部</text>
+  <text x="550" y="159" font-size="12" fill="#475569" text-anchor="middle">仅本机</text>
+  <text x="612" y="159" font-size="12" fill="#475569" text-anchor="middle">仅板端</text>
+
+  <!-- Search box -->
+  <rect x="654" y="141" width="236" height="28" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <circle cx="670" cy="154" r="4.5" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
+  <line x1="673.5" y1="157.5" x2="677" y2="161" stroke="#94A3B8" stroke-width="1.4" stroke-linecap="round"/>
+  <text x="684" y="159" font-size="12" fill="#94A3B8">搜索编号 / 任务 / 穿戴者</text>
+
+  <!-- Refresh & Export buttons -->
+  <rect x="900" y="141" width="76" height="28" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="938" y="159" font-size="12" font-weight="600" fill="#1F2937" text-anchor="middle">刷新</text>
+  <rect x="984" y="141" width="104" height="28" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="1036" y="159" font-size="12" font-weight="600" fill="#1F2937" text-anchor="middle">导出 CSV</text>
+
+  <!-- Row 2: Contextual Multi-Select Batch Bar -->
+  <path d="M 72 176 H 1104 V 204 A 14 14 0 0 1 1090 218 H 86 A 14 14 0 0 1 72 204 Z" fill="#F8FAFC"/>
+  <line x1="72" y1="176" x2="1104" y2="176" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="88" y="201" font-size="12" font-weight="700" fill="#0A3C96">已选 2 项</text>
+  <rect x="160" y="185" width="94" height="24" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="207" y="201" font-size="12" font-weight="600" fill="#1F2937" text-anchor="middle">全选待回传</text>
+  <rect x="264" y="185" width="104" height="24" rx="6" fill="#0A3C96"/>
+  <text x="316" y="201" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">回传选中 (2)</text>
+  <rect x="378" y="185" width="88" height="24" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="422" y="201" font-size="12" font-weight="600" fill="#1F2937" text-anchor="middle">清理… (2)</text>
+  <text x="482" y="201" font-size="12" fill="#475569">取消选择</text>
+  <text x="1088" y="201" font-size="11.5" fill="#64748B" text-anchor="end">批量勾选严格不预选 · 逐段独立执行</text>
+
+  <!-- Section 3: Master Data List Card -->
+  <g filter="url(#cardShadow)">
+    <rect x="72" y="230" width="1032" height="384" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  </g>
+  <!-- Table Header -->
+  <path d="M 86 230 H 1090 A 14 14 0 0 1 1104 244 V 264 H 72 V 244 A 14 14 0 0 1 86 230 Z" fill="#F8FAFC"/>
+  <line x1="72" y1="264" x2="1104" y2="264" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="88" y="241" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <g font-size="12" font-weight="600" fill="#475569">
+    <text x="114" y="252">录制编号 / 任务与批次</text>
+    <text x="314" y="252">关键元数据</text>
+    <text x="544" y="252">位置与校验</text>
+    <text x="690" y="252">进度四格</text>
+    <text x="806" y="252">采集 / 质检结论</text>
+    <text x="924" y="252">下一步操作</text>
+  </g>
+
+  <!-- Row 1: Remote saved, pending transfer (checked) -->
+  <rect x="73" y="265" width="1030" height="59" fill="#FAFBFD"/>
+  <rect x="88" y="287" width="14" height="14" rx="3" fill="#0A3C96"/>
+  <path d="M 91 294 l 2.5 2.5 l 5.5 -6" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="114" y="289" font-size="13" font-weight="600" fill="#1F2937">20261103_...a02c</text>
+  <text x="114" y="309" font-size="11.5" fill="#475569">pick_cup · 下午场</text>
+  <text x="314" y="289" font-size="12.5" fill="#1F2937">11-03 11:14 · 38.5 s · 610 MB</text>
+  <text x="314" y="309" font-size="11.5" fill="#475569">张三 · PN-Link · 含 EGO</text>
+  <text x="544" y="289" font-size="12.5" font-weight="600" fill="#1F2937">仅板端</text>
+  <text x="544" y="309" font-size="11.5" fill="#475569">已保存 (saved)</text>
+  <rect x="690" y="290" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+  <rect x="714" y="290" width="20" height="9" rx="4.5" fill="#E2E8F0"/>
+  <rect x="738" y="290" width="20" height="9" rx="4.5" fill="#E2E8F0"/>
+  <rect x="762" y="290" width="20" height="9" rx="4.5" fill="#E2E8F0"/>
+  <rect x="806" y="276" width="52" height="20" rx="10" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="832" y="290" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">待质检</text>
+  <text x="806" y="311" font-size="11.5" fill="#166534">采集: 成功</text>
+  <rect x="924" y="279" width="112" height="30" rx="8" fill="#0A3C96"/>
+  <text x="980" y="298.5" font-size="12.5" font-weight="600" fill="#FFFFFF" text-anchor="middle">回传</text>
+  <rect x="1044" y="279" width="34" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1061" y="298" font-size="14" font-weight="700" fill="#475569" text-anchor="middle">···</text>
+  <line x1="72" y1="324" x2="1104" y2="324" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 2: Selected active row (Local verified, pending QC, checked & highlighted) -->
+  <rect x="73" y="325" width="1030" height="59" fill="#E6EEF9"/>
+  <rect x="73" y="325" width="4" height="59" fill="#0A3C96"/>
+  <rect x="88" y="347" width="14" height="14" rx="3" fill="#0A3C96"/>
+  <path d="M 91 354 l 2.5 2.5 l 5.5 -6" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="114" y="349" font-size="13" font-weight="700" fill="#0A3C96">20261103_...78f7</text>
+  <text x="114" y="369" font-size="11.5" fill="#475569">pick_cup · 下午场</text>
+  <text x="314" y="349" font-size="12.5" font-weight="600" fill="#1F2937">11-03 11:08 · 42.3 s · 680 MB</text>
+  <text x="314" y="369" font-size="11.5" fill="#475569">张三 · PN-Link · 含 EGO · <tspan font-weight="600" fill="#92400E">异常标记 1</tspan></text>
+  <text x="544" y="349" font-size="12" font-weight="600" fill="#166534">本机 · 下载时已校验</text>
+  <text x="544" y="369" font-size="11.5" fill="#475569">板端保留</text>
+  <rect x="690" y="350" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+  <rect x="714" y="350" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+  <rect x="738" y="350" width="20" height="9" rx="4.5" fill="#CBD5E1"/>
+  <rect x="762" y="350" width="20" height="9" rx="4.5" fill="#CBD5E1"/>
+  <rect x="806" y="336" width="52" height="20" rx="10" fill="#FFFFFF" stroke="#0A3C96" stroke-width="1"/>
+  <text x="832" y="350" font-size="11" font-weight="600" fill="#0A3C96" text-anchor="middle">待质检</text>
+  <text x="806" y="371" font-size="11.5" fill="#166534">采集: 成功</text>
+  <rect x="924" y="339" width="112" height="30" rx="8" fill="#0A3C96"/>
+  <text x="980" y="358.5" font-size="12.5" font-weight="600" fill="#FFFFFF" text-anchor="middle">回放质检</text>
+  <rect x="1044" y="339" width="34" height="30" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="1061" y="358" font-size="14" font-weight="700" fill="#1F2937" text-anchor="middle">···</text>
+  <line x1="72" y1="384" x2="1104" y2="384" stroke="#CBD5E1" stroke-width="1"/>
+
+  <!-- Row 2 Sub-row: Derived smoothing child -->
+  <rect x="73" y="385" width="1030" height="39" fill="#F8FAFC"/>
+  <path d="M 122 385 V 405 H 136" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
+  <rect x="140" y="395" width="38" height="19" rx="5" fill="#E6EEF9"/>
+  <text x="159" y="408.5" font-size="11" font-weight="600" fill="#0A3C96" text-anchor="middle">派生</text>
+  <text x="184" y="409" font-size="12" font-weight="600" fill="#334155">上半身平滑 60ms</text>
+  <text x="314" y="409" font-size="11.5" fill="#475569">20261103_..._gaussian60ms · 118 MB</text>
+  <text x="544" y="409" font-size="11.5" fill="#475569">本机派生</text>
+  <text x="690" y="409" font-size="12" fill="#94A3B8">—</text>
+  <text x="806" y="409" font-size="12" fill="#94A3B8">—</text>
+  <rect x="924" y="392" width="112" height="25" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="980" y="408.5" font-size="12" font-weight="600" fill="#1F2937" text-anchor="middle">查看对比</text>
+  <rect x="1044" y="392" width="34" height="25" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1061" y="408" font-size="13" font-weight="700" fill="#475569" text-anchor="middle">···</text>
+  <line x1="72" y1="424" x2="1104" y2="424" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 3: Transferring inline progress -->
+  <rect x="88" y="447" width="14" height="14" rx="3" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="114" y="449" font-size="13" font-weight="600" fill="#1F2937">20261103_...5b19</text>
+  <text x="114" y="469" font-size="11.5" fill="#475569">pour_water · 下午场</text>
+  <text x="314" y="449" font-size="12.5" fill="#1F2937">11-03 10:52 · 51.0 s · 820 MB</text>
+  <text x="314" y="469" font-size="11.5" fill="#475569">李四 · PICO · 纯关节</text>
+  <text x="544" y="449" font-size="12.5" font-weight="600" fill="#0A3C96">板端 → 本机</text>
+  <text x="544" y="469" font-size="11.5" fill="#0A3C96">传输中</text>
+  <rect x="690" y="450" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+  <rect x="714" y="450" width="20" height="9" rx="4.5" fill="#6FA0DA"/>
+  <rect x="738" y="450" width="20" height="9" rx="4.5" fill="#E2E8F0"/>
+  <rect x="762" y="450" width="20" height="9" rx="4.5" fill="#E2E8F0"/>
+  <rect x="806" y="436" width="52" height="20" rx="10" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="832" y="450" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">待质检</text>
+  <text x="806" y="471" font-size="11.5" fill="#166534">采集: 成功</text>
+  <!-- Inline transfer progress -->
+  <rect x="924" y="442" width="112" height="8" rx="4" fill="#E2E8F0"/>
+  <rect x="924" y="442" width="72" height="8" rx="4" fill="#0A3C96"/>
+  <text x="924" y="466" font-size="11.5" font-weight="600" fill="#0A3C96">传输中 64%</text>
+  <rect x="1044" y="439" width="34" height="28" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1061" y="457" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">取消</text>
+  <line x1="72" y1="484" x2="1104" y2="484" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 4: QC passed, ready to archive -->
+  <rect x="88" y="507" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="114" y="509" font-size="13" font-weight="600" fill="#1F2937">20261103_...cc03</text>
+  <rect x="242" y="495" width="34" height="18" rx="9" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="259" y="508" font-size="10.5" font-weight="600" fill="#475569" text-anchor="middle">体验</text>
+  <text x="114" y="529" font-size="11.5" fill="#475569">pick_cup · 上午场</text>
+  <text x="314" y="509" font-size="12.5" fill="#1F2937">11-03 09:40 · 29.8 s · 440 MB</text>
+  <text x="314" y="529" font-size="11.5" fill="#475569">张三 · PN-Link · 含 EGO</text>
+  <text x="544" y="509" font-size="12" font-weight="600" fill="#166534">本机 · 下载时已校验</text>
+  <text x="544" y="529" font-size="11.5" fill="#475569">板端保留</text>
+  <rect x="690" y="510" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+  <rect x="714" y="510" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+  <rect x="738" y="510" width="20" height="9" rx="4.5" fill="#166534"/>
+  <rect x="762" y="510" width="20" height="9" rx="4.5" fill="#E2E8F0"/>
+  <rect x="806" y="496" width="44" height="20" rx="10" fill="#F0FDF4" stroke="#166534" stroke-width="1"/>
+  <text x="828" y="510" font-size="11" font-weight="600" fill="#166534" text-anchor="middle">合格</text>
+  <text x="806" y="531" font-size="11.5" fill="#166534">采集: 成功</text>
+  <rect x="924" y="499" width="112" height="30" rx="8" fill="#0A3C96"/>
+  <text x="980" y="518.5" font-size="12.5" font-weight="600" fill="#FFFFFF" text-anchor="middle">标记已归档</text>
+  <rect x="1044" y="499" width="34" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1061" y="518" font-size="14" font-weight="700" fill="#475569" text-anchor="middle">···</text>
+  <line x1="72" y1="544" x2="1104" y2="544" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 5: Incomplete abnormal -->
+  <rect x="88" y="567" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="114" y="569" font-size="13" font-weight="600" fill="#1F2937">20261103_...f9a1</text>
+  <text x="114" y="589" font-size="11.5" fill="#475569">pick_cup · 上午场</text>
+  <text x="314" y="569" font-size="12.5" fill="#1F2937">11-03 09:15 · 12.1 s · 95 MB</text>
+  <text x="314" y="589" font-size="11.5" fill="#475569">李四 · PN-Link · <tspan font-weight="600" fill="#92400E">无记录单</tspan></text>
+  <text x="544" y="569" font-size="12.5" font-weight="600" fill="#1F2937">仅板端</text>
+  <text x="544" y="589" font-size="11.5" font-weight="600" fill="#991B1B">保存不完整</text>
+  <rect x="690" y="564" width="76" height="22" rx="11" fill="#FEF2F2" stroke="#991B1B" stroke-width="1"/>
+  <text x="728" y="579" font-size="11" font-weight="600" fill="#991B1B" text-anchor="middle">保存不完整</text>
+  <text x="806" y="569" font-size="12" fill="#94A3B8">—</text>
+  <text x="806" y="589" font-size="11.5" font-weight="600" fill="#92400E">待补记</text>
+  <rect x="924" y="559" width="112" height="30" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1"/>
+  <text x="980" y="578.5" font-size="12.5" font-weight="600" fill="#1F2937" text-anchor="middle">查看原因</text>
+  <rect x="1044" y="559" width="34" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1061" y="578" font-size="14" font-weight="700" fill="#475569" text-anchor="middle">···</text>
+
+  <!-- Footer legend & Section 5 drawer hint -->
+  <g font-size="12" fill="#475569">
+    <text x="72" y="646" font-weight="600">进度四格</text>
+    <rect x="132" y="638" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+    <text x="158" y="646">已保存</text>
+    <rect x="210" y="638" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+    <text x="236" y="646">已回传</text>
+    <rect x="288" y="638" width="20" height="9" rx="4.5" fill="#166534"/>
+    <text x="314" y="646">已质检</text>
+    <rect x="366" y="638" width="20" height="9" rx="4.5" fill="#0A3C96"/>
+    <text x="392" y="646">已归档</text>
+    <text x="72" y="672" font-size="11.5" fill="#64748B">深蓝主按钮始终代表该行当前下一步: 回传 → 回放质检 → 标记已归档 → 清理…</text>
+  </g>
+
+  <!-- Section 5: Detail drawer trigger callout -->
+  <rect x="634" y="628" width="470" height="48" rx="10" fill="#FFFFFF" stroke="#0A3C96" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <text x="652" y="650" font-size="12.5" font-weight="600" fill="#0A3C96">点击任意行 → 右侧滑出 520 px 详情抽屉 (不跳页)</text>
+  <text x="652" y="667" font-size="11.5" fill="#475569">列表区保持可滚动与行选中高亮, 查看 5 阶段时间线 · 机器元数据 · 记录单 · 物理路径</text>
+
+  <!-- Numbered Callout Badges 1-5 -->
+  <g font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">
+    <circle cx="72" cy="64" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+    <text x="72" y="68.5">1</text>
+
+    <circle cx="72" cy="132" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+    <text x="72" y="136.5">2</text>
+
+    <circle cx="72" cy="230" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+    <text x="72" y="234.5">3</text>
+
+    <circle cx="924" cy="274" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+    <text x="924" y="278.5">4</text>
+
+    <circle cx="634" cy="628" r="11" fill="#0A3C96" stroke="#FFFFFF" stroke-width="2"/>
+    <text x="634" y="632.5">5</text>
+  </g>
+</svg>

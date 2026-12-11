@@ -7,7 +7,7 @@
 - **目标**: 明确 `app` 生产代码的目录落点, 前后端技术栈选型, 环境边界与开发部署形态.
 - **输入**: Part IV 的前端交互边界, Part V 的后端模块设计, `app/frontend/DESIGN.md` 视觉规范及 `app/frontend/docs/` 模块设计文档.
 - **输出**: 可直接据此初始化前后端工程和联调的工程基线.
-- **关联**: 业务语义以 Part III 为准, 页面交互以 Part IV 和 `app/frontend/docs/*/design.md` 为准, 后端模块与接口契约以 Part V 和 `app/backend/docs/capture.md` 为准.
+- **关联**: 业务语义以 Part III 为准, 页面交互以 Part IV 和 `app/frontend/docs/*/design.md` 为准, 后端模块与接口契约以 Part V, `app/backend/docs/capture.md` 和 `app/backend/docs/data.md` 为准.
 
 ## 6 工程结构与技术栈
 
