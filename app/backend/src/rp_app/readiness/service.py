@@ -21,7 +21,7 @@ from ..contracts import (
     RobotControlLastResult,
     RobotControlStepReceipt,
 )
-from ..robotlink.control import CONTROL_ACTIONS, RobotControlOutcome
+from ..robotlink import CONTROL_ACTIONS, RobotControlOutcome
 from ..store.database import AppStore
 
 

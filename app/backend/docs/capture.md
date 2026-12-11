@@ -77,7 +77,7 @@ flowchart TB
 | B1 网关 | `gateway/app.py`, `gateway/proxy.py` | `AppRuntime`, FastAPI 路由, 本机访问中间件, 命令幂等与在途屏蔽, `/preview` HTTP/WS 反代 |
 | B2 中枢 | `hub/state_hub.py` | `StateHub`: `rev` 递增, 100 ms 脏合并刷新, 256 条历史回放, 操作端租约与 3 s 断线宽限 |
 | B3 遥操 | `teleop/process.py`, `service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py`, `mocks.py` | 公共子进程运行时基元, 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动, 硬件无关 Mock 适配器 |
-| B4 链路 | `robotlink/service.py`, `probe_worker.py`, `board_services.py`, `control.py` | 独立 ROS 2 Humble 探针与网卡自愈, 孤立录制接管停止, SSH `df`, 板端 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制 |
+| B4 链路 | `robotlink/ssh.py`, `probe.py`, `probe_worker.py`, `board_diagnostics.py`, `board_services.py`, `control.py`, `service.py`, `mocks.py` | 共享 SSH 校验与受限子进程原语, 独立 ROS 2 Humble 探针监督与网卡自愈, 孤立录制接管停止, 板端启动诊断与 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制, 门面协调与 `df` 查询, 硬件无关 Mock 适配器 |
 | B5 就绪 | `readiness/service.py` | `ReadinessService`: 7 项准备清单评估, 人工确认 (`robotReady`, `calibrated`, `previewOk`) 持久化与失效规则 |
 | B6 编排 | `workflow/engine.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志 |
 | B10 存储 | `store/schema.py`, `store/sqlite.py`, `store/database.py`, `store/overlays.py` | 版本化 Schema/索引迁移、SQLite WAL 连接与严格 FIFO 512 条写失败缓冲引擎、业务元数据存储与不可变 `rp_teleop`/FastDDS 配置覆盖层生成 |
@@ -259,7 +259,7 @@ stateDiagram-v2
 
 ## 4. 机器人链路、板端服务与分步使能 (B4)
 
-### 4.1 独立 ROS 2 Humble 探针与自动恢复 (`robotlink/probe_worker.py`, `service.py`)
+### 4.1 独立 ROS 2 Humble 探针与自动恢复 (`robotlink/probe_worker.py`, `probe.py`)
 
 - **独立进程隔离**: 通过 `bash -c` 加载 `rp_teleop/scripts/ros_environment.sh` (`rp_source_ros`) 后, 以系统 `/usr/bin/python3 -u probe_worker.py` 运行, 剔除 `VIRTUAL_ENV`/`CONDA_*`, 使主后端 `uv` 环境与系统 ROS 2 Humble 完全隔离.
 - **通信与订阅**:
@@ -279,7 +279,7 @@ stateDiagram-v2
 - **双重会话核验**: 在 `RobotLinkService.takeover_stop()` 与 `probe_worker.py` 发送 `/recording/stop` 前**两次核对**当前活跃 `(session_id, request_id)` 与目标完全一致, 防止误停新开始的录制.
 - **超时**: 等待 `/recording/stop` 服务 `5 s`, 异步调用等待 `15 s`, 外部等待 `20 s`; 超时返回结果未知, 绝不自动重试.
 
-### 4.3 板端服务 SSH 生命周期管理 (`robotlink/board_services.py`)
+### 4.3 板端服务 SSH 生命周期管理 (`robotlink/board_services.py`, `board_diagnostics.py`, `ssh.py`)
 
 全部 SSH 操作均为固定白名单命令, 强制 `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=8`, 且由 `_op_lock` 串行保护:
 

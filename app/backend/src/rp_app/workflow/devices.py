@@ -6,8 +6,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from ..readiness.service import DEVICE_LABELS
-from ..robotlink.board_services import BoardServiceOutcome, validate_password
-from ..robotlink.control import CONTROL_BY_ID
+from ..robotlink import BoardServiceOutcome, CONTROL_BY_ID, validate_password
 from ..teleop import PicoServiceFact
 from .models import CalibrationState, ConfirmRequiredError, WorkflowError, with_log_path
 

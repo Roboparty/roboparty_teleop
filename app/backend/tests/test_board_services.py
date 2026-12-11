@@ -13,14 +13,17 @@ import pytest
 from rp_app.config import RobotConfig, load_config
 from rp_app.contracts import OperatorView
 from rp_app.gateway.app import AppRuntime, create_app
-from rp_app.robotlink.board_services import (
+from rp_app.robotlink import (
     BoardServiceManager,
     BoardServiceOutcome,
     CommandRunResult,
-    _extract_session_log_failure,
+    RecordingStatusFact,
+    RobotLinkService,
+)
+from rp_app.robotlink.board_diagnostics import (
+    extract_session_log_failure,
     extract_start_failure,
 )
-from rp_app.robotlink.service import RecordingStatusFact, RobotLinkService
 from rp_app.workflow.engine import ConfirmRequiredError, WorkflowError
 
 
@@ -584,7 +587,7 @@ def test_extract_start_failure_strips_ansi_and_ignores_stale_session_errors() ->
         "^C[INFO] [2] [rclcpp]: signal_handler(SIGINT/SIGTERM)\n"
         "[INFO] [3] [recorder]: Capture ready (EGO off)\n"
     )
-    assert _extract_session_log_failure("capture_session", stale_then_clean, ego=True) is None
+    assert extract_session_log_failure("capture_session", stale_then_clean, ego=True) is None
 
 
 async def test_link_check_stays_pending_while_board_start_is_busy_even_after_idle_arrives(
@@ -642,3 +645,20 @@ async def test_link_check_stays_pending_while_board_start_is_busy_even_after_idl
         release_start.set()
         workflow.shutdown_timers()
         runtime.store.close()
+
+
+async def test_stop_services_reports_dynamic_session_count() -> None:
+    cfg = RobotConfig(sessions=("capture_session", "joy_session"))
+    sessions = list(cfg.sessions)
+
+    def fake_cmd(argv: list[str], _timeout: float, name: str) -> CommandRunResult:
+        if name == "board-stop":
+            sessions.clear()
+            return CommandRunResult(0, "stopped")
+        return CommandRunResult(0, _screen_out(sessions))
+
+    mgr = BoardServiceManager(cfg, command_runner=fake_cmd)
+    outcome, fact = await mgr.stop_services(before_stop=lambda _fact: None)
+    assert outcome.status == "succeeded"
+    assert fact.state == "stopped"
+    assert "2 个目标 screen 会话已全部退出" in outcome.message

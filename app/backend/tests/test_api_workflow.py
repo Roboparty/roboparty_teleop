@@ -19,7 +19,7 @@ from rp_app.contracts import CommandRequest
 from rp_app.export_schemas import export_all
 from rp_app.gateway.app import AppRuntime, create_app
 from rp_app.gateway import proxy
-from rp_app.robotlink.service import DiskUsage, RecordingStatusFact
+from rp_app.robotlink import DiskUsage, RecordingStatusFact
 from rp_app.teleop.service import TeleopCommandResult
 from rp_app.workflow.engine import WorkflowError
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..config import RESTORE_NOTE
 from ..readiness.service import DEVICE_LABELS
-from ..robotlink.service import MockRobotLinkService, RecordingStatusFact
+from ..robotlink import MockRobotLinkService, RecordingStatusFact
 from .models import (
     ActiveSegment,
     OrphanRecording,

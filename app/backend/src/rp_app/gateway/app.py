@@ -26,7 +26,7 @@ from ..contracts import (
 )
 from ..hub.state_hub import StateHub
 from ..readiness.service import ReadinessService
-from ..robotlink.service import BaseRobotLinkService, MockRobotLinkService, RobotLinkService
+from ..robotlink import BaseRobotLinkService, MockRobotLinkService, RobotLinkService
 from ..store.database import AppStore
 from ..teleop import (
     BasePicoPcServiceManager,

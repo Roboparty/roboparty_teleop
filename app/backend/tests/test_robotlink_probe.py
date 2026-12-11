@@ -4,22 +4,19 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-import json
 from pathlib import Path
 import subprocess
 import sys
 import textwrap
-
-import pytest
+import threading
+import time
 
 from rp_app.config import load_config
-from rp_app.robotlink.board_services import BoardServiceManager, CommandRunResult
-from rp_app.robotlink.service import (
-    RecordingStatusFact,
-    RobotLinkService,
-    _local_ip_bindable,
-    _nic_carrier_snapshot,
-    _read_dds_whitelist_ips,
+from rp_app.robotlink import BoardServiceManager, CommandRunResult, RecordingStatusFact, RobotLinkService
+from rp_app.robotlink.probe import (
+    local_ip_bindable,
+    nic_carrier_snapshot,
+    read_dds_whitelist_ips,
 )
 
 
@@ -52,25 +49,25 @@ def _make_popen_factory(scripts: list[str], spawned_pids: list[int]):
 def test_dds_whitelist_and_network_helpers(tmp_path: Path) -> None:
     cfg = load_config(mock_mode=False, data_dir=tmp_path)
     dds_xml = cfg.teleop_dir / "configs" / "ros" / "fastdds_robot_link.xml"
-    assert _read_dds_whitelist_ips(dds_xml) == ("192.168.137.10",)
-    assert _read_dds_whitelist_ips(tmp_path / "missing.xml") == ()
+    assert read_dds_whitelist_ips(dds_xml) == ("192.168.137.10",)
+    assert read_dds_whitelist_ips(tmp_path / "missing.xml") == ()
 
     bad_xml = tmp_path / "bad.xml"
     bad_xml.write_text("<not-valid-xml", encoding="utf-8")
-    assert _read_dds_whitelist_ips(bad_xml) == ()
+    assert read_dds_whitelist_ips(bad_xml) == ()
 
-    assert _local_ip_bindable("127.0.0.1") is True
-    assert _local_ip_bindable("192.0.2.254") is False
+    assert local_ip_bindable("127.0.0.1") is True
+    assert local_ip_bindable("192.0.2.254") is False
 
     fake_net = tmp_path / "sys_net"
     (fake_net / "lo").mkdir(parents=True)
     (fake_net / "lo" / "carrier_changes").write_text("0\n", encoding="utf-8")
     (fake_net / "enp131s0").mkdir(parents=True)
     (fake_net / "enp131s0" / "carrier_changes").write_text("12\n", encoding="utf-8")
-    assert _nic_carrier_snapshot(fake_net) == (("enp131s0", "12"),)
+    assert nic_carrier_snapshot(fake_net) == (("enp131s0", "12"),)
 
 
-async def test_probe_respawns_when_whitelist_ip_becomes_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_probe_respawns_when_whitelist_ip_becomes_ready(tmp_path: Path) -> None:
     ros_setup = tmp_path / "setup.bash"
     ros_setup.write_text("# dummy\n", encoding="utf-8")
     cfg = replace(load_config(mock_mode=False, data_dir=tmp_path), ros_setup_local=str(ros_setup), status_timeout_s=2.0)
@@ -85,7 +82,7 @@ async def test_probe_respawns_when_whitelist_ip_becomes_ready(tmp_path: Path, mo
     """)
     # Second probe starts after NIC is up: emits ready and continuous idle status.
     probe_after_nic = _fake_probe_script("""
-        import json, sys, threading, time
+        import json, sys, threading
         stop = threading.Event()
         def reader():
             for line in sys.stdin:
@@ -101,8 +98,6 @@ async def test_probe_respawns_when_whitelist_ip_becomes_ready(tmp_path: Path, mo
     """)
 
     spawned: list[int] = []
-    monkeypatch.setattr("rp_app.robotlink.service.subprocess.Popen", _make_popen_factory([probe_before_nic, probe_after_nic], spawned))
-
     net_state = [False, (("enp131s0", "1"),)]
     statuses: list[RecordingStatusFact] = []
     svc = RobotLinkService(
@@ -112,6 +107,7 @@ async def test_probe_respawns_when_whitelist_ip_becomes_ready(tmp_path: Path, mo
         probe_restart_cooldown_s=0.1,
         probe_stale_respawn_s=5.0,
         net_state_fn=lambda: (bool(net_state[0]), net_state[1]),
+        popen_factory=_make_popen_factory([probe_before_nic, probe_after_nic], spawned),
     )
     await svc.start()
     try:
@@ -141,7 +137,7 @@ async def test_probe_respawns_when_whitelist_ip_becomes_ready(tmp_path: Path, mo
         await svc.stop()
 
 
-async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path) -> None:
     ros_setup = tmp_path / "setup.bash"
     ros_setup.write_text("# dummy\n", encoding="utf-8")
     cfg = replace(load_config(mock_mode=False, data_dir=tmp_path), ros_setup_local=str(ros_setup), status_timeout_s=2.0)
@@ -170,10 +166,6 @@ async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path, mo
     """)
 
     spawned: list[int] = []
-    monkeypatch.setattr(
-        "rp_app.robotlink.service.subprocess.Popen",
-        _make_popen_factory([silent_probe, silent_probe, healthy_probe], spawned),
-    )
 
     async def fake_ssh(_argv, _timeout, _name) -> CommandRunResult:
         lines = "\n".join(f"\t100{i}.{name}\t(Detached)" for i, name in enumerate(cfg.robot.sessions))
@@ -189,6 +181,7 @@ async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path, mo
         probe_restart_cooldown_s=0.1,
         probe_stale_respawn_s=30.0,
         net_state_fn=lambda: (bool(net_state[0]), net_state[1]),
+        popen_factory=_make_popen_factory([silent_probe, silent_probe, healthy_probe], spawned),
     )
     await svc.start()
     try:
@@ -218,7 +211,7 @@ async def test_probe_respawns_on_carrier_flap_and_board_check(tmp_path: Path, mo
         await svc.stop()
 
 
-async def test_probe_drains_large_stderr_without_deadlock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_probe_drains_large_stderr_without_deadlock(tmp_path: Path) -> None:
     ros_setup = tmp_path / "setup.bash"
     ros_setup.write_text("# dummy\n", encoding="utf-8")
     cfg = replace(load_config(mock_mode=False, data_dir=tmp_path), ros_setup_local=str(ros_setup), status_timeout_s=2.0)
@@ -244,14 +237,13 @@ async def test_probe_drains_large_stderr_without_deadlock(tmp_path: Path, monkey
     """)
 
     spawned: list[int] = []
-    monkeypatch.setattr("rp_app.robotlink.service.subprocess.Popen", _make_popen_factory([noisy_probe], spawned))
-
     svc = RobotLinkService(
         cfg,
         lambda _s: None,
         probe_check_interval_s=0.05,
         probe_restart_cooldown_s=0.5,
         net_state_fn=lambda: (True, ()),
+        popen_factory=_make_popen_factory([noisy_probe], spawned),
     )
     await svc.start()
     try:
@@ -265,7 +257,7 @@ async def test_probe_drains_large_stderr_without_deadlock(tmp_path: Path, monkey
         await svc.stop()
 
 
-async def test_probe_permanent_unavailable_does_not_respawn_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_probe_permanent_unavailable_does_not_respawn_loop(tmp_path: Path) -> None:
     ros_setup = tmp_path / "setup.bash"
     ros_setup.write_text("# dummy\n", encoding="utf-8")
     cfg = replace(load_config(mock_mode=False, data_dir=tmp_path), ros_setup_local=str(ros_setup))
@@ -276,14 +268,13 @@ async def test_probe_permanent_unavailable_does_not_respawn_loop(tmp_path: Path,
     """)
 
     spawned: list[int] = []
-    monkeypatch.setattr("rp_app.robotlink.service.subprocess.Popen", _make_popen_factory([unavailable_probe], spawned))
-
     svc = RobotLinkService(
         cfg,
         lambda _s: None,
         probe_check_interval_s=0.05,
         probe_restart_cooldown_s=0.05,
         net_state_fn=lambda: (True, ()),
+        popen_factory=_make_popen_factory([unavailable_probe], spawned),
     )
     await svc.start()
     try:
@@ -296,16 +287,14 @@ async def test_probe_permanent_unavailable_does_not_respawn_loop(tmp_path: Path,
 
 
 async def test_concurrent_probe_recovery_does_not_kill_replacement(tmp_path: Path) -> None:
-    import threading
-    import time
-
     cfg = load_config(mock_mode=False, data_dir=tmp_path)
     svc = RobotLinkService(cfg, lambda _fact: None, net_state_fn=lambda: (True, (("eth0", "2"),)))
-    svc._loop = asyncio.get_running_loop()
+    probe = svc.probe
+    probe._loop = asyncio.get_running_loop()
     old_proc = subprocess.Popen  # only used as an identity token; no subprocess is launched
-    svc._proc = old_proc  # type: ignore[assignment]
-    svc._probe_spawn_mono = time.monotonic() - 2
-    svc._probe_spawn_net = (True, (("eth0", "1"),))
+    probe._proc = old_proc  # type: ignore[assignment]
+    probe._spawn_mono = time.monotonic() - 2
+    probe._spawn_net = (True, (("eth0", "1"),))
 
     terminating = threading.Event()
     release_termination = threading.Event()
@@ -318,17 +307,68 @@ async def test_concurrent_probe_recovery_does_not_kill_replacement(tmp_path: Pat
 
     def spawn() -> None:
         starts.append(1)
-        svc._proc = replacement  # type: ignore[assignment]
-        svc.status = RecordingStatusFact(state="idle", received_mono=time.monotonic(), probe_available=True)
+        probe._proc = replacement  # type: ignore[assignment]
+        probe.status = RecordingStatusFact(state="idle", received_mono=time.monotonic(), probe_available=True)
 
-    svc._terminate_proc_sync = terminate  # type: ignore[method-assign]
-    svc._spawn_probe = spawn  # type: ignore[method-assign]
-    first = asyncio.create_task(svc._restart_probe(expected_proc=old_proc))
+    probe._terminate_proc_sync = terminate  # type: ignore[method-assign]
+    probe._spawn_probe = spawn  # type: ignore[method-assign]
+    first = asyncio.create_task(probe._restart_probe(expected_proc=old_proc))
     await asyncio.to_thread(terminating.wait, 1)
-    second = asyncio.create_task(svc._restart_probe(expected_proc=old_proc))
+    second = asyncio.create_task(probe._restart_probe(expected_proc=old_proc))
     await asyncio.sleep(0)
     release_termination.set()
     assert await first is True
     assert await second is False
     assert starts == [1]
-    assert svc._proc is replacement
+    assert probe._proc is replacement
+
+
+async def test_takeover_stop_fails_fast_when_probe_exits(tmp_path: Path) -> None:
+    ros_setup = tmp_path / "setup.bash"
+    ros_setup.write_text("# dummy\n", encoding="utf-8")
+    cfg = replace(
+        load_config(mock_mode=False, data_dir=tmp_path),
+        ros_setup_local=str(ros_setup),
+        takeover_stop_enabled=True,
+        status_timeout_s=5.0,
+    )
+
+    crashing_probe = _fake_probe_script("""
+        import json, sys
+        print(json.dumps({"type": "ready"}), flush=True)
+        print(json.dumps({
+            "type": "status",
+            "state": "recording",
+            "session_id": "sess-1",
+            "request_id": "req-1",
+        }), flush=True)
+        for line in sys.stdin:
+            if "takeover_stop" in line:
+                sys.exit(1)
+    """)
+
+    spawned: list[int] = []
+    svc = RobotLinkService(
+        cfg,
+        lambda _s: None,
+        probe_check_interval_s=0.1,
+        probe_restart_cooldown_s=5.0,
+        net_state_fn=lambda: (True, ()),
+        popen_factory=_make_popen_factory([crashing_probe], spawned),
+    )
+    await svc.start()
+    try:
+        for _ in range(40):
+            if svc.current_status().state == "recording":
+                break
+            await asyncio.sleep(0.05)
+        assert svc.current_status().state == "recording"
+
+        started = time.monotonic()
+        ok, msg = await svc.takeover_stop("sess-1", "req-1")
+        elapsed = time.monotonic() - started
+        assert ok is False
+        assert "探针已退出" in msg
+        assert elapsed < 3.0
+    finally:
+        await svc.stop()

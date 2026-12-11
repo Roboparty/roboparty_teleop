@@ -10,7 +10,7 @@ from typing import Any
 from ..config import AppConfig
 from ..contracts import ActivityLogEntryView, AppSnapshot, OperatorView
 from ..readiness.service import ReadinessService
-from ..robotlink.service import BaseRobotLinkService, RecordingStatusFact
+from ..robotlink import BaseRobotLinkService, RecordingStatusFact
 from ..store.database import AppStore
 from ..teleop import (
     BasePicoPcServiceManager,

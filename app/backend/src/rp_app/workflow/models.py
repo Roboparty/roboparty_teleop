@@ -9,9 +9,7 @@ import time
 from typing import Any
 
 from ..contracts import ActivityLogEntryView, ConfirmPrompt, ErrorDetail, ReviewErrorView
-from ..robotlink.board_services import BoardServiceOutcome
-from ..robotlink.control import RobotControlOutcome
-from ..robotlink.service import RecordingStatusFact
+from ..robotlink import BoardServiceOutcome, RecordingStatusFact, RobotControlOutcome
 
 
 KEYS: dict[str, dict[str, str]] = {

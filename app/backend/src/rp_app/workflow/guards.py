@@ -6,8 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from ..config import DEFAULT_ROBOT_SESSIONS
 from ..readiness.service import CHANNEL_LABELS
-from ..robotlink.board_services import BoardSessionFact
-from ..robotlink.control import CONTROL_BY_ID
+from ..robotlink import BoardSessionFact, CONTROL_BY_ID
 from .models import ConfirmRequiredError, WorkflowError
 from .queries import build_readiness_facts
 
