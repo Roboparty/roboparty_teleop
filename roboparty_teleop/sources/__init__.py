@@ -1,4 +1,4 @@
-"""Input sources used by the unified teleoperation pipeline."""
+"""Input sources used by the RoboParty Teleop pipeline."""
 
 from .base import Source, SourceFrame
 from .polling_callback import PollingCallbackAdapter

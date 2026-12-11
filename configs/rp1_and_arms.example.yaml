@@ -26,7 +26,7 @@
 # 完整参数参考与 CLI 自省：
 #   - 完整字段说明：configs/reference.full.yaml
 #   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.dual_arm]
-#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/rp1_and_arms.example.yaml
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/rp1_and_arms.example.yaml
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -78,7 +78,7 @@ channels:
         endpoint: tcp://*:28701  # ZMQ 绑定端点地址
         bind: true               # true 表示本地 bind 监听；false 表示 connect
       # 输出 2：同步向 ROS 2 发布身体参考数组
-      - type: ros2_float_array           # ROS 2 std_msgs/Float64MultiArray 输出 Sink
+      - type: ros2_float_array           # ROS 2 std_msgs/Float32MultiArray 输出 Sink
         topic: /tracking/current_reference # ROS 2 身体参考话题
 
   # 2. 双臂通道：roboparty_arm_ik 独立双臂 IK -> ROS 2 JointState

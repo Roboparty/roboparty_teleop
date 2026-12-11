@@ -11,7 +11,7 @@
 #           + MjviserBackend 本地 3D 可视化（http://localhost:8080）。
 #
 # 典型启动命令：
-#   ./scripts/run_ros2.sh --ufo
+#   bash scripts/run_ros2.sh ufo
 #   或直接运行：
 #   .venv/bin/python -m roboparty_teleop --config configs/teleop_ufo.yaml --check-sdk --run
 #

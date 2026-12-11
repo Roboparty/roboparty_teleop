@@ -3,7 +3,7 @@
 # ------------------------------------------------------------------------------
 # 场景定位：本文件是 RoboParty 遥操作系统（roboparty_teleop）的权威参数参考模板，
 #           同时本身也是一份可直接加载、无外部环境变量依赖的合法 Option B 配置
-#           （默认激活 PICO -> GMR 28-DoF -> ROS 2 Float64MultiArray + Deploy，
+#           （默认激活 PICO -> GMR 28-DoF -> ROS 2 Float32MultiArray + Deploy，
 #           其余通道以 enabled: false 演示，互斥后端以注释形式完整列出）。
 #
 # 数据流向（默认激活路径）：
@@ -303,7 +303,7 @@ channels:
     # 通道输出 Sink 配置（单个用 output: {...}，多个用 outputs: [{...}, ...]）
     #
     # 系统支持的全部输出 Sink 类型（type）：
-    #   1. ros2_float_array    : ROS 2 全身运动参考 Float64MultiArray（31 维 24-DoF / 35 维 28-DoF，
+    #   1. ros2_float_array    : ROS 2 全身运动参考 Float32MultiArray（31 维 24-DoF / 35 维 28-DoF，
     #                            即 ROS 2 motion reference；可选 sparse5_topic / sparse5_view）
     #   2. sim2real_zmq        : sim2real-rp1 / MuJoCo 实时仿真 ZMQ PUB 二进制协议（别名 sim2real_motion_zmq）
     #   3. zmq                 : 通用 ZMQ PUB JSON 协议

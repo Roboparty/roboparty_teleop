@@ -25,7 +25,7 @@ for module in "${required_modules[@]}"; do
   fi
 done
 
-echo "Starting Pico-only unified teleop from ${config_path}"
+echo "Starting Pico-only roboparty_teleop from ${config_path}"
 echo "Topics: /pico/body/poses /pico/hand/{left,right}/{poses,active} /pico/controller/{left,right}/{pose,joy}"
 echo "In-process viewer: http://localhost:8080  (no MJCF, no GMR, viser does not subscribe to DDS)"
 exec "${teleop_python}" -m roboparty_teleop --config "${config_path}" --run "$@"

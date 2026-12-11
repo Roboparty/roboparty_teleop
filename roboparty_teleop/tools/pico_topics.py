@@ -1127,7 +1127,7 @@ def main(
             visualization["enabled"] = False
             config = replace(config, visualization=visualization)
         print(
-            "Starting unified teleop Pico path from "
+            "Starting roboparty_teleop Pico path from "
             f"{args.config}. Prefer: python -m roboparty_teleop --config {args.config} --run",
             file=sys.stderr,
         )

@@ -46,3 +46,6 @@ include = ["roboparty_teleop*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "roboparty_teleop/tests"]
+# Disable system ROS 2 pytest plugins (e.g., launch_testing on Ubuntu Humble/Jazzy)
+# that break inside --system-site-packages venvs when optional ROS test deps like lark are absent.
+addopts = ["-p", "no:launch_testing", "-p", "no:launch_ros"]

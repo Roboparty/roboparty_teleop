@@ -1,4 +1,4 @@
-"""Build and run a configured unified teleoperation pipeline."""
+"""Build and run a configured RoboParty Teleop pipeline."""
 
 from __future__ import annotations
 

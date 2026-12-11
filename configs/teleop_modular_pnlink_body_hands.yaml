@@ -26,7 +26,7 @@
 # 完整参数参考与 CLI 自省：
 #   - 完整字段说明：configs/reference.full.yaml
 #   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 input.pnlink]
-#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/teleop_modular_pnlink_body_hands.yaml
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_modular_pnlink_body_hands.yaml
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -72,7 +72,7 @@ runtime:
 # 多通道遥操作定义（全身 PN-Mink + 左/右手 DexPilot，均采用 spawn 子进程隔离）
 # ------------------------------------------------------------------------------
 channels:
-  # 1. 全身通道：PN-Mink 微分 QP IK -> ROS 2 Float64MultiArray
+  # 1. 全身通道：PN-Mink 微分 QP IK -> ROS 2 Float32MultiArray
   body:
     enabled: true            # 启用全身重定向通道
     retargeter: pn_mink      # 重定向后端：pn_mink（自动编译为内部处理器名 rp1_body）
@@ -92,7 +92,7 @@ channels:
         timeout_ms: 500                  # 单帧子进程 IPC/求解超时（ms）
         startup_timeout_ms: 30000        # 子进程冷启动超时（ms）
     output:
-      type: ros2_float_array            # ROS 2 std_msgs/Float64MultiArray 身体参考 Sink
+      type: ros2_float_array            # ROS 2 std_msgs/Float32MultiArray 身体参考 Sink
       topic: /tracking/current_reference # 下游跟踪控制器订阅的身体参考话题
       qos: best_effort_latest           # 低延迟 BEST_EFFORT + KEEP_LAST(1)
 

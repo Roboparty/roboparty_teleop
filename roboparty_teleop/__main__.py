@@ -1,4 +1,4 @@
-"""Configuration and dependency checks for unified teleop."""
+"""Configuration and dependency checks for roboparty_teleop."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def main() -> int:
     faulthandler.enable()
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
-    parser = argparse.ArgumentParser(description="Unified teleop configuration checker")
+    parser = argparse.ArgumentParser(description="RoboParty Teleop configuration checker and runner")
     parser.add_argument("--config", default="roboparty_teleop/default.yaml")
     parser.add_argument("--check-sdk", action="store_true")
     parser.add_argument("--run", action="store_true", help="run live teleoperation until interrupted")

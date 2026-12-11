@@ -22,7 +22,7 @@
 # 完整参数参考与 CLI 自省：
 #   - 完整字段说明：configs/reference.full.yaml
 #   - 查询字段定义：python -m roboparty_teleop --describe [路径，如 channels.body]
-#   - 查看生效配置：python -m roboparty_teleop --show-effective -c configs/teleop_zmq.yaml
+#   - 查看生效配置：python -m roboparty_teleop --show-effective --config configs/teleop_zmq.yaml
 # ==============================================================================
 
 # ------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Unified teleoperation contracts and adapters."""
+"""RoboParty Teleop contracts, adapters, and pipeline components."""
 
 from .acquisition import AcquisitionPlan
 from .config import TeleopConfig, load_config

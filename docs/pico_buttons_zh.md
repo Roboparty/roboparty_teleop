@@ -2,22 +2,37 @@
 
 按键行为取决于启动的配置：
 
-| 配置 | 右 A | 左 X |
+| 配置 | 右 A（`right.primary`） | 左 X（`left.primary`） |
 | --- | --- | --- |
 | `teleop_ros2.yaml` / `teleop_zmq.yaml` | 恢复新鲜参考的发布 | 停止最终参考发布；重定向和预览继续 |
 | `configs/rp1_deploy/` | 过渡到实时 PICO 参考 | 默认用 100 帧过渡回站姿参考，继续发布 |
 | `teleop_ufo.yaml` | 转发给外部 UFO 消费端；参考断流后也用于恢复发布 | 转发给外部 UFO 消费端，不暂停本仓库的参考发布 |
 
-启动进程的终端 A/X 和 viser 页面的按钮控制本仓库的参考输出。UFO 页面显示 Resume reference (A) / Pause reference (X)，这些操作不发送 PICO 按键，也不直接启动或停止机器人 policy；机器人使用 PICO 控制。
+启动进程的终端 `A`/`X` 和 Viser 页面的按钮控制本仓库的参考输出。UFO 页面显示 `Resume reference (A)` / `Pause reference (X)`，这些操作不发送 PICO 按键，也不直接启动或停止机器人 policy；机器人使用 PICO 控制。
 
-普通配置和 UFO 配置在参考断流或人工暂停后，都需要释放并重新按 A，且存在新鲜 Body 参考，才恢复发布。UFO 的独立按键通道在参考暂停时仍发送新鲜按键，A/B/X/Y 的 policy 行为由消费端决定，停止参考发布本身不等于电机急停。
+普通配置和 UFO 配置在参考断流或人工暂停后，都需要释放并重新按 `A`，且存在新鲜 Body 参考，才恢复发布。UFO 的独立按键通道在参考暂停时仍发送新鲜按键，`A/B/X/Y` 的 policy 行为由消费端决定，停止参考发布本身不等于电机急停。
 
-UFO 配置、外部消费端要求和启动入口见 [README](../README.md#连接外部-ufo-rp1-teleop)。
+---
 
-UFO 配套 deploy 的 PICO 按键（独立 `/ufo/pico_control` ROS 2 话题）：
+## 可选远端录制模式（`recording.enabled: true`）
+
+当配置文件开启顶层 `recording.enabled: true` 且输入源为 PICO 时（需采集 `controllers.secondary`），副键用于控制远端 ROS 2 录制客户端（上升沿触发，须先松开再按）：
 
 | 按键 | 行为 |
-|---|---|
+| --- | --- |
+| 右 B（`right.secondary`） | 发送 `StartRecording` 请求开始录制（开启录制模块时自动屏蔽右 B 对监督器恢复/门控的干扰） |
+| 左 Y（`left.secondary`） | 发送 `StopRecording` 请求停止并保存录制；若同帧同时按下 B 与 Y，**Y 优先于 B** |
+
+退出遥操作进程时不会擅自向远端发送停止请求，录制结束需显式按下左 `Y`。Viser 侧边栏会同步展示只读「录制 / Recording」状态面板。
+
+---
+
+## UFO 配套 deploy 的 PICO 按键
+
+UFO 配置、外部消费端要求和启动入口见 [UFO 遥操作专项说明](ufo_teleop.md)。UFO 配套 deploy 订阅独立 `/ufo/pico_control` ROS 2 话题：
+
+| 按键 | 行为 |
+| --- | --- |
 | Y | 在停止状态开始 PD 缓慢复位：4 秒关节插值、1 秒 KP 过渡，随后检查是否到位；actor 保持关闭 |
 | A+B 同时按 | 复位完成且按键数据新鲜时启动 policy，进入默认站姿；启动后先释放双键 |
 | A | 从默认站姿请求跟随；z 尚未到达时保持站姿，待新鲜按键和 z 连续 0.5 秒后跟随 |

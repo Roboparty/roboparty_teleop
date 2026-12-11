@@ -1,4 +1,4 @@
-"""Output sinks for unified teleoperation payloads.
+"""Output sinks for RoboParty Teleop payloads.
 
 Adapters are intentionally imported lazily so users can use the core sink
 interface without installing ZMQ or ROS 2.
