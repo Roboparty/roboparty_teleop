@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -20,12 +19,9 @@ from .confirm import ConfirmManager
 from .devices import DeviceController
 from .guards import WorkflowGuards
 from .models import (
-    ActiveSegment,
     BatchState,
     ConfirmRequiredError,
     DeviceOpsState,
-    OrphanRecording,
-    PendingReview,
     WorkflowError,
     WorkflowState,
     clock_hms,
@@ -245,61 +241,3 @@ class CaptureWorkflowEngine:
         if text:
             self.append_log(who, text, level)
         return {"logged": bool(text)}
-
-    # ── Compatibility accessors for white-box workflow tests ──────────────
-
-    @property
-    def _batch(self) -> dict[str, Any]:
-        return self.state.batch.batch
-
-    @property
-    def _teleop_phase(self) -> str:
-        return self.state.teleop.phase
-
-    @_teleop_phase.setter
-    def _teleop_phase(self, value: str) -> None:
-        self.state.teleop.phase = value
-
-    @property
-    def _seg(self) -> ActiveSegment | None:
-        return self.state.recording.seg
-
-    @property
-    def _review(self) -> PendingReview | None:
-        return self.state.recording.review
-
-    @property
-    def _orphan(self) -> OrphanRecording | None:
-        return self.state.recording.orphan
-
-    @property
-    def _result_unknown(self) -> bool:
-        return self.state.recording.result_unknown
-
-    @property
-    def _start_timeout_timer(self) -> asyncio.Task[None] | None:
-        return self.state.recording.start_timeout_timer
-
-    @property
-    def _log(self) -> list[ActivityLogEntryView]:
-        return self.state.activity.log
-
-    @property
-    def _input_fault_channel(self) -> str | None:
-        return self.state.teleop.input_fault_channel
-
-    @property
-    def _board_service_busy_action(self) -> str | None:
-        return self.state.device_ops.board_service_busy_action
-
-    def _is_recording_like(self) -> bool:
-        return self.state.recording.is_recording_like(
-            teleop_status=self.teleop.status,
-            teleop_run_id=self.teleop.run_id,
-        )
-
-    def _evaluate_disk_low(self) -> None:
-        self.capture.evaluate_disk_low()
-
-    async def _cmd_record_start(self, args: dict[str, Any], who: str) -> dict[str, Any]:
-        return await self.capture.cmd_record_start(args, who)

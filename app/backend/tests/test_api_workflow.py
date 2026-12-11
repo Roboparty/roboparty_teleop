@@ -247,7 +247,7 @@ def test_disk_alert_orphan_recording_and_schema_export(tmp_path: Path) -> None:
         rt = app.state.runtime
         # Simulate low board disk space (< 3 segs at 0.6 GB/seg).
         rt.robot.last_disk = DiskUsage(board_gb=1.0, local_gb=40.0, checked_mono=time.monotonic())
-        rt.workflow._evaluate_disk_low()
+        rt.workflow.capture.evaluate_disk_low()
         rt.hub.publish_state_change("capture")
         st = client.get("/api/v1/state").json()["capture"]
         assert st["disk_alert"] is not None
@@ -425,8 +425,8 @@ async def test_restart_reconciles_owned_save_and_keeps_live_marks(tmp_path: Path
     first = AppRuntime(cfg, fast_mock=True)
     capture = first.workflow
     assert capture is not None
-    capture._batch["state"] = "open"
-    first.store.save_batch(capture._batch)
+    capture.state.batch.batch["state"] = "open"
+    first.store.save_batch(capture.state.batch.batch)
     first.teleop.status = "running"
     first.teleop.run_id = "previous-run"
     capture.on_robot_status(RecordingStatusFact(state="idle", session_id="external", result="saved"))
@@ -448,11 +448,13 @@ async def test_restart_reconciles_owned_save_and_keeps_live_marks(tmp_path: Path
     try:
         second.robot.status = board
         recovered.on_robot_status(board)
-        assert recovered._orphan is not None and recovered._orphan.session_id == "owned-session"
-        assert not recovered._is_recording_like()
+        assert recovered.state.recording.orphan is not None and recovered.state.recording.orphan.session_id == "owned-session"
+        assert not recovered.state.recording.is_recording_like(
+            teleop_status=second.teleop.status, teleop_run_id=second.teleop.run_id,
+        )
         recovered.on_robot_status(replace(board, state="idle", result="saved"))
         await asyncio.sleep(0)
-        review = recovered._review
+        review = recovered.state.recording.review
         assert review is not None and review.session_id == "owned-session"
         assert review.seq == 1 and review.trial and review.marks[0]["tag"] == "抖动"
         assert second.store.list_segment_marks("owned-session")[0]["tag"] == "抖动"
@@ -481,26 +483,26 @@ async def test_start_timeout_and_recording_ownership(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr(rt.teleop, "send_command", send_command)
     try:
-        assert (await capture._cmd_record_start({}, "test"))["request_id"] == "local"
+        assert (await capture.capture.cmd_record_start({}, "test"))["request_id"] == "local"
         with pytest.raises(WorkflowError) as blocked:
             await capture.execute_command("record_start")
         assert blocked.value.detail.code == "BUSY"
-        assert capture._start_timeout_timer is not None
-        await capture._start_timeout_timer
-        assert capture._result_unknown
+        assert capture.state.recording.start_timeout_timer is not None
+        await capture.state.recording.start_timeout_timer
+        assert capture.state.recording.result_unknown
         capture.on_robot_status(replace(fact, state="idle", request_id="foreign", session_id="foreign", result="saved"))
-        assert capture._review is None
-        assert rt.store.list_batch_segments(capture._batch["id"])[0]["origin"] == "external"
+        assert capture.state.recording.review is None
+        assert rt.store.list_batch_segments(capture.state.batch.batch["id"])[0]["origin"] == "external"
         capture.on_robot_status(replace(fact, state="recording", request_id="local", session_id="owned"))
-        assert not capture._result_unknown
-        assert capture._seg is not None and capture._seg.session_id == "owned"
+        assert not capture.state.recording.result_unknown
+        assert capture.state.recording.seg is not None and capture.state.recording.seg.session_id == "owned"
         with pytest.raises(WorkflowError) as forbidden:
             await capture.execute_command("robot_control", {"action": "reset"})
         assert forbidden.value.detail.code == "RECORDING_ACTIVE"
         rt.robot.status = replace(fact, state="idle", request_id="foreign", received_mono=time.monotonic())
         await capture.execute_command("refresh_status")
-        assert capture._result_unknown
-        assert capture._seg is not None and capture._seg.session_id == "owned"
+        assert capture.state.recording.result_unknown
+        assert capture.state.recording.seg is not None and capture.state.recording.seg.session_id == "owned"
     finally:
         capture.shutdown_timers()
         rt.store.close()
@@ -563,8 +565,8 @@ async def test_wrap_up_reports_stop_failure_and_completes_restore(tmp_path: Path
     assert capture is not None
     rt.teleop.status = "running"
     rt.teleop.run_id = "test-run"
-    capture._batch["state"] = "open"
-    capture._teleop_phase = "following"
+    capture.state.batch.batch["state"] = "open"
+    capture.state.teleop.phase = "following"
     capture.on_teleop_event("teleop_control", {
         "source": "gamepad", "action": "RECORD_START", "ok": True, "request_id": "owned",
     })
@@ -584,8 +586,8 @@ async def test_wrap_up_reports_stop_failure_and_completes_restore(tmp_path: Path
         assert receipt.status == "failed"
         assert receipt.error.code == "WRAP_UP_FAILED"
         assert receipt.data == {"stop_error": "模拟板端拒绝停止", "restore_error": None}
-        assert capture._teleop_phase == "restoring"
-        assert any("停止并保存失败" in entry.text for entry in capture._log)
+        assert capture.state.teleop.phase == "restoring"
+        assert any("停止并保存失败" in entry.text for entry in capture.state.activity.log)
     finally:
         await rt.stop()
 
@@ -619,7 +621,7 @@ async def test_batch_start_rechecks_board_after_disk_refresh(tmp_path: Path, mon
         resume.set()
         response = await first_start
         assert response.status_code == 409 and b"ORPHAN_RECORDING" in response.body
-        assert capture._batch["state"] == "draft"
+        assert capture.state.batch.batch["state"] == "draft"
         assert rt.teleop.run_id is None
     finally:
         resume.set()
@@ -645,7 +647,7 @@ async def test_pico_stationary_controllers_stay_ready_without_false_incomplete(t
         assert dev_item.pass_ is True
         assert dev_item.device_select is not None and dev_item.device_select.ok is True
         assert "静止待机" in dev_item.summary
-        assert capture._input_fault_channel is None
+        assert capture.state.teleop.input_fault_channel is None
         assert snap.statusbar.input.text == "已连接"
 
         # A real body outage must immediately fail device readiness and mark body fault.
@@ -655,7 +657,7 @@ async def test_pico_stationary_controllers_stay_ready_without_false_incomplete(t
         dev_item = next(c for c in snap.checks if c.id == "device")
         assert dev_item.pass_ is False
         assert dev_item.device_select is not None and dev_item.device_select.ok is False
-        assert capture._input_fault_channel == "body"
+        assert capture.state.teleop.input_fault_channel == "body"
 
         # Once body recovers, stationary controllers return to idle and fault clears.
         rt.teleop.facts.lanes["body"] = {"health": "live", "reason": "publication permitted", "arm": "requires-A"}
@@ -663,7 +665,7 @@ async def test_pico_stationary_controllers_stay_ready_without_false_incomplete(t
         snap = rt.hub.snapshot().capture
         dev_item = next(c for c in snap.checks if c.id == "device")
         assert dev_item.pass_ is True
-        assert capture._input_fault_channel is None
+        assert capture.state.teleop.input_fault_channel is None
     finally:
         await rt.stop()
 
@@ -691,14 +693,14 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path
             "mode_before": "stand", "mode": "follow", "publish": True,
         })
         await eventually(lambda: rt.teleop.facts.mode == "stand")
-        assert capture._teleop_phase == "standby"
+        assert capture.state.teleop.phase == "standby"
         assert rt.hub.snapshot().capture.mode == "not_ready"
 
         capture.on_teleop_event("teleop_control", {
             "source": "pico", "seq": 2, "action": "X", "ok": True,
             "mode_before": "stand", "mode": "stand", "publish": True,
         })
-        assert capture._teleop_phase == "standby"
+        assert capture.state.teleop.phase == "standby"
         assert rt.hub.snapshot().capture.mode == "not_ready"
 
         # Complete checklist, still draft -> hardware controls STILL locked until batch_start.
@@ -719,7 +721,7 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path
             "source": "pico", "seq": 3, "action": "A", "ok": True,
             "mode_before": "stand", "mode": "follow", "publish": True,
         })
-        assert capture._teleop_phase == "following"
+        assert capture.state.teleop.phase == "following"
         assert rt.hub.snapshot().capture.mode == "capturing"
 
         # Recording finishes -> pending review -> hardware controls re-lock!
@@ -734,7 +736,7 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path
             elapsed_seconds=5.0, probe_available=True,
         ))
         await asyncio.sleep(0)
-        assert capture._review is not None
+        assert capture.state.recording.review is not None
         assert rt.teleop.facts.hardware_controls_unlocked is False
 
         # Restore to stand and accept review -> hardware controls unlock again!
@@ -742,10 +744,10 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path
             "source": "pico", "seq": 5, "action": "X", "ok": True,
             "mode_before": "follow", "mode": "stand", "publish": True,
         })
-        await eventually(lambda: capture._teleop_phase == "standby")
+        await eventually(lambda: capture.state.teleop.phase == "standby")
         await capture.execute_command("accept", {"completion": "成功", "tags": []})
         await asyncio.sleep(0)
-        assert capture._review is None
+        assert capture.state.recording.review is None
         assert rt.teleop.facts.hardware_controls_unlocked is True
     finally:
         await rt.stop()
@@ -768,7 +770,7 @@ async def test_open_review_and_restore_log_closure(tmp_path: Path) -> None:
         await capture.execute_command("batch_start", {"target": 5})
 
         await capture.execute_command("follow", {}, who="操作员 (页面)")
-        await eventually(lambda: capture._teleop_phase == "following")
+        await eventually(lambda: capture.state.teleop.phase == "following")
         capture.on_teleop_event("teleop_control", {
             "source": "dj06", "seq": 1, "action": "RECORD_START", "ok": True, "request_id": "req-log-1",
         })

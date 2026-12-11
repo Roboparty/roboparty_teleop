@@ -371,7 +371,7 @@ async def test_stop_revalidates_recording_and_blocks_concurrent_starts(tmp_path:
                 await stop
         assert recording_active.value.detail.code == "RECORDING_ACTIVE"
         assert shell.count("board-stop") == 0
-        assert workflow._board_service_busy_action is None
+        assert workflow.state.device_ops.board_service_busy_action is None
     finally:
         await runtime.stop()
 
