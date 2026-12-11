@@ -83,12 +83,15 @@ def collect_alerts(engine: CaptureWorkflowEngine) -> list[tuple[str, str, str]]:
             f"磁盘空间: 剩余空间偏低 ({segs_txt}). 空间不足会导致保存不完整. 先去数据页回传并清理, 再继续采集.",
         ))
 
-    if engine.store.write_degraded:
-        alerts.append((
-            "db-degraded",
-            "warn",
-            "记录单存储: 本地数据库暂不可写, 已转入缓冲队列, 不阻塞录制. 请检查磁盘权限与剩余空间.",
-        ))
+    if engine.store.write_degraded or engine.store.write_buffer_overflow_count:
+        overflow_count = engine.store.write_buffer_overflow_count
+        message = "记录单存储: 本地数据库暂不可写, 写入已转入缓冲队列, 不阻塞录制. 请检查磁盘权限与剩余空间."
+        if overflow_count:
+            message = (
+                f"记录单存储: 缓冲队列已满, 有 {overflow_count} 组写入未能排队并可能丢失. "
+                "请立即检查磁盘权限与剩余空间, 并核对本地记录."
+            )
+        alerts.append(("db-degraded", "warn", message))
 
     return alerts
 

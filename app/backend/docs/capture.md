@@ -80,7 +80,7 @@ flowchart TB
 | B4 链路 | `robotlink/service.py`, `probe_worker.py`, `board_services.py`, `control.py` | 独立 ROS 2 Humble 探针与网卡自愈, 孤立录制接管停止, SSH `df`, 板端 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制 |
 | B5 就绪 | `readiness/service.py` | `ReadinessService`: 7 项准备清单评估, 人工确认 (`robotReady`, `calibrated`, `previewOk`) 持久化与失效规则 |
 | B6 编排 | `workflow/engine.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志 |
-| B10 存储 | `store/database.py`, `store/overlays.py` | SQLite WAL 持久化与 512 条写失败缓冲队列, 不可变 `rp_teleop` 与 FastDDS 配置覆盖层生成 |
+| B10 存储 | `store/schema.py`, `store/sqlite.py`, `store/database.py`, `store/overlays.py` | 版本化 Schema/索引迁移、SQLite WAL 连接与严格 FIFO 512 条写失败缓冲引擎、业务元数据存储与不可变 `rp_teleop`/FastDDS 配置覆盖层生成 |
 
 ### 1.3 运行参数与默认阈值 (`config.py`)
 
@@ -487,7 +487,7 @@ stateDiagram-v2
 
 ### 7.1 SQLite (WAL) 存储模型 (`store/database.py`)
 
-`AppStore` 使用本机单文件 SQLite (`<data_dir>/app.db`), 开启 `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`, 通过 `MIGRATIONS` (当前 v1) 版本化建表:
+`AppStore` (`store/database.py`) 组合 `SQLiteEngine` (`store/sqlite.py`) 与版本化 `MIGRATIONS` (`store/schema.py`), 使用本机单文件 SQLite (`<data_dir>/app.db`), 开启 `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`, 当前迁移版本为 v2 (v1 建表, v2 补充高频查询二级索引):
 
 ```mermaid
 erDiagram
@@ -593,17 +593,17 @@ erDiagram
 - **表清单 (共 11 张)**: 上述 10 张业务表 + `schema_migrations(version, applied_at)`.
 - **演示任务种子**: 仅在 `--mock` 模式且 `tasks` 表为空时写入 3 条演示任务 (`pick_cup`, `fold_towel`, `pour_water`); 真机模式不自动注入假任务.
 - **任务累计进度口径 (`list_tasks`)**: `done = base_done + COUNT(已关闭非体验批次中 origin != 'external' 且 status IN ('accepted', 'deferred') 的段)`, 批次条实时展示叠加当前未关闭批次的 `done` (上限封顶 `target`).
-- **写失败降级缓冲**: 遇到 `sqlite3.Error` 不抛出中断录制, 而是置 `write_degraded=True` 并将 SQL + 参数追加至内存 `deque(maxlen=512)` 缓冲队列, 在下次写入或优雅停机时自动 `flush_buffered_writes()`, 同时经 `_sync_alerts` 向页面提示"记录单暂不可保存".
+- **写失败降级缓冲**: 遇到 `sqlite3.Error` 不抛出中断录制, 而是回滚事务、置 `write_degraded=True` 并将原子语句组按严格 FIFO 写入最多 512 组的内存缓冲; 缓冲未清空前新写入排入队尾, 在下次写入或优雅停机时自动 `flush_buffered_writes()`. 缓冲满时保留已有队列并拒绝新写入, 累计记录溢出组数, 经 `_sync_alerts` 明确提示可能丢失记录, 不静默淘汰旧写入.
 
 ### 7.2 不可变运行覆盖层 (`store/overlays.py`)
 
-`rp_teleop` 仓库配置文件始终保持只读:
+`rp_teleop` 仓库配置文件始终保持只读, 所有覆盖层文件通过同目录临时文件 + `os.replace` 原子落盘:
 - **遥操覆盖层 (`build_teleop_overlay`)**:
   1. 校验任务名符合 `^[A-Za-z0-9_-]{1,64}$`.
-  2. 读取基线 `configs/teleop/{pnlink,pico}.yaml`, 将顶层相对路径键 (`robot`, `hands`, `body`, `controller`, `dexpilot`, `dj06`, `gamepad`, `recording`) 与 `pn.provider.path` 全部改写为仓库内绝对路径; 按需覆盖 `pn_overrides` (`server_ip`, `server_port`, `local_ip`).
+  2. 读取基线 `configs/teleop/{pnlink,pico}.yaml`, 将顶层相对路径键 (`robot`, `hands`, `body`, `controller`, `dexpilot`, `dj06`, `gamepad`) 与 `pn.provider.path` 全部改写为仓库内绝对路径; 按需覆盖 `pn_overrides` (`server_ip`, `server_port`, `local_ip`).
   3. 强制 `logging.performance = true`, `logging.performance_dir = <data_dir>/logs/performance`, 将当前任务名写入独立 `recording.yaml`.
-  4. 计算内容 SHA-256 前 16 位作为 `config_hash`, 写入不可变目录 `<data_dir>/overlays/<hash>/{recording.yaml, <device>.yaml, manifest.json}` 并记录至 `runs.config_hash`.
-- **FastDDS 覆盖层 (`build_dds_overlay`)**: 校验 IPv4 地址合法性, 复制 `configs/ros/fastdds_robot_link.xml` 并替换全部 `<address>` 节点, 写入 `<data_dir>/overlays/dds_<12位哈希>/fastdds_robot_link.xml`.
+  4. 计算内容 SHA-256 前 16 位作为 `config_hash`, 原子写入不可变目录 `<data_dir>/overlays/<hash>/{recording.yaml, <device>.yaml, manifest.json}` 并记录至 `runs.config_hash`.
+- **FastDDS 覆盖层 (`build_dds_overlay`)**: 校验 IPv4 地址合法性, 复制 `configs/ros/fastdds_robot_link.xml` 并替换全部 `<address>` 节点, 按渲染后的 XML 内容 SHA-256 前 12 位原子写入 `<data_dir>/overlays/dds_<12位哈希>/fastdds_robot_link.xml`.
 
 ---
 
