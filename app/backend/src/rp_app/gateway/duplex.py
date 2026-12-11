@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Coroutine
 from typing import Any
+
+import anyio
 
 
 async def run_until_first_exits(*pumps: Coroutine[Any, Any, None]) -> None:
     """Run both directions of a socket bridge; once either side ends, cancel and reap the others.
 
     Pump errors (peer resets, sends on a closed socket) end the bridge and are deliberately absorbed.
+    Uses an anyio task group so that an outer cancel scope (Starlette/ASGI server) cancelling the
+    handler is delivered and absorbed exactly once instead of leaking a stray ``CancelledError``.
     """
-    tasks = [asyncio.create_task(pump) for pump in pumps]
-    try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+    async with anyio.create_task_group() as group:
+
+        async def run(pump: Coroutine[Any, Any, None]) -> None:
+            try:
+                await pump
+            except Exception:
+                pass
+            finally:
+                group.cancel_scope.cancel()
+
+        for pump in pumps:
+            group.start_soon(run, pump)
