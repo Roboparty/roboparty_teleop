@@ -1,6 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type { ReviewView } from "../../shared/api/generated/ws-stream";
 import { Icon } from "../../shared/components/Icon";
 import { handleRadioGroupKeyDown } from "../../shared/components/RadioKeyNav";
@@ -18,7 +17,6 @@ export function ReviewCard({
   restoreNote: string;
   onCommand: (cmd: string, args?: Record<string, unknown>) => void;
 }): React.ReactElement {
-  const navigate = useNavigate();
   const [completion, setCompletion] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [note, setNote] = useState("");
@@ -82,6 +80,24 @@ export function ReviewCard({
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content className="menu__pop" align="end" sideOffset={6} style={{ position: "static" }}>
+                {(review.robot_following || review.robot_restoring) && (
+                  <DropdownMenu.Item
+                    className="menu__item"
+                    disabled={Boolean(review.robot_restoring)}
+                    title={restoreNote}
+                    aria-keyshortcuts="X"
+                    onSelect={() => !review.robot_restoring && onCommand("restore")}
+                  >
+                    <b>
+                      {review.robot_restoring ? "复原中…" : "复原"} <kbd aria-hidden="true">X</kbd>
+                    </b>
+                    <span>
+                      {review.robot_restoring
+                        ? "机器人正在复原中, 请等待目标回到站姿"
+                        : `让机器人回到站姿. ${restoreNote}`}
+                    </span>
+                  </DropdownMenu.Item>
+                )}
                 {err ? (
                   <>
                     <DropdownMenu.Item
@@ -118,32 +134,6 @@ export function ReviewCard({
       </header>
 
       <div className="panel__body">
-        {/* Formal capture/design.md §5.4 requirement: restore prompt banner if robot is still following */}
-        {(review.robot_following || review.robot_restoring) && (
-          <div className="rv-restore" role="status">
-            <div className="rv-restore__row">
-              <Icon name="alert" className="ico--sm" />
-              <span>{review.robot_restoring ? "机器人正在复原中…" : "机器人仍在跟随, 建议先复原"}</span>
-              <button
-                type="button"
-                className={`btn btn--secondary btn--sm${review.robot_restoring ? " is-busy" : ""}`}
-                disabled={Boolean(review.robot_restoring)}
-                onClick={() => onCommand("restore")}
-              >
-                {review.robot_restoring ? (
-                  <>
-                    <span className="spin" aria-hidden="true" />
-                    复原中…
-                  </>
-                ) : (
-                  "复原"
-                )}
-              </button>
-            </div>
-            <p className="help">{restoreNote}</p>
-          </div>
-        )}
-
         <section className="sec">
           <header className="sec__head">
             <span className="sec__ico" aria-hidden="true">
@@ -202,15 +192,6 @@ export function ReviewCard({
                 </span>
               </div>
             </div>
-            {review.trial && (
-              <div className="rv-trial-tip">
-                <Icon name="info" className="ico--sm" />
-                <span>首段试采: 建议先回传并回放首段, 再继续正式采集.</span>
-                <button type="button" className="btn btn--link" onClick={() => navigate("/data")}>
-                  去质检
-                </button>
-              </div>
-            )}
           </div>
         </section>
 

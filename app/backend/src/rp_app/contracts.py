@@ -72,6 +72,9 @@ class ActionSpec(BaseModel):
     ui: str | None = None
     primary: bool = False
     keys: list[KeyHint] = Field(default_factory=list)
+    title: str | None = None
+    busy: bool = False
+    disabled: bool = False
 
 
 class CheckProblem(BaseModel):

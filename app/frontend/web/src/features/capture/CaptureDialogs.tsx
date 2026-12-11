@@ -26,6 +26,7 @@ export function ConfirmModal({
       title={prompt.title || "确认操作"}
       description={prompt.text}
       focusCloseOnOpen
+      restoreOpenerFocus
       footer={
         <button type="button" className="btn btn--primary" onClick={onConfirm}>
           {prompt.confirm_label || "确认"}
@@ -275,9 +276,10 @@ export function EndBatchWizardModal({
   onCommand,
 }: {
   wizard: WizardView | null;
-  onCommand: (cmd: string, args?: Record<string, unknown>) => Promise<void> | void;
+  onCommand: (cmd: string, args?: Record<string, unknown>) => Promise<{ ok: boolean }>;
 }): React.ReactElement | null {
   const navigate = useNavigate();
+  const [closing, setClosing] = useState(false);
   if (!wizard) return null;
 
   const stepState = (i: number) => {
@@ -307,7 +309,27 @@ export function EndBatchWizardModal({
   const sm = wizard.summary;
   const bs = wizard.board_services ?? null;
   const stoppingBoard = bs?.busy_action === "stop";
+  const checkingBoard = bs?.busy_action === "check";
+  const boardResult = bs?.last_result;
+  const stopUnconfirmed = boardResult?.action === "stop" && boardResult.status !== "succeeded";
+  const boardStopped = bs?.state === "stopped" && !bs.busy && !stopUnconfirmed;
+  const showBoardCheck = !boardStopped &&
+    (checkingBoard || !bs?.can_stop || stopUnconfirmed || boardResult?.action === "check");
+  const showBoardResult = s4.unlocked && !bs?.busy &&
+    (stopUnconfirmed || (boardResult?.action === "check" && !boardStopped));
+  const closeDisabled = stoppingBoard || closing;
   const canDismiss = !wizard.exited && !wizard.exiting && !stoppingBoard;
+
+  async function closeWizard(upload: boolean) {
+    if (closeDisabled) return;
+    setClosing(true);
+    try {
+      const result = await onCommand("wizard_close");
+      if (result.ok && upload) navigate(`/data?batch=${encodeURIComponent(sm.batch)}`);
+    } finally {
+      setClosing(false);
+    }
+  }
 
   const dot = (i: number, done: boolean) => (
     <span className="cl-status" aria-hidden="true">
@@ -319,7 +341,7 @@ export function EndBatchWizardModal({
     <Modal
       open={Boolean(wizard)}
       onOpenChange={(next) => {
-        if (!next && canDismiss) void onCommand("wizard_close");
+        if (!next && canDismiss) void closeWizard(false);
       }}
       wide
       dismissible={canDismiss}
@@ -331,9 +353,16 @@ export function EndBatchWizardModal({
       }
       footer={
         wizard.exited ? (
-          <button type="button" className="btn btn--secondary" onClick={() => void onCommand("wizard_close")}>
-            完成, 留在采集页
-          </button>
+          <>
+            {s5.unlocked && (
+              <button type="button" className="btn btn--primary" disabled={closeDisabled} onClick={() => void closeWizard(true)}>
+                去回传本批次
+              </button>
+            )}
+            <button type="button" className="btn btn--secondary" disabled={closeDisabled} onClick={() => void closeWizard(false)}>
+              完成, 留在采集页
+            </button>
+          </>
         ) : undefined
       }
     >
@@ -416,45 +445,51 @@ export function EndBatchWizardModal({
                     <span className="spin" aria-hidden="true" />
                     正在停止板端服务…
                   </button>
-                ) : bs.can_stop ? (
-                  <button
-                    type="button"
-                    className="btn btn--danger btn--sm"
-                    disabled={Boolean(bs.busy)}
-                    onClick={() => void onCommand("board_services_stop")}
-                  >
-                    停止板端服务
-                  </button>
-                ) : bs.state === "stopped" && bs.busy_action !== "check" ? (
+                ) : boardStopped ? (
                   <span style={{ color: "var(--rp-ok)", fontSize: 13 }}>已确认 4 个板端 screen 会话均已退出</span>
                 ) : (
-                  <button
-                    type="button"
-                    className={`btn btn--secondary btn--sm${bs.busy_action === "check" ? " is-busy" : ""}`}
-                    disabled={Boolean(bs.busy)}
-                    onClick={() => void onCommand("board_services_check")}
-                  >
-                    {bs.busy_action === "check" && <span className="spin" aria-hidden="true" />}
-                    重新检查板端会话
-                  </button>
+                  <>
+                    {showBoardCheck && (
+                      <button
+                        type="button"
+                        className={`btn btn--secondary btn--sm${checkingBoard ? " is-busy" : ""}`}
+                        disabled={Boolean(bs.busy)}
+                        onClick={() => void onCommand("board_services_check")}
+                      >
+                        {checkingBoard && <span className="spin" aria-hidden="true" />}
+                        重新检查板端会话
+                      </button>
+                    )}
+                    {bs.can_stop && (
+                      <button
+                        type="button"
+                        className="btn btn--danger btn--sm"
+                        disabled={Boolean(bs.busy)}
+                        onClick={() => void onCommand("board_services_stop")}
+                      >
+                        停止板端服务
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             )}
-            {bs?.last_result && bs.last_result.action === "stop" && bs.last_result.status !== "succeeded" && (
-              <div
-                className={`robot-ctrl__receipt ${
-                  bs.last_result.status === "unknown" ? "robot-ctrl__receipt--warn" : "robot-ctrl__receipt--err"
-                }`}
-                style={{ marginBottom: 8 }}
-                role="status"
+            {boardResult && showBoardResult && (
+              <p
+                className="help"
+                role={boardResult.status === "succeeded" ? "status" : "alert"}
+                style={{
+                  color: boardResult.status === "failed"
+                    ? "var(--rp-err)"
+                    : boardResult.status === "unknown" ? "var(--rp-warn)" : undefined,
+                  margin: "0 0 8px",
+                }}
               >
-                <div>
-                  <strong>{bs.last_result.label}:</strong> {bs.last_result.message}
-                </div>
-                {bs.last_result.log_path && !bs.last_result.message.includes(bs.last_result.log_path) && (
-                  <div className="board-svc__log">日志: {bs.last_result.log_path}</div>
-                )}
-              </div>
+                {boardResult.label}: {boardResult.message}
+                {boardResult.log_path && !boardResult.message.includes(boardResult.log_path)
+                  ? ` (日志: ${boardResult.log_path})`
+                  : ""}
+              </p>
             )}
             <label className="check">
               <input
@@ -507,16 +542,6 @@ export function EndBatchWizardModal({
                     <dd>{sm.redo}</dd>
                   </div>
                 </dl>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={async () => {
-                    await onCommand("wizard_close");
-                    navigate(`/data?batch=${encodeURIComponent(sm.batch)}`);
-                  }}
-                >
-                  去回传本批次
-                </button>
               </>
             ) : (
               <p className="help">完成前面各步后显示.</p>

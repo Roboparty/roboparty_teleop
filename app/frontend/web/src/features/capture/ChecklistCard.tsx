@@ -275,13 +275,6 @@ function PicoServicePanel({
         <p className="help">未检测到可推荐的地址，请确认采集机和头显已接入同一局域网。</p>
       )}
 
-      {!isRunning && ps.message && (
-        <div className={`robot-ctrl__receipt ${isErr ? "robot-ctrl__receipt--err" : "robot-ctrl__receipt--warn"}`}>
-          <div>{ps.message}</div>
-          {ps.log_path && <div className="board-svc__log">日志: {ps.log_path}</div>}
-        </div>
-      )}
-
       {!readOnly && (
         <div className="robot-ctrl__row">
           {(!isRunning || isStarting) && (
@@ -289,7 +282,7 @@ function PicoServicePanel({
               type="button"
               className={`btn btn--primary btn--sm${isStarting ? " is-busy" : ""}`}
               disabled={!ps.can_start || Boolean(ps.busy)}
-              title={ps.start_reason || undefined}
+              title={ps.start_reason || ps.message || undefined}
               onClick={onStart}
             >
               {isStarting && <span className="spin" aria-hidden="true" />}
@@ -324,47 +317,83 @@ function BoardServicesPanel({
   onOpenStart?: () => void;
   onCheck: () => void;
   onStop: () => void;
-}): React.ReactElement | null {
-  if (readOnly) return null;
-  const showStop = bs.state === "running" || bs.state === "partial" || Boolean(bs.can_stop) || bs.busy_action === "stop";
+}): React.ReactElement {
+  const isStarting = bs.busy_action === "start";
+  const isStopping = bs.busy_action === "stop";
+  const isChecking = bs.busy_action === "check";
+  const isRunning = bs.state === "running" && !isStarting && !isStopping;
+  const isErr = bs.state === "unknown" && !bs.busy;
+  const pillCls =
+    isStarting || isStopping || isChecking
+      ? "board-svc__pill is-busy"
+      : isRunning
+        ? "board-svc__pill is-ok"
+        : isErr
+          ? "board-svc__pill is-err"
+          : "board-svc__pill is-warn";
+  const sessions = bs.sessions || [];
+  const aliveCount = sessions.filter((s) => s.alive).length;
+  const totalCount = sessions.length || 4;
+  const stateLabel = isStarting
+    ? "正在启动…"
+    : isStopping
+      ? "正在停止…"
+      : isChecking
+        ? "正在检查…"
+        : bs.state === "running"
+          ? `运行中 (${aliveCount}/${totalCount})`
+          : bs.state === "partial"
+            ? `部分残留 (${aliveCount}/${totalCount})`
+            : bs.state === "stopped"
+              ? "未启动 (SSH 已连通)"
+              : "SSH 未连通";
+  const showStop = bs.state === "running" || bs.state === "partial" || Boolean(bs.can_stop) || isStopping;
 
   return (
-    <div className="robot-ctrl board-svc">
-      <div className="robot-ctrl__row">
-        <button
-          type="button"
-          className={`btn btn--primary btn--sm${bs.busy_action === "start" ? " is-busy" : ""}`}
-          disabled={!bs.can_start || Boolean(bs.busy)}
-          title={bs.start_reason || undefined}
-          onClick={() => onOpenStart?.()}
-        >
-          {bs.busy_action === "start" && <span className="spin" aria-hidden="true" />}
-          {bs.busy_action === "start" ? "正在启动板端服务…" : "启动板端服务"}
-        </button>
-
-        <button
-          type="button"
-          className={`btn btn--secondary btn--sm${bs.busy_action === "check" ? " is-busy" : ""}`}
-          disabled={Boolean(bs.busy)}
-          onClick={onCheck}
-        >
-          {bs.busy_action === "check" && <span className="spin" aria-hidden="true" />}
-          重新检查
-        </button>
-
-        {showStop && (
+    <div className="robot-ctrl board-svc" aria-label="板端服务状态">
+      <div className="pico-svc__head">
+        <span className={pillCls}>
+          <i className="dev__dot" aria-hidden="true" />
+          <span>板端服务 · {stateLabel}</span>
+        </span>
+      </div>
+      {!readOnly && (
+        <div className="robot-ctrl__row">
           <button
             type="button"
-            className={`btn btn--danger btn--sm${bs.busy_action === "stop" ? " is-busy" : ""}`}
-            disabled={!bs.can_stop || Boolean(bs.busy)}
-            title={bs.stop_reason || "停止板端全部 teleop/capture 会话"}
-            onClick={onStop}
+            className={`btn btn--primary btn--sm${isStarting ? " is-busy" : ""}`}
+            disabled={!bs.can_start || Boolean(bs.busy)}
+            title={bs.start_reason || undefined}
+            onClick={() => onOpenStart?.()}
           >
-            {bs.busy_action === "stop" && <span className="spin" aria-hidden="true" />}
-            {bs.busy_action === "stop" ? "正在停止…" : "停止板端服务"}
+            {isStarting && <span className="spin" aria-hidden="true" />}
+            {isStarting ? "正在启动板端服务…" : "启动板端服务"}
           </button>
-        )}
-      </div>
+
+          <button
+            type="button"
+            className={`btn btn--secondary btn--sm${isChecking ? " is-busy" : ""}`}
+            disabled={Boolean(bs.busy)}
+            onClick={onCheck}
+          >
+            {isChecking && <span className="spin" aria-hidden="true" />}
+            重新检查
+          </button>
+
+          {showStop && (
+            <button
+              type="button"
+              className={`btn btn--danger btn--sm${isStopping ? " is-busy" : ""}`}
+              disabled={!bs.can_stop || Boolean(bs.busy)}
+              title={bs.stop_reason || "停止板端全部 teleop/capture 会话"}
+              onClick={onStop}
+            >
+              {isStopping && <span className="spin" aria-hidden="true" />}
+              {isStopping ? "正在停止…" : "停止板端服务"}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -392,17 +421,23 @@ export function ChecklistItems({
   const tones = checks.map((c) => (c.pass ? "ok" : activeId === c.id ? "active" : "warn"));
 
   const renderAction = (a: ActionSpec, idx: number) => {
-    const cls = `btn ${a.primary ? "btn--primary" : "btn--secondary"}`;
-    const kbd = a.keys?.find((k) => k.dev === "键盘")?.key;
+    const busy = Boolean(a.busy);
+    const disabled = Boolean(a.disabled || busy);
+    const cls = `btn ${a.primary ? "btn--primary" : "btn--secondary"}${busy ? " is-busy" : ""}`;
+    const kbd = !busy ? a.keys?.find((k) => k.dev === "键盘")?.key : undefined;
+    const title = a.title || undefined;
     if (a.act === "cmd" && a.cmd) {
       return (
         <button
           key={idx}
           type="button"
           className={cls}
+          disabled={disabled}
+          title={title}
           aria-keyshortcuts={kbd}
           onClick={() => onCommand(a.cmd!)}
         >
+          {busy && <span className="spin" aria-hidden="true" />}
           {a.label}
           {kbd && <kbd aria-hidden="true">{kbd}</kbd>}
         </button>
@@ -410,14 +445,14 @@ export function ChecklistItems({
     }
     if (a.act === "nav" && a.target) {
       return (
-        <button key={idx} type="button" className={cls} onClick={() => navigate(a.target!)}>
+        <button key={idx} type="button" className={cls} title={title} onClick={() => navigate(a.target!)}>
           {a.label}
         </button>
       );
     }
     if (a.act === "ui" && a.ui === "float-open") {
       return (
-        <button key={idx} type="button" className={cls} onClick={onOpenFloatPreview}>
+        <button key={idx} type="button" className={cls} title={title} onClick={onOpenFloatPreview}>
           {a.label}
         </button>
       );
@@ -467,17 +502,6 @@ export function ChecklistItems({
             {expanded && (
               <div className="cl-body">
                 {c.blocked && <p className="help">{c.blocked}</p>}
-                {c.problem &&
-                  !(c.device_select && (!inDialog || c.problem.processing)) &&
-                  !(c.board_services && c.problem.processing && !inDialog) && (
-                  <p className={`cl-problem${c.problem.processing ? " is-busy" : ""}`}>
-                    {c.problem.processing && <span className="spin" aria-hidden="true" />}
-                    <span>
-                      {c.problem.object && <b>{c.problem.object} </b>}
-                      {c.problem.text}
-                    </span>
-                  </p>
-                )}
                 {c.pass && c.summary && !c.check && !c.device_select && !c.enable_select && !c.board_services && (
                   <p className="help">{c.summary}</p>
                 )}

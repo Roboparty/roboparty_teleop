@@ -354,6 +354,79 @@ class CaptureWorkflowEngine:
                     "录制状态: 超过 3 秒未更新, 无法确认当前状态. 板端可能仍在录制. 检查机器人网线与连接, 恢复后读取状态再决定, 不要重启采集.",
                 )
             )
+        bs = self._build_board_service_view()
+        link_ok = (
+            self._board_service_busy_action not in ("start", "stop")
+            and self._rec_fact.probe_available
+            and self._rec_fact.state in ("idle", "recording", "saving", "starting")
+        )
+        if not link_ok and not bs.busy and not self._was_recording:
+            if bs.state == "stopped":
+                alerts.append(
+                    (
+                        "board-stopped",
+                        "warn",
+                        "板端服务: SSH 已连通, 板端服务尚未启动. 点击「启动板端服务」一键拉起 (也兼容板端手动启动).",
+                    )
+                )
+            elif bs.state == "partial":
+                missing = [s.name for s in bs.sessions if not s.alive]
+                missing_desc = f" (缺少: {', '.join(missing)})" if missing else ""
+                alerts.append(
+                    (
+                        "board-partial",
+                        "warn",
+                        f"板端服务: 检测到部分残留 screen 会话{missing_desc}, 录制服务未就绪. 请先停止板端服务再重新启动.",
+                    )
+                )
+            elif bs.state == "running" or (not bs.checked_at and not bs.message and self._rec_fact.probe_error):
+                detail = self._rec_fact.probe_error or self._rec_fact.error
+                board_context = "板端会话正在运行, 但" if bs.state == "running" else ""
+                diagnostic = f" {detail}" if detail else ""
+                alerts.append(
+                    (
+                        "recording-probe-error" if detail else "recording-probe-unavailable",
+                        "warn",
+                        f"录制状态: {board_context}未收到有效录制状态.{diagnostic} "
+                        "请检查本机 ROS 2 环境与录制服务, 再点击「重新检查」.",
+                    )
+                )
+            elif bs.state == "unknown" and (bs.checked_at or bs.message):
+                detail = bs.message or self._rec_fact.probe_error or self._rec_fact.error or "未连接到机器人."
+                alerts.append(
+                    (
+                        "board-unknown",
+                        "error",
+                        f"板端服务: {detail} 请检查网线与供电后点击「重新检查」.",
+                    )
+                )
+        if self.teleop.device == "pico":
+            ps = self._build_pico_service_view()
+            if not ps.busy and ps.state in ("stopped", "failed", "not_installed"):
+                is_err = ps.state in ("failed", "not_installed")
+                log_hint = f" 日志: {ps.log_path}." if is_err and ps.log_path and ps.log_path not in (ps.message or "") else ""
+                nxt = "请先安装 XRoboToolkit PC Service 后重新检查." if ps.state == "not_installed" else "点击「启动 PC Service」或排查后重新检查."
+                alerts.append(
+                    (
+                        f"pico-{ps.state}",
+                        "error" if is_err else "warn",
+                        f"PICO PC Service: {ps.message or 'PC Service 未运行.'}{log_hint} {nxt}",
+                    )
+                )
+            elif self.teleop.status == "running" and ps.state == "running" and self._input_fault_channel is None:
+                bad_pico = [
+                    CHANNEL_LABELS[ch]
+                    for ch in ("body", "left", "right")
+                    if self.teleop.facts.effective_lane_health(ch) not in ("live", "idle")
+                ]
+                if bad_pico:
+                    alerts.append(
+                        (
+                            "pico-lanes",
+                            "warn",
+                            f"PICO {', '.join(bad_pico)}: 无有效数据. 请在头显内核对 PC Server 地址, 完成校准并开启 Send.",
+                        )
+                    )
         if self._input_fault_channel is not None and self.teleop.device:
             dev_name = DEVICE_LABELS.get(self.teleop.device, self.teleop.device)
             ch_name = CHANNEL_LABELS.get(self._input_fault_channel, self._input_fault_channel)
@@ -634,6 +707,10 @@ class CaptureWorkflowEngine:
             self.append_log("系统", f"{issue.title}: {issue.reason} {issue.advice}", "error")
         else:
             self.append_log("系统", f"录制已保存 · {fact.session_id} ({_mmss(fact.elapsed_seconds)})", "ok")
+        if self._teleop_phase in ("following", "hold"):
+            self.append_log("系统", "本段已保存, 机器人仍在跟随, 建议先复原再进入验收 (下一段从站姿开始)", "warn")
+        elif self._teleop_phase == "restoring":
+            self.append_log("系统", "本段已保存, 机器人正在复原中…")
 
         # Post-save disk check (all batches including trial, design.md #磁盘空间告警).
         asyncio.create_task(self._run_disk_check_async())
@@ -746,6 +823,7 @@ class CaptureWorkflowEngine:
         return self._teleop_phase == "following" and time.monotonic() < self._transition_until_mono
 
     def _enter_following(self, log_who: str | None) -> None:
+        was_hold = self._teleop_phase == "hold"
         self._teleop_phase = "following"
         margin_ms = 300 if not self.config.mock_mode else 40
         duration_s = (self.teleop.transition_ms + margin_ms) / 1000.0
@@ -753,7 +831,7 @@ class CaptureWorkflowEngine:
         if self._seg is not None:
             self._seg.followed = True
         if log_who:
-            self.append_log(log_who, "开始跟随")
+            self.append_log(log_who, f"{'重新跟随' if was_hold else '开始跟随'} (过渡约 2 s, 请保持站稳)")
         self._schedule_transition_wake(duration_s)
 
     def _enter_restoring(self, log_who: str | None) -> None:
@@ -761,7 +839,7 @@ class CaptureWorkflowEngine:
         duration_s = self.teleop.transition_ms / 1000.0
         self._transition_until_mono = time.monotonic() + duration_s
         if log_who:
-            self.append_log(log_who, "复原")
+            self.append_log(log_who, f"复原 — 正在回到站姿 ({RESTORE_NOTE})")
         self._schedule_restore_complete(duration_s)
 
     def _schedule_transition_wake(self, delay_s: float) -> None:
@@ -782,6 +860,7 @@ class CaptureWorkflowEngine:
             await asyncio.sleep(max(0.01, delay_s))
             if self._teleop_phase == "restoring":
                 self._teleop_phase = "standby"
+                self.append_log("系统", "目标已回站姿", "ok")
                 self._check_readiness_transition()
                 self._sync_alerts()
                 self._on_change()
@@ -796,7 +875,11 @@ class CaptureWorkflowEngine:
             await asyncio.sleep(self.config.record_start_timeout_s)
             if segment is not None and self._seg is segment and not self._was_recording and not self._result_unknown:
                 self._result_unknown = True
-                self.append_log("系统", "开录请求超过 45 秒无结果, 状态未知. 请点击刷新状态, 不要重试开录.", "warn")
+                self.append_log(
+                    "系统",
+                    "开录请求超过 45 秒无结果, 结果未知: 请穿戴者保持站稳, 不要重试开录; 请点击「刷新状态」确认板端状态, 或直接复原.",
+                    "warn",
+                )
                 self._on_change()
 
         self._start_timeout_timer = asyncio.create_task(_timeout())
@@ -1318,6 +1401,7 @@ class CaptureWorkflowEngine:
     # -- individual commands ----------------------------------------------------
 
     async def _cmd_board_services_check(self, _args: dict[str, Any], who: str) -> dict[str, Any]:
+        wizard = self._wizard
         self._board_service_busy_action = "check"
         self._on_change()
         try:
@@ -1335,6 +1419,16 @@ class CaptureWorkflowEngine:
             sessions=dict(fact.sessions),
         )
         self._board_service_last = outcome
+        if (
+            wizard is not None
+            and wizard is self._wizard
+            and wizard.get("exited")
+            and not wizard.get("board_closed")
+            and outcome.status == "succeeded"
+            and fact.state == "stopped"
+        ):
+            wizard["board_closed"] = True
+            self.store.save_wizard(self._batch["id"], wizard)
         level = "ok" if outcome.status == "succeeded" else "warn"
         log_msg = fact.message
         if fact.log_path and fact.log_path not in log_msg:
@@ -1475,8 +1569,11 @@ class CaptureWorkflowEngine:
             fact = await self.pico_service.check()
         finally:
             self._pico_service_busy_action = None
-        level = "ok" if fact.state == "running" else "warn"
-        self.append_log(who, f"检查 PICO PC Service: {fact.message}", level)
+        level = "ok" if fact.state == "running" else "error" if fact.state in ("failed", "not_installed") else "warn"
+        log_msg = fact.message
+        if fact.state != "running" and fact.log_path and fact.log_path not in log_msg:
+            log_msg = f"{log_msg}; 日志: {fact.log_path}"
+        self.append_log(who, f"检查 PICO PC Service: {log_msg}", level)
         return {
             "action": "check",
             "state": fact.state,
@@ -1684,6 +1781,8 @@ class CaptureWorkflowEngine:
                              else "请检查机器人录制服务后重试.")
                 raise WorkflowError(res.code or "RECORD_START_FAILED", "录制", res.message, next_step, status_code=409)
             self.append_log(who, f"发起开始录制 (第 {seq} 段)")
+            if self._teleop_phase == "standby":
+                self.append_log("系统", "尚未跟随, 当前录到的是站姿静止数据, 请尽快开始跟随", "warn")
             if isinstance(self.robot, MockRobotLinkService) and segment.request_id:
                 asyncio.create_task(self.robot.simulate_start_recording(segment.request_id))
         finally:
@@ -1698,6 +1797,8 @@ class CaptureWorkflowEngine:
             if not res.ok:
                 raise WorkflowError(res.code or "RECORD_STOP_FAILED", "录制", res.message, "请确认录制状态后重试.", status_code=409)
             self.append_log(who, "停止并保存")
+            if self._teleop_phase not in ("standby", "restoring"):
+                self.append_log("系统", "正在等待保存结果; 停止录制不会停止跟随, 无需等待保存结果, 可直接复原")
             if isinstance(self.robot, MockRobotLinkService):
                 asyncio.create_task(self.robot.simulate_stop_recording())
         finally:
@@ -1734,6 +1835,12 @@ class CaptureWorkflowEngine:
         if self._review is None:
             raise WorkflowError("NO_REVIEW", "段验收", "没有待验收的段.", status_code=409)
         self._review.opened = True
+        if self._review.trial:
+            self.append_log("系统", "首段试采: 建议先去数据页回传并回放首段, 确认质检无误再继续正式采集")
+        if self._teleop_phase == "restoring":
+            self.append_log("系统", "机器人正在复原中, 请等待目标回到站姿")
+        elif self._teleop_phase in ("following", "hold"):
+            self.append_log("系统", f"机器人仍在跟随, 建议复原 (可按 X 或在右上角「更多」菜单复原). {RESTORE_NOTE}", "warn")
         return {"session_id": self._review.session_id}
 
     async def _cmd_refresh_status(self, _args: dict[str, Any], _who: str) -> dict[str, Any]:
@@ -2500,8 +2607,6 @@ class CaptureWorkflowEngine:
             steps=steps,
             primary=primary,
             alt=alt,
-            note=note,
-            note_warn=note_warn,
             primary_first=primary_first,
         )
 

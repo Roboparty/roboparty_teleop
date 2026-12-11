@@ -14,6 +14,7 @@ export interface ModalProps {
   showClose?: boolean;
   closeLabel?: string;
   focusCloseOnOpen?: boolean;
+  restoreOpenerFocus?: boolean;
   role?: "dialog" | "alertdialog";
 }
 
@@ -34,9 +35,11 @@ export function Modal({
   showClose = true,
   closeLabel = "取消",
   focusCloseOnOpen = true,
+  restoreOpenerFocus = false,
   role = "dialog",
 }: ModalProps): React.ReactElement {
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => (next || dismissible ? onOpenChange(next) : undefined)}>
@@ -46,9 +49,22 @@ export function Modal({
             className={`modal${wide ? " modal--wide" : ""}`}
             role={role}
             onOpenAutoFocus={(ev) => {
+              if (restoreOpenerFocus && document.activeElement instanceof HTMLElement) {
+                openerRef.current = document.activeElement;
+              }
               if (focusCloseOnOpen && closeRef.current) {
                 ev.preventDefault();
                 closeRef.current.focus();
+              }
+            }}
+            onCloseAutoFocus={(ev) => {
+              const opener = openerRef.current;
+              openerRef.current = null;
+              if (!opener?.isConnected || opener.matches(":disabled")) return;
+              opener.focus({ preventScroll: true });
+              if (document.activeElement === opener) {
+                ev.preventDefault();
+                opener.scrollIntoView?.({ block: "nearest", inline: "nearest" });
               }
             }}
             onEscapeKeyDown={(ev) => {

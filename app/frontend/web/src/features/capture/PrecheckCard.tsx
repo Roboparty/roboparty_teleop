@@ -1,6 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type { PrecheckView } from "../../shared/api/generated/ws-stream";
 import { Icon } from "../../shared/components/Icon";
 import { handleRadioGroupKeyDown } from "../../shared/components/RadioKeyNav";
@@ -33,7 +32,6 @@ export function PrecheckCard({
     meta: { instruction: string; scene: string; hands: "left" | "right" | "both"; maxSec: string; note: string };
   }) => void;
 }): React.ReactElement {
-  const navigate = useNavigate();
   const targetRef = useRef<HTMLInputElement | null>(null);
   const maxSecRef = useRef<HTMLInputElement | null>(null);
 
@@ -144,15 +142,6 @@ export function PrecheckCard({
                 </span>
               </div>
             </div>
-            {d.low && (
-              <div className="sec-alert">
-                <Icon name="alert" className="ico--sm" />
-                <span>空间不足会导致保存不完整. 建议先回传并清理.</span>
-                <button type="button" className="btn btn--link" onClick={() => navigate("/data")}>
-                  去数据页清理
-                </button>
-              </div>
-            )}
           </div>
         </section>
 

@@ -133,6 +133,18 @@ export interface components {
             primary: boolean;
             /** Keys */
             keys?: components["schemas"]["KeyHint"][];
+            /** Title */
+            title?: string | null;
+            /**
+             * Busy
+             * @default false
+             */
+            busy: boolean;
+            /**
+             * Disabled
+             * @default false
+             */
+            disabled: boolean;
         };
         /** ActivityLogEntryView */
         ActivityLogEntryView: {

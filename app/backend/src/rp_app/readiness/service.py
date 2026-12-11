@@ -12,7 +12,6 @@ from ..contracts import (
     AuxDeviceView,
     BoardServiceView,
     ChecklistItemView,
-    CheckProblem,
     CheckToggle,
     DeviceSelectView,
     EnableSelectView,
@@ -167,8 +166,7 @@ class ReadinessService:
             name="任务",
             method="选择",
             **{"pass": False},
-            problem=CheckProblem(text="请在上方任务栏为本批次选择任务."),
-            hint="只想体验一遍采集流程时, 可不绑定任务, 只录一段.",
+            hint="请在上方任务栏为本批次选择任务; 只想体验一遍采集流程时, 可不绑定任务, 只录一段.",
             actions=[ActionSpec(act="cmd", cmd="trial_select", label="体验一段 (不绑定任务)")],
         )
 
@@ -192,44 +190,12 @@ class ReadinessService:
                 board_services=bs,
             )
 
-        if bs is not None and bs.busy:
-            busy_text = (
-                "正在启动板端服务 (可能需要数分钟)…"
-                if bs.busy_action == "start"
-                else "正在停止板端服务…"
-                if bs.busy_action == "stop"
-                else "正在检查板端 SSH 与 screen 会话…"
-            )
-            problem = CheckProblem(object="板端服务", text=busy_text, processing=True)
-        elif bs is not None and bs.state == "stopped":
-            problem = CheckProblem(
-                object="板端服务",
-                text="SSH 已连通, 板端服务尚未启动. 可直接点击「启动板端服务」一键拉起 (也兼容板端手动启动).",
-            )
-        elif bs is not None and bs.state == "partial":
-            missing = [s.name for s in bs.sessions if not s.alive]
-            missing_desc = f" (缺少: {', '.join(missing)})" if missing else ""
-            problem = CheckProblem(
-                object="板端服务",
-                text=f"检测到部分残留 screen 会话{missing_desc}, 录制服务未就绪. 请查看下方日志或先停止板端服务再重新启动.",
-            )
-        elif bs is not None and bs.state == "running":
-            session_count = len(bs.sessions)
-            problem = CheckProblem(
-                object="板端服务",
-                text=f"{session_count} 个板端 screen 会话已在运行, 等待录制服务上报待录制状态; 若长时间未就绪请查看下方日志或先停止再重启.",
-            )
-        else:
-            detail = (bs.message if bs and bs.message else "") or facts.probe_error or "未连接到机器人. 请检查网线与板端采集服务."
-            problem = CheckProblem(object="机器人", text=detail)
-
         return ChecklistItemView(
             id="link",
             no=2,
             name="机器人链路与录制服务",
             method="自动",
             **{"pass": False},
-            problem=problem,
             board_services=bs,
         )
 
@@ -349,28 +315,6 @@ class ReadinessService:
             and (pico_svc is None or pico_svc.state == "running")
         )
 
-        problem: CheckProblem | None = None
-        if not facts.device:
-            problem = CheckProblem(text="请选择本批次使用的输入设备.")
-        elif pico_svc is not None and (pico_svc.busy_action == "start" or pico_svc.state == "starting"):
-            problem = CheckProblem(text="正在启动 XRoboToolkit PC Service…", processing=True)
-        elif facts.device_state == "connecting":
-            problem = CheckProblem(text=f"正在启动并连接 {dev_name}…", processing=True)
-        elif pico_svc is not None and pico_svc.state != "running":
-            problem = CheckProblem(
-                object="PICO PC Service",
-                text=pico_svc.message or "PC Service 未运行, 请先启动后重试.",
-            )
-        elif facts.device_state == "failed":
-            problem = CheckProblem(object=dev_name, text="遥操进程启动失败或已退出. 请检查设备连接后重试.")
-        elif bad_channels:
-            names = ", ".join(CHANNEL_LABELS[c] for c in bad_channels)
-            if facts.device == "pico":
-                extra = "请在头显内核对 PC Server 地址、完成校准并开启 Send."
-            else:
-                extra = "请检查设备连接与数据流."
-            problem = CheckProblem(object=f"{dev_name} {names}", text=f"无有效数据. {extra}")
-
         locked = (
             (facts.rec_state != "idle" and facts.in_segment)
             or facts.has_review
@@ -389,7 +333,6 @@ class ReadinessService:
             method="选择 + 自动",
             **{"pass": dev_ok},
             summary=summary,
-            problem=problem,
             device_select=DeviceSelectView(
                 value=facts.device,  # type: ignore[arg-type]
                 state=facts.device_state,  # type: ignore[arg-type]
@@ -427,7 +370,7 @@ class ReadinessService:
                 name="标定",
                 method="引导",
                 **{"pass": False},
-                problem=CheckProblem(text="尚未标定. 标定前页面会自动让目标复原."),
+                hint="尚未标定. 标定前页面会自动让目标复原.",
                 actions=[ActionSpec(act="cmd", cmd="calib_open", label="开始标定", primary=True, keys=[KeyHint(dev="键盘", key="C")])],
             )
         return ChecklistItemView(
@@ -472,19 +415,25 @@ class ReadinessService:
                 name="发布许可与站姿",
                 method="自动",
                 **{"pass": False},
-                problem=CheckProblem(object="发布许可", text="已关闭. 请打开发布许可."),
                 actions=[ActionSpec(act="cmd", cmd="publish_toggle", label="打开发布许可", primary=True, keys=[KeyHint(dev="键盘", key="E")])],
             )
-        problem = CheckProblem(object="目标", text="正在复原…" if facts.teleop_phase == "restoring" else "不在站姿.")
-        actions = [] if facts.teleop_phase == "restoring" else [ActionSpec(act="cmd", cmd="restore", label="复原", keys=facts.restore_keys)]
-        hint = "" if facts.teleop_phase == "restoring" else RESTORE_NOTE
+        restoring = facts.teleop_phase == "restoring"
+        actions = [
+            ActionSpec(
+                act="cmd",
+                cmd="restore",
+                label="复原中…" if restoring else "复原",
+                keys=facts.restore_keys,
+                title=RESTORE_NOTE,
+                busy=restoring,
+                disabled=restoring,
+            )
+        ]
         return ChecklistItemView(
             id="publish",
             no=7,
             name="发布许可与站姿",
             method="自动",
             **{"pass": False},
-            problem=problem,
             actions=actions,
-            hint=hint,
         )

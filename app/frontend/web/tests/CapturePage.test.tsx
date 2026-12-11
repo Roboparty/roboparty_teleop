@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSnapshot } from "../src/shared/api/generated/ws-stream";
 import { useAppStore } from "../src/shared/api/store";
@@ -184,6 +185,34 @@ function makeBaseSnapshot(): AppSnapshot {
   };
 }
 
+function makeExitedWizardSnapshot() {
+  const snapshot = makeBaseSnapshot();
+  const board = { ...snapshot.capture.board_services!, can_stop: true, stop_reason: null };
+  const wizard = {
+    step1: { pass: true, text: "已确认: 没有进行中或待完成的录制", wrap_up: false },
+    robot_supported: true,
+    exited: true,
+    exiting: false,
+    board_closed: false,
+    board_services: board,
+    summary: {
+      batch: "20261209-上午",
+      task: "pick_cup",
+      trial: false,
+      segments: 1,
+      success: 1,
+      failed: 0,
+      interrupted: 0,
+      deferred: 0,
+      redo: 0,
+      upload: 1,
+    },
+  };
+  snapshot.capture.board_services = board;
+  snapshot.capture.wizard = wizard;
+  return { snapshot, wizard, board };
+}
+
 describe("CapturePage", () => {
   const sendCommand = vi.fn().mockResolvedValue({ ok: true });
   const logLocalNote = vi.fn().mockResolvedValue(undefined);
@@ -201,16 +230,16 @@ describe("CapturePage", () => {
     });
   });
 
-  it("renders disk alert banner above batchbar and step-by-step web robot enable controls with manual ack", () => {
+  it("omits top disk alert banner above batchbar and renders step-by-step web robot enable controls with manual ack", () => {
     render(
       <MemoryRouter>
         <CapturePage />
       </MemoryRouter>,
     );
 
-    // Formal 7034cfe disk alert banner above batch bar.
-    expect(screen.getByRole("alert")).toHaveTextContent("存储空间偏低");
-    expect(screen.getByRole("button", { name: "去数据页回传并清理" })).toBeInTheDocument();
+    // DESIGN.md §6: no top disk banner above batch bar; alerts live in bottom ActivityLog.
+    expect(document.querySelector(".cp-disk-banner")).toBeNull();
+    expect(screen.queryByRole("button", { name: "去数据页回传并清理" })).not.toBeInTheDocument();
 
     // Expand checklist item #3 ("机器人使能"): receipt stays in bottom ActivityLog, not inline.
     fireEvent.click(screen.getByRole("button", { name: /机器人使能/ }));
@@ -223,7 +252,8 @@ describe("CapturePage", () => {
     expect(sendCommand).toHaveBeenCalledWith("set_check", { field: "robotReady", value: true }, { who: undefined });
   });
 
-  it("shows top restore prompt banner in ReviewCard when robot is still following without blocking accept", () => {
+  it("places restore inside ReviewCard more menu (with X shortcut) without inline restore or trial banners", async () => {
+    const user = userEvent.setup();
     const snap = makeBaseSnapshot();
     snap.capture.mode = "review";
     snap.capture.disk_alert = null;
@@ -254,10 +284,23 @@ describe("CapturePage", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("机器人仍在跟随, 建议先复原")).toBeInTheDocument();
-    expect(screen.getByText(/复原只让目标回站姿, 不等于停机/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "复原" }));
+    // No in-step restore banner or trial tip box in ReviewCard.
+    const mainPane = document.getElementById("cp-main")!;
+    expect(mainPane.querySelector(".rv-restore")).toBeNull();
+    expect(mainPane.querySelector(".rv-trial-tip")).toBeNull();
+    expect(screen.queryByText("机器人仍在跟随, 建议先复原")).not.toBeInTheDocument();
+
+    // Mouse entry lives inside top-right "更多" menu with X shortcut and safety note.
+    await user.click(screen.getByRole("button", { name: "更多处理方式" }));
+    const restoreItem = await screen.findByRole("menuitem", { name: /复原/ });
+    expect(restoreItem).toHaveAttribute("title", snap.capture.restore_note);
+    expect(restoreItem).toHaveTextContent("X");
+    await user.click(restoreItem);
     expect(sendCommand).toHaveBeenCalledWith("restore", {}, { who: undefined });
+
+    // Keyboard shortcut X also remains active during review.
+    fireEvent.keyDown(window, { key: "x" });
+    expect(sendCommand).toHaveBeenCalledWith("restore", {}, { who: "操作员 (键盘)" });
 
     // Confirm remains usable after picking completion even while still following.
     const acceptBtn = screen.getByRole("button", { name: "确认, 准备下一段" });
@@ -284,7 +327,7 @@ describe("CapturePage", () => {
     expect(logLocalNote).toHaveBeenCalledWith("快捷键 C 仅用于 PN-Link 标定. PICO 请在头显内校准", "warn");
   });
 
-  it("exposes status refresh for an unresolved recording in a draft batch", () => {
+  it("exposes status refresh and result-unknown tag without inline unknown-card in a draft batch", () => {
     const snap = makeBaseSnapshot();
     snap.capture.mode = "capturing";
     snap.capture.disk_alert = null;
@@ -293,7 +336,9 @@ describe("CapturePage", () => {
 
     render(<MemoryRouter><CapturePage /></MemoryRouter>);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("结果未知");
+    const mainPane = document.getElementById("cp-main")!;
+    expect(mainPane.querySelector(".unknown-card")).toBeNull();
+    expect(within(mainPane).getByText("结果未知")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
     expect(sendCommand).toHaveBeenCalledWith("refresh_status", {}, { who: undefined });
   });
@@ -417,34 +462,8 @@ describe("CapturePage", () => {
   });
 
   it("exposes web stop button in EndBatchWizard step 4 once teleop has exited", () => {
-    const snap = makeBaseSnapshot();
-    const runningBoard = {
-      ...snap.capture.board_services!,
-      can_stop: true,
-      stop_reason: null,
-    };
-    snap.capture.board_services = runningBoard;
-    snap.capture.wizard = {
-      step1: { pass: true, text: "已确认: 没有进行中或待完成的录制", wrap_up: false },
-      robot_supported: true,
-      exited: true,
-      exiting: false,
-      board_closed: false,
-      board_services: runningBoard,
-      summary: {
-        batch: "20261209-上午",
-        task: "pick_cup",
-        trial: false,
-        segments: 1,
-        success: 1,
-        failed: 0,
-        interrupted: 0,
-        deferred: 0,
-        redo: 0,
-        upload: 1,
-      },
-    };
-    useAppStore.setState({ snapshot: snap });
+    const { snapshot } = makeExitedWizardSnapshot();
+    useAppStore.setState({ snapshot });
 
     render(
       <MemoryRouter>
@@ -454,6 +473,100 @@ describe("CapturePage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "停止板端服务" }));
     expect(sendCommand).toHaveBeenCalledWith("board_services_stop", {}, { who: undefined });
+  });
+
+  it("offers recheck after an unconfirmed board stop and shows the recheck receipt inside the wizard", async () => {
+    const user = userEvent.setup();
+    const { snapshot, board, wizard } = makeExitedWizardSnapshot();
+    const logPath = "/tmp/board-stop.log";
+    const failedStop = {
+      action: "stop" as const,
+      status: "unknown" as const,
+      label: "停止板端服务",
+      message: "SSH 执行超时",
+      updated_at: "2026-12-09T06:00:00Z",
+      log_path: logPath,
+    };
+    snapshot.capture.wizard = { ...wizard, board_services: { ...board, last_result: failedStop } };
+    useAppStore.setState({ snapshot });
+    render(<MemoryRouter><CapturePage /></MemoryRouter>);
+
+    const dialog = within(screen.getByRole("dialog", { name: /结束批次/ }));
+    expect(dialog.getByRole("alert")).toHaveTextContent(logPath);
+    expect(dialog.getByRole("button", { name: "停止板端服务" })).toBeEnabled();
+    await user.click(dialog.getByRole("button", { name: "重新检查板端会话" }));
+    expect(sendCommand).toHaveBeenCalledWith("board_services_check", {}, { who: undefined });
+
+    act(() => useAppStore.setState({
+      snapshot: {
+        ...snapshot,
+        capture: {
+          ...snapshot.capture,
+          wizard: { ...wizard, board_services: { ...board, last_result: {
+            action: "check", status: "succeeded", label: "检查板端会话", message: "板端会话仍在运行", updated_at: failedStop.updated_at,
+          } } },
+        },
+      },
+    }));
+    expect(dialog.getByRole("status")).toHaveTextContent("板端会话仍在运行");
+    expect(dialog.queryByRole("alert")).toBeNull();
+  });
+
+  it("restores focus to the stop button when its confirmation closes", async () => {
+    const user = userEvent.setup();
+    const { snapshot } = makeExitedWizardSnapshot();
+    useAppStore.setState({ snapshot });
+    sendCommand.mockImplementationOnce(async () => {
+      useAppStore.setState({ confirmDialog: {
+        cmd: "board_services_stop",
+        args: {},
+        prompt: { code: "BOARD_SERVICES_STOP", title: "停止板端服务", text: "确认停止？", confirm_label: "确认停止", token: "stop", rev: 10 },
+      } });
+      return { ok: false };
+    });
+    render(<MemoryRouter><CapturePage /></MemoryRouter>);
+
+    const stop = screen.getByRole("button", { name: "停止板端服务" });
+    await user.click(stop);
+    const confirm = within(await screen.findByRole("alertdialog", { name: "停止板端服务" }));
+    expect(confirm.getByRole("button", { name: "取消 (Esc)" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(stop).toHaveFocus());
+  });
+
+  it("disables both wizard completion actions while stopping and navigates only after a successful close", async () => {
+    const user = userEvent.setup();
+    const { snapshot, board, wizard } = makeExitedWizardSnapshot();
+    const ready = { ...wizard, board_closed: true };
+    snapshot.capture.wizard = { ...ready, board_services: { ...board, busy: true, busy_action: "stop", can_stop: false } };
+    useAppStore.setState({ snapshot });
+    render(
+      <MemoryRouter initialEntries={["/capture"]}>
+        <Routes>
+          <Route path="/capture" element={<CapturePage />} />
+          <Route path="/data" element={<p>数据页</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const upload = screen.getByRole("button", { name: "去回传本批次" });
+    const stay = screen.getByRole("button", { name: "完成, 留在采集页" });
+    expect(upload.closest(".modal__foot")).toBe(stay.parentElement);
+    expect(upload).toHaveClass("btn--primary");
+    expect(stay).toHaveClass("btn--secondary");
+    expect(upload).toBeDisabled();
+    expect(stay).toBeDisabled();
+    await user.click(upload);
+    await user.click(stay);
+    expect(sendCommand).not.toHaveBeenCalled();
+
+    act(() => useAppStore.setState({ snapshot: { ...snapshot, capture: { ...snapshot.capture, wizard: ready } } }));
+    sendCommand.mockResolvedValueOnce({ ok: false, error: "正在停止板端服务, 请等待结果" });
+    await user.click(upload);
+    await waitFor(() => expect(upload).toBeEnabled());
+    expect(screen.queryByText("数据页")).toBeNull();
+    await user.click(upload);
+    expect(await screen.findByText("数据页")).toBeVisible();
   });
 
   it("does not render board service receipts inline inside checklist #2 (receipts live in activity log)", () => {
@@ -593,9 +706,11 @@ describe("CapturePage", () => {
     const alternatives = within(panel).getByText("备用 IP").parentElement!;
     expect(within(alternatives).getByText("192.168.31.100")).toBeVisible();
     expect(within(alternatives).getByText("172.20.1.40")).toBeVisible();
-    expect(within(panel).getByText(/退出码 1/)).toBeInTheDocument();
+    expect(panel.querySelector(".robot-ctrl__receipt")).toBeNull();
 
-    fireEvent.click(within(panel).getByRole("button", { name: "重试启动 PC Service" }));
+    const retryBtn = within(panel).getByRole("button", { name: "重试启动 PC Service" });
+    expect(retryBtn).toHaveAttribute("title", "PC Service 启动后退出 (退出码 1)");
+    fireEvent.click(retryBtn);
     expect(sendCommand).toHaveBeenCalledWith("pico_service_start", {}, { who: undefined });
 
     fireEvent.click(within(panel).getByRole("button", { name: "重新检查" }));
@@ -1070,5 +1185,40 @@ describe("CapturePage", () => {
     expect(checkBtn).toBeDisabled();
     expect(checkBtn).toHaveClass("is-busy");
     expect(checkBtn.querySelector(".spin")).not.toBeNull();
+  });
+
+  it("moves BeatsCard restore safety note to button title and omits panel-note and sec-alert blocks", () => {
+    const snap = makeBaseSnapshot();
+    snap.capture.mode = "capturing";
+    snap.capture.disk_alert = null;
+    snap.capture.batch!.state = "open";
+    snap.capture.rec_unknown = true;
+    snap.capture.beats = {
+      step: 4,
+      steps: [
+        { n: 1, label: "跟随", state: "done", meta: "完成" },
+        { n: 2, label: "开录", state: "done", meta: "完成" },
+        { n: 3, label: "保存", state: "done", meta: "已保存" },
+        { n: 4, label: "复原", state: "next", meta: "", tone: "warn" },
+      ],
+      primary: { cmd: "restore", label: "复原", enabled: true, processing: false, tone: "warn", keys: [{ dev: "键盘", key: "X" }] },
+      alt: { cmd: "open_review", label: "进入验收", enabled: true, processing: false },
+      note: "不应渲染的步骤区提示块",
+      note_warn: true,
+      primary_first: true,
+    };
+    useAppStore.setState({ snapshot: snap });
+
+    render(
+      <MemoryRouter>
+        <CapturePage />
+      </MemoryRouter>,
+    );
+
+    const mainPane = document.getElementById("cp-main")!;
+    expect(mainPane.querySelector(".panel-note")).toBeNull();
+    expect(mainPane.querySelector(".sec-alert")).toBeNull();
+    const restoreBtn = within(mainPane).getByRole("button", { name: /复原/ });
+    expect(restoreBtn).toHaveAttribute("title", expect.stringContaining(snap.capture.restore_note));
   });
 });

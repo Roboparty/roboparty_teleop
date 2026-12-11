@@ -711,3 +711,103 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(tmp_path
         assert rt.teleop.facts.hardware_controls_unlocked is True
     finally:
         await rt.stop()
+
+
+@pytest.mark.asyncio
+async def test_open_review_and_restore_log_closure(tmp_path: Path) -> None:
+    """Entering review while following logs trial/restore reminders, and restore completion logs standby closure."""
+    cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")
+    rt = AppRuntime(cfg, fast_mock=True)
+    await rt.start()
+    try:
+        capture = rt.workflow
+        await capture.execute_command("task_select", {"taskId": "t_pick_cup"})
+        await capture.execute_command("select_robot_mode", {"mode": "board"})
+        await capture.execute_command("set_check", {"field": "robotReady", "value": True})
+        await capture.execute_command("select_device", {"device": "pnlink"})
+        await capture.execute_command("set_check", {"field": "calibrated", "value": True})
+        await capture.execute_command("set_check", {"field": "previewOk", "value": True})
+        await capture.execute_command("batch_start", {"target": 5})
+
+        await capture.execute_command("follow", {}, who="操作员 (页面)")
+        await asyncio.sleep(0.15)
+        capture.on_teleop_event("teleop_control", {
+            "source": "dj06", "seq": 1, "action": "RECORD_START", "ok": True, "request_id": "req-log-1",
+        })
+        capture.on_robot_status(RecordingStatusFact(
+            state="recording", request_id="req-log-1", session_id="sess-log-1", probe_available=True,
+        ))
+        capture.on_robot_status(RecordingStatusFact(
+            state="idle", request_id="req-log-1", session_id="sess-log-1", result="saved",
+            elapsed_seconds=6.0, probe_available=True,
+        ))
+        await asyncio.sleep(0)
+
+        await capture.execute_command("open_review", {})
+        logs = [e.text for e in rt.hub.snapshot().capture.log]
+        assert any("首段试采" in text for text in logs)
+        assert any("机器人仍在跟随" in text and "更多" in text and "X" in text for text in logs)
+
+        await capture.execute_command("restore", {}, who="操作员 (键盘)")
+        logs_mid = [e.text for e in rt.hub.snapshot().capture.log]
+        assert any("复原只让目标回站姿" in text for text in logs_mid)
+
+        await asyncio.sleep(0.15)
+        logs_done = [(e.text, e.level) for e in rt.hub.snapshot().capture.log]
+        assert ("目标已回站姿", "ok") in logs_done
+    finally:
+        await rt.stop()
+
+
+@pytest.mark.asyncio
+async def test_wizard_recheck_only_completes_board_step_when_stop_confirmed(tmp_path: Path) -> None:
+    cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")
+    rt = AppRuntime(cfg, fast_mock=True)
+    await rt.start()
+    try:
+        flow = rt.workflow
+        await flow.execute_command("wizard_open", {})
+        await flow.execute_command("wizard_set", {"field": "robotSupported", "value": True})
+        await flow.execute_command("exit_teleop", {})
+        batch_id = rt.hub.snapshot().capture.batch.id
+
+        rt.robot._mock_sessions = dict.fromkeys(cfg.robot.sessions, False)
+        rt.robot._mock_ssh_ok = False
+        assert (await flow.execute_command("board_services_check", {}))["state"] == "unknown"
+        assert rt.store.get_wizard(batch_id)["board_closed"] is False
+
+        rt.robot._mock_ssh_ok = True
+        rt.robot._mock_sessions[cfg.robot.sessions[0]] = True
+        assert (await flow.execute_command("board_services_check", {}))["state"] == "partial"
+        assert rt.store.get_wizard(batch_id)["board_closed"] is False
+
+        rt.robot._mock_sessions[cfg.robot.sessions[0]] = False
+        assert (await flow.execute_command("board_services_check", {}))["state"] == "stopped"
+        assert rt.store.get_wizard(batch_id)["board_closed"] is True
+        assert rt.hub.snapshot().capture.wizard.board_closed is True
+    finally:
+        await rt.stop()
+
+
+@pytest.mark.asyncio
+async def test_recording_probe_error_is_logged_when_board_sessions_are_running(tmp_path: Path) -> None:
+    cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")
+    rt = AppRuntime(cfg, fast_mock=True)
+    await rt.start()
+    try:
+        probe_error = "未找到本机 ROS 2 setup: /test/setup.bash"
+        fact = RecordingStatusFact(state="unknown", probe_error=probe_error)
+        rt.workflow.on_robot_status(RecordingStatusFact(state="unknown"))
+        rt.workflow.on_robot_status(fact)
+        rt.workflow.on_robot_status(fact)
+
+        capture = rt.hub.snapshot().capture
+        link = next(item for item in capture.checks if item.id == "link")
+        assert link.board_services.state == "running"
+        assert link.pass_ is False
+        warnings = [entry for entry in capture.log if probe_error in entry.text]
+        assert len(warnings) == 1
+        assert warnings[0].level == "warn"
+        assert "重新检查" in warnings[0].text
+    finally:
+        await rt.stop()

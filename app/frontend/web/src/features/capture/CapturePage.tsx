@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type { ChecklistItemView } from "../../shared/api/generated/ws-stream";
 import { useAppStore } from "../../shared/api/store";
-import { Icon } from "../../shared/components/Icon";
 import { ActivityLog } from "./ActivityLog";
 import { Batchbar } from "./Batchbar";
 import { BeatsCard } from "./BeatsCard";
@@ -34,7 +32,6 @@ function firstPending(checks: ChecklistItemView[]): ChecklistItemView | null {
 }
 
 export function CapturePage(): React.ReactElement {
-  const navigate = useNavigate();
   const capture = useAppStore((s) => s.snapshot?.capture ?? null);
   const confirmDialog = useAppStore((s) => s.confirmDialog);
   const sendCommand = useAppStore((s) => s.sendCommand);
@@ -54,9 +51,7 @@ export function CapturePage(): React.ReactElement {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const runCmd = useCallback(
-    async (cmd: string, args: Record<string, unknown> = {}, who?: string) => {
-      await sendCommand(cmd, args, { who });
-    },
+    (cmd: string, args: Record<string, unknown> = {}, who?: string) => sendCommand(cmd, args, { who }),
     [sendCommand],
   );
 
@@ -181,17 +176,6 @@ export function CapturePage(): React.ReactElement {
         onTogglePublish={() => void runCmd("publish_toggle")}
       />
 
-      {/* Formal design.md §7.2: actionable disk space alert above batch bar */}
-      {capture.disk_alert && (
-        <div className="cp-disk-banner" role="alert">
-          <Icon name="alert" className="ico--sm" />
-          <span className="cp-disk-banner__text">{capture.disk_alert.text}</span>
-          <button type="button" className="btn btn--secondary btn--sm" onClick={() => navigate("/data")}>
-            去数据页回传并清理
-          </button>
-        </div>
-      )}
-
       <Batchbar
         batch={capture.batch ?? null}
         reviewSegId={capture.mode === "review" && capture.review ? capture.review.session_id : ""}
@@ -288,7 +272,7 @@ export function CapturePage(): React.ReactElement {
         onSubmit={(payload) => void runCmd("board_services_start", payload)}
       />
 
-      <EndBatchWizardModal wizard={capture.wizard ?? null} onCommand={(cmd, args) => runCmd(cmd, args)} />
+      <EndBatchWizardModal wizard={capture.wizard ?? null} onCommand={runCmd} />
 
       <ConfirmModal
         dialog={confirmDialog}

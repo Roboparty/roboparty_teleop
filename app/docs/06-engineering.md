@@ -24,7 +24,7 @@ app/
 ├── frontend/
 │   ├── DESIGN.md               # 视觉与交互规范
 │   ├── assets/                 # 品牌标识, Barlow 字体, 线框图
-│   ├── docs/                   # 各功能模块设计文档 (capture 仅保留 design.md; 未落地模块可附评审原型)
+│   ├── docs/                   # 各功能模块设计文档与静态原型 (仅用于设计与交互评审)
 │   └── web/                    # 前端生产工程 (Vite + React + TypeScript)
 │       ├── package.json
 │       ├── pnpm-lock.yaml
@@ -58,7 +58,7 @@ app/
 
 | 目录 | 定位 | 边界约定 |
 | --- | --- | --- |
-| `app/frontend/docs/` | 模块设计文档 (及未落地模块的评审原型) | 采集模块前后端已落地, `docs/capture/` 仅保留 `design.md`; 未落地模块可附静态原型仅作评审, 不直接改成生产代码 |
+| `app/frontend/docs/` | 模块设计文档与静态原型 | 存放各功能模块的 `design.md` 与可点击静态原型 (`prototype/`, 保持无构建可独立打开, 仅作设计与交互参考, 不直接改成生产代码) |
 | `app/frontend/web/` | 生产前端工程 | 承载统一 SPA (采集 / 数据 / 设置); 复用 `app/frontend/assets/` 的字体与标识, 打包输出到 `dist/` |
 | `app/backend/` | 生产后端工程 | 独立 `pyproject.toml` 与 `.venv`; 通过导入标准库工具或子进程调用复用 `rp_teleop`, 不改写 `rp_teleop` 运行时 |
 | `app/backend/data/` | 本机运行态目录 | 存放 SQLite 数据库, 配置覆盖层, 任务与运行日志; 与 `recordings/` 分离, 加入 `.gitignore` |

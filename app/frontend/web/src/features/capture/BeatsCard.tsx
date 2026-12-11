@@ -28,10 +28,12 @@ function keysText(keys: KeyHint[] | undefined): string {
 function FlowButton({
   btn,
   secondary = false,
+  restoreNote = "",
   onCommand,
 }: {
   btn: FlowButtonView;
   secondary?: boolean;
+  restoreNote?: string;
   onCommand: (cmd: string) => void;
 }): React.ReactElement {
   const busy = Boolean(btn.processing);
@@ -40,21 +42,19 @@ function FlowButton({
   const lead = btn.cmd ? LEAD_ICON[btn.cmd] : undefined;
   const kind = btn.tone === "warn" && !secondary ? "btn--warn" : secondary ? "btn--secondary" : "btn--primary";
   const kt = live && btn.keys?.length ? keysText(btn.keys) : "";
-  const describedBy = [
-    !btn.enabled && btn.reason ? "beats-reason" : "",
-    live && btn.cmd === "restore" ? "beats-restore-note" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const titleParts: string[] = [];
+  if (kt) titleParts.push(`快捷键: ${kt}`);
+  if (btn.cmd === "restore" && restoreNote) titleParts.push(restoreNote);
+  if (!btn.enabled && btn.reason) titleParts.push(btn.reason);
+  const title = titleParts.join(" · ");
 
   return (
     <button
       type="button"
       className={`btn ${kind} btn--xl btn--center${busy ? " is-busy" : ""}`}
       disabled={!btn.enabled || busy}
-      aria-describedby={describedBy || undefined}
       aria-keyshortcuts={kbd}
-      title={kt ? `快捷键: ${kt}` : undefined}
+      title={title || undefined}
       onClick={() => btn.cmd && onCommand(btn.cmd)}
     >
       <span className="btn__label">
@@ -128,10 +128,6 @@ export function BeatsCard({
     }
   }
 
-  const restoreShown = [bt.primary, bt.alt].some(
-    (p) => Boolean(p && p.cmd === "restore" && p.enabled && !p.processing),
-  );
-  const reason = !capture.result_unknown && bt.primary && !bt.primary.enabled ? bt.primary.reason : null;
   const footerBusy = capture.result_unknown
     ? Boolean(bt.alt?.cmd === "restore" && bt.alt.processing)
     : Boolean(bt.primary?.processing || bt.alt?.processing);
@@ -213,20 +209,7 @@ export function BeatsCard({
       </header>
 
       <div className="panel__body">
-        {capture.result_unknown && (
-          <div className="unknown-card" role="alert">
-            <h4>
-              <Icon name="alert" />
-              结果未知
-            </h4>
-            <p>
-              未能确认本次录制的状态. 请穿戴者保持站稳, 待板端状态确认后再继续.
-            </p>
-            <p className="help">不提供重试开录. 刷新后仍不确定时查看诊断.</p>
-          </div>
-        )}
-
-        <section className={`sec${capture.rec_unknown ? " is-stale" : ""}`}>
+        <section className={`sec${capture.rec_unknown || capture.result_unknown ? " is-stale" : ""}`}>
           <header className="sec__head">
             <span className="sec__ico" aria-hidden="true">
               <Icon name="timer" />
@@ -244,6 +227,8 @@ export function BeatsCard({
                 ) : (
                   <span className="tag tag--err">{saved.error?.title || "保存异常"}</span>
                 )
+              ) : capture.result_unknown ? (
+                <span className="tag tag--warn">结果未知</span>
               ) : capture.rec_unknown ? (
                 <span className="tag tag--warn">状态未知</span>
               ) : capture.mode === "saving" ? (
@@ -328,12 +313,6 @@ export function BeatsCard({
                 </span>
               </div>
             </div>
-            {capture.rec_unknown && (
-              <div className="sec-alert">
-                <Icon name="alert" className="ico--sm" />
-                <span>板端可能仍在录制</span>
-              </div>
-            )}
           </div>
         </section>
 
@@ -379,27 +358,6 @@ export function BeatsCard({
                 </li>
               ))}
             </ol>
-
-            {bt.note && (
-              <p
-                className={`panel-note${capture.rec_unknown || bt.note_warn || /恢复/.test(bt.note) ? " is-warn" : ""}`}
-              >
-                <Icon name="info" className="ico--sm" />
-                <span>{bt.note}</span>
-              </p>
-            )}
-            {reason && (
-              <p className="panel-note is-muted" id="beats-reason">
-                <Icon name="info" className="ico--sm" />
-                <span>{reason}</span>
-              </p>
-            )}
-            {restoreShown && (
-              <p className="panel-note is-muted" id="beats-restore-note">
-                <Icon name="shield" className="ico--sm" />
-                <span>{capture.restore_note}</span>
-              </p>
-            )}
           </div>
         </section>
       </div>
@@ -410,7 +368,9 @@ export function BeatsCard({
         >
           {capture.result_unknown ? (
             <>
-              {bt.alt && bt.alt.cmd === "restore" && <FlowButton btn={bt.alt} secondary onCommand={onCommand} />}
+              {bt.alt && bt.alt.cmd === "restore" && (
+                <FlowButton btn={bt.alt} secondary restoreNote={capture.restore_note} onCommand={onCommand} />
+              )}
               <FlowButton
                 btn={{ cmd: "refresh_status", label: "刷新状态", enabled: true }}
                 onCommand={onCommand}
@@ -419,13 +379,13 @@ export function BeatsCard({
           ) : bt.primary ? (
             bt.primary_first ? (
               <>
-                <FlowButton btn={bt.primary} onCommand={onCommand} />
-                {bt.alt && <FlowButton btn={bt.alt} secondary onCommand={onCommand} />}
+                <FlowButton btn={bt.primary} restoreNote={capture.restore_note} onCommand={onCommand} />
+                {bt.alt && <FlowButton btn={bt.alt} secondary restoreNote={capture.restore_note} onCommand={onCommand} />}
               </>
             ) : (
               <>
-                {bt.alt && <FlowButton btn={bt.alt} secondary onCommand={onCommand} />}
-                <FlowButton btn={bt.primary} onCommand={onCommand} />
+                {bt.alt && <FlowButton btn={bt.alt} secondary restoreNote={capture.restore_note} onCommand={onCommand} />}
+                <FlowButton btn={bt.primary} restoreNote={capture.restore_note} onCommand={onCommand} />
               </>
             )
           ) : null}

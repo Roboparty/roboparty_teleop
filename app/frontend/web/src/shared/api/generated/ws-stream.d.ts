@@ -31,17 +31,20 @@ export type Primary = boolean;
 export type Dev = string;
 export type Key = string;
 export type Keys = KeyHint[];
+export type Title = string | null;
+export type Busy = boolean;
+export type Disabled = boolean;
 export type Actions = ActionSpec[];
 export type Field = string;
 export type Label1 = string;
 export type Checked = boolean;
-export type Disabled = boolean;
+export type Disabled1 = boolean;
 export type SshOk = boolean | null;
 export type State = "unknown" | "stopped" | "partial" | "running";
 export type Name1 = string;
 export type Alive = boolean;
 export type Sessions = BoardSessionView[];
-export type Busy = boolean;
+export type Busy1 = boolean;
 export type BusyAction = ("check" | "start" | "stop") | null;
 export type CheckedAt = string;
 export type Message = string;
@@ -67,7 +70,7 @@ export type LockReason = string;
 export type Installed = boolean;
 export type State2 = "unknown" | "not_installed" | "stopped" | "starting" | "running" | "failed";
 export type ManagedByApp = boolean;
-export type Busy1 = boolean;
+export type Busy2 = boolean;
 export type BusyAction1 = ("check" | "start") | null;
 export type PcServerIps = string[];
 export type CheckedAt1 = string;
@@ -77,7 +80,7 @@ export type CanStart1 = boolean;
 export type StartReason1 = string | null;
 export type Value1 = ("web" | "board") | null;
 export type Ok1 = boolean;
-export type Busy2 = boolean;
+export type Busy3 = boolean;
 export type BusyAction2 = ("enable" | "reset" | "start_inference" | "stop_inference" | "disable") | null;
 export type Locked1 = boolean;
 export type LockReason1 = string;
@@ -85,7 +88,7 @@ export type Action1 = "enable" | "reset" | "start_inference" | "stop_inference" 
 export type Label3 = string;
 export type Group = "normal" | "stop";
 export type Enabled = boolean;
-export type Busy3 = boolean;
+export type Busy4 = boolean;
 export type Reason = string | null;
 export type Controls = RobotControlButton[];
 export type Action2 = "enable" | "reset" | "start_inference" | "stop_inference" | "disable";
@@ -196,7 +199,7 @@ export type ElapsedS1 = number;
 export type Note2 = string;
 export type Marks = MarkEntryView[];
 export type Opened = boolean;
-export type Title = string;
+export type Title1 = string;
 export type Reason2 = string;
 export type Advice = string;
 export type Pending1 = ("accept" | "defer" | "redo") | null;
@@ -291,7 +294,7 @@ export type Problem = string;
 export type NextStep = string;
 export type Code1 = "confirm_required";
 export type Code2 = string;
-export type Title1 = string;
+export type Title2 = string;
 export type Text5 = string;
 export type ConfirmLabel = string;
 export type Token = string;
@@ -389,6 +392,9 @@ export interface ActionSpec {
   ui?: Ui;
   primary?: Primary;
   keys?: Keys;
+  title?: Title;
+  busy?: Busy;
+  disabled?: Disabled;
   [k: string]: unknown;
 }
 export interface KeyHint {
@@ -400,14 +406,14 @@ export interface CheckToggle {
   field: Field;
   label: Label1;
   checked: Checked;
-  disabled?: Disabled;
+  disabled?: Disabled1;
   [k: string]: unknown;
 }
 export interface BoardServiceView {
   ssh_ok?: SshOk;
   state?: State;
   sessions?: Sessions;
-  busy?: Busy;
+  busy?: Busy1;
   busy_action?: BusyAction;
   checked_at?: CheckedAt;
   message?: Message;
@@ -448,7 +454,7 @@ export interface PicoServiceView {
   installed?: Installed;
   state?: State2;
   managed_by_app?: ManagedByApp;
-  busy?: Busy1;
+  busy?: Busy2;
   busy_action?: BusyAction1;
   pc_server_ips?: PcServerIps;
   checked_at?: CheckedAt1;
@@ -461,7 +467,7 @@ export interface PicoServiceView {
 export interface EnableSelectView {
   value?: Value1;
   ok?: Ok1;
-  busy?: Busy2;
+  busy?: Busy3;
   busy_action?: BusyAction2;
   locked?: Locked1;
   lock_reason?: LockReason1;
@@ -474,7 +480,7 @@ export interface RobotControlButton {
   label: Label3;
   group: Group;
   enabled: Enabled;
-  busy?: Busy3;
+  busy?: Busy4;
   reason?: Reason;
   [k: string]: unknown;
 }
@@ -636,7 +642,7 @@ export interface MarkEntryView {
   [k: string]: unknown;
 }
 export interface ReviewErrorView {
-  title: Title;
+  title: Title1;
   reason: Reason2;
   advice: Advice;
   [k: string]: unknown;
@@ -811,7 +817,7 @@ export interface ConfirmRequiredResponse {
 }
 export interface ConfirmPrompt {
   code: Code2;
-  title: Title1;
+  title: Title2;
   text: Text5;
   confirm_label?: ConfirmLabel;
   token: Token;
