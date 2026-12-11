@@ -15,8 +15,8 @@ from rp_app.config import load_config
 from rp_app.gateway import app as gateway
 from rp_app.gateway.app import AppRuntime, create_app
 from rp_app.robotlink.service import RecordingStatusFact
+from rp_app.teleop import MockPicoPcServiceManager
 from rp_app.teleop.pico_service import (
-    MockPicoPcServiceManager,
     PicoPcServiceManager,
     build_pico_service_env,
     detect_pc_server_ips,

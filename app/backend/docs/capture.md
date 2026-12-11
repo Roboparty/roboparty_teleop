@@ -76,7 +76,7 @@ flowchart TB
 | 契约/导出 | `contracts.py`, `export_schemas.py` | Pydantic v2 REST/WS/视图模型契约; 导出 `openapi.json` 与 `ws-stream.schema.json` |
 | B1 网关 | `gateway/app.py`, `gateway/proxy.py` | `AppRuntime`, FastAPI 路由, 本机访问中间件, 命令幂等与在途屏蔽, `/preview` HTTP/WS 反代 |
 | B2 中枢 | `hub/state_hub.py` | `StateHub`: `rev` 递增, 100 ms 脏合并刷新, 256 条历史回放, 操作端租约与 3 s 断线宽限 |
-| B3 遥操 | `teleop/service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py` | 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动 |
+| B3 遥操 | `teleop/process.py`, `service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py`, `mocks.py` | 公共子进程运行时基元, 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动, 硬件无关 Mock 适配器 |
 | B4 链路 | `robotlink/service.py`, `probe_worker.py`, `board_services.py`, `control.py` | 独立 ROS 2 Humble 探针与网卡自愈, 孤立录制接管停止, SSH `df`, 板端 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制 |
 | B5 就绪 | `readiness/service.py` | `ReadinessService`: 7 项准备清单评估, 人工确认 (`robotReady`, `calibrated`, `previewOk`) 持久化与失效规则 |
 | B6 编排 | `workflow/engine.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志 |

@@ -87,6 +87,15 @@ def test_performance_telemetry_reader(tmp_path: Path) -> None:
     na_rows = reader.read(lanes, connected=False)
     assert all(r["state"] == "na" and r["hz"] is None for r in na_rows)
 
+    # A truncated/partial trailing JSON line must fall back to the previous valid record.
+    (tmp_path / "body.log").write_text(
+        "2026-12-08 10:00:00 " + json.dumps(payload) + "\n2026-12-08 10:00:01 {\"streams\": {\"body\": {\"hz\":\n",
+        encoding="utf-8",
+    )
+    recovered = {r["ch"]: r for r in reader.read(lanes, connected=True)}
+    assert recovered["body"]["hz"] == 49.8
+    assert recovered["body"]["age_ms"] == 12
+
 
 def test_legacy_pico_idle_controller_and_hardware_gate_parsing(tmp_path: Path) -> None:
     parser = TeleopLogParser()

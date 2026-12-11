@@ -261,3 +261,48 @@ async def test_preview_log_failure_is_reported_and_does_not_block_runtime_shutdo
     finally:
         if not stopped:
             await rt.stop()
+
+
+async def test_managed_subprocess_ignores_stale_callbacks_and_cleans_cancelled_waiter(tmp_path: Path) -> None:
+    from rp_app.teleop.process import ManagedSubprocess
+
+    lines: list[str] = []
+    exits: list[tuple[int, bool]] = []
+    runner = ManagedSubprocess(on_line=lines.append, on_exit=lambda code, stopped: exits.append((code, stopped)))
+
+    stale_proc = object()
+    active_proc = object()
+    runner._proc = active_proc  # type: ignore[assignment]
+    runner._handle_line(stale_proc, "stale-line")  # type: ignore[arg-type]
+    runner._handle_exit(stale_proc, 1)  # type: ignore[arg-type]
+    assert runner._proc is active_proc
+    assert lines == []
+    assert exits == []
+
+    # Cancelled send_command must not leak its pending waiter future.
+    script_path = tmp_path / "silent_teleop.py"
+    script_path.write_text(
+        "import sys, time\n"
+        "for name in ('source', 'body', 'left', 'right'):\n"
+        "    print(f'[worker] name={name} ready: ok', flush=True)\n"
+        "while True:\n"
+        "    time.sleep(0.1)\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(mock_mode=False, data_dir=tmp_path / "data")
+    svc = TeleopService(
+        cfg,
+        lambda _k, _d: None,
+        command_factory=lambda _dev, _ov, _flags: ([sys.executable, "-u", str(script_path)], tmp_path),
+    )
+    try:
+        await svc.start(device="pico", task="pick_cup", publish=False)
+        task = asyncio.create_task(svc.send_command("follow", timeout_s=5.0))
+        await asyncio.sleep(0.08)
+        assert len(svc._waiters) == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert svc._waiters == {}
+    finally:
+        await svc.stop(force=True)

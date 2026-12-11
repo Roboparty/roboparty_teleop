@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from ..readiness.service import DEVICE_LABELS
 from ..robotlink.board_services import BoardServiceOutcome, validate_password
 from ..robotlink.control import CONTROL_BY_ID
-from ..teleop.pico_service import PicoServiceFact
+from ..teleop import PicoServiceFact
 from .models import CalibrationState, ConfirmRequiredError, WorkflowError, with_log_path
 
 if TYPE_CHECKING:

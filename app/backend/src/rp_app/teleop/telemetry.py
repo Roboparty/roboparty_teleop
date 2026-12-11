@@ -8,8 +8,10 @@ import time
 from typing import Any
 
 
+from .parser import CHANNELS
+
+
 CHANNEL_LABELS = {"body": "身体", "left": "左手", "right": "右手"}
-CHANNEL_FILES = ("body", "left", "right")
 
 
 def _tail_last_json(path: Path) -> dict[str, Any] | None:
@@ -23,15 +25,19 @@ def _tail_last_json(path: Path) -> dict[str, Any] | None:
         with path.open("rb") as fh:
             fh.seek(size - read_len)
             chunk = fh.read().decode("utf-8", errors="replace")
-        for line in reversed(chunk.splitlines()):
-            idx = line.find("{")
-            if idx == -1:
-                continue
-            data = json.loads(line[idx:])
-            if isinstance(data, dict) and "streams" in data:
-                return data
-    except (OSError, json.JSONDecodeError, ValueError):
+    except OSError:
         return None
+
+    for line in reversed(chunk.splitlines()):
+        idx = line.find("{")
+        if idx == -1:
+            continue
+        try:
+            data = json.loads(line[idx:])
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(data, dict) and "streams" in data:
+            return data
     return None
 
 
@@ -48,7 +54,7 @@ class PerformanceTelemetryReader:
     def read(self, lanes: dict[str, dict[str, str]], *, connected: bool) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         now = time.time()
-        for ch in CHANNEL_FILES:
+        for ch in CHANNELS:
             if not connected:
                 results.append({"ch": ch, "name": CHANNEL_LABELS[ch], "state": "na", "hz": None, "age_ms": None})
                 continue

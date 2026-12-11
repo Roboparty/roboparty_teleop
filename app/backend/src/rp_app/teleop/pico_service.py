@@ -144,28 +144,21 @@ def detect_pc_server_ips(robot_host: str = "192.168.137.250", preferred_ip: str 
     return tuple(dict.fromkeys(str(ip) for _, ip in sorted(candidates, key=rank)))
 
 
+def _merge_path_env(env: dict[str, str], key: str, entries: tuple[str, ...], *, prepend: bool = False) -> None:
+    parts = [p for p in env.get(key, "").split(os.pathsep) if p]
+    for item in reversed(entries) if prepend else entries:
+        if item not in parts:
+            parts.insert(0, item) if prepend else parts.append(item)
+    env[key] = os.pathsep.join(parts)
+
+
 def build_pico_service_env(service_dir: Path, base_env: dict[str, str] | None = None) -> dict[str, str]:
     """Mirror /opt/apps/roboticsservice/runService.sh environment setup."""
     env = dict(os.environ if base_env is None else base_env)
     d = str(service_dir)
-
-    ld_parts = [p for p in env.get("LD_LIBRARY_PATH", "").split(os.pathsep) if p]
-    for extra in (d, str(service_dir / "lib"), str(service_dir / "SDK" / "x64")):
-        if extra not in ld_parts:
-            ld_parts.append(extra)
-    env["LD_LIBRARY_PATH"] = os.pathsep.join(ld_parts)
-
-    qt_plugins = [p for p in env.get("QT_PLUGIN_PATH", "").split(os.pathsep) if p]
-    plugins_dir = f"{d}/plugins/"
-    if plugins_dir not in qt_plugins:
-        qt_plugins.insert(0, plugins_dir)
-    env["QT_PLUGIN_PATH"] = os.pathsep.join(qt_plugins)
-
-    qt_qml = [p for p in env.get("QT_QML_PATH", "").split(os.pathsep) if p]
-    qml_dir = f"{d}/qml/"
-    if qml_dir not in qt_qml:
-        qt_qml.insert(0, qml_dir)
-    env["QT_QML_PATH"] = os.pathsep.join(qt_qml)
+    _merge_path_env(env, "LD_LIBRARY_PATH", (d, str(service_dir / "lib"), str(service_dir / "SDK" / "x64")))
+    _merge_path_env(env, "QT_PLUGIN_PATH", (f"{d}/plugins/",), prepend=True)
+    _merge_path_env(env, "QT_QML_PATH", (f"{d}/qml/",), prepend=True)
     return env
 
 
@@ -232,6 +225,30 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
     def binary_path(self) -> Path:
         return self.service_dir / self._binary_name
 
+    def _build_fact(
+        self,
+        *,
+        state: PicoServiceState,
+        installed: bool,
+        pc_server_ips: tuple[str, ...],
+        message: str,
+        managed_by_app: bool = False,
+        pids: tuple[int, ...] = (),
+        log_path: str | None = None,
+        checked_at: str | None = None,
+    ) -> PicoServiceFact:
+        return PicoServiceFact(
+            installed=installed,
+            state=state,
+            managed_by_app=managed_by_app,
+            pids=pids,
+            service_dir=str(self.service_dir),
+            pc_server_ips=pc_server_ips,
+            checked_at=checked_at or _utc_iso(),
+            message=message,
+            log_path=log_path,
+        )
+
     def _probe_sync(self) -> PicoServiceFact:
         installed = self.binary_path.is_file()
         pids = self._pid_finder()
@@ -247,12 +264,11 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
                 if managed
                 else f"PC Service 运行中 (PID {pids[0]}, 外部已启动)"
             )
-            return PicoServiceFact(
-                installed=installed or True,
+            return self._build_fact(
                 state="running",
+                installed=True,  # Running instance confirms binary presence even if installed elsewhere.
                 managed_by_app=managed,
                 pids=pids,
-                service_dir=str(self.service_dir),
                 pc_server_ips=ips,
                 checked_at=checked_at,
                 message=msg,
@@ -261,24 +277,17 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
 
         self._owned_pid = None
         if not installed:
-            return PicoServiceFact(
-                installed=False,
+            return self._build_fact(
                 state="not_installed",
-                managed_by_app=False,
-                pids=(),
-                service_dir=str(self.service_dir),
+                installed=False,
                 pc_server_ips=ips,
                 checked_at=checked_at,
                 message=f"未检测到 {self.binary_path}, 请按 README 安装 XRoboToolkit PC Service (.deb).",
-                log_path=None,
             )
 
-        return PicoServiceFact(
-            installed=True,
+        return self._build_fact(
             state="stopped",
-            managed_by_app=False,
-            pids=(),
-            service_dir=str(self.service_dir),
+            installed=True,
             pc_server_ips=ips,
             checked_at=checked_at,
             message="PC Service 未运行, 头显 XRoboToolkit 客户端将无法连接.",
@@ -297,14 +306,10 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
                 self._fact = fact
                 return fact
 
-            self._fact = PicoServiceFact(
-                installed=True,
+            self._fact = self._build_fact(
                 state="starting",
-                managed_by_app=False,
-                pids=(),
-                service_dir=str(self.service_dir),
+                installed=True,
                 pc_server_ips=fact.pc_server_ips,
-                checked_at=_utc_iso(),
                 message="正在启动 XRoboToolkit PC Service…",
                 log_path=self._last_log_path,
             )
@@ -316,14 +321,10 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
             try:
                 proc = await asyncio.to_thread(self._spawn, argv, self.service_dir, env, log_path)
             except OSError as exc:
-                self._fact = PicoServiceFact(
-                    installed=True,
+                self._fact = self._build_fact(
                     state="failed",
-                    managed_by_app=False,
-                    pids=(),
-                    service_dir=str(self.service_dir),
+                    installed=True,
                     pc_server_ips=fact.pc_server_ips,
-                    checked_at=_utc_iso(),
                     message=f"无法启动 PC Service: {exc}",
                     log_path=str(log_path),
                 )
@@ -332,40 +333,15 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
             self._owned_pid = proc.pid
             self._last_log_path = str(log_path)
 
-            deadline = time.monotonic() + self._startup_verify_s
-            while time.monotonic() < deadline:
-                rc = proc.poll()
-                if rc is not None:
-                    tail = _read_log_tail(log_path)
-                    detail = f"PC Service 启动后退出 (退出码 {rc})" + (f": {tail}" if tail else "")
-                    self._owned_pid = None
-                    self._fact = PicoServiceFact(
-                        installed=True,
-                        state="failed",
-                        managed_by_app=False,
-                        pids=(),
-                        service_dir=str(self.service_dir),
-                        pc_server_ips=fact.pc_server_ips,
-                        checked_at=_utc_iso(),
-                        message=detail,
-                        log_path=str(log_path),
-                    )
-                    return self._fact
-                await asyncio.sleep(0.1)
-
-            rc = proc.poll()
-            if rc is not None:
+            exit_code = await self._wait_startup_exit(proc)
+            if exit_code is not None:
                 tail = _read_log_tail(log_path)
-                detail = f"PC Service 启动后退出 (退出码 {rc})" + (f": {tail}" if tail else "")
+                detail = f"PC Service 启动后退出 (退出码 {exit_code})" + (f": {tail}" if tail else "")
                 self._owned_pid = None
-                self._fact = PicoServiceFact(
-                    installed=True,
+                self._fact = self._build_fact(
                     state="failed",
-                    managed_by_app=False,
-                    pids=(),
-                    service_dir=str(self.service_dir),
+                    installed=True,
                     pc_server_ips=fact.pc_server_ips,
-                    checked_at=_utc_iso(),
                     message=detail,
                     log_path=str(log_path),
                 )
@@ -375,18 +351,27 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
             if proc.pid not in pids:
                 pids = tuple(sorted({*pids, proc.pid}))
             ips = await asyncio.to_thread(self._ip_finder)
-            self._fact = PicoServiceFact(
-                installed=True,
+            self._fact = self._build_fact(
                 state="running",
+                installed=True,
                 managed_by_app=True,
                 pids=pids,
-                service_dir=str(self.service_dir),
                 pc_server_ips=ips,
-                checked_at=_utc_iso(),
                 message=f"PC Service 已启动 (PID {proc.pid})",
                 log_path=str(log_path),
             )
             return self._fact
+
+    async def _wait_startup_exit(self, proc: subprocess.Popen[bytes]) -> int | None:
+        deadline = time.monotonic() + self._startup_verify_s
+        while True:
+            rc = proc.poll()
+            if rc is not None:
+                return rc
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            await asyncio.sleep(min(0.1, remaining))
 
     def _spawn(self, argv: list[str], cwd: Path, env: dict[str, str], log_path: Path) -> subprocess.Popen[bytes]:
         log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -402,70 +387,3 @@ class PicoPcServiceManager(BasePicoPcServiceManager):
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-
-
-class MockPicoPcServiceManager(BasePicoPcServiceManager):
-    """In-memory PC Service simulator for --mock mode and automated tests."""
-
-    def __init__(
-        self,
-        service_dir: Path = Path("/opt/apps/roboticsservice"),
-        *,
-        initial_state: PicoServiceState = "stopped",
-        installed: bool = True,
-        pc_server_ips: tuple[str, ...] = ("192.168.31.100",),
-        fail_start: bool = False,
-    ) -> None:
-        super().__init__(service_dir)
-        self._installed = installed
-        self._state: PicoServiceState = "not_installed" if not installed else initial_state
-        self._managed = False
-        self._ips = pc_server_ips
-        self._fail_start = fail_start
-        self.start_calls = 0
-        self.check_calls = 0
-        self._fact = self._make_fact()
-
-    def _make_fact(self) -> PicoServiceFact:
-        pids = (42420,) if self._state == "running" else ()
-        if self._state == "running":
-            msg = "PC Service 已启动 (模拟)" if self._managed else "PC Service 运行中 (模拟)"
-        elif self._state == "not_installed":
-            msg = f"未检测到 {self.service_dir / DEFAULT_BINARY_NAME}, 请按 README 安装 XRoboToolkit PC Service (.deb)."
-        elif self._state == "failed":
-            msg = "PC Service 启动失败 (模拟)"
-        else:
-            msg = "PC Service 未运行, 头显 XRoboToolkit 客户端将无法连接."
-        return PicoServiceFact(
-            installed=self._installed,
-            state=self._state,
-            managed_by_app=self._managed,
-            pids=pids,
-            service_dir=str(self.service_dir),
-            pc_server_ips=self._ips,
-            checked_at=_utc_iso(),
-            message=msg,
-        )
-
-    async def check(self) -> PicoServiceFact:
-        self.check_calls += 1
-        self._fact = self._make_fact()
-        return self._fact
-
-    async def ensure_running(self) -> PicoServiceFact:
-        self.start_calls += 1
-        if not self._installed:
-            self._state = "not_installed"
-            self._fact = self._make_fact()
-            return self._fact
-        if self._state == "running":
-            self._fact = self._make_fact()
-            return self._fact
-        if self._fail_start:
-            self._state = "failed"
-            self._fact = self._make_fact()
-            return self._fact
-        self._state = "running"
-        self._managed = True
-        self._fact = self._make_fact()
-        return self._fact
