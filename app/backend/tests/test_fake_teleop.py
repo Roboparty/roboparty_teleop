@@ -154,7 +154,7 @@ async def test_teleop_service_subprocess_roundtrip(tmp_path: Path) -> None:
 
 
 async def test_standby_preview_service_lifecycle_and_snapshot_fallback(tmp_path: Path) -> None:
-    from rp_app.gateway.app import AppRuntime
+    from rp_app.gateway import AppRuntime
     from rp_app.teleop.preview import StandbyPreviewService
 
     script_path = tmp_path / "fake_standby_preview.py"
@@ -227,7 +227,7 @@ async def test_standby_preview_service_lifecycle_and_snapshot_fallback(tmp_path:
 
 
 async def test_preview_log_failure_is_reported_and_does_not_block_runtime_shutdown(tmp_path: Path) -> None:
-    from rp_app.gateway.app import AppRuntime
+    from rp_app.gateway import AppRuntime
     from rp_app.teleop.preview import StandbyPreviewService
 
     cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")

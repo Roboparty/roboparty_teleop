@@ -12,7 +12,7 @@
 
 ### 1.1 运行时装配 (`AppRuntime`)
 
-采集模块采用单进程 `asyncio` 架构, 由 `gateway/app.py` 中的 `AppRuntime` 将各模块装配为统一运行时; 支持通过 `--mock` / `RP_APP_MOCK=1` 无缝切换硬件无关模拟适配器 (`MockTeleopService`, `MockRobotLinkService`, `MockPicoPcServiceManager`, `MockStandbyPreviewService`), 领域层 (B5 / B6) 与网关/中枢/存储 (B1 / B2 / B10) 保持完全一致.
+采集模块采用单进程 `asyncio` 架构, 由 `gateway/runtime.py` 中的 `AppRuntime` 将各模块装配为统一运行时; 支持通过 `--mock` / `RP_APP_MOCK=1` 无缝切换硬件无关模拟适配器 (`MockTeleopService`, `MockRobotLinkService`, `MockPicoPcServiceManager`, `MockStandbyPreviewService`), 领域层 (B5 / B6) 与网关/中枢/存储 (B1 / B2 / B10) 保持完全一致.
 
 ```mermaid
 flowchart TB
@@ -65,8 +65,8 @@ flowchart TB
 ```
 
 启动与停止顺序 (`AppRuntime.start` / `stop`):
-1. **启动**: 启动 B2 推送协程 → 启动 B4 ROS 探针 → 刷新板端/本机磁盘 → 检查板端 screen 会话 → 检查 PICO PC Service → 发布初始 `capture` 状态 → 后台启动待机 3D 预览与 PICO PC Service 5 秒轮询监控.
-2. **停止**: 取消 PICO 监控与待机预览任务 → 等待在途命令结束 → 取消 B6 定时器 → 依次停止待机预览, 遥操子进程 (`force=True`), ROS 探针, 状态中枢, 刷盘并关闭 SQLite 连接.
+1. **启动**: 启动 B2 推送协程 → 启动 B4 ROS 探针 → 刷新板端/本机磁盘 → 检查板端 screen 会话 → 检查 PICO PC Service (两项检查失败仅记录告警日志, 不阻塞启动) → 发布初始 `capture` 状态 → 后台启动待机 3D 预览与 PICO PC Service 5 秒轮询监控.
+2. **停止**: 取消 PICO 监控与待机预览任务 (异常退出记录日志) → 等待在途命令结束 → 取消 B6 定时器 → 依次停止待机预览, 遥操子进程 (`force=True`), ROS 探针, 状态中枢, 刷盘并关闭 SQLite 连接 (`AsyncExitStack` 保证前一步抛错时后续步骤仍执行).
 
 ### 1.2 生产代码目录与模块映射
 
@@ -74,12 +74,12 @@ flowchart TB
 | :-: | --- | --- |
 | 配置/入口 | `config.py`, `main.py` | 环境变量与仓库基线加载 (`AppConfig`, `RobotConfig`), CLI `rp-app` 启动入口 |
 | 契约/导出 | `contracts.py`, `export_schemas.py` | Pydantic v2 REST/WS/视图模型契约; 导出 `openapi.json` 与 `ws-stream.schema.json` |
-| B1 网关 | `gateway/app.py`, `gateway/proxy.py` | `AppRuntime`, FastAPI 路由, 本机访问中间件, 命令幂等与在途屏蔽, `/preview` HTTP/WS 反代 |
+| B1 网关 | `gateway/runtime.py`, `app.py`, `access.py`, `commands.py`, `proxy.py`, `duplex.py` | `AppRuntime` 适配器装配与启停, FastAPI 路由与静态托管, 本机访问 ASGI 中间件与操作端依赖, 命令幂等与在途屏蔽, `/preview` HTTP/WS 反代, WS 双向泵 |
 | B2 中枢 | `hub/state_hub.py` | `StateHub`: `rev` 递增, 100 ms 脏合并刷新, 256 条历史回放, 操作端租约与 3 s 断线宽限 |
 | B3 遥操 | `teleop/process.py`, `service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py`, `mocks.py` | 公共子进程运行时基元, 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动, 硬件无关 Mock 适配器 |
 | B4 链路 | `robotlink/ssh.py`, `probe.py`, `probe_worker.py`, `board_diagnostics.py`, `board_services.py`, `control.py`, `service.py`, `mocks.py` | 共享 SSH 校验与受限子进程原语, 独立 ROS 2 Humble 探针监督与网卡自愈, 孤立录制接管停止, 板端启动诊断与 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制, 门面协调与 `df` 查询, 硬件无关 Mock 适配器 |
 | B5 就绪 | `readiness/acks.py`, `checklist.py`, `service.py` | 人工确认 (`robotReady`, `calibrated`, `previewOk`) 的有效期, 活跃续期, 持久化与依赖失效 (`calibrated` → `previewOk`); 以 `ReadinessFacts` 为输入的 7 项准备清单纯函数评估; `ReadinessService` 门面 |
-| B6 编排 | `workflow/engine.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志 |
+| B6 编排 | `workflow/engine.py`, `receipts.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志; 命令结果到回执状态的判定 (`classify_outcome`) |
 | B10 存储 | `store/schema.py`, `store/sqlite.py`, `store/database.py`, `store/overlays.py` | 版本化 Schema/索引迁移、SQLite WAL 连接与严格 FIFO 512 条写失败缓冲引擎、业务元数据存储与不可变 `rp_teleop`/FastDDS 配置覆盖层生成 |
 
 ### 1.3 运行参数与默认阈值 (`config.py`)
@@ -106,11 +106,11 @@ flowchart TB
 
 ### 2.1 访问控制与操作端租约
 
-- **本机访问中间件 (`local_guard`)**: 未启用 `allow_lan` 时, 非回环客户端 HTTP 请求返回 `403`, WebSocket 连接以关闭码 `1008` 拒绝.
+- **本机访问中间件 (`LocalOnlyMiddleware`)**: 纯 ASGI 中间件, 同时覆盖 HTTP 与全部 WebSocket 端点 (含 `/api/v1/stream` 与 `/preview`). 未启用 `allow_lan` 时, 非回环客户端 HTTP 请求返回 `403`, WebSocket 握手以关闭码 `1008` 拒绝.
 - **单操作端租约 (`StateHub`)**:
   - 浏览器会话通过 `sessionStorage` 维护客户端标识, REST 请求携带请求头 `X-RP-Client-Id`, WebSocket 通过 `?client_id=<id>` 传入.
   - 当前无操作端时, 首个建立 WS 连接或发起写请求的客户端自动获得操作权.
-  - 写接口 (`POST /api/v1/commands/{command_name}`, `POST /api/v1/tasks`) 校验 `is_operator(client_id)`, 非操作端返回 `403 ErrorDetail(code="NOT_OPERATOR")`.
+  - 写接口 (`POST /api/v1/commands/{command_name}`, `POST /api/v1/tasks`) 通过 `require_operator` 依赖校验 `is_operator(client_id)`, 非操作端返回 `403 ErrorDetail(code="NOT_OPERATOR")`; `POST /api/v1/operator/claim` 缺少请求头时返回 `400 ErrorDetail(code="MISSING_CLIENT_ID")`. 两者均为平铺的 `ErrorDetail` 响应体.
   - 操作端断开全部 WS 标签页后, 启动 **`RELEASE_GRACE_S = 3.0` 秒**宽限定时器, 避免页面刷新瞬间丢失操作权; 超时仍未重连则自动移交给其他在线订阅者 (无则置空) 并推送 `operator` delta.
   - 其他只读窗口可随时调用 `POST /api/v1/operator/claim` 接管操作权, 或由持有者调用 `POST /api/v1/operator/release` 主动释放.
 
@@ -134,7 +134,7 @@ flowchart TB
 ### 2.3 命令幂等、在途屏蔽与确认令牌协议
 
 - **请求体 (`CommandRequest`)**: `{command_id?, confirm_token?, who?, args}`. 未传 `command_id` 时由网关生成随机 hex.
-- **幂等与在途去重 (`AppRuntime.run_command`)**:
+- **幂等与在途去重 (`gateway/commands.py` · `CommandExecutor`)**:
   - 幂等键为 `(client_id, command_id)`.
   - 已完成回执缓存于 LRU `OrderedDict` (上限 512 条), 重复提交直接返回相同结果.
   - 正在执行的相同键复用同一 `asyncio.Task`, 并以 `asyncio.shield(task)` 包装: **单个 HTTP 调用方断连不会取消已发往硬件的执行任务**.
@@ -142,7 +142,7 @@ flowchart TB
 - **正常回执 (`CommandReceipt`, HTTP `200`)**:
   - `{command_id, command, status: "confirmed" | "failed" | "unknown", rev, data, error}`. 当前网关生产实现的普通成功命令统一返回 `confirmed`; `accepted` 虽保留在 `CommandReceipt` 类型声明中, 但当前不作为外层命令回执赋值, 机器人控制中的“已受理”属于 `robot_control` 子步骤状态.
   - 执行结束后立即调用 `hub.publish_state_change("capture")` 推进 `rev`, 随后广播 `event: "command_receipt"`.
-  - 特殊部分失败/未知回执映射:
+  - 特殊部分失败/未知回执映射 (B6 `workflow/receipts.py` · `classify_outcome`, 网关仅组装回执):
     - `wrap_up`: 停止或复原任一步失败时返回 `status="failed"`, `error.code="WRAP_UP_FAILED"`.
     - `board_services_start` / `board_services_stop`: 结果为 `failed` / `unknown` 时映射 `status` 与 `BOARD_SERVICES_FAILED` / `BOARD_SERVICES_UNKNOWN`.
     - `pico_service_start`: 启动失败映射 `PICO_SERVICE_NOT_INSTALLED` / `PICO_SERVICE_FAILED`; 若 PC Service 已就绪但自动重连 PICO 遥操失败, 映射 `TELEOP_START_FAILED`.

@@ -12,13 +12,7 @@ from ..contracts import ActivityLogEntryView, AppSnapshot, OperatorView
 from ..readiness import ReadinessService
 from ..robotlink import BaseRobotLinkService, RecordingStatusFact
 from ..store.database import AppStore
-from ..teleop import (
-    BasePicoPcServiceManager,
-    BaseStandbyPreviewService,
-    BaseTeleopService,
-    MockPicoPcServiceManager,
-    PicoPcServiceManager,
-)
+from ..teleop import BasePicoPcServiceManager, BaseStandbyPreviewService, BaseTeleopService
 from .alerts import collect_alerts
 from .batch import BatchController
 from .capture import CaptureController
@@ -54,27 +48,18 @@ class CaptureWorkflowEngine:
         readiness: ReadinessService,
         teleop: BaseTeleopService,
         robot: BaseRobotLinkService,
+        pico_service: BasePicoPcServiceManager,
+        standby_preview: BaseStandbyPreviewService,
         on_change: Callable[[], None],
         get_rev: Callable[[], int],
-        pico_service: BasePicoPcServiceManager | None = None,
-        standby_preview: BaseStandbyPreviewService | None = None,
     ) -> None:
         self.config = config
         self.store = store
         self.readiness = readiness
         self.teleop = teleop
         self.robot = robot
+        self.pico_service = pico_service
         self.standby_preview = standby_preview
-        self.pico_service: BasePicoPcServiceManager = pico_service or (
-            MockPicoPcServiceManager(config.pico_service_dir)
-            if config.mock_mode
-            else PicoPcServiceManager(
-                config.pico_service_dir,
-                config.data_dir / "logs",
-                robot_host=config.robot.host,
-                preferred_ip=config.pico_pc_server_ip,
-            )
-        )
         self._on_change = on_change
         self._get_rev = get_rev
 

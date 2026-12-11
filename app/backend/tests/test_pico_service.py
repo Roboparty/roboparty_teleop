@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from rp_app.config import load_config
-from rp_app.gateway import app as gateway
-from rp_app.gateway.app import AppRuntime, create_app
+from rp_app.gateway import runtime as gateway_runtime
+from rp_app.gateway import AppRuntime, create_app
 from rp_app.robotlink import RecordingStatusFact
 from rp_app.teleop import MockPicoPcServiceManager
 from rp_app.teleop.pico_service import (
@@ -451,7 +451,7 @@ def test_pico_batch_restart_checks_service_before_opening_batch(tmp_path: Path) 
 async def test_running_service_exit_is_published_without_operator_action(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(gateway, "PICO_SERVICE_POLL_S", 0.01)
+    monkeypatch.setattr(gateway_runtime, "PICO_SERVICE_POLL_S", 0.01)
     rt = AppRuntime(load_config(mock_mode=True, data_dir=tmp_path), fast_mock=True)
     await rt.start()
     try:

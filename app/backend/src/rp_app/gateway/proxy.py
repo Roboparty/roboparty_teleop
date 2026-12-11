@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 from urllib.parse import urlparse
 
 from fastapi import Request, Response, WebSocket, WebSocketDisconnect
 import httpx
 import websockets
+
+from .duplex import run_until_first_exits
 
 
 HOP_BY_HOP = frozenset(
@@ -105,13 +106,7 @@ async def proxy_ws_preview(websocket: WebSocket, preview_url: str | None, subpat
                     else:
                         await websocket.send_text(payload)
 
-            t1 = asyncio.create_task(_client_to_upstream())
-            t2 = asyncio.create_task(_upstream_to_client())
-            done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
-            for task in pending:
-                task.cancel()
-            for task in done:
-                task.exception()
+            await run_until_first_exits(_client_to_upstream(), _upstream_to_client())
     except (OSError, WebSocketDisconnect, websockets.WebSocketException):
         pass
     finally:

@@ -438,19 +438,18 @@ class SnapshotBuilder:
         teleop = self._engine.teleop
         standby = self._engine.standby_preview
         live_ready = teleop.status == "running" and bool(teleop.facts.preview_url)
-        standby_ready = bool(standby and standby.preview_url)
+        standby_ready = bool(standby.preview_url)
         if live_ready:
             preview_url: str | None = f"/preview/?src={teleop.run_id or 'live'}"
         elif standby_ready:
-            assert standby is not None
             preview_url = f"/preview/?src={standby.instance_id or 'standby'}"
         else:
             preview_url = None
         return PreviewView(
             available=live_ready or standby_ready,
             url=preview_url,
-            state="running" if live_ready else (standby.status if standby is not None else "stopped"),
-            error=standby.last_error if not live_ready and standby is not None else "",
+            state="running" if live_ready else standby.status,
+            error="" if live_ready else standby.last_error,
             human=teleop.status == "running" and teleop.facts.effective_lane_health("body") == "live",
             robot_follow=teleop_st.phase == "following",
             held_ch=teleop_st.input_fault_channel,  # type: ignore[arg-type]

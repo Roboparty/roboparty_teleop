@@ -12,7 +12,7 @@ import pytest
 
 from rp_app.config import RobotConfig, load_config
 from rp_app.contracts import OperatorView
-from rp_app.gateway.app import AppRuntime, create_app
+from rp_app.gateway import AppRuntime, create_app
 from rp_app.robotlink import (
     BoardServiceManager,
     BoardServiceOutcome,

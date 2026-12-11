@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from rp_app.config import load_config
-from rp_app.gateway.app import AppRuntime
+from rp_app.gateway import AppRuntime
 from rp_app.readiness import acks as acks_mod
 from rp_app.readiness.acks import AckBook
 from rp_app.robotlink import CONTROL_BY_ID

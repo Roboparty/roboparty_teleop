@@ -17,7 +17,7 @@ from starlette.requests import Request
 from rp_app.config import load_config
 from rp_app.contracts import CommandRequest
 from rp_app.export_schemas import export_all
-from rp_app.gateway.app import AppRuntime, create_app
+from rp_app.gateway import AppRuntime, create_app
 from rp_app.gateway import proxy
 from rp_app.robotlink import DiskUsage, RecordingStatusFact
 from rp_app.teleop.service import TeleopCommandResult
@@ -352,6 +352,44 @@ def test_pose_assets_and_spa_static_hosting(tmp_path: Path) -> None:
             assert '<div id="root"></div>' in spa.text
 
 
+def test_local_only_guard_covers_http_and_every_websocket(tmp_path: Path) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")
+    app = create_app(cfg, fast_mock=True)
+
+    with TestClient(app, client=("192.168.1.20", 50000)) as lan_client:
+        assert lan_client.get("/api/v1/health").status_code == 403
+        for path in ("/api/v1/stream", "/preview/websocket"):
+            with pytest.raises(WebSocketDisconnect) as exc:
+                with lan_client.websocket_connect(path):
+                    pass
+            assert exc.value.code == 1008
+
+    lan_cfg = replace(cfg, allow_lan=True)
+    with TestClient(create_app(lan_cfg, fast_mock=True), client=("192.168.1.20", 50000)) as lan_client:
+        assert lan_client.get("/api/v1/health").status_code == 200
+
+
+def test_access_errors_share_flat_error_detail_shape(tmp_path: Path) -> None:
+    cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")
+    app = create_app(cfg, fast_mock=True)
+
+    with TestClient(app) as client:
+        missing = client.post("/api/v1/operator/claim")
+        assert missing.status_code == 400
+        assert missing.json()["code"] == "MISSING_CLIENT_ID"
+
+        assert client.post("/api/v1/operator/claim", headers={"X-RP-Client-Id": "cli-a"}).status_code == 200
+        blocked = client.post(
+            "/api/v1/tasks",
+            json={"id": "t-x", "name": "x", "target": 1},
+            headers={"X-RP-Client-Id": "cli-b"},
+        )
+        assert blocked.status_code == 403
+        assert blocked.json()["code"] == "NOT_OPERATOR"
+
+
 def test_restart_restores_pending_review_and_ignores_saved_replay(tmp_path: Path) -> None:
     cfg = load_config(mock_mode=True, data_dir=tmp_path)
     first = AppRuntime(cfg)
@@ -483,17 +521,17 @@ async def test_concurrent_retries_share_one_execution(tmp_path: Path, monkeypatc
 
     monkeypatch.setattr(rt.workflow, "execute_command", blocking_command)
     command = CommandRequest(args={"name": "重试测试"})
-    first = asyncio.create_task(rt.run_command("operator", "same-id", "batch_rename", command))
+    first = asyncio.create_task(rt.commands.run("operator", "same-id", "batch_rename", command))
     await started.wait()
-    second = asyncio.create_task(rt.run_command("operator", "same-id", "batch_rename", command))
+    second = asyncio.create_task(rt.commands.run("operator", "same-id", "batch_rename", command))
     await asyncio.sleep(0)
     release.set()
     try:
         assert await first == await second
         assert calls == 1
         invalid = CommandRequest(args={"device": "invalid"})
-        rejected = await rt.run_command("operator", "failed-id", "select_device", invalid)
-        replay = await rt.run_command("operator", "failed-id", "select_device", invalid)
+        rejected = await rt.commands.run("operator", "failed-id", "select_device", invalid)
+        replay = await rt.commands.run("operator", "failed-id", "select_device", invalid)
         assert rejected is replay
         assert calls == 2
     finally:
@@ -541,7 +579,7 @@ async def test_wrap_up_reports_stop_failure_and_completes_restore(tmp_path: Path
 
     monkeypatch.setattr(rt.teleop, "send_command", send_command)
     try:
-        receipt = await rt.run_command("operator", "wrap-id", "wrap_up", CommandRequest())
+        receipt = await rt.commands.run("operator", "wrap-id", "wrap_up", CommandRequest())
         assert receipt.status == "failed"
         assert receipt.error.code == "WRAP_UP_FAILED"
         assert receipt.data == {"stop_error": "模拟板端拒绝停止", "restore_error": None}
@@ -567,10 +605,10 @@ async def test_batch_start_rechecks_board_after_disk_refresh(tmp_path: Path, mon
         return await refresh_disk()
 
     monkeypatch.setattr(rt.robot, "refresh_disk", delayed_refresh)
-    first_start = asyncio.create_task(rt.run_command("operator", "start-batch", "batch_start", CommandRequest()))
+    first_start = asyncio.create_task(rt.commands.run("operator", "start-batch", "batch_start", CommandRequest()))
     try:
         await refresh_started.wait()
-        second = await rt.run_command("operator", "different-id", "batch_start", CommandRequest())
+        second = await rt.commands.run("operator", "different-id", "batch_start", CommandRequest())
         assert second.status_code == 409 and b"BUSY" in second.body
         rt.robot.status = RecordingStatusFact(
             state="recording", request_id="foreign", session_id="board", probe_available=True,

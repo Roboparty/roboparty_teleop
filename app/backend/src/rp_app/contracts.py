@@ -45,6 +45,13 @@ class CommandRequest(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
+class TaskCreateRequest(BaseModel):
+    id: str
+    name: str
+    target: int
+    base_done: int = 0
+
+
 class CommandReceipt(BaseModel):
     command_id: str
     command: str
