@@ -688,16 +688,21 @@ sequenceDiagram
 
 ### 8.3 生产测试覆盖 (`app/backend/tests/`)
 
-| 测试文件 | 覆盖范围 |
+测试目录按 `src/rp_app` 的包结构组织; 共享夹具在 `conftest.py`, 测试替身与构造器在 `support/` (离线 `RobotLinkService`, 脚本化板端 SSH, 假探针脚本, HTTP 命令客户端, SQLite 写故障注入). 测试不访问真实网络与硬件.
+
+| 测试目录 / 文件 | 覆盖范围 |
 | --- | --- |
-| `test_parser_contract.py` | 档位 A 日志解析契约 (`[control]`, `[state]`, `[worker]`, `[pn]`, `[recording]`, `[dj06]`, `[gamepad]`, 粘连行, legacy PICO 空闲, 遥测读取) |
-| `test_fake_teleop.py` | 假遥操子进程端到端集成 (启动 ready, 按键注入与 `seq` 确认, `NO_FRESH_INPUT`, 退出升级) |
-| `test_robotlink_probe.py` | B4 ROS 探针自动恢复 (网卡上线/抖动, 板端已启动但探针静默重启, stderr 排空, 并发锁保护) |
-| `test_board_services.py` | SSH 板端 `screen` 检查, 重复启动拒绝, 一次性 sudo PTY 防泄露, 非 sudo 日志诊断, 停止同步安全守卫 |
-| `test_robot_control.py` | 白名单 SSH Trigger 协议解析, `normal` 串行与 `stop`/`disable` `_epoch` 抢占, 超时不重试 |
-| `test_pico_service.py` | `RoboticsServiceProcess` `/proc` 探测, 局域网 IP 排序, 守护启动, 选择 PICO 自动拉起与重连 |
-| `test_overlays_and_store.py` | SQLite WAL 迁移/持久化/写失败缓冲队列, 不可变遥操与 FastDDS 覆盖层生成 |
-| `test_api_workflow.py` | REST/WS 契约, 操作端租约与 3 s 宽限, 命令幂等与在途屏蔽, 7 项就绪, 软硬守卫与确认令牌指纹, 单段/体验/孤立录制/向导全流程 |
+| `teleop/test_parser.py`, `teleop/test_telemetry.py` | 档位 A 日志解析契约 (`[control]`, `[state]`, `[worker]`, `[pn]`, `[recording]`, `[dj06]`, `[gamepad]`, 粘连行, legacy PICO 空闲, 遥测读取) |
+| `teleop/test_service.py`, `teleop/test_preview.py` | 假遥操子进程端到端集成 (启动 ready, 按键注入与 `seq` 确认, `NO_FRESH_INPUT`, 退出升级, 取消等待清理), 待机 3D 预览生命周期与回退 |
+| `teleop/test_pico_service.py` | `RoboticsServiceProcess` `/proc` 探测, 局域网 IP 排序, 守护启动与崩溃识别 |
+| `robotlink/test_probe.py` | B4 ROS 探针自动恢复 (网卡上线/抖动, 板端已启动但探针静默重启, stderr 排空, 并发锁保护, 接管停止快速失败) |
+| `robotlink/test_board_services.py`, `robotlink/test_board_diagnostics.py` | SSH 板端 `screen` 检查, 重复启动拒绝, 一次性 sudo PTY 防泄露, 非 sudo 日志诊断 |
+| `robotlink/test_control.py` | 白名单 SSH Trigger 协议解析, `normal` 串行与 `stop`/`disable` `_epoch` 抢占, 超时不重试 |
+| `store/` | SQLite WAL 迁移/持久化/写失败缓冲队列, 不可变遥操与 FastDDS 覆盖层生成 |
+| `readiness/test_acks.py` | 人工确认项过期, 标定变更连带作废预览确认, 续期 |
+| `workflow/` | 录制归属与开录超时, 重启恢复, 一键收尾, 输入设备与硬件按键门控, 验收与向导, 板端服务停止同步安全守卫, 选择 PICO 自动拉起与重连, 孤立录制拦截 |
+| `gateway/` | REST/WS 契约, 操作端租约与 3 s 宽限, 命令幂等与在途屏蔽, 7 项就绪, 软硬守卫与确认令牌指纹, 仅本机访问守卫, 预览代理, schema 导出, 单段/体验/孤立录制/向导全流程 |
+| `test_config.py` | 数据目录与环境变量覆盖 |
 
 ---
 

@@ -850,14 +850,14 @@ app/backend/
 
 #### 测试策略
 
-采集模块已落地 8 套自动化测试 (`test_parser_contract.py`, `test_fake_teleop.py`, `test_robotlink_probe.py`, `test_board_services.py`, `test_robot_control.py`, `test_pico_service.py`, `test_overlays_and_store.py`, `test_api_workflow.py`, 详见 [capture.md §8.3](../backend/docs/capture.md#83-生产测试覆盖-appbackendtests)); 全系统测试分层如下:
+采集模块的自动化测试按 `rp_app` 包结构组织在 `app/backend/tests/` (`teleop/`, `robotlink/`, `store/`, `readiness/`, `workflow/`, `gateway/`, 详见 [capture.md §8.3](../backend/docs/capture.md#83-生产测试覆盖-appbackendtests)); 全系统测试分层如下:
 
 | 测试 | 方法 | 保护的风险 |
 | --- | --- | --- |
-| **日志契约测试** | 用真实遥操日志样本(含 `[control]`, `[recording]`, `[pn]`, `[dj06]`)校验解析结果 (`test_parser_contract.py`) | 遥操日志格式变化(档位 A 的主要风险) |
-| **假遥操与探针/SSH 模拟** | 假遥操脚本 + 探针恢复测试 + SSH 板端启停与 Trigger 抢占单测 (`test_fake_teleop.py`, `test_robotlink_probe.py`, `test_board_services.py`, `test_robot_control.py`, `test_pico_service.py`) | 不接硬件即可测 B3, B4, B6 的全部命令, 回执, 守卫与自愈 |
+| **日志契约测试** | 用真实遥操日志样本(含 `[control]`, `[recording]`, `[pn]`, `[dj06]`)校验解析结果 (`teleop/test_parser.py`) | 遥操日志格式变化(档位 A 的主要风险) |
+| **假遥操与探针/SSH 模拟** | 假遥操脚本 + 探针恢复测试 + SSH 板端启停与 Trigger 抢占单测 (`teleop/`, `robotlink/`) | 不接硬件即可测 B3, B4, B6 的全部命令, 回执, 守卫与自愈 |
 | **假机器人(数据页)** | 本机目录模拟板端 `recordings/raw`, 模拟录制状态消息 | 测 B4, B7, B9 的回传, 删除, 续传(repository 的传输测试也用合成文件) |
-| **状态机与工作流测试** | 对节拍推导, 7 项就绪, 确认令牌指纹, 阶段规则做端到端测试 (`test_api_workflow.py`) | 规则回归 |
+| **状态机与工作流测试** | 对节拍推导, 7 项就绪, 确认令牌指纹, 阶段规则做端到端测试 (`workflow/`, `gateway/`) | 规则回归 |
 | **任务引擎测试** | 假执行体, 注入中断, 锁冲突, 后端重启 | 并发与恢复 |
 | **现场验收** | 5.18 的待验证事项不能用模拟替代 | 与 STATUS.md "待现场验收" 同类 |
 

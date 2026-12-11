@@ -1,15 +1,16 @@
-"""Subprocess integration test for B3 TeleopService using a fake rp_teleop script."""
+"""TeleopService and ManagedSubprocess against a fake rp_teleop subprocess."""
 
 from __future__ import annotations
 
 import asyncio
 from pathlib import Path
 import sys
+
 import pytest
 
 from rp_app.config import load_config
+from rp_app.teleop.process import ManagedSubprocess
 from rp_app.teleop.service import TeleopService
-from support.runtime import install
 from support.waiting import eventually
 
 
@@ -155,115 +156,7 @@ async def test_teleop_service_subprocess_roundtrip(tmp_path: Path) -> None:
     assert svc.status == "stopped"
 
 
-async def test_standby_preview_service_lifecycle_and_snapshot_fallback(tmp_path: Path) -> None:
-    from rp_app.gateway import AppRuntime
-    from rp_app.teleop.preview import StandbyPreviewService
-
-    script_path = tmp_path / "fake_standby_preview.py"
-    script_path.write_text(
-        "import signal, sys, time\n"
-        "port = sys.argv[1]\n"
-        "print(f'RP1 preview: http://127.0.0.1:{port}', flush=True)\n"
-        "signal.signal(signal.SIGINT, lambda *_: sys.exit(0))\n"
-        "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
-        "while True:\n"
-        "    time.sleep(0.1)\n",
-        encoding="utf-8",
-    )
-
-    changes = 0
-
-    def on_change() -> None:
-        nonlocal changes
-        changes += 1
-
-    cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")
-    standby = StandbyPreviewService(
-        cfg,
-        on_change=on_change,
-        command_factory=lambda _cfg_path, port: ([sys.executable, "-u", str(script_path), str(port)], tmp_path),
-    )
-    rt = AppRuntime(cfg, fast_mock=True)
-    install(rt, standby_preview=standby)
-
-    try:
-        await standby.start()
-        assert standby.status == "running"
-        assert standby.preview_url is not None and standby.preview_url.startswith("http://127.0.0.1:")
-        assert standby.instance_id is not None
-        assert changes >= 1
-
-        # Before any input device connects, preview serves the 3D standby Viser scene without human data.
-        assert rt.active_preview_url() == standby.preview_url
-        snap = rt.hub.snapshot().capture
-        assert snap.preview.available is True
-        assert snap.preview.url == f"/preview/?src={standby.instance_id}"
-        assert snap.preview.human is False
-        assert snap.preview.publish_off is False
-
-        # Once live teleop is running with its own Viser URL, preview switches to live teleop.
-        await rt.teleop.start(device="pico", task="pick_cup", publish=False)
-        rt.teleop.facts.preview_url = "http://127.0.0.1:18082"
-        assert rt.active_preview_url() == "http://127.0.0.1:18082"
-        snap = rt.hub.snapshot().capture
-        assert snap.preview.available is True
-        assert snap.preview.url == f"/preview/?src={rt.teleop.run_id}"
-        assert snap.preview.human is True
-        assert snap.preview.publish_off is True
-
-        # Stopping teleop seamlessly falls back to the standby 3D preview.
-        await rt.teleop.stop(force=True)
-        assert rt.active_preview_url() == standby.preview_url
-        snap = rt.hub.snapshot().capture
-        assert snap.preview.available is True
-        assert snap.preview.url == f"/preview/?src={standby.instance_id}"
-        assert snap.preview.human is False
-        assert snap.preview.publish_off is False
-    finally:
-        await standby.stop()
-        assert standby.status == "stopped"
-        assert standby.preview_url is None
-        await rt.stop()
-
-
-async def test_preview_log_failure_is_reported_and_does_not_block_runtime_shutdown(tmp_path: Path) -> None:
-    from rp_app.gateway import AppRuntime
-    from rp_app.teleop.preview import StandbyPreviewService
-
-    cfg = load_config(mock_mode=True, data_dir=tmp_path / "data")
-    log_dir = cfg.data_dir / "logs"
-    log_dir.mkdir(parents=True)
-    (log_dir / "standby_preview.log").mkdir()
-    standby = StandbyPreviewService(cfg)
-    await standby.start()
-    assert standby.status == "failed"
-    assert "日志" in standby.last_error
-
-    rt = AppRuntime(cfg, fast_mock=True)
-    install(rt, standby_preview=standby)
-    stopped = False
-    try:
-        await rt.start()
-        snap = rt.hub.snapshot().capture
-        assert snap.preview.state == "failed"
-        assert "日志" in snap.preview.error
-
-        async def fail_background() -> None:
-            raise RuntimeError("simulated preview task failure")
-
-        rt._standby_preview_task = asyncio.create_task(fail_background())
-        await asyncio.sleep(0)
-        await rt.stop()
-        stopped = True
-        assert rt.robot._ticker is None
-    finally:
-        if not stopped:
-            await rt.stop()
-
-
 async def test_managed_subprocess_ignores_stale_callbacks_and_cleans_cancelled_waiter(tmp_path: Path) -> None:
-    from rp_app.teleop.process import ManagedSubprocess
-
     lines: list[str] = []
     exits: list[tuple[int, bool]] = []
     runner = ManagedSubprocess(on_line=lines.append, on_exit=lambda code, stopped: exits.append((code, stopped)))
