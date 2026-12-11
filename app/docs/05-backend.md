@@ -281,7 +281,7 @@ B5 分为两部分: **采集页就绪评估 (已实现)** 与 **设置页一键�
 
 #### 采集就绪评估 (已拆分)
 
-采集页的 7 项准备清单 (`task` 任务, `link` 机器人链路与录制服务, `robot` 机器人使能, `device` 输入设备, `calib` 标定, `preview` 预览核对, `publish` 发布许可与站姿), 人工确认持久化 (`acks` 表, `robotReady` 30 分钟 TTL 自动续期), 失效条件以及"采集中不退回未就绪"规则已在 `readiness/service.py` 实现, 详见 **[采集模块后端设计 §5](../backend/docs/capture.md#5-采集就绪评估-b5-采集侧)** (前端呈现见[采集页准备清单](../frontend/docs/capture/design.md#51-准备清单)).
+采集页的 7 项准备清单 (`task` 任务, `link` 机器人链路与录制服务, `robot` 机器人使能, `device` 输入设备, `calib` 标定, `preview` 预览核对, `publish` 发布许可与站姿), 人工确认持久化 (`acks` 表, `robotReady` 30 分钟 TTL 自动续期), 失效条件以及"采集中不退回未就绪"规则已在 `readiness/` (`acks.py` 人工确认, `checklist.py` 清单评估, `service.py` 门面) 实现, 详见 **[采集模块后端设计 §5](../backend/docs/capture.md#5-采集就绪评估-b5-采集侧)** (前端呈现见[采集页准备清单](../frontend/docs/capture/design.md#51-准备清单)).
 
 #### 一键自检与修复(设置页)
 

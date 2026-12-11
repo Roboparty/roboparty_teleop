@@ -78,7 +78,7 @@ flowchart TB
 | B2 中枢 | `hub/state_hub.py` | `StateHub`: `rev` 递增, 100 ms 脏合并刷新, 256 条历史回放, 操作端租约与 3 s 断线宽限 |
 | B3 遥操 | `teleop/process.py`, `service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py`, `mocks.py` | 公共子进程运行时基元, 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动, 硬件无关 Mock 适配器 |
 | B4 链路 | `robotlink/ssh.py`, `probe.py`, `probe_worker.py`, `board_diagnostics.py`, `board_services.py`, `control.py`, `service.py`, `mocks.py` | 共享 SSH 校验与受限子进程原语, 独立 ROS 2 Humble 探针监督与网卡自愈, 孤立录制接管停止, 板端启动诊断与 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制, 门面协调与 `df` 查询, 硬件无关 Mock 适配器 |
-| B5 就绪 | `readiness/service.py` | `ReadinessService`: 7 项准备清单评估, 人工确认 (`robotReady`, `calibrated`, `previewOk`) 持久化与失效规则 |
+| B5 就绪 | `readiness/acks.py`, `checklist.py`, `service.py` | 人工确认 (`robotReady`, `calibrated`, `previewOk`) 的有效期, 活跃续期, 持久化与依赖失效 (`calibrated` → `previewOk`); 以 `ReadinessFacts` 为输入的 7 项准备清单纯函数评估; `ReadinessService` 门面 |
 | B6 编排 | `workflow/engine.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志 |
 | B10 存储 | `store/schema.py`, `store/sqlite.py`, `store/database.py`, `store/overlays.py` | 版本化 Schema/索引迁移、SQLite WAL 连接与严格 FIFO 512 条写失败缓冲引擎、业务元数据存储与不可变 `rp_teleop`/FastDDS 配置覆盖层生成 |
 
@@ -319,6 +319,10 @@ stateDiagram-v2
 ## 5. 采集就绪评估 (B5 采集侧)
 
 生产代码 `ReadinessService` (`readiness/service.py`) 评估 **7 项**准备清单, 全部通过自动得出就绪结论; 人工确认记录持久化到 SQLite `acks` 表, 重启后保留仍在有效期内的确认.
+
+- **职责划分**: `acks.py` 的 `AckBook` 只持有仍勾选的确认, 写穿到 `acks` 表; 读取无副作用 (过期即视为未勾选, 重启加载时过滤, 无需回写). `checklist.py` 的 `evaluate_checklist(facts, checked)` 是纯函数, 输入由 B6 `workflow/queries.py` 的 `build_readiness_facts` 汇总. `ReadinessService` 仅组合两者, 对 B6 暴露 `evaluate` / `all_pass` / `is_checked` / `set_ack` / `invalidate` / `touch_activity`.
+- **依赖失效**: 清除 `calibrated` 或使其由未勾选变为勾选时, 自动清除 `previewOk` (新的或失去的标定都必须重新核对预览); 调用方只需声明触发事件对应的上游确认项.
+- **使能按钮可用性**: `robot` 项内网页使能按钮的 `enabled` / `reason` 由 B6 `build_robot_control_buttons` 生成, 与 `robot_control` 命令共用同一守卫规则 `guards.robot_control_block` (板端服务启停中, 链路离线, 已有 `normal` 组动作在途, 录制/待验收/未结段), 按钮与命令执行结果始终一致; `stop` / `disable` 组不受此规则约束.
 
 ```mermaid
 flowchart LR

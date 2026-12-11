@@ -34,7 +34,7 @@ from ..contracts import (
     WizardSummaryView,
     WizardView,
 )
-from ..readiness.service import DEVICE_LABELS
+from ..teleop import DEVICE_LABELS
 from .beats import build_beats
 from .models import describe_save_issue, format_mmss
 from .queries import (

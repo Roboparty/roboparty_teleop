@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..contracts import BoardServiceView
-from ..readiness.service import CHANNEL_LABELS, DEVICE_LABELS
+from ..teleop import CHANNEL_LABELS, DEVICE_LABELS
 from .queries import build_board_service_view, build_pico_service_view, disk_summary
 
 if TYPE_CHECKING:

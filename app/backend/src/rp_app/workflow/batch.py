@@ -89,7 +89,7 @@ class BatchController:
         self._engine.store.set_setting("last_wearer", wearer)
         batch_st.batch["wearer"] = wearer
         self._engine.store.save_batch(batch_st.batch)
-        self._engine.readiness.invalidate("calibrated", "previewOk")
+        self._engine.readiness.invalidate("calibrated")
         word = "在头显内校准" if self._engine.teleop.device == "pico" else "标定"
         self._engine.append_log(who, f"更换穿戴者为 {wearer}, 需重新{word}并核对预览", "warn")
         return {"wearer": wearer}
@@ -381,7 +381,7 @@ class BatchController:
             saved = sum(1 for s in batch_st.batch.get("segments", []) if s.get("result") == "saved")
             if saved > 0:
                 batch_st.old_batch = {"name": batch_st.batch["name"], "pending": saved}
-            self._engine.readiness.invalidate("robotReady", "calibrated", "previewOk")
+            self._engine.readiness.invalidate("robotReady", "calibrated")
             self._engine.teleop.device = None
             st.teleop.last_task = None
             batch_st.wizard = None

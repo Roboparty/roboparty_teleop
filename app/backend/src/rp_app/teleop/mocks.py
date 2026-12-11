@@ -18,7 +18,7 @@ from .pico_service import (
 )
 from .preview import BaseStandbyPreviewService
 from .service import BaseTeleopService, TeleopCommandResult
-from .telemetry import CHANNEL_LABELS
+from .parser import CHANNEL_LABELS
 
 
 class MockStandbyPreviewService(BaseStandbyPreviewService):

@@ -25,7 +25,7 @@ from ..contracts import (
     OperatorView,
 )
 from ..hub.state_hub import StateHub
-from ..readiness.service import ReadinessService
+from ..readiness import ReadinessService
 from ..robotlink import BaseRobotLinkService, MockRobotLinkService, RobotLinkService
 from ..store.database import AppStore
 from ..teleop import (

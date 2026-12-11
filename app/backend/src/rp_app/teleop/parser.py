@@ -9,6 +9,8 @@ from typing import Any
 
 
 CHANNELS = ("body", "left", "right")
+CHANNEL_LABELS = {"body": "身体", "left": "左手", "right": "右手"}
+DEVICE_LABELS = {"pnlink": "PN-Link", "pico": "PICO"}
 WORKERS = ("source", "body", "left", "right")
 STANDBY_STALE_REASONS = frozenset({"publication permitted", "E off"})
 

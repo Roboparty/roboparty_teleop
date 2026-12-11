@@ -11,8 +11,12 @@ from ..contracts import (
     DiskSummaryView,
     KeyHint,
     PicoServiceView,
+    RobotControlButton,
+    RobotControlLastResult,
+    RobotControlStepReceipt,
 )
-from ..readiness.service import ReadinessFacts
+from ..readiness import ReadinessFacts
+from ..robotlink import CONTROL_ACTIONS, NORMAL_GROUP
 from .models import AUX_LABELS, KEYS
 
 if TYPE_CHECKING:
@@ -115,6 +119,52 @@ def build_pico_service_view(engine: CaptureWorkflowEngine) -> PicoServiceView:
     )
 
 
+def build_robot_control_buttons(engine: CaptureWorkflowEngine) -> list[RobotControlButton]:
+    """Web-enable buttons; availability is the same guard rule the `robot_control` command enforces."""
+    ops = engine.state.device_ops
+    if ops.robot_mode != "web":
+        return []
+    inflight = set(ops.robot_controls_inflight.values())
+    buttons: list[RobotControlButton] = []
+    for spec in CONTROL_ACTIONS:
+        busy = spec.id in inflight
+        blocked = engine.guards.robot_control_block(spec)
+        reason = "正在执行" if busy else blocked.detail.problem if blocked else None
+        buttons.append(
+            RobotControlButton(
+                action=spec.id,  # type: ignore[arg-type]
+                label=spec.label,
+                group="normal" if spec.group == NORMAL_GROUP else "stop",
+                enabled=reason is None,
+                busy=busy,
+                reason=reason,
+            )
+        )
+    return buttons
+
+
+def build_robot_control_last_view(engine: CaptureWorkflowEngine) -> RobotControlLastResult | None:
+    lr = engine.state.device_ops.robot_control_last
+    if lr is None:
+        return None
+    return RobotControlLastResult(
+        action=lr.action,  # type: ignore[arg-type]
+        label=lr.label,
+        status=lr.status,  # type: ignore[arg-type]
+        message=lr.message,
+        updated_at=lr.updated_at,
+        steps=[
+            RobotControlStepReceipt(
+                service=s.service,
+                label=s.label,
+                status=s.status,  # type: ignore[arg-type]
+                message=s.message,
+            )
+            for s in lr.steps
+        ],
+    )
+
+
 def build_readiness_facts(
     engine: CaptureWorkflowEngine,
     *,
@@ -124,7 +174,8 @@ def build_readiness_facts(
     rec = st.recording
     ops = st.device_ops
     teleop = engine.teleop
-    tasks = {t["id"]: t for t in engine.store.list_tasks()}
+    task_id = st.batch.batch.get("task_id") if st.batch.batch else None
+    task = next((t for t in engine.store.list_tasks() if t["id"] == task_id), None) if task_id else None
     dev_state = (
         "none"
         if not teleop.device
@@ -143,14 +194,14 @@ def build_readiness_facts(
     )
     return ReadinessFacts(
         batch=st.batch.batch,
-        task_lookup=tasks,
+        task=task,
         rec_state=rec.fact.state,
         probe_available=rec.fact.probe_available,
-        probe_error=rec.fact.probe_error,
         board_services=board_services or build_board_service_view(engine),
         robot_mode=ops.robot_mode,
         robot_control_busy_action=ops.robot_control_busy_action(),
-        robot_control_last=ops.robot_control_last,
+        robot_controls=build_robot_control_buttons(engine),
+        robot_control_last=build_robot_control_last_view(engine),
         device=teleop.device,
         device_state=dev_state,
         lanes=teleop.facts.effective_lanes(),

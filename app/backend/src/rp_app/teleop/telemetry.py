@@ -8,10 +8,7 @@ import time
 from typing import Any
 
 
-from .parser import CHANNELS
-
-
-CHANNEL_LABELS = {"body": "身体", "left": "左手", "right": "右手"}
+from .parser import CHANNEL_LABELS, CHANNELS
 
 
 def _tail_last_json(path: Path) -> dict[str, Any] | None:

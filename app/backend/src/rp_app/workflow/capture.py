@@ -9,8 +9,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ..config import RESTORE_NOTE
-from ..readiness.service import DEVICE_LABELS
 from ..robotlink import MockRobotLinkService, RecordingStatusFact
+from ..teleop import DEVICE_LABELS
 from .models import (
     ActiveSegment,
     OrphanRecording,

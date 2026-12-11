@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from ..readiness.service import DEVICE_LABELS
+from ..readiness import ACK_ITEMS, ACK_LABELS
 from ..robotlink import BoardServiceOutcome, CONTROL_BY_ID, validate_password
-from ..teleop import PicoServiceFact
+from ..teleop import DEVICE_LABELS, PicoServiceFact
 from .models import CalibrationState, ConfirmRequiredError, WorkflowError, with_log_path
 
 if TYPE_CHECKING:
@@ -236,13 +236,10 @@ class DeviceController:
     async def cmd_set_check(self, args: dict[str, Any], who: str) -> dict[str, Any]:
         field = str(args.get("field") or "")
         value = bool(args.get("value"))
-        if field not in ("robotReady", "calibrated", "previewOk"):
+        if field not in ACK_ITEMS:
             raise WorkflowError("INVALID_FIELD", "确认项", f"不支持的人工确认项: {field}")
         self._engine.readiness.set_ack(field, value, batch_id=self._engine.state.batch.batch["id"])
-        if field == "calibrated" and not value:
-            self._engine.readiness.invalidate("previewOk")
-        labels = {"robotReady": "机器人已就绪", "calibrated": "头显内已校准", "previewOk": "预览正常"}
-        self._engine.append_log(who, f"{'确认' if value else '取消确认'}: {labels[field]}")
+        self._engine.append_log(who, f"{'确认' if value else '取消确认'}: {ACK_LABELS[field]}")
         return {"field": field, "value": value}
 
     # ── PICO service, input device & publish commands ─────────────────────
@@ -319,7 +316,7 @@ class DeviceController:
             try:
                 if not same_active_device:
                     had = teleop.device is not None
-                    self._engine.readiness.invalidate("calibrated", "previewOk")
+                    self._engine.readiness.invalidate("calibrated")
                     self._engine.append_log(
                         who, f"选择输入设备 {DEVICE_LABELS[device]}" + (" (需重新标定并核对预览)" if had else "")
                     )
@@ -409,18 +406,17 @@ class DeviceController:
             ops.calib.stage = 5
             ops.calib.failed = None
             self._engine.readiness.set_ack("calibrated", True, batch_id=st.batch.batch["id"])
-            self._engine.readiness.invalidate("previewOk")
             self._engine.append_log("系统", "PN-Link 标定完成, 请核对预览", "ok")
         elif phase == "failed":
             ops.calib.stage = 5
             ops.calib.failed = str(data.get("error") or "标定失败")
-            self._engine.readiness.invalidate("calibrated", "previewOk")
+            self._engine.readiness.invalidate("calibrated")
             self._engine.append_log("系统", f"标定失败: {ops.calib.failed}", "error")
 
     async def cmd_calib_open(self, _args: dict[str, Any], who: str) -> dict[str, Any]:
         st = self._engine.state
         if self._engine.teleop.device == "pico":
-            self._engine.readiness.invalidate("calibrated", "previewOk")
+            self._engine.readiness.invalidate("calibrated")
             self._engine.append_log(who, "需在头显内重新校准, 并重新核对预览", "warn")
             return {"device": "pico"}
         st.device_ops.calib = CalibrationState(stage=1, ready=False, pose="V-Pose")
@@ -444,7 +440,7 @@ class DeviceController:
         calib = self._engine.state.device_ops.calib
         if calib is None or not calib.ready:
             raise WorkflowError("CALIB_NOT_READY", "标定", "请先勾选确认传感器已固定并站到标定位置.", status_code=409)
-        self._engine.readiness.invalidate("calibrated", "previewOk")
+        self._engine.readiness.invalidate("calibrated")
         calib.stage = 2
         calib.failed = None
         self._engine.append_log(who, "开始 PN-Link 标定")

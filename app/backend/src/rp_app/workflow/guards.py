@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..config import DEFAULT_ROBOT_SESSIONS
-from ..readiness.service import CHANNEL_LABELS
-from ..robotlink import BoardSessionFact, CONTROL_BY_ID
+from ..robotlink import CONTROL_BY_ID, NORMAL_GROUP, BoardSessionFact, RobotControlAction
+from ..teleop import CHANNEL_LABELS
 from .models import ConfirmRequiredError, WorkflowError
 from .queries import build_readiness_facts
 
@@ -201,31 +201,41 @@ class WorkflowGuards:
         if cmd == "robot_control":
             self._check_robot_control(args, confirm_token)
 
+    def robot_control_block(self, spec: RobotControlAction) -> WorkflowError | None:
+        """Single rule for whether a robot control may run now; shared by the command guard and its button.
+
+        Stop-group actions (stop inference, disable) are safety actions and are never blocked here.
+        """
+        if spec.group != NORMAL_GROUP:
+            return None
+        rec = self._engine.state.recording
+        ops = self._engine.state.device_ops
+        if ops.board_service_busy_action in ("start", "stop"):
+            return WorkflowError("BUSY", "板端控制", "板端服务正在启停, 请等待结果.", status_code=409)
+        if not rec.fact.probe_available or rec.fact.state == "unknown":
+            return WorkflowError(
+                "ROBOT_OFFLINE", "机器人链路", "未连接到机器人, 无法下发板端控制.",
+                "请先检查机器人连接.", status_code=409,
+            )
+        if any(CONTROL_BY_ID[action].group == NORMAL_GROUP for action in ops.robot_controls_inflight.values()):
+            return WorkflowError(
+                "BUSY", "板端控制", "上一个板端操作尚未完成.", "请等待完成后重试.", status_code=409,
+            )
+        if rec.fact.state != "idle" or rec.review is not None or rec.seg is not None:
+            return WorkflowError(
+                "RECORDING_ACTIVE", "板端控制", "录制或待验收期间不可执行此板端动作.",
+                "请先完成当前录制和段验收.", status_code=409,
+            )
+        return None
+
     def _check_robot_control(self, args: dict[str, Any], confirm_token: str | None) -> None:
-        st = self._engine.state
-        rec = st.recording
-        ops = st.device_ops
         action_id = str(args.get("action") or "")
         spec = CONTROL_BY_ID.get(action_id)
         if spec is None:
             raise WorkflowError("UNKNOWN_ACTION", "板端控制", f"未知板端动作: {action_id}", status_code=400)
-        if spec.group == "normal":
-            if ops.board_service_busy_action in ("start", "stop"):
-                raise WorkflowError("BUSY", "板端控制", "板端服务正在启停, 请等待结果.", status_code=409)
-            if not rec.fact.probe_available or rec.fact.state == "unknown":
-                raise WorkflowError(
-                    "ROBOT_OFFLINE", "机器人链路", "未连接到机器人, 无法下发板端控制.",
-                    "请先检查机器人连接.", status_code=409,
-                )
-            if any(CONTROL_BY_ID[action].group == "normal" for action in ops.robot_controls_inflight.values()):
-                raise WorkflowError(
-                    "BUSY", "板端控制", "上一个板端操作尚未完成.", "请等待完成后重试.", status_code=409,
-                )
-            if rec.fact.state != "idle" or rec.review is not None or rec.seg is not None:
-                raise WorkflowError(
-                    "RECORDING_ACTIVE", "板端控制", "录制或待验收期间不可执行此板端动作.",
-                    "请先完成当前录制和段验收.", status_code=409,
-                )
+        blocked = self.robot_control_block(spec)
+        if blocked is not None:
+            raise blocked
         if spec.requires_confirm and not self._engine.confirm.consume(
             confirm_token, "robot_control", f"robot_control:{spec.id}"
         ):
