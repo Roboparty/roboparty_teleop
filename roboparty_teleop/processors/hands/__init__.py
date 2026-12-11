@@ -6,7 +6,12 @@ from .controller import (
     load_controller_config,
     validate_controller_config,
 )
-from .dexpilot import RPHandRetargeter, TARGET_JOINT_NAMES
+from .dexpilot import (
+    RPHandRetargeter,
+    TARGET_JOINT_NAMES,
+    THUMB_FLEXION_JOINT,
+    THUMB_SIDE_JOINT,
+)
 from .hand_model import HandModelProfile, JointCoupling
 from .mapping import HandCountMapping
 from .pico_hand import (
@@ -46,6 +51,8 @@ __all__ = [
     "RPHandRetargeter",
     "RP_HAND_BASIS",
     "TARGET_JOINT_NAMES",
+    "THUMB_FLEXION_JOINT",
+    "THUMB_SIDE_JOINT",
     "WRIST_INDEX",
     "canonical_hand_to_points",
     "canonical_pose",

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://roboparty.local/schemas/teleop_config.schema.json",
   "title": "RoboParty Teleop Configuration",
-  "description": "RoboParty 遥操作统一配置 Schema（Option B 六段式顶层结构：input / channels / runtime / visualization / pico_topics / deploy，并完全兼容旧版 processing / outputs / safety / supervision 及扁平字段）。",
+  "description": "RoboParty 遥操作统一配置 Schema（Option B 标准顶层结构：input / channels / runtime / visualization / pico_topics / deploy / 可选 recording，并完全兼容旧版 processing / outputs / safety / supervision 及扁平字段）。",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -138,7 +138,7 @@
                     "secondary": {
                       "type": "boolean",
                       "default": false,
-                      "description": "是否采集手柄副按键（右 B / 左 Y，用于门控解除等）。"
+                      "description": "是否采集手柄副按键（右 B / 左 Y，用于门控解除或启用 recording 时的开始/停止录制）。"
                     }
                   }
                 },
@@ -391,7 +391,7 @@
                 "secondary": {
                   "type": "boolean",
                   "default": false,
-                  "description": "是否采集手柄副按键（右 B / 左 Y，用于门控解除等）。"
+                  "description": "是否采集手柄副按键（右 B / 左 Y，用于门控解除或启用 recording 时的开始/停止录制）。"
                 }
               }
             },
@@ -909,6 +909,88 @@
         }
       }
     },
+    "recording": {
+      "type": "object",
+      "description": "可选远端 ROS 2 数据采集录制控制与 Viser 状态面板配置（独立后台 ROS 2 线程通信，不阻塞主控循环；右手 B 开始录制、左手 Y 停止并保存）。",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否启用远端 ROS 2 录制客户端（启用且 input.source 为 pico 时要求采集 controllers.secondary）。"
+        },
+        "task": {
+          "type": "string",
+          "default": "",
+          "description": "随 StartRecording 发送的默认任务名称标签（支持 ${VAR:-default} 环境变量）。"
+        },
+        "start_service": {
+          "description": "远端 StartRecording ROS 2 服务绝对路径名（须以 / 开头，支持环境变量占位）。",
+          "default": "/recording/start",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/.+"
+            },
+            {
+              "$ref": "#/definitions/envVarString"
+            }
+          ]
+        },
+        "stop_service": {
+          "description": "远端 StopRecording ROS 2 服务绝对路径名（须以 / 开头，支持环境变量占位）。",
+          "default": "/recording/stop",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/.+"
+            },
+            {
+              "$ref": "#/definitions/envVarString"
+            }
+          ]
+        },
+        "status_topic": {
+          "description": "远端 RecordingStatus 心跳话题绝对路径名（须以 / 开头，RELIABLE + TRANSIENT_LOCAL）。",
+          "default": "/recording/status",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/.+"
+            },
+            {
+              "$ref": "#/definitions/envVarString"
+            }
+          ]
+        },
+        "status_timeout_s": {
+          "description": "状态心跳超时判定阈值（秒，有限正数；超时后视为连接中断但不假设远端已停止）。",
+          "oneOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "$ref": "#/definitions/envVarString"
+            }
+          ],
+          "default": 3.0
+        },
+        "request_timeout_s": {
+          "description": "StartRecording / StopRecording 服务响应超时阈值（秒，有限正数）。",
+          "oneOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "$ref": "#/definitions/envVarString"
+            }
+          ],
+          "default": 45.0
+        }
+      }
+    },
     "processing": {
       "type": "object",
       "description": "(兼容旧格式) 处理器列表与选项块，Option B 推荐迁移至 channels。",
@@ -1183,7 +1265,7 @@
             "secondary": {
               "type": "boolean",
               "default": false,
-              "description": "是否采集手柄副按键（右 B / 左 Y，用于门控解除等）。"
+              "description": "是否采集手柄副按键（右 B / 左 Y，用于门控解除或启用 recording 时的开始/停止录制）。"
             }
           }
         },

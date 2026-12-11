@@ -13,6 +13,8 @@ from .mapping import HandCountMapping
 
 
 TARGET_JOINT_NAMES = ("finger11", "finger12", "finger21", "finger31", "finger41", "finger51")
+THUMB_SIDE_JOINT = "finger11"
+THUMB_FLEXION_JOINT = "finger12"
 
 
 class RPHandRetargeter:
@@ -30,9 +32,15 @@ class RPHandRetargeter:
         self.hand_profile = HandModelProfile.load(path.parent / profile_path)
         values = deepcopy(document[side])
         max_time = float(values.pop("max_solve_time_s", 0.015))
+        raw_coupling = values.pop("thumb_flexion_side_coupling", 0.0)
+        if isinstance(raw_coupling, bool):
+            raise ValueError("thumb_flexion_side_coupling must be finite and in [0, 1]")
+        thumb_flexion_side_coupling = float(raw_coupling)
         hardware = values.pop("hardware", {})
         if not np.isfinite(max_time) or max_time <= 0:
             raise ValueError("max_solve_time_s must be finite and positive")
+        if not np.isfinite(thumb_flexion_side_coupling) or not 0.0 <= thumb_flexion_side_coupling <= 1.0:
+            raise ValueError("thumb_flexion_side_coupling must be finite and in [0, 1]")
         if values.get("type") != "dexpilot" or tuple(values.get("target_joint_names", ())) != TARGET_JOINT_NAMES:
             raise ValueError("RPHand requires DexPilot and the six hardware joints in order")
         if len(values.get("finger_tip_link_names", ())) != 5:
@@ -54,8 +62,36 @@ class RPHandRetargeter:
         self._retargeting.optimizer.opt.set_maxtime(max_time)
         self._human_indices = self._retargeting.optimizer.target_link_human_indices
         self._hardware_indices = [self._retargeting.joint_names.index(name) for name in TARGET_JOINT_NAMES]
+        self._thumb_side_index = self._retargeting.joint_names.index(THUMB_SIDE_JOINT)
+        self._thumb_flexion_index = self._retargeting.joint_names.index(THUMB_FLEXION_JOINT)
+        self._thumb_flexion_side_coupling = thumb_flexion_side_coupling
+        self._thumb_side_hardware_index = TARGET_JOINT_NAMES.index(THUMB_SIDE_JOINT)
+        self._thumb_flexion_hardware_index = TARGET_JOINT_NAMES.index(THUMB_FLEXION_JOINT)
         self.joint_limits = self.hand_profile.active_limits
         self.mapping = HandCountMapping(self.joint_limits, **hardware)
+
+    def _apply_thumb_flexion_side_coupling(self, qpos: np.ndarray) -> np.ndarray:
+        """Couple thumb-body flexion to thumb-base side-sway, preserving stronger flexion."""
+        if self._thumb_flexion_side_coupling <= 0.0:
+            return qpos
+        side_low, side_high = self.joint_limits[self._thumb_side_hardware_index]
+        flex_low, flex_high = self.joint_limits[self._thumb_flexion_hardware_index]
+        side_ratio = float(
+            np.clip(
+                (qpos[self._thumb_side_index] - side_low) / (side_high - side_low),
+                0.0,
+                1.0,
+            )
+        )
+        coupled_flexion = flex_low + (
+            side_ratio * self._thumb_flexion_side_coupling * (flex_high - flex_low)
+        )
+        updated = qpos.copy()
+        updated[self._thumb_flexion_index] = max(
+            float(updated[self._thumb_flexion_index]),
+            float(coupled_flexion),
+        )
+        return updated
 
     def solve(self, points) -> np.ndarray:
         """Accept ``(6, 3)`` wrist-local metre positions; return six joint radians."""
@@ -69,6 +105,7 @@ class RPHandRetargeter:
             qpos = np.asarray(self._retargeting.retarget(references), dtype=float)
             if not np.isfinite(qpos).all() or self._retargeting.optimizer.opt.last_optimize_result() < 0:
                 raise ValueError("DexPilot did not produce a valid solution")
+            qpos = self._apply_thumb_flexion_side_coupling(qpos)
             return np.clip(qpos[self._hardware_indices], self.joint_limits[:, 0], self.joint_limits[:, 1])
         except Exception:
             self.reset()

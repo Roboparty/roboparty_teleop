@@ -866,6 +866,7 @@ class TeleopConfig:
     visualization: Mapping[str, Any] = None
     pico_topics: Mapping[str, Any] = None
     deploy: Mapping[str, Any] = None
+    recording: Mapping[str, Any] = None
     channels: Mapping[str, Mapping[str, Any]] = None
     pn: Mapping[str, Any] = None
 
@@ -874,6 +875,12 @@ class TeleopConfig:
         return self.pn
 
     def __post_init__(self) -> None:
+        from .recording.config import validate_recording
+
+        try:
+            object.__setattr__(self, "recording", validate_recording(self.recording))
+        except (TypeError, ValueError) as exc:
+            raise TeleopValidationError(str(exc)) from exc
         object.__setattr__(self, "source", normalize_source(self.source))
         object.__setattr__(self, "pn", _validate_pn_input_options(self.pn))
         if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
@@ -1170,6 +1177,18 @@ class TeleopConfig:
         elif visualization.get("robot_config") and not retarget:
             raise TeleopValidationError("retarget: false cannot set visualization.robot_config")
         object.__setattr__(self, "visualization", visualization)
+        if self.recording["enabled"]:
+            if self.source == "pico" and "controllers" not in self.components:
+                raise TeleopValidationError(
+                    "recording requires 'controllers' in input.components"
+                )
+            if "controllers" in self.components:
+                _require_acquisition_fields(
+                    self.acquisition_plan,
+                    "controllers",
+                    ("secondary",),
+                    "recording",
+                )
         pico_topics = dict(self.pico_topics or {})
         unknown_pico_topics = set(pico_topics) - {"enabled", "required", "topics"}
         if unknown_pico_topics:
@@ -1620,6 +1639,7 @@ def _auto_derive_capture(
     visualization: Mapping[str, Any] | None,
     pico_topics: Mapping[str, Any] | None,
     deploy: Mapping[str, Any] | None,
+    recording: Mapping[str, Any] | None = None,
     source: str,
     retarget: bool,
 ) -> tuple[tuple[str, ...], dict[str, dict[str, bool]]]:
@@ -1692,6 +1712,10 @@ def _auto_derive_capture(
         derived["controllers"].add("primary")
         if not deploy_enabled:
             derived["controllers"].add("secondary")
+
+    rec_enabled = isinstance(recording, Mapping) and recording.get("enabled") is True
+    if rec_enabled and source == "pico":
+        derived["controllers"].add("secondary")
 
     pt_enabled = isinstance(pico_topics, Mapping) and bool(pico_topics.get("enabled", False))
     if pt_enabled:
@@ -1873,6 +1897,7 @@ def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
         "visualization": _to_plain(config.visualization or {}),
         "pico_topics": _to_plain(config.pico_topics or {}),
         "deploy": deploy_dict,
+        "recording": _to_plain(config.recording or {}),
     }
 
 
@@ -2081,6 +2106,7 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
             visualization=values.get("visualization"),
             pico_topics=values.get("pico_topics"),
             deploy=values.get("deploy"),
+            recording=values.get("recording"),
             source=values["source"],
             retarget=eff_retarget,
         )

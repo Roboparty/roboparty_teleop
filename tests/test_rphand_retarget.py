@@ -621,3 +621,121 @@ def test_pnlink_sdk_hand_extraction_feeds_pn_hand_to_points() -> None:
     np.testing.assert_allclose(points[0], np.zeros(3), atol=1e-6)
     expected = pn_hand_to_points(hand_dict, "left")
     np.testing.assert_allclose(points, expected, atol=1e-6)
+
+
+def test_thumb_flexion_side_coupling_behavior_and_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import yaml
+
+    from roboparty_teleop.processors.hands import (
+        RPHandRetargeter,
+        THUMB_FLEXION_JOINT,
+        THUMB_SIDE_JOINT,
+    )
+
+    assert THUMB_SIDE_JOINT == "finger11"
+    assert THUMB_FLEXION_JOINT == "finger12"
+
+    # Shipped PN-Link DexPilot config declares thumb_flexion_side_coupling: 0.0 on both sides.
+    pn_doc = yaml.safe_load(DEFAULT_PN_HAND_DEXPILOT_CONFIG.read_text(encoding="utf-8"))
+    assert pn_doc["left"]["thumb_flexion_side_coupling"] == pytest.approx(0.0)
+    assert pn_doc["right"]["thumb_flexion_side_coupling"] == pytest.approx(0.0)
+
+    # Validation rejects bool, out-of-range, and non-finite coupling before importing DexPilot.
+    def _write_cfg(coupling: Any) -> Path:
+        doc = yaml.safe_load(DEFAULT_PN_HAND_DEXPILOT_CONFIG.read_text(encoding="utf-8"))
+        doc["hand_model_profile"] = str(DEFAULT_RPHAND_CONFIG)
+        doc["left"]["urdf_path"] = str(DEFAULT_RPHAND_LEFT_URDF)
+        doc["left"]["thumb_flexion_side_coupling"] = coupling
+        cfg_path = tmp_path / f"hand_{abs(hash(repr(coupling)))}.yaml"
+        cfg_path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        return cfg_path
+
+    for bad in (-0.1, 1.1, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError, match="thumb_flexion_side_coupling"):
+            RPHandRetargeter("left", _write_cfg(bad))
+
+    # Exercise RPHandRetargeter.__init__ -> solve() -> _apply_thumb_flexion_side_coupling()
+    # using a deterministic stub RetargetingConfig so pinocchio/nlopt are not required.
+    profile = HandModelProfile.load(DEFAULT_RPHAND_CONFIG)
+    limits = profile.active_limits
+    side_low, side_high = limits[0]
+    flex_low, flex_high = limits[1]
+    joint_names = ["aux_passive", *TARGET_JOINT_NAMES]
+    solved_qpos = np.zeros(len(joint_names), dtype=float)
+
+    class _FakeOpt:
+        def set_maxtime(self, value: float) -> None:
+            self.maxtime = value
+
+        def last_optimize_result(self) -> int:
+            return 1
+
+    class _FakeRetargeting:
+        def __init__(self) -> None:
+            self.joint_names = list(joint_names)
+            self.optimizer = types.SimpleNamespace(
+                opt=_FakeOpt(),
+                target_link_human_indices=np.array([[0, 0, 0, 0, 0], [1, 2, 3, 4, 5]]),
+            )
+            self.reset_calls = 0
+
+        def retarget(self, references: np.ndarray) -> np.ndarray:
+            return solved_qpos.copy()
+
+        def reset(self) -> None:
+            self.reset_calls += 1
+
+    class _FakeRetargetingConfig:
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+
+        def build(self, *, hand_profile: Any = None) -> _FakeRetargeting:
+            return _FakeRetargeting()
+
+    fake_mod = types.ModuleType("roboparty_teleop.processors.hands.dex_retargeting")
+    fake_mod.RetargetingConfig = _FakeRetargetingConfig  # type: ignore[attr-defined]
+    monkeypatch.setitem(
+        sys.modules, "roboparty_teleop.processors.hands.dex_retargeting", fake_mod
+    )
+
+    points = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [0.04, 0.02, 0.06],
+            [0.02, 0.01, 0.09],
+            [0.0, 0.0, 0.10],
+            [-0.02, 0.0, 0.09],
+            [-0.04, 0.0, 0.07],
+        ],
+        dtype=float,
+    )
+
+    # 1. coupling=0.0 leaves DexPilot flexion untouched.
+    retargeter_zero = RPHandRetargeter("left", _write_cfg(0.0))
+    solved_qpos[:] = [0.0, side_high, flex_low, 0.1, 0.2, 0.3, 0.4]
+    out_zero = retargeter_zero.solve(points)
+    assert out_zero[0] == pytest.approx(side_high)
+    assert out_zero[1] == pytest.approx(flex_low)
+
+    # 2. coupling=0.8 raises finger12 to flex_low + side_ratio * 0.8 * (flex_high - flex_low).
+    retargeter_coupled = RPHandRetargeter("left", _write_cfg(0.8))
+    side_mid = side_low + 0.5 * (side_high - side_low)
+    solved_qpos[:] = [0.0, side_mid, flex_low, 0.1, 0.2, 0.3, 0.4]
+    out_mid = retargeter_coupled.solve(points)
+    expected_flex = flex_low + 0.5 * 0.8 * (flex_high - flex_low)
+    assert out_mid[1] == pytest.approx(expected_flex)
+
+    # 3. Stronger flexion already produced by DexPilot is preserved.
+    stronger_flex = flex_low + 0.95 * (flex_high - flex_low)
+    solved_qpos[:] = [0.0, side_mid, stronger_flex, 0.1, 0.2, 0.3, 0.4]
+    out_strong = retargeter_coupled.solve(points)
+    assert out_strong[1] == pytest.approx(stronger_flex)
+
+    # 4. Out-of-range side-sway is clipped to [0, 1] when computing side_ratio.
+    solved_qpos[:] = [0.0, side_high + 1.0, flex_low, 0.1, 0.2, 0.3, 0.4]
+    out_clamped = retargeter_coupled.solve(points)
+    assert out_clamped[0] == pytest.approx(side_high)
+    assert out_clamped[1] == pytest.approx(flex_low + 0.8 * (flex_high - flex_low))
+

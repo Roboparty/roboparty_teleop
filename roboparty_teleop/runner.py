@@ -319,6 +319,11 @@ class UnifiedTeleopRunner:
             set(config.components), config.acquisition_plan
         )
         self._observers: list[Any] = []
+        self._recording: Any | None = None
+        if config.recording.get("enabled", False):
+            from .recording.client import RecordingController
+
+            self._recording = RecordingController(config.recording)
         self._supervision_enabled = bool(config.supervision.get("enabled", False))
         self._supervisor_worker: SupervisedOutputWorker | None = None
         self._keyboard = KeyboardButtons(
@@ -395,6 +400,7 @@ class UnifiedTeleopRunner:
                         render_hz=render_hz,
                         required=required,
                         keyboard=self._keyboard,
+                        recording_controller=self._recording,
                     )
                 )
             elif layers.any_pico() or layers.scaled_body:
@@ -410,6 +416,7 @@ class UnifiedTeleopRunner:
                         render_hz=render_hz,
                         required=required,
                         keyboard=self._keyboard,
+                        recording_controller=self._recording,
                     )
                 )
             if layers.any_pico() and not capture_visualization:
@@ -448,6 +455,7 @@ class UnifiedTeleopRunner:
                 config.visualization.get("required", False)
             ),
         )
+        self.pipeline.recording_buttons = self._recording is not None
         if self._supervision_enabled:
             supervisor = ReferenceSupervisor(
                 delayed_after_ms=config.supervision["delayed_after_ms"],
@@ -498,6 +506,8 @@ class UnifiedTeleopRunner:
     def _open(self) -> None:
         opened = []
         try:
+            if self._recording is not None:
+                self._recording.start()
             for observer in self._observers:
                 observer.start()
             for processor in self._processors:
@@ -511,6 +521,11 @@ class UnifiedTeleopRunner:
             if self._supervisor_worker is not None:
                 self._supervisor_worker.start()
         except BaseException:
+            if self._recording is not None:
+                try:
+                    self._recording.close()
+                except BaseException:
+                    pass
             try:
                 self._keyboard.close()
             except BaseException:
@@ -543,6 +558,11 @@ class UnifiedTeleopRunner:
     def _close(self, *, source_close_timeout_s: float = 2.0) -> None:
         restore_default_signals()
         errors: list[BaseException] = []
+        if getattr(self, "_recording", None) is not None:
+            try:
+                self._recording.close()
+            except BaseException as exc:
+                errors.append(exc)
         if self._supervisor_worker is not None:
             try:
                 self._supervisor_worker.stop()
@@ -645,9 +665,14 @@ class UnifiedTeleopRunner:
             if from_source and any(output["type"] == "ros2_ufo_latent" for output in self.config.outputs):
                 # UFO controls already reached the consumer; re-arm must not block SDK ingress on encoding.
                 gate = gate.supervisor
+            recording_active = getattr(self, "_recording", None) is not None
             gate.observe_buttons(
                 right_primary=self._raw_button(merged, "right", "primary"),
-                right_secondary=self._raw_button(merged, "right", "secondary"),
+                right_secondary=(
+                    False
+                    if recording_active
+                    else self._raw_button(merged, "right", "secondary")
+                ),
                 # The consumer may own controller actions; keyboard stop stays local.
                 left_primary=(self._keyboard.left_primary if not self._controller_stop
                               else self._raw_button(merged, "left", "primary")),
@@ -664,6 +689,12 @@ class UnifiedTeleopRunner:
 
     def _observe_source_sample(self, frame: Any) -> None:
         if frame is not None:
+            recording = getattr(self, "_recording", None)
+            if recording is not None:
+                recording.observe_buttons(
+                    self._raw_button(frame, "right", "secondary"),
+                    self._raw_button(frame, "left", "secondary"),
+                )
             for observer in [*self._observers, *self._source_sinks]:
                 callback = getattr(observer, "on_source_sample", None)
                 if callback is not None:

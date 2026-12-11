@@ -46,7 +46,7 @@
 #                   安装 Red Hat YAML 扩展即可获得实时字段补全、类型校验与中文悬停文档。
 #   - 查询字段文档：.venv/bin/python -m roboparty_teleop --describe [路径]
 #                   示例：--describe / --describe input.capture / --describe runtime
-#                        --describe channels.body.retarget / --describe deploy
+#                        --describe channels.body.retarget / --describe deploy / --describe recording
 #   - 查看生效配置：.venv/bin/python -m roboparty_teleop --show-effective --config configs/reference.full.yaml
 #   - 校验配置加载：.venv/bin/python -m roboparty_teleop --config configs/reference.full.yaml --check-sdk
 # ==============================================================================
@@ -479,3 +479,22 @@ pico_topics:
     controller_right_joy: /pico/controller/right/joy
   # 注：若使用独立工具 `python -m roboparty_teleop.tools.pico_topics`，
   # 还支持 publish / view / view_port / show_body / show_controllers / duration 选项。
+
+# ==============================================================================
+# 第七段（可选）：recording —— 远端 ROS 2 数据采集录制控制与 Viser 状态面板
+# （通过独立后台 ROS 2 线程与 capture_recorder 服务/状态话题通信，零阻塞主控制循环；
+#   退出遥操作时不会擅自向远端发送未授权停止请求，录制生命周期由显式 Y 键掌控。）
+# ==============================================================================
+recording:
+  # 是否启用远端 ROS 2 录制客户端（布尔，默认 false；启用且输入源为 pico 时要求采集 controllers.secondary）：
+  #   - 手柄按键约定（上升沿触发，需先松开再按；Y 键优先于 B 键）：
+  #       * 右手柄 B 键（right.secondary）：开始录制（自动屏蔽该键对监督器恢复/门控的干扰）
+  #       * 左手柄 Y 键（left.secondary） ：停止并保存录制
+  #   - 启用 visualization 时，Viser 侧边栏自动挂载只读「录制 / Recording」状态面板与计时器。
+  enabled: false
+  task: ""                                   # 可选默认录制任务标签（字符串，支持 ${VAR:-default} 环境变量）
+  start_service: /recording/start            # 远端 StartRecording ROS 2 服务绝对路径名（须以 / 开头）
+  stop_service: /recording/stop              # 远端 StopRecording ROS 2 服务绝对路径名（须以 / 开头）
+  status_topic: /recording/status            # 远端 RecordingStatus 心跳话题绝对路径名（RELIABLE + TRANSIENT_LOCAL）
+  status_timeout_s: 3.0                      # 状态心跳超时判定阈值（秒，有限正数，默认 3.0）
+  request_timeout_s: 45.0                    # Start/Stop 服务调用响应超时阈值（秒，有限正数，默认 45.0）

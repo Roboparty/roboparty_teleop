@@ -41,7 +41,7 @@ _CAPTURE_FIELD_DESCRIPTIONS: Mapping[str, Mapping[str, str]] = {
         "axis": "是否采集手柄摇杆二维坐标 [x, y]。",
         "axis_click": "是否采集手柄摇杆按压状态。",
         "primary": "是否采集手柄主按键（右 A / 左 X，用于安全恢复与急停）。",
-        "secondary": "是否采集手柄副按键（右 B / 左 Y，用于门控解除等）。",
+        "secondary": "是否采集手柄副按键（右 B / 左 Y，用于门控解除或启用 recording 时的开始/停止录制）。",
     },
     "hands": {
         "pose": "是否采集左右手关节位姿（DexPilot 手部重定向与手部可视化需要）。",
@@ -214,6 +214,7 @@ def build_config_json_schema() -> dict[str, Any]:
     )
     from .deploy.config import DEPLOY_IDLE_PRESETS
     from .pico_topics_names import TOPICS as PICO_DEFAULT_TOPICS
+    from .recording.config import RECORDING_DEFAULTS
 
     source_enum = sorted(set(VALID_SOURCES) | {"pico", "xrobot"})
     body_retargeters = sorted(VALID_RETARGETERS)
@@ -1435,19 +1436,76 @@ def build_config_json_schema() -> dict[str, Any]:
         },
     }
 
+    recording_schema: dict[str, Any] = {
+        "type": "object",
+        "description": (
+            "可选远端 ROS 2 数据采集录制控制与 Viser 状态面板配置"
+            "（独立后台 ROS 2 线程通信，不阻塞主控循环；右手 B 开始录制、左手 Y 停止并保存）。"
+        ),
+        "additionalProperties": False,
+        "properties": {
+            "enabled": {
+                "type": "boolean",
+                "default": RECORDING_DEFAULTS["enabled"],
+                "description": (
+                    "是否启用远端 ROS 2 录制客户端（启用且 input.source 为 pico 时要求采集 controllers.secondary）。"
+                ),
+            },
+            "task": {
+                "type": "string",
+                "default": RECORDING_DEFAULTS["task"],
+                "description": "随 StartRecording 发送的默认任务名称标签（支持 ${VAR:-default} 环境变量）。",
+            },
+            "start_service": {
+                "description": "远端 StartRecording ROS 2 服务绝对路径名（须以 / 开头，支持环境变量占位）。",
+                "default": RECORDING_DEFAULTS["start_service"],
+                "oneOf": [
+                    {"type": "string", "pattern": "^/.+"},
+                    {"$ref": "#/definitions/envVarString"},
+                ],
+            },
+            "stop_service": {
+                "description": "远端 StopRecording ROS 2 服务绝对路径名（须以 / 开头，支持环境变量占位）。",
+                "default": RECORDING_DEFAULTS["stop_service"],
+                "oneOf": [
+                    {"type": "string", "pattern": "^/.+"},
+                    {"$ref": "#/definitions/envVarString"},
+                ],
+            },
+            "status_topic": {
+                "description": "远端 RecordingStatus 心跳话题绝对路径名（须以 / 开头，RELIABLE + TRANSIENT_LOCAL）。",
+                "default": RECORDING_DEFAULTS["status_topic"],
+                "oneOf": [
+                    {"type": "string", "pattern": "^/.+"},
+                    {"$ref": "#/definitions/envVarString"},
+                ],
+            },
+            "status_timeout_s": _env_var_or_number(
+                "状态心跳超时判定阈值（秒，有限正数；超时后视为连接中断但不假设远端已停止）。",
+                default=RECORDING_DEFAULTS["status_timeout_s"],
+                exclusive_minimum=0,
+            ),
+            "request_timeout_s": _env_var_or_number(
+                "StartRecording / StopRecording 服务响应超时阈值（秒，有限正数）。",
+                default=RECORDING_DEFAULTS["request_timeout_s"],
+                exclusive_minimum=0,
+            ),
+        },
+    }
+
     schema: dict[str, Any] = {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "$id": "https://roboparty.local/schemas/teleop_config.schema.json",
         "title": "RoboParty Teleop Configuration",
         "description": (
-            "RoboParty 遥操作统一配置 Schema（Option B 六段式顶层结构："
-            "input / channels / runtime / visualization / pico_topics / deploy，"
+            "RoboParty 遥操作统一配置 Schema（Option B 标准顶层结构："
+            "input / channels / runtime / visualization / pico_topics / deploy / 可选 recording，"
             "并完全兼容旧版 processing / outputs / safety / supervision 及扁平字段）。"
         ),
         "type": "object",
         "additionalProperties": False,
         "properties": {
-            # === Option B 6 Canonical Top-Level Blocks ===
+            # === Option B Canonical Top-Level Blocks (+ optional recording) ===
             "input": {
                 "type": "object",
                 "description": "输入源与传感器采集计划配置（PICO / PN-Link、采样模式、频率与采集字段）。",
@@ -1459,6 +1517,7 @@ def build_config_json_schema() -> dict[str, Any]:
             "visualization": visualization_schema,
             "pico_topics": pico_topics_schema,
             "deploy": deploy_schema,
+            "recording": recording_schema,
             # === Legacy Top-Level Compatibility Blocks & Fields ===
             "processing": {
                 "type": "object",

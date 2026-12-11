@@ -32,6 +32,11 @@ left:
   # 若手指出现高频抖动可适当调小（如 0.15~0.25），调大则跟手更快（1.0 表示关闭滤波）
   low_pass_alpha: 0.35
   max_solve_time_s: 0.015                                    # 单帧 NLopt SLSQP 最大求解时长（单位：秒，须 > 0；默认 15 ms，超时返回当前最优解）
+  # 大拇指侧摆（finger11）带动弯曲（finger12）的后处理耦合系数，取值 [0.0, 1.0]（对应 dev/capture d246f5d）：
+  # 当 > 0 时按 side_ratio * coupling 计算 finger12 下限并保留 DexPilot 已求得的更大弯曲量。
+  # 当前已启用 hand_model_profile: rphand.yaml 的手册精确限位与耦合表（dev/capture d200ab8 已移除 0.8 强制覆盖），
+  # 默认设为 0.0 关闭；若 PN-Link 实测仍需增强拇指随侧摆弯曲，可按需调为如 0.8。
+  thumb_flexion_side_coupling: 0.0
   hardware:
     # 主动关节角先按 active_limits_degrees 线性映射到 [0, 10000]，再按下方范围逐指安全裁剪
     counts_min: [0, 0, 0, 0, 0, 0]                           # 6 通道最小允许电机计数（整数，须满足 0 <= counts_min <= counts_max <= 10000）
@@ -52,6 +57,8 @@ right:
   # 指数低通滤波系数 alpha ∈ (0, 1]：y_t = y_{t-1} + alpha * (x_t - y_{t-1})，对齐 nyt/hand_demo 的 0.35
   low_pass_alpha: 0.35
   max_solve_time_s: 0.015                                      # 单帧 SLSQP 最大求解时间预算（单位：秒，须 > 0；默认 15 ms）
+  # 大拇指侧摆-弯曲后处理耦合系数 [0.0, 1.0]（默认 0.0 关闭；如需启用 d246f5d 强耦合可设为如 0.8）
+  thumb_flexion_side_coupling: 0.0
   hardware:
     counts_min: [0, 0, 0, 0, 0, 0]                             # 6 通道最小允许电机计数（整数，范围 [0, 10000]）
     counts_max: [10000, 10000, 10000, 10000, 10000, 10000]     # 6 通道最大允许电机计数（整数，范围 [0, 10000]）

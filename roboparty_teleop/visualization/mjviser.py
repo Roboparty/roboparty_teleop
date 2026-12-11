@@ -406,11 +406,13 @@ class AsyncMjviserObserver:
         render_hz: float = 30.0,
         required: bool = False,
         keyboard: Any | None = None,
+        recording_controller: Any | None = None,
     ) -> None:
         if render_hz <= 0:
             raise ValueError("render_hz must be positive")
         self.config = config
         self.keyboard = keyboard
+        self.recording_controller = recording_controller
         self.backend_factory = backend_factory or (
             lambda viewer_config: MjviserBackend(viewer_config, keyboard=keyboard)
         )
@@ -505,6 +507,13 @@ class AsyncMjviserObserver:
         period_s = 1.0 / self.render_hz
         try:
             backend = self.backend_factory(self.config)
+            recording_panel = None
+            if self.recording_controller is not None:
+                server = getattr(backend, "server", None)
+                if server is not None:
+                    from ..recording.panel import RecordingPanel
+
+                    recording_panel = RecordingPanel(server, self.recording_controller)
             while True:
                 with self._condition:
                     if self._stop:
@@ -523,6 +532,8 @@ class AsyncMjviserObserver:
                     supervisor_status_message = self._supervisor_status_message
                     supervisor_status_color = self._supervisor_status_color
                 started = time.monotonic()
+                if recording_panel is not None:
+                    recording_panel.refresh()
                 if update_status and status_message is not None:
                     setter = getattr(backend, "set_status", None)
                     if setter is not None:
