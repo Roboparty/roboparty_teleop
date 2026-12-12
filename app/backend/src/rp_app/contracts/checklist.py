@@ -136,8 +136,8 @@ class BoardServiceView(BaseModel):
     stop_reason: str | None = None
     default_ego: bool = False
     requires_password: bool = True
-    robot_user: str = "robo"
-    robot_host: str = "192.168.137.250"
+    robot_user: str
+    robot_host: str
     last_result: BoardServiceLastResult | None = None
 
 

@@ -423,8 +423,8 @@ export interface BoardServiceView {
   stop_reason?: StopReason;
   default_ego?: DefaultEgo;
   requires_password?: RequiresPassword;
-  robot_user?: RobotUser;
-  robot_host?: RobotHost;
+  robot_user: RobotUser;
+  robot_host: RobotHost;
   last_result?: BoardServiceLastResult | null;
   [k: string]: unknown;
 }

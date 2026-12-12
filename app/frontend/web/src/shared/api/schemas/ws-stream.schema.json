@@ -659,12 +659,10 @@
           "type": "boolean"
         },
         "robot_user": {
-          "default": "robo",
           "title": "Robot User",
           "type": "string"
         },
         "robot_host": {
-          "default": "192.168.137.250",
           "title": "Robot Host",
           "type": "string"
         },
@@ -680,6 +678,10 @@
           "default": null
         }
       },
+      "required": [
+        "robot_user",
+        "robot_host"
+      ],
       "title": "BoardServiceView",
       "type": "object"
     },

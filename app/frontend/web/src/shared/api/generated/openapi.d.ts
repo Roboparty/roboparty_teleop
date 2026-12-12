@@ -391,15 +391,9 @@ export interface components {
              * @default true
              */
             requires_password: boolean;
-            /**
-             * Robot User
-             * @default robo
-             */
+            /** Robot User */
             robot_user: string;
-            /**
-             * Robot Host
-             * @default 192.168.137.250
-             */
+            /** Robot Host */
             robot_host: string;
             last_result?: components["schemas"]["BoardServiceLastResult"] | null;
         };
