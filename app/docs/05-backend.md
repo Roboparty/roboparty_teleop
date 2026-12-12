@@ -831,7 +831,7 @@ app/backend/
     capture.md       采集模块后端详细设计 (以生产代码为准)
   src/rp_app/
     config.py        运行时路径、环境变量与阈值配置
-    contracts.py     Pydantic v2 REST/WS 与视图模型契约
+    contracts/      Pydantic v2 REST/WS 与视图模型契约 (按视图树分模块, 包级统一导出)
     export_schemas.py 导出 OpenAPI 与 WS JSON Schema
     main.py          CLI 入口 (rp-app)
     gateway/         B1  [已实现] REST, WebSocket, 操作端租约, /preview 反代, dist 托管

@@ -73,7 +73,7 @@ flowchart TB
 | 模块 | 文件路径 (`app/backend/src/rp_app/`) | 核心职责 |
 | :-: | --- | --- |
 | 配置/入口 | `config.py`, `main.py` | 环境变量与仓库基线加载 (`AppConfig`, `RobotConfig`), CLI `rp-app` 启动入口 |
-| 契约/导出 | `contracts.py`, `export_schemas.py` | Pydantic v2 REST/WS/视图模型契约; 导出 `openapi.json` 与 `ws-stream.schema.json` |
+| 契约/导出 | `contracts/`, `export_schemas.py` | Pydantic v2 REST/WS/视图模型契约; 导出 `openapi.json` 与 `ws-stream.schema.json` |
 | B1 网关 | `gateway/runtime.py`, `app.py`, `access.py`, `commands.py`, `proxy.py`, `duplex.py` | `AppRuntime` 适配器装配与启停, FastAPI 路由与静态托管, 本机访问 ASGI 中间件与操作端依赖, 命令幂等与在途屏蔽, `/preview` HTTP/WS 反代, WS 双向泵 |
 | B2 中枢 | `hub/state_hub.py` | `StateHub`: `rev` 递增, 100 ms 脏合并刷新, 256 条历史回放, 操作端租约与 3 s 断线宽限 |
 | B3 遥操 | `teleop/process.py`, `service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py`, `mocks.py` | 公共子进程运行时基元, 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动, 硬件无关 Mock 适配器 |
@@ -151,7 +151,7 @@ flowchart TB
   - 返回 `{"code": "confirm_required", "confirm": {code, title, text, confirm_label, token, rev, resolve_cmd}}`.
   - 令牌为单次有效, **60 秒过期**, 绑定 `cmd` (存在 `resolve_cmd` 时绑定 `resolve_cmd`), `scope_key` 以及**领域状态指纹** (`_confirmation_fingerprint`, 覆盖当前操作相关的关键业务状态而不被高频遥测刷新误伤). 过期, 不匹配或状态已变化时返回 `409` (`INVALID_CONFIRM_TOKEN` / `EXPIRED_CONFIRM_TOKEN` / `MISMATCH_CONFIRM_TOKEN` / `STALE_CONFIRM_TOKEN`).
 
-### 2.4 状态推送与前端视图模型 (`StateHub` & `contracts.py`)
+### 2.4 状态推送与前端视图模型 (`StateHub` & `contracts/`)
 
 - **消息类型**:
   - `snapshot`: `{type: "snapshot", rev, data: AppSnapshot}`

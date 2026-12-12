@@ -240,7 +240,7 @@ class RobotTriggerClient:
         return self._normal_lock
 
     def _resolve_control_dds_profile(self, deploy: str) -> str:
-        prof_cfg = str(self.robot.control_dds_profile or "assets/rt_fastdds_profile.xml")
+        prof_cfg = self.robot.control_dds_profile
         if prof_cfg.startswith("/"):
             return validate_remote_path(prof_cfg)
         rel = prof_cfg.removeprefix("./")

@@ -11,6 +11,7 @@ import uuid
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
 
+from .. import __version__
 from ..config import AppConfig, load_config
 from ..contracts import (
     AppSnapshot,
@@ -57,7 +58,7 @@ def create_app(
         finally:
             await rt.stop()
 
-    app = FastAPI(title="RoboParty Capture App API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="RoboParty Capture App API", version=__version__, lifespan=lifespan)
     app.state.runtime = rt
     app.add_middleware(LocalOnlyMiddleware, allow_lan=cfg.allow_lan)
     app.add_exception_handler(AccessDenied, access_denied_handler)
