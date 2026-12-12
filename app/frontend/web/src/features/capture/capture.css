@@ -5,10 +5,6 @@
    - step-by-step web robot Trigger controls + receipt box (design.md §5.1)
    - live Viser iframe preview stage */
 
-.ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.ico--sm { width: 14px; height: 14px; }
-.ico--lg { width: 20px; height: 20px; }
-
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 36px; padding: 0 16px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--rp-text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; text-decoration: none; }
 .btn--primary { background: var(--rp-primary); color: #fff; }
 .btn--primary:hover { background: var(--rp-primary-hover); }
@@ -210,10 +206,6 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .link-pill--stale .sb-dot { background: var(--cp-dot-err); }
 .link-pill--stale { background: var(--rp-err-bg); border-color: var(--rp-err-line); color: var(--rp-err); }
 
-.head-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--rp-nav-hover-bg); color: var(--rp-text-secondary); cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
-.head-btn:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
-.head-btn .ico { width: 18px; height: 18px; }
-
 /* 展开预览模态窗 */
 .pf-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); }
 .pf { --pf-chrome: 110px; box-sizing: border-box; display: flex; flex-direction: column; width: min(1760px, calc(100vw - 48px), calc((100vh - 48px - var(--pf-chrome)) * 16 / 9 + 40px)); min-width: min(360px, calc(100vw - 32px)); padding: 0 20px 16px; background: var(--rp-surface); border-radius: var(--cp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); }
@@ -270,7 +262,6 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 
 .panel__foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--rp-divider-soft); }
 .btn--center { justify-content: center; }
-.ico--fill { fill: currentColor; stroke: none; }
 .btn--xl { height: 56px; width: 100%; padding: 0 16px; border-radius: var(--cp-radius-md); font-size: 18px; line-height: 26px; justify-content: center; }
 .btn--xl .btn__label { display: inline-flex; align-items: center; gap: 10px; }
 .btn--xl .ico--fill { width: 18px; height: 18px; }
@@ -549,17 +540,7 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .lg-row--error .lg-lv, .lg-row--error .lg-text { color: var(--rp-err); }
 .lg-empty { padding: 20px; text-align: center; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 
-/* ===================== 模态框, 结束向导与标定引导 ===================== */
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(3px) saturate(0.85); }
-.modal { box-sizing: border-box; width: min(520px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; background: var(--rp-surface); border-radius: var(--cp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); }
-.modal--wide { width: min(640px, 100%); }
-.modal__head { display: flex; align-items: center; gap: 8px; margin: -4px -8px 8px 0; }
-.modal__head .spacer { flex: 1; }
-.modal__title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
-.modal__text { margin: 0 0 20px; }
-.modal__foot { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 20px; }
-.modal__foot > .btn--primary { width: 100%; height: 40px; }
-
+/* ===================== 结束向导与标定引导 ===================== */
 .wz { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .wz-step { --cl-dot: 28px; --cl-rail-ok: #4cb87a; --cl-rail-warn: #f2a541; --cl-rail-active: #3f6fc1; display: grid; grid-template-columns: var(--cl-dot) 1fr; gap: 12px; padding: 14px; border: 1px solid var(--cp-line); border-radius: var(--cp-radius-md); }
 .wz-step.is-locked { background: var(--rp-subtle-bg); color: var(--rp-text-secondary); }

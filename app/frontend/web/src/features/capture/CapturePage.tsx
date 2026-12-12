@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ChecklistItemView } from "../../shared/api/generated/ws-stream";
-import { useAppStore } from "../../shared/api/store";
+import { useAppStore } from "../../shared/store/appStore";
 import { ActivityLog } from "./ActivityLog";
 import { Batchbar } from "./Batchbar";
 import { BeatsCard } from "./BeatsCard";

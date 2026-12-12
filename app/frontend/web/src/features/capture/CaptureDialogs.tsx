@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { BoardServiceView, CaptureStateView, WizardView } from "../../shared/api/generated/ws-stream";
-import type { PendingConfirmDialog } from "../../shared/api/store";
+import type { PendingConfirmDialog } from "../../shared/store/appStore";
 import { Icon } from "../../shared/components/Icon";
 import { Modal } from "../../shared/components/Modal";
-import { handleRadioGroupKeyDown } from "../../shared/components/RadioKeyNav";
+import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
 import { ChecklistItems } from "./ChecklistCard";
 
 export function ConfirmModal({

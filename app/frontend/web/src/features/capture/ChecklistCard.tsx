@@ -12,7 +12,7 @@ import type {
 
 type RobotControlActionId = RobotControlButton["action"];
 import { Icon, type IconName } from "../../shared/components/Icon";
-import { handleRadioGroupKeyDown } from "../../shared/components/RadioKeyNav";
+import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
 
 const DEVICE_OPTS: Array<{ id: "pnlink" | "pico"; name: string; icon: IconName; sub: string }> = [
   { id: "pnlink", name: "PN-Link", icon: "mocap", sub: "动捕服 + 手套 · 需标定" },

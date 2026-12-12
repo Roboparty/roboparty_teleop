@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import brandLogoBlue from "@assets/logo/logo矢量_蓝色.svg";
-import { useAppStore } from "../shared/api/store";
+import { useAppStore } from "../shared/store/appStore";
 import { SideNav, type NavItem } from "./SideNav";
 import styles from "./Shell.module.css";
 

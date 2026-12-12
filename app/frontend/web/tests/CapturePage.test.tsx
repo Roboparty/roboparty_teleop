@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSnapshot } from "../src/shared/api/generated/ws-stream";
-import { useAppStore } from "../src/shared/api/store";
+import { useAppStore } from "../src/shared/store/appStore";
 import { CapturePage } from "../src/features/capture/CapturePage";
 
 function makeBaseSnapshot(): AppSnapshot {

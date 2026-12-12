@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { postCommand } from "../src/shared/api/client";
-import { useAppStore } from "../src/shared/api/store";
+import { postCommand } from "../src/shared/api/http";
+import { useAppStore } from "../src/shared/store/appStore";
 
-vi.mock("../src/shared/api/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/shared/api/client")>()),
+vi.mock("../src/shared/api/http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/shared/api/http")>()),
   postCommand: vi.fn(),
 }));
 
@@ -15,7 +15,7 @@ it.each([
   const command = "board_services_stop";
   vi.mocked(postCommand).mockResolvedValueOnce({
     kind: "ok",
-    receipt: {
+    data: {
       command_id: "stop-test",
       command,
       status,

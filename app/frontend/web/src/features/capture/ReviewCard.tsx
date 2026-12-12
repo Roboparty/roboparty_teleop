@@ -2,7 +2,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import React, { useEffect, useState } from "react";
 import type { ReviewView } from "../../shared/api/generated/ws-stream";
 import { Icon } from "../../shared/components/Icon";
-import { handleRadioGroupKeyDown } from "../../shared/components/RadioKeyNav";
+import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
 
 const COMPLETIONS = ["成功", "失败", "中断"] as const;
 

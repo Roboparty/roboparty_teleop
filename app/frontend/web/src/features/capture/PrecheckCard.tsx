@@ -2,7 +2,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import React, { useEffect, useRef, useState } from "react";
 import type { PrecheckView } from "../../shared/api/generated/ws-stream";
 import { Icon } from "../../shared/components/Icon";
-import { handleRadioGroupKeyDown } from "../../shared/components/RadioKeyNav";
+import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
 
 const HANDS = [
   { id: "left" as const, name: "左手" },

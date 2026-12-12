@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ActivityLogEntryView } from "../../shared/api/generated/ws-stream";
-import { handleRadioGroupKeyDown } from "../../shared/components/RadioKeyNav";
+import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
 
 const LOG_LEVEL_LABEL: Record<string, string> = {
   info: "信息",

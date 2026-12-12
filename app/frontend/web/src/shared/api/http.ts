@@ -1,0 +1,132 @@
+import type {
+  AppSnapshot,
+  CommandReceipt,
+  ConfirmPrompt,
+  ConfirmRequiredResponse,
+  ErrorDetail,
+  OperatorView,
+} from "./generated/ws-stream";
+
+export const API_BASE = "/api/v1";
+
+const CLIENT_ID_KEY = "rp_app_client_id";
+const CLIENT_ID_HEADER = "X-RP-Client-Id";
+
+const NETWORK_ERROR: ErrorDetail = {
+  code: "NETWORK_ERROR",
+  object: "后端连接",
+  problem: "无法连接到本机后端服务.",
+  next_step: "请确认后端已启动并刷新页面.",
+};
+
+const INVALID_RESPONSE: ErrorDetail = {
+  code: "INVALID_RESPONSE",
+  object: "后端服务",
+  problem: "后端返回的响应格式无效.",
+  next_step: "请刷新页面并检查当前状态.",
+};
+
+export type ApiResult<T> =
+  | { kind: "ok"; data: T }
+  | { kind: "error"; detail: ErrorDetail; status: number };
+
+export type CommandCallResult = ApiResult<CommandReceipt> | { kind: "confirm"; prompt: ConfirmPrompt };
+
+/** `crypto.randomUUID` only exists in secure contexts; plain-http LAN access needs the fallback. */
+function randomId(prefix: string): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+let clientId: string | null = null;
+
+/**
+ * Per-tab identity shared by HTTP headers and the stream URL. Cached in memory so it stays
+ * stable even when sessionStorage is unavailable.
+ */
+export function getClientId(): string {
+  if (clientId) return clientId;
+  try {
+    clientId = window.sessionStorage.getItem(CLIENT_ID_KEY) || randomId("cli");
+    window.sessionStorage.setItem(CLIENT_ID_KEY, clientId);
+  } catch {
+    clientId ??= randomId("cli");
+  }
+  return clientId;
+}
+
+function parseErrorDetail(body: unknown, status: number): ErrorDetail {
+  if (body && typeof body === "object") {
+    const obj = body as Record<string, unknown>;
+    if (typeof obj.code === "string" && typeof obj.problem === "string") {
+      return {
+        code: obj.code,
+        object: typeof obj.object === "string" ? obj.object : "系统",
+        problem: obj.problem,
+        next_step: typeof obj.next_step === "string" ? obj.next_step : "",
+      };
+    }
+    if (obj.detail && typeof obj.detail === "object") {
+      return parseErrorDetail(obj.detail, status);
+    }
+  }
+  return {
+    code: `HTTP_${status}`,
+    object: "后端服务",
+    problem: `请求失败 (HTTP ${status}).`,
+    next_step: "请检查后端服务状态后重试.",
+  };
+}
+
+interface HttpReply {
+  ok: boolean;
+  status: number;
+  body: unknown;
+}
+
+/** Resolves to null on network failure; HTTP error statuses are returned, not thrown. */
+async function send(path: string, method: "GET" | "POST", payload?: unknown): Promise<HttpReply | null> {
+  const headers: Record<string, string> = { [CLIENT_ID_HEADER]: getClientId() };
+  if (payload !== undefined) headers["Content-Type"] = "application/json";
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+    return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+  } catch {
+    return null;
+  }
+}
+
+function toResult<T>(reply: HttpReply | null): ApiResult<T> {
+  if (!reply) return { kind: "error", status: 0, detail: NETWORK_ERROR };
+  if (!reply.ok) return { kind: "error", status: reply.status, detail: parseErrorDetail(reply.body, reply.status) };
+  if (reply.body === null) return { kind: "error", status: reply.status, detail: INVALID_RESPONSE };
+  return { kind: "ok", data: reply.body as T };
+}
+
+export async function fetchSnapshot(): Promise<ApiResult<AppSnapshot>> {
+  return toResult(await send("/state", "GET"));
+}
+
+export async function claimOperator(): Promise<ApiResult<OperatorView>> {
+  return toResult(await send("/operator/claim", "POST"));
+}
+
+export async function postCommand(
+  cmd: string,
+  args: Record<string, unknown> = {},
+  options: { confirmToken?: string; who?: string } = {},
+): Promise<CommandCallResult> {
+  const reply = await send(`/commands/${encodeURIComponent(cmd)}`, "POST", {
+    command_id: randomId("cmd"),
+    confirm_token: options.confirmToken ?? null,
+    who: options.who ?? null,
+    args,
+  });
+  const confirm = reply?.status === 409 ? (reply.body as ConfirmRequiredResponse | null) : null;
+  if (confirm?.code === "confirm_required") return { kind: "confirm", prompt: confirm.confirm };
+  return toResult(reply);
+}
