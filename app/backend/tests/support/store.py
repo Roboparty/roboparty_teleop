@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -49,15 +49,14 @@ def failing_inserts(db_path: Path, table: str, *, when: str = "1") -> Iterator[s
 
     Yields the admin connection so a test can inspect rows the app could not see.
     """
-    admin = sqlite3.connect(str(db_path))
-    try:
+    with closing(sqlite3.connect(str(db_path))) as admin:
         admin.execute(
             f"CREATE TRIGGER rp_test_fault BEFORE INSERT ON {table} WHEN {when} "
             "BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;"
         )
         admin.commit()
-        yield admin
-        admin.execute("DROP TRIGGER rp_test_fault")
-        admin.commit()
-    finally:
-        admin.close()
+        try:
+            yield admin
+        finally:
+            admin.execute("DROP TRIGGER rp_test_fault")
+            admin.commit()

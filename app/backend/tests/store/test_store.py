@@ -125,3 +125,18 @@ def test_append_acceptance_concurrent_revisions_are_unique(store: AppStore) -> N
     with ThreadPoolExecutor(max_workers=8) as pool:
         revs = list(pool.map(append, range(16)))
     assert sorted(revs) == list(range(1, 17))
+
+
+def test_failing_inserts_cleans_up_after_context_exception(tmp_path: Path, store: AppStore) -> None:
+    with pytest.raises(ValueError, match="simulated context failure"):
+        with failing_inserts(tmp_path / "app.db", "settings"):
+            store.set_setting("during_fault", "buffered")
+            assert store.write_degraded is True
+            assert store.pending_write_count == 1
+            raise ValueError("simulated context failure")
+
+    store.set_setting("after_fault", "persisted")
+    assert store.write_degraded is False
+    assert store.pending_write_count == 0
+    assert store.get_setting("during_fault") == "buffered"
+    assert store.get_setting("after_fault") == "persisted"

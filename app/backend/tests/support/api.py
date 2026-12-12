@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import uuid
 
 from fastapi.testclient import TestClient
 import httpx
+
+if TYPE_CHECKING:
+    from rp_app.gateway import AppRuntime
 
 
 class Api:
@@ -19,7 +22,7 @@ class Api:
         self.client_id = client_id
 
     @property
-    def runtime(self) -> Any:
+    def runtime(self) -> AppRuntime:
         """The ``AppRuntime`` behind the app under test."""
         return self.client.app.state.runtime
 
