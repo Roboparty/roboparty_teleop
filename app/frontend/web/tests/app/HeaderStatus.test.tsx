@@ -1,21 +1,11 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HeaderStatus } from "../src/app/HeaderStatus";
-import { useAppStore } from "../src/shared/store/appStore";
-import { makeBaseSnapshot } from "./fixtures/capture";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { HeaderStatus } from "@src/app/HeaderStatus";
+import { useAppStore } from "@src/shared/store/appStore";
+import { makeBaseSnapshot } from "@tests/support/fixtures";
+import { setupAppStore } from "@tests/support/store";
 
-const initialStore = useAppStore.getState();
-
-beforeEach(() => {
-  useAppStore.setState({
-    ...initialStore, clientId: "cli-test", connection: "connected", snapshot: makeBaseSnapshot(),
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  useAppStore.setState(initialStore, true);
-});
+const store = setupAppStore();
 
 describe("HeaderStatus", () => {
   it("reacts to connection changes without a parent rerender", () => {
@@ -30,9 +20,7 @@ describe("HeaderStatus", () => {
   });
 
   it("reflects control ownership and forwards a claim to the store", () => {
-    const claimControl = vi.fn<typeof initialStore.claimControl>().mockResolvedValue(undefined);
     const snapshot = makeBaseSnapshot();
-    useAppStore.setState({ claimControl });
     render(<HeaderStatus />);
     expect(screen.queryByRole("button", { name: "接管操作" })).not.toBeInTheDocument();
 
@@ -41,7 +29,7 @@ describe("HeaderStatus", () => {
     }));
     expect(screen.getByRole("status")).toHaveTextContent("只读观看");
     fireEvent.click(screen.getByRole("button", { name: "接管操作" }));
-    expect(claimControl).toHaveBeenCalledExactlyOnceWith();
+    expect(store.claimControl).toHaveBeenCalledExactlyOnceWith();
 
     act(() => useAppStore.setState({ snapshot }));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -79,11 +67,9 @@ describe("HeaderStatus", () => {
 
   it("groups simultaneous statuses and preserves their full descriptions", () => {
     const snapshot = makeBaseSnapshot();
-    const claimControl = vi.fn<typeof initialStore.claimControl>().mockResolvedValue(undefined);
     useAppStore.setState({
       connection: "reconnecting",
       snapshot: { ...snapshot, operator: { ...snapshot.operator, holder_id: "other" } },
-      claimControl,
     });
     render(<HeaderStatus />);
     const connection = screen.getByTitle("后端连接中断, 正在重连…");
@@ -95,6 +81,6 @@ describe("HeaderStatus", () => {
     expect(badge.parentElement).toBe(control.parentElement);
     expect(control).toHaveTextContent("只读观看 (另一窗口持有操作权)");
     fireEvent.click(screen.getByRole("button", { name: "接管操作" }));
-    expect(claimControl).toHaveBeenCalledExactlyOnceWith();
+    expect(store.claimControl).toHaveBeenCalledExactlyOnceWith();
   });
 });

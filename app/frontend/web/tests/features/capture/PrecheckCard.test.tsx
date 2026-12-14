@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { PrecheckCard } from "../src/features/capture/PrecheckCard";
-import { makePrecheck } from "./fixtures/capture";
+import { PrecheckCard } from "@src/features/capture/PrecheckCard";
+import { makePrecheck } from "@tests/support/fixtures";
 
 describe("PrecheckCard", () => {
   it.each(["-1", "1.5", "abc"])("rejects invalid planned segment count %s and focuses the field", async (value) => {

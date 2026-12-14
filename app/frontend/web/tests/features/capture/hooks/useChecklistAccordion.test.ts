@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { useChecklistAccordion } from "../src/features/capture/hooks/useChecklistAccordion";
-import { makeBaseSnapshot } from "./fixtures/capture";
+import { useChecklistAccordion } from "@src/features/capture/hooks/useChecklistAccordion";
+import { makeBaseSnapshot } from "@tests/support/fixtures";
 
 function renderAccordion() {
   const checks = makeBaseSnapshot().capture.checks;

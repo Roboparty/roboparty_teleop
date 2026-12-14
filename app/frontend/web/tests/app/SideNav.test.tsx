@@ -1,20 +1,14 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SideNav } from "../src/app/SideNav";
+import { SideNav } from "@src/app/SideNav";
+import { renderInRouter } from "@tests/support/render";
 
 afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
-function renderNav() {
-  return render(
-    <MemoryRouter initialEntries={["/capture"]}>
-      <SideNav />
-    </MemoryRouter>,
-  );
+function renderNav(path = "/capture") {
+  return renderInRouter(<SideNav />, path);
 }
 
 function focusWithKeyboard(link: HTMLElement) {
@@ -44,11 +38,7 @@ describe("SideNav", () => {
   });
 
   it("does not expand on touch pointerenter and collapses immediately on Escape", () => {
-    render(
-      <MemoryRouter initialEntries={["/data"]}>
-        <SideNav />
-      </MemoryRouter>,
-    );
+    renderNav("/data");
     const aside = screen.getByRole("complementary");
     fireEvent.pointerEnter(aside, { pointerType: "touch" });
     expect(aside).toHaveAttribute("data-collapsed", "true");
@@ -61,11 +51,7 @@ describe("SideNav", () => {
   });
 
   it("clamps dynamically measured expanded width to at least 120px", () => {
-    render(
-      <MemoryRouter initialEntries={["/capture"]}>
-        <SideNav />
-      </MemoryRouter>,
-    );
+    renderNav();
     const aside = screen.getByRole("complementary");
     expect(aside.style.getPropertyValue("--rp-side-nav-width")).toBe("120px");
   });
@@ -88,6 +74,7 @@ describe("SideNav", () => {
     renderNav();
     const aside = screen.getByRole("complementary");
     const link = screen.getByRole("link", { name: "采集" });
+    // Synthetic focus events: a real blur would collapse the nav before the pointer scenario starts.
     vi.spyOn(link, "matches").mockImplementation((selector) => selector === ":focus-visible");
     fireEvent.focus(link);
     expect(aside).toHaveAttribute("data-collapsed", "false");

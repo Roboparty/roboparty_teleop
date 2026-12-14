@@ -1,12 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "../src/app/App";
-import { useAppStore } from "../src/shared/store/appStore";
-import { makeBaseSnapshot } from "./fixtures/capture";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "@src/app/App";
+import { useAppStore } from "@src/shared/store/appStore";
+import { setupAppStore } from "@tests/support/store";
 
-const initialStore = useAppStore.getState();
 const originalTitle = document.title;
+setupAppStore();
 
 function LocationProbe() {
   const { pathname, search, hash, key } = useLocation();
@@ -47,16 +47,7 @@ function clickPrevented(el: Element, init: MouseEventInit): boolean {
   }
 }
 
-beforeEach(() => {
-  useAppStore.setState({
-    ...initialStore, clientId: "cli-test", connection: "connected",
-    snapshot: makeBaseSnapshot(), connect: () => () => {},
-  });
-});
-
 afterEach(() => {
-  cleanup();
-  useAppStore.setState(initialStore, true);
   document.title = originalTitle;
 });
 

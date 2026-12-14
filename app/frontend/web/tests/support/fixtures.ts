@@ -1,4 +1,16 @@
-import type { AppSnapshot, PrecheckView, ReviewView } from "../../src/shared/api/generated/ws-stream";
+import type {
+  AppSnapshot,
+  BeatStepView,
+  BoardServiceView,
+  CaptureStateView,
+  ChecklistItemView,
+  DeviceSelectView,
+  PicoServiceView,
+  PrecheckView,
+  PreviewView,
+  ReviewView,
+  WizardView,
+} from "@src/shared/api/generated/ws-stream";
 
 export function makeBaseSnapshot(): AppSnapshot {
   return {
@@ -179,16 +191,107 @@ export function makeBaseSnapshot(): AppSnapshot {
   };
 }
 
-export function makeExitedWizardSnapshot() {
+/** Base snapshot with an open batch in the given capture mode. */
+export function makeOpenBatchSnapshot(mode: CaptureStateView["mode"] = "capturing"): AppSnapshot {
   const snapshot = makeBaseSnapshot();
-  const board = { ...snapshot.capture.board_services!, can_stop: true, stop_reason: null };
-  const wizard = {
+  snapshot.capture.mode = mode;
+  snapshot.capture.batch = { ...snapshot.capture.batch!, state: "open" };
+  return snapshot;
+}
+
+/** The base board services (all sessions running) with overrides. */
+export function makeBoardServices(patch: Partial<BoardServiceView> = {}): BoardServiceView {
+  return { ...makeBaseSnapshot().capture.board_services!, ...patch };
+}
+
+/** Checklist item #2 carrying board services; it is failing unless the patch says otherwise. */
+export function makeLinkCheck(board: BoardServiceView, patch: Partial<ChecklistItemView> = {}): ChecklistItemView {
+  const link = makeBaseSnapshot().capture.checks.find((check) => check.id === "link")!;
+  return { ...link, pass: false, board_services: board, ...patch };
+}
+
+/** Put the same board services on the statusbar source and checklist item #2, as the backend does. */
+export function withBoardServices(
+  snapshot: AppSnapshot,
+  patch: Partial<BoardServiceView>,
+  linkPatch: Partial<ChecklistItemView> = {},
+): BoardServiceView {
+  const board = makeBoardServices(patch);
+  snapshot.capture.board_services = board;
+  snapshot.capture.checks = snapshot.capture.checks.map((check) =>
+    check.id === "link" ? makeLinkCheck(board, linkPatch) : check,
+  );
+  return board;
+}
+
+/** Checklist item #4 with PICO selected and its PC Service in the given state. */
+export function makePicoDeviceCheck(
+  service: Partial<PicoServiceView>,
+  select: Partial<DeviceSelectView> = {},
+): ChecklistItemView {
+  return {
+    id: "device",
+    no: 4,
+    name: "输入设备",
+    method: "选择 + 自动",
+    pass: false,
+    device_select: { value: "pico", state: "none", ok: false, locked: false, lock_reason: "", ...select },
+    pico_service: {
+      installed: true,
+      state: "running",
+      managed_by_app: false,
+      busy: false,
+      busy_action: null,
+      pc_server_ips: [],
+      checked_at: "2026-12-09T14:20:00Z",
+      message: "",
+      log_path: null,
+      can_start: false,
+      start_reason: null,
+      ...service,
+    },
+    aux: [],
+  };
+}
+
+export function makePreview(patch: Partial<PreviewView> = {}): PreviewView {
+  return {
+    available: false,
+    url: null,
+    human: false,
+    robot_follow: false,
+    held_ch: null,
+    publish_off: false,
+    device: null,
+    mock_mode: false,
+    ...patch,
+  };
+}
+
+const BEAT_LABELS = ["跟随", "开录", "保存", "复原"];
+
+/** The four recording beats in the given states, with the meta text the backend sends for each. */
+export function beatSteps(...states: BeatStepView["state"][]): BeatStepView[] {
+  return states.map((state, i) => ({
+    n: i + 1,
+    label: BEAT_LABELS[i],
+    state,
+    meta: state === "done" ? "完成" : state === "processing" ? `${BEAT_LABELS[i]}中…` : "",
+  }));
+}
+
+/** End-batch wizard after teleop has exited, with board services still running and stoppable. */
+export function makeExitedWizard(
+  boardPatch: Partial<BoardServiceView> = {},
+  patch: Partial<WizardView> = {},
+): WizardView {
+  return {
     step1: { pass: true, text: "已确认: 没有进行中或待完成的录制", wrap_up: false },
     robot_supported: true,
     exited: true,
     exiting: false,
     board_closed: false,
-    board_services: board,
+    board_services: makeBoardServices({ can_stop: true, stop_reason: null, ...boardPatch }),
     summary: {
       batch: "20261209-上午",
       task: "pick_cup",
@@ -201,10 +304,8 @@ export function makeExitedWizardSnapshot() {
       redo: 0,
       upload: 1,
     },
+    ...patch,
   };
-  snapshot.capture.board_services = board;
-  snapshot.capture.wizard = wizard;
-  return { snapshot, wizard, board };
 }
 
 export function makePrecheck(): PrecheckView {

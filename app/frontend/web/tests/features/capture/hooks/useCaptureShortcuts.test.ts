@@ -1,8 +1,8 @@
 import { fireEvent, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { CaptureStateView } from "../src/shared/api/generated/ws-stream";
-import { useCaptureShortcuts } from "../src/features/capture/hooks/useCaptureShortcuts";
-import { makeBaseSnapshot, makeExitedWizardSnapshot } from "./fixtures/capture";
+import type { CaptureStateView } from "@src/shared/api/generated/ws-stream";
+import { useCaptureShortcuts } from "@src/features/capture/hooks/useCaptureShortcuts";
+import { makeBaseSnapshot, makeExitedWizard } from "@tests/support/fixtures";
 
 function renderShortcuts(capture: CaptureStateView | null = makeBaseSnapshot().capture) {
   const options = { capture, suspended: false, onCommand: vi.fn(), onWarn: vi.fn() };
@@ -63,7 +63,7 @@ describe("useCaptureShortcuts", () => {
       const capture = { ...options.capture! };
       if (reason === "disabled") capture.shortcuts_enabled = false;
       if (reason === "calibration") capture.calib = { stage: 1, ready: false };
-      if (reason === "wizard") capture.wizard = makeExitedWizardSnapshot().wizard;
+      if (reason === "wizard") capture.wizard = makeExitedWizard();
       rerender({ ...options, capture, suspended: reason === "suspended" });
       fireEvent.keyDown(window, { key: "a" });
       expect(options.onCommand).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useScopedFullscreen } from "../src/features/capture/hooks/useScopedFullscreen";
+import { useScopedFullscreen } from "@src/features/capture/hooks/useScopedFullscreen";
 
 const originalFullscreenElement = Object.getOwnPropertyDescriptor(document, "fullscreenElement");
 const originalExitFullscreen = Object.getOwnPropertyDescriptor(document, "exitFullscreen");
@@ -16,8 +16,6 @@ beforeEach(() => {
   other = document.createElement("div");
   document.body.append(container, other);
   fullscreenElement = null;
-  exitFullscreen.mockClear();
-  requestFullscreen.mockClear();
   Object.defineProperties(document, {
     fullscreenElement: { configurable: true, get: () => fullscreenElement },
     exitFullscreen: { configurable: true, value: exitFullscreen },
@@ -26,7 +24,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
   for (const [key, descriptor] of [
     ["fullscreenElement", originalFullscreenElement], ["exitFullscreen", originalExitFullscreen],
   ] as const) {

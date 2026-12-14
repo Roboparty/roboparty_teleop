@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-// jsdom does not implement matchMedia / ResizeObserver / scrollIntoView by default.
+// jsdom lacks scrollIntoView, PointerEvent and ResizeObserver.
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }

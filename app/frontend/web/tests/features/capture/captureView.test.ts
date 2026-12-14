@@ -6,8 +6,8 @@ import {
   keysText,
   mainView,
   nextStage,
-} from "../src/features/capture/captureView";
-import { makeBaseSnapshot, makePrecheck, makeReview } from "./fixtures/capture";
+} from "@src/features/capture/captureView";
+import { makeBaseSnapshot, makePrecheck, makeReview } from "@tests/support/fixtures";
 
 // Batch state, trial, precheck available, entered, expected ready view, next stage.
 const readyCases = [

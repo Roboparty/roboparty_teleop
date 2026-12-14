@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { CalibrationView } from "../src/shared/api/generated/ws-stream";
-import { CalibrationGuide } from "../src/features/capture/CalibrationGuide";
+import type { CalibrationView } from "@src/shared/api/generated/ws-stream";
+import { CalibrationGuide } from "@src/features/capture/CalibrationGuide";
 
 describe("CalibrationGuide", () => {
   it.each([1, 2, 3, 4, 5])("renders stage %i and applies its Escape guard", (stage) => {

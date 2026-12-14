@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ReviewCard } from "../src/features/capture/ReviewCard";
-import { makeReview } from "./fixtures/capture";
+import { ReviewCard } from "@src/features/capture/ReviewCard";
+import { makeReview } from "@tests/support/fixtures";
 
 const markTags = ["抖动", "手滑"];
 

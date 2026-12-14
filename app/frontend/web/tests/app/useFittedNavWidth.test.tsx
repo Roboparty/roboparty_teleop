@@ -1,8 +1,8 @@
 import { useRef } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useFittedNavWidth } from "../src/app/useFittedNavWidth";
-import styles from "../src/app/SideNav.module.css";
+import { useFittedNavWidth } from "@src/app/useFittedNavWidth";
+import styles from "@src/app/SideNav.module.css";
 
 const LABELS = ["采集", "数据", "设置"];
 const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
@@ -22,8 +22,6 @@ function deferFonts() {
 }
 
 afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
   if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
   else Reflect.deleteProperty(document, "fonts");
 });

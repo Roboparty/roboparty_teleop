@@ -1,13 +1,12 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "../src/app/App";
-import { useAppStore, type PendingConfirmDialog } from "../src/shared/store/appStore";
-import { makeBaseSnapshot } from "./fixtures/capture";
+import { afterEach, describe, expect, it } from "vitest";
+import { AppRoutes } from "@src/app/App";
+import { useAppStore, type PendingConfirmDialog } from "@src/shared/store/appStore";
+import { setupAppStore } from "@tests/support/store";
 
-const initialStore = useAppStore.getState();
-const sendCommand = vi.fn<typeof initialStore.sendCommand>().mockResolvedValue({ ok: true });
+const store = setupAppStore();
 const originalTitle = document.title;
 
 function makeConfirmation(): PendingConfirmDialog {
@@ -22,17 +21,7 @@ function makeConfirmation(): PendingConfirmDialog {
   };
 }
 
-beforeEach(() => {
-  sendCommand.mockClear();
-  useAppStore.setState({
-    ...initialStore, clientId: "cli-test", connection: "connected",
-    snapshot: makeBaseSnapshot(), sendCommand, connect: () => () => {},
-  });
-});
-
 afterEach(() => {
-  cleanup();
-  useAppStore.setState(initialStore, true);
   document.title = originalTitle;
 });
 
@@ -53,7 +42,7 @@ describe("application command confirmation", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(useAppStore.getState().confirmDialog).toBeNull();
-    expect(sendCommand).not.toHaveBeenCalled();
+    expect(store.sendCommand).not.toHaveBeenCalled();
     expect(opener).toHaveFocus();
   });
 
@@ -64,7 +53,7 @@ describe("application command confirmation", () => {
     pending.prompt.resolve_cmd = resolveCmd;
     act(() => useAppStore.setState({ confirmDialog: pending }));
     await user.click(screen.getByRole("button", { name: "确认停止" }));
-    expect(sendCommand).toHaveBeenCalledExactlyOnceWith(
+    expect(store.sendCommand).toHaveBeenCalledExactlyOnceWith(
       resolveCmd || pending.cmd, resolveCmd ? {} : pending.args,
       { confirmToken: "confirm-token", who: "操作员 (页面)" },
     );
@@ -77,20 +66,9 @@ describe("application command confirmation", () => {
     renderRoute("/capture");
     act(() => useAppStore.setState({ confirmDialog: makeConfirmation() }));
     fireEvent.keyDown(window, { key: "a" });
-    expect(sendCommand).not.toHaveBeenCalled();
+    expect(store.sendCommand).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     fireEvent.keyDown(window, { key: "a" });
-    expect(sendCommand).toHaveBeenCalledExactlyOnceWith("follow", {}, { who: "操作员 (键盘)" });
-  });
-
-  it("suspends capture shortcuts while a page dialog is open", async () => {
-    const user = userEvent.setup();
-    renderRoute("/capture");
-    await user.click(screen.getByRole("button", { name: /展开预览/ }));
-    fireEvent.keyDown(window, { key: "a" });
-    expect(sendCommand).not.toHaveBeenCalled();
-    await user.keyboard("{Escape}");
-    fireEvent.keyDown(window, { key: "a" });
-    expect(sendCommand).toHaveBeenCalledExactlyOnceWith("follow", {}, { who: "操作员 (键盘)" });
+    expect(store.sendCommand).toHaveBeenCalledExactlyOnceWith("follow", {}, { who: "操作员 (键盘)" });
   });
 });
