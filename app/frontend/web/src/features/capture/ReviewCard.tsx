@@ -1,10 +1,79 @@
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import React, { useEffect, useState } from "react";
 import type { ReviewView } from "../../shared/api/generated/ws-stream";
-import { Icon } from "../../shared/components/Icon";
 import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
+import { Button } from "../../shared/components/Button";
+import { Icon } from "../../shared/components/Icon";
+import type { RunCommand } from "./captureView";
+import { TextRow } from "./formRows";
+import { MenuAction, Metric, MoreMenu, Section } from "./ui";
 
 const COMPLETIONS = ["成功", "失败", "中断"] as const;
+
+type Verdict = "accept" | "defer" | "redo";
+
+function ReviewMenu({
+  review,
+  restoreNote,
+  canConfirm,
+  onCommand,
+  onSubmit,
+}: {
+  review: ReviewView;
+  restoreNote: string;
+  canConfirm: boolean;
+  onCommand: RunCommand;
+  onSubmit: (verdict: Verdict) => void;
+}): React.ReactElement {
+  const { error, pending, trial_batch: trialBatch } = review;
+  // The footer button spins for its own verdict; the menu spins for every other one.
+  const menuPending = Boolean(pending && pending !== (error ? "redo" : "accept"));
+  const deferHint = trialBatch ? "先结束体验, 之后在数据页补填验收信息" : "先进入下一段, 之后在数据页补填验收信息";
+  const defer = <MenuAction label="稍后补记" hint={deferHint} onSelect={() => onSubmit("defer")} />;
+
+  return (
+    <MoreMenu
+      label="更多处理方式"
+      title={menuPending ? "处理中" : "更多处理方式"}
+      disabled={Boolean(pending)}
+      icon={menuPending ? <span className="spin" aria-hidden="true" /> : undefined}
+    >
+      {(review.robot_following || review.robot_restoring) && (
+        <MenuAction
+          label={
+            <>
+              {review.robot_restoring ? "复原中…" : "复原"} <kbd aria-hidden="true">X</kbd>
+            </>
+          }
+          hint={review.robot_restoring ? "机器人正在复原中, 请等待目标回到站姿" : `让机器人回到站姿. ${restoreNote}`}
+          disabled={Boolean(review.robot_restoring)}
+          title={restoreNote}
+          aria-keyshortcuts="X"
+          onSelect={() => onCommand("restore")}
+        />
+      )}
+      {error ? (
+        <>
+          <MenuAction
+            label="仍然确认"
+            hint={canConfirm ? `判断本段可用时, 按正常段确认并${trialBatch ? "结束体验" : "准备下一段"}` : "先选择任务完成情况后可确认"}
+            disabled={!canConfirm}
+            onSelect={() => onSubmit("accept")}
+          />
+          {defer}
+        </>
+      ) : (
+        <>
+          {defer}
+          <MenuAction
+            label="标记需重采"
+            hint={trialBatch ? "本段不计入有效数据, 结束体验" : "本段不计入有效数据, 批次条待重采 +1"}
+            onSelect={() => onSubmit("redo")}
+          />
+        </>
+      )}
+    </MoreMenu>
+  );
+}
 
 export function ReviewCard({
   review,
@@ -15,42 +84,34 @@ export function ReviewCard({
   review: ReviewView;
   markTags: string[];
   restoreNote: string;
-  onCommand: (cmd: string, args?: Record<string, unknown>) => void;
+  onCommand: RunCommand;
 }): React.ReactElement {
+  const marks = review.marks || [];
   const [completion, setCompletion] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [note, setNote] = useState("");
 
+  // Each segment starts over from its in-recording marks.
   useEffect(() => {
     setCompletion(null);
-    setTags(Array.from(new Set((review.marks || []).map((m) => m.tag))));
+    setTags(Array.from(new Set(marks.map((m) => m.tag))));
     setNote("");
   }, [review.session_id]);
 
-  const err = review.error;
-  const pending = review.pending;
+  const { error: err, pending } = review;
   const canConfirm = Boolean(completion);
   const blocked = !err && !canConfirm;
   const missing = (review.missing_topics || []).length;
-  const keptMarks = (review.marks || []).filter((m) => tags.includes(m.tag));
-  const markTagSet = new Set((review.marks || []).map((m) => m.tag));
+  const keptMarks = marks.filter((m) => tags.includes(m.tag));
 
-  const submit = (cmd: "accept" | "defer" | "redo") => {
-    onCommand(cmd, {
-      completion,
-      tags,
-      marks: keptMarks,
-      note: note.trim(),
-    });
+  const submit = (verdict: Verdict) => onCommand(verdict, { completion, tags, marks: keptMarks, note: note.trim() });
+  const toggleTag = (t: string) => setTags((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+
+  const tagTitle = (t: string, active: boolean) => {
+    const at = marks.filter((m) => m.tag === t).map((m) => m.at);
+    if (at.length === 0) return undefined;
+    return active ? `来自录制内标记 (${at.join(", ")}), 取消后该标记不计入` : `录制内标记 (${at.join(", ")}) 已移除, 选中可恢复`;
   };
-
-  const toggleTag = (t: string) => {
-    setTags((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
-  };
-
-  const nextText = review.trial_batch ? "结束体验" : "准备下一段";
-  const deferSub = review.trial_batch ? "先结束体验, 之后在数据页补填验收信息" : "先进入下一段, 之后在数据页补填验收信息";
-  const sidePending = Boolean(pending && !(err ? pending === "redo" : pending === "accept"));
 
   return (
     <section className={`card panel review${err ? " review--error" : ""}`} aria-labelledby="rv-title">
@@ -66,246 +127,125 @@ export function ReviewCard({
               试采
             </span>
           )}
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger asChild>
-              <button
-                type="button"
-                className="head-btn"
-                aria-label="更多处理方式"
-                title={sidePending ? "处理中" : "更多处理方式"}
-                disabled={Boolean(pending)}
-              >
-                {sidePending ? <span className="spin" aria-hidden="true" /> : <Icon name="more" />}
-              </button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content className="menu__pop" align="end" sideOffset={6} style={{ position: "static" }}>
-                {(review.robot_following || review.robot_restoring) && (
-                  <DropdownMenu.Item
-                    className="menu__item"
-                    disabled={Boolean(review.robot_restoring)}
-                    title={restoreNote}
-                    aria-keyshortcuts="X"
-                    onSelect={() => !review.robot_restoring && onCommand("restore")}
-                  >
-                    <b>
-                      {review.robot_restoring ? "复原中…" : "复原"} <kbd aria-hidden="true">X</kbd>
-                    </b>
-                    <span>
-                      {review.robot_restoring
-                        ? "机器人正在复原中, 请等待目标回到站姿"
-                        : `让机器人回到站姿. ${restoreNote}`}
-                    </span>
-                  </DropdownMenu.Item>
-                )}
-                {err ? (
-                  <>
-                    <DropdownMenu.Item
-                      className="menu__item"
-                      disabled={!canConfirm}
-                      onSelect={() => canConfirm && submit("accept")}
-                    >
-                      <b>仍然确认</b>
-                      <span>{canConfirm ? `判断本段可用时, 按正常段确认并${nextText}` : "先选择任务完成情况后可确认"}</span>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item className="menu__item" onSelect={() => submit("defer")}>
-                      <b>稍后补记</b>
-                      <span>{deferSub}</span>
-                    </DropdownMenu.Item>
-                  </>
-                ) : (
-                  <>
-                    <DropdownMenu.Item className="menu__item" onSelect={() => submit("defer")}>
-                      <b>稍后补记</b>
-                      <span>{deferSub}</span>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item className="menu__item" onSelect={() => submit("redo")}>
-                      <b>标记需重采</b>
-                      <span>
-                        {review.trial_batch ? "本段不计入有效数据, 结束体验" : "本段不计入有效数据, 批次条待重采 +1"}
-                      </span>
-                    </DropdownMenu.Item>
-                  </>
-                )}
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
+          <ReviewMenu
+            review={review}
+            restoreNote={restoreNote}
+            canConfirm={canConfirm}
+            onCommand={onCommand}
+            onSubmit={submit}
+          />
         </div>
       </header>
 
       <div className="panel__body">
-        <section className="sec">
-          <header className="sec__head">
-            <span className="sec__ico" aria-hidden="true">
-              <Icon name="shield" />
-            </span>
-            <div className="sec__hd">
-              <h4 className="sec__title">自动核对</h4>
-            </div>
-            {err ? (
+        <Section
+          icon="shield"
+          title="自动核对"
+          aside={
+            err ? (
               <span className="tag tag--err">有异常</span>
             ) : (
               <span className="tag tag--ok">
                 <Icon name="check" className="ico--sm" />
                 通过
               </span>
-            )}
-          </header>
-          <div className="sec__body">
-            <div className="res-group rv-metrics">
-              <div className="res">
-                <span className="res__ico" aria-hidden="true">
-                  <Icon name="timer" />
-                </span>
-                <span className="res__txt">
-                  <span className="res__k">时长</span>
-                  <span className="res__v tnum">
-                    <b>{review.duration_text}</b>
-                  </span>
-                </span>
-              </div>
-              <div className={`res ${review.result === "saved" ? "is-ok" : "is-err"}`}>
-                <span className="res__ico" aria-hidden="true">
-                  <Icon name="save" />
-                </span>
-                <span className="res__txt">
-                  <span className="res__k">结果</span>
-                  <span className="res__v">{review.result === "saved" ? "已保存" : "不完整"}</span>
-                </span>
-              </div>
-              <div className={`res ${review.counts_final ? "is-ok" : "is-err"}`}>
-                <span className="res__ico" aria-hidden="true">
-                  <Icon name="database" />
-                </span>
-                <span className="res__txt">
-                  <span className="res__k">完整性</span>
-                  <span className="res__v">{review.counts_final ? "正常" : "未完成"}</span>
-                </span>
-              </div>
-              <div className={`res ${missing === 0 ? "is-ok" : "is-err"}`}>
-                <span className="res__ico" aria-hidden="true">
-                  <Icon name="radio" />
-                </span>
-                <span className="res__txt">
-                  <span className="res__k">缺失话题</span>
-                  <span className="res__v">{missing ? `${missing} 个` : "无"}</span>
-                </span>
-              </div>
-            </div>
+            )
+          }
+        >
+          <div className="res-group rv-metrics">
+            <Metric icon="timer" label="时长" tnum>
+              <b>{review.duration_text}</b>
+            </Metric>
+            <Metric icon="save" label="结果" tone={review.result === "saved" ? "ok" : "err"}>
+              {review.result === "saved" ? "已保存" : "不完整"}
+            </Metric>
+            <Metric icon="database" label="完整性" tone={review.counts_final ? "ok" : "err"}>
+              {review.counts_final ? "正常" : "未完成"}
+            </Metric>
+            <Metric icon="radio" label="缺失话题" tone={missing === 0 ? "ok" : "err"}>
+              {missing ? `${missing} 个` : "无"}
+            </Metric>
           </div>
-        </section>
+        </Section>
 
-        <section className="sec">
-          <header className="sec__head">
-            <span className="sec__ico" aria-hidden="true">
-              <Icon name="clipboard" />
-            </span>
-            <div className="sec__hd">
-              <h4 className="sec__title">人工补充</h4>
-            </div>
-          </header>
-          <div className="sec__body">
-            <div className="rv-form">
-              <div className="ios-group">
-                <div className="ios-row">
-                  <span className="ios-row__k" id="rv-completion-k">
-                    完成情况
-                    <span className="req" aria-hidden="true">
-                      *
-                    </span>
+        <Section icon="clipboard" title="人工补充">
+          <div className="rv-form">
+            <div className="ios-group">
+              <div className="ios-row">
+                <span className="ios-row__k" id="rv-completion-k">
+                  完成情况
+                  <span className="req" aria-hidden="true">
+                    *
                   </span>
-                  <div
-                    className="ios-seg"
-                    role="radiogroup"
-                    aria-labelledby="rv-completion-k"
-                    aria-required="true"
-                    onKeyDown={handleRadioGroupKeyDown}
-                  >
-                    {COMPLETIONS.map((c, idx) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className="ios-seg__opt"
-                        role="radio"
-                        aria-checked={completion === c}
-                        tabIndex={canConfirm ? (completion === c ? 0 : -1) : idx === 0 ? 0 : -1}
-                        onClick={() => setCompletion(c)}
-                      >
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="ios-row">
-                  <span className="ios-row__k">穿戴者</span>
-                  <span className="ios-row__v">{review.wearer}</span>
+                </span>
+                <div
+                  className="ios-seg"
+                  role="radiogroup"
+                  aria-labelledby="rv-completion-k"
+                  aria-required="true"
+                  onKeyDown={handleRadioGroupKeyDown}
+                >
+                  {COMPLETIONS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className="ios-seg__opt"
+                      role="radio"
+                      aria-checked={completion === c}
+                      tabIndex={(completion ?? COMPLETIONS[0]) === c ? 0 : -1}
+                      onClick={() => setCompletion(c)}
+                    >
+                      {c}
+                    </button>
+                  ))}
                 </div>
               </div>
+              <div className="ios-row">
+                <span className="ios-row__k">穿戴者</span>
+                <span className="ios-row__v">{review.wearer}</span>
+              </div>
+            </div>
 
-              <div className="ios-group">
-                {keptMarks.length > 0 && (
-                  <div className="ios-row ios-row--top">
-                    <span className="ios-row__k">录制内标记</span>
-                    <ul className="rv-marks">
-                      {keptMarks.map((m, i) => (
-                        <li key={`${m.tag}-${i}`}>
-                          <span className="t">{m.at}</span>
-                          <b>{m.tag}</b>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+            <div className="ios-group">
+              {keptMarks.length > 0 && (
                 <div className="ios-row ios-row--top">
-                  <span className="ios-row__k" id="rv-tags-k">
-                    标签
-                  </span>
-                  <div className="chips ios-chips" role="group" aria-labelledby="rv-tags-k">
-                    {markTags.map((t) => {
-                      const active = tags.includes(t);
-                      const fromMark = markTagSet.has(t);
-                      const atList = (review.marks || [])
-                        .filter((m) => m.tag === t)
-                        .map((m) => m.at)
-                        .join(", ");
-                      return (
-                        <button
-                          key={t}
-                          type="button"
-                          className="chip"
-                          aria-pressed={active}
-                          title={
-                            fromMark
-                              ? active
-                                ? `来自录制内标记 (${atList}), 取消后该标记不计入`
-                                : `录制内标记 (${atList}) 已移除, 选中可恢复`
-                              : undefined
-                          }
-                          onClick={() => toggleTag(t)}
-                        >
-                          {t}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <span className="ios-row__k">录制内标记</span>
+                  <ul className="rv-marks">
+                    {keptMarks.map((m, i) => (
+                      <li key={`${m.tag}-${i}`}>
+                        <span className="t">{m.at}</span>
+                        <b>{m.tag}</b>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <div className="ios-row">
-                  <label className="ios-row__k" htmlFor="rv-note">
-                    备注
-                  </label>
-                  <input
-                    id="rv-note"
-                    className="ios-input"
-                    value={note}
-                    placeholder="可选, 补充说明"
-                    autoComplete="off"
-                    onChange={(ev) => setNote(ev.target.value)}
-                  />
+              )}
+              <div className="ios-row ios-row--top">
+                <span className="ios-row__k" id="rv-tags-k">
+                  标签
+                </span>
+                <div className="chips ios-chips" role="group" aria-labelledby="rv-tags-k">
+                  {markTags.map((t) => {
+                    const active = tags.includes(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        className="chip"
+                        aria-pressed={active}
+                        title={tagTitle(t, active)}
+                        onClick={() => toggleTag(t)}
+                      >
+                        {t}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
+              <TextRow id="rv-note" label="备注" value={note} placeholder="可选, 补充说明" onChange={setNote} />
             </div>
           </div>
-        </section>
+        </Section>
       </div>
 
       <footer className="panel__foot">
@@ -316,30 +256,28 @@ export function ReviewCard({
           </p>
         )}
         {err ? (
-          <button
-            type="button"
-            className={`btn btn--primary btn--xl btn--center${pending === "redo" ? " is-busy" : ""}`}
+          <Button
+            variant="primary"
+            size="xl"
+            busy={pending === "redo"}
             disabled={Boolean(pending)}
+            lead={<Icon name="refresh" className="ico--lead" />}
             onClick={() => submit("redo")}
           >
-            <span className="btn__label">
-              {pending === "redo" ? <span className="spin" aria-hidden="true" /> : <Icon name="refresh" className="ico--lead" />}
-              {review.trial_batch ? "标记需重采, 结束体验" : "标记需重采"}
-            </span>
-          </button>
+            {review.trial_batch ? "标记需重采, 结束体验" : "标记需重采"}
+          </Button>
         ) : (
-          <button
-            type="button"
-            className={`btn btn--primary btn--xl btn--center${pending === "accept" ? " is-busy" : ""}`}
+          <Button
+            variant="primary"
+            size="xl"
+            busy={pending === "accept"}
             disabled={!canConfirm || Boolean(pending)}
             aria-describedby={blocked ? "rv-reason" : undefined}
+            lead={<Icon name="next" className="ico--lead" />}
             onClick={() => submit("accept")}
           >
-            <span className="btn__label">
-              {pending === "accept" ? <span className="spin" aria-hidden="true" /> : <Icon name="next" className="ico--lead" />}
-              {review.trial_batch ? "确认, 结束体验" : "确认, 准备下一段"}
-            </span>
-          </button>
+            {review.trial_batch ? "确认, 结束体验" : "确认, 准备下一段"}
+          </Button>
         )}
       </footer>
     </section>

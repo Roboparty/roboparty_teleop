@@ -1,107 +1,63 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { ChecklistItemView } from "../../shared/api/generated/ws-stream";
 import { useAppStore } from "../../shared/store/appStore";
 import { ActivityLog } from "./ActivityLog";
 import { Batchbar } from "./Batchbar";
 import { BeatsCard } from "./BeatsCard";
 import { CalibrationGuide } from "./CalibrationGuide";
-import {
-  ChangeWearerModal,
-  ConfirmModal,
-  EndBatchWizardModal,
-  RecheckModal,
-  StartBoardServicesModal,
-} from "./CaptureDialogs";
-import { ChecklistCard } from "./ChecklistCard";
+import { isCapturing, mainView, type RunCommand } from "./captureView";
+import { ChecklistCard } from "./checklist/ChecklistCard";
+import { ChangeWearerModal } from "./dialogs/ChangeWearerModal";
+import { EndBatchWizard } from "./dialogs/EndBatchWizard";
+import { RecheckModal } from "./dialogs/RecheckModal";
+import { StartBoardServicesModal } from "./dialogs/StartBoardServicesModal";
+import { useCaptureShortcuts } from "./hooks/useCaptureShortcuts";
+import { useChecklistAccordion } from "./hooks/useChecklistAccordion";
+import { useScopedFullscreen } from "./hooks/useScopedFullscreen";
 import { PrecheckCard } from "./PrecheckCard";
 import { PreviewCard, PreviewModal } from "./PreviewCard";
 import { ReviewCard } from "./ReviewCard";
 import { Statusbar } from "./Statusbar";
 
-const SHORTCUTS: Record<string, string> = {
-  b: "record_start",
-  a: "follow",
-  x: "restore",
-  s: "stop_save",
-  e: "publish_toggle",
-  c: "calib_open",
-};
-
-function firstPending(checks: ChecklistItemView[]): ChecklistItemView | null {
-  return checks.find((c) => !c.pass && !c.blocked) ?? checks.find((c) => !c.pass) ?? null;
-}
+/** Page-owned dialogs; at most one is open at a time. */
+type PageDialog = "preview" | "recheck" | "wearer" | "startBoard";
 
 export function CapturePage(): React.ReactElement {
   const capture = useAppStore((s) => s.snapshot?.capture ?? null);
-  const confirmDialog = useAppStore((s) => s.confirmDialog);
+  const confirmPending = useAppStore((s) => s.confirmDialog !== null);
   const sendCommand = useAppStore((s) => s.sendCommand);
-  const confirmPendingDialog = useAppStore((s) => s.confirmPendingDialog);
-  const dismissConfirmDialog = useAppStore((s) => s.dismissConfirmDialog);
   const logLocalNote = useAppStore((s) => s.logLocalNote);
 
   const sideRef = useRef<HTMLDivElement | null>(null);
+  const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [precheckEntered, setPrecheckEntered] = useState(false);
-  const [manualCheck, setManualCheck] = useState<{ id: string | null; pass?: boolean; first?: string | null } | null>(
-    null,
-  );
-  const [previewModalOpen, setPreviewModalOpen] = useState(false);
-  const [recheckOpen, setRecheckOpen] = useState(false);
-  const [wearerOpen, setWearerOpen] = useState(false);
-  const [startBoardOpen, setStartBoardOpen] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const accordion = useChecklistAccordion(capture?.checks ?? []);
+  const capturing = capture ? isCapturing(capture) : false;
+  const fullscreen = useScopedFullscreen(sideRef, capturing);
 
-  const runCmd = useCallback(
+  const send = useCallback(
     (cmd: string, args: Record<string, unknown> = {}, who?: string) => sendCommand(cmd, args, { who }),
     [sendCommand],
   );
+  const run: RunCommand = useCallback((cmd, args) => void send(cmd, args), [send]);
+  const note = useCallback((text: string) => void logLocalNote(text, "info"), [logLocalNote]);
+  const closeDialog = () => setDialog(null);
 
-  // Sync local UI state with backend page mode changes.
-  useEffect(() => {
-    if (!capture) return;
-    if (capture.mode === "not_ready") {
-      setPrecheckEntered(false);
-      setManualCheck(null);
-    }
-    if (capture.batch?.state !== "draft") {
-      setPrecheckEntered(false);
-    }
-    const capturing = capture.mode === "capturing" || capture.mode === "saving";
-    if (!capturing && document.fullscreenElement && sideRef.current?.contains(document.fullscreenElement)) {
-      void document.exitFullscreen?.();
-    }
-  }, [capture?.mode, capture?.batch?.state]);
+  useCaptureShortcuts({
+    capture,
+    suspended: dialog !== null || confirmPending,
+    onCommand: (cmd) => void send(cmd, {}, "操作员 (键盘)"),
+    onWarn: (text) => void logLocalNote(text, "warn"),
+  });
 
+  // Local UI state follows the backend: losing readiness or leaving the draft batch starts over.
+  const mode = capture?.mode;
+  const batchState = capture?.batch?.state;
+  const resetAccordion = accordion.reset;
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement && sideRef.current?.contains(document.fullscreenElement)));
-    document.addEventListener("fullscreenchange", onFs);
-    return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
-
-  // Capture page keyboard shortcuts (A/B/S/X/E/C, design.md §7.3).
-  useEffect(() => {
-    if (!capture || !capture.shortcuts_enabled) return;
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
-      if (previewModalOpen || recheckOpen || wearerOpen || startBoardOpen || confirmDialog || capture.calib || capture.wizard) return;
-      const target = ev.target;
-      if (target instanceof HTMLElement) {
-        const tag = target.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return;
-        if (target.closest("[role='menu'], [role='dialog']")) return;
-      }
-      const cmd = SHORTCUTS[ev.key.toLowerCase()];
-      if (!cmd) return;
-      if (cmd === "calib_open" && capture.device === "pico") {
-        ev.preventDefault();
-        void logLocalNote("快捷键 C 仅用于 PN-Link 标定. PICO 请在头显内校准", "warn");
-        return;
-      }
-      ev.preventDefault();
-      void runCmd(cmd, {}, "操作员 (键盘)");
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [capture, previewModalOpen, recheckOpen, wearerOpen, startBoardOpen, confirmDialog, runCmd, logLocalNote]);
+    if (!mode) return;
+    if (mode === "not_ready") resetAccordion();
+    if (mode === "not_ready" || batchState !== "draft") setPrecheckEntered(false);
+  }, [mode, batchState, resetAccordion]);
 
   if (!capture) {
     return (
@@ -113,114 +69,62 @@ export function CapturePage(): React.ReactElement {
     );
   }
 
-  // Accordion checklist selection (auto-advances when current item passes).
-  const firstId = firstPending(capture.checks)?.id ?? null;
-  let openCheckId: string | null = firstId;
-  let activeCheckId: string | null = firstId;
-  if (manualCheck) {
-    if (manualCheck.id) {
-      const found = capture.checks.find((c) => c.id === manualCheck.id);
-      if (found && found.pass === manualCheck.pass) {
-        openCheckId = manualCheck.id;
-        activeCheckId = manualCheck.id;
-      }
-    } else if (manualCheck.first === firstId) {
-      openCheckId = null;
-      activeCheckId = firstId;
-    }
-  }
-
-  const toggleCheck = (id: string) => {
-    const item = capture.checks.find((c) => c.id === id);
-    if (!item) return;
-    if (openCheckId === id) {
-      setManualCheck({ id: null, first: firstId });
-    } else {
-      setManualCheck({ id, pass: item.pass });
-    }
-  };
-
-  const nextStage: "precheck" | "trial" | null =
-    capture.mode === "ready" && capture.batch?.state === "draft"
-      ? capture.batch.trial
-        ? "trial"
-        : capture.precheck
-          ? "precheck"
-          : null
-      : null;
-
-  const showChecklist =
-    capture.mode === "not_ready" || nextStage === "trial" || (nextStage === "precheck" && !precheckEntered);
-  const capturing = capture.mode === "capturing" || capture.mode === "saving";
-
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.();
-    } else {
-      void sideRef.current?.requestFullscreen?.();
-    }
-  };
+  const view = mainView(capture, precheckEntered);
+  const boardServices = capture.board_services ?? null;
 
   return (
     <main className="cp" id="capture" aria-label="采集">
       <Statusbar
         sb={capture.statusbar}
-        boardServices={capture.board_services ?? null}
+        boardServices={boardServices}
         onRecheck={() => {
-          if (showChecklist) {
+          if (view.kind === "checklist") {
             document.getElementById("cl-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
           } else {
-            setRecheckOpen(true);
+            setDialog("recheck");
           }
         }}
-        onTogglePublish={() => void runCmd("publish_toggle")}
+        onTogglePublish={() => run("publish_toggle")}
       />
 
       <Batchbar
         batch={capture.batch ?? null}
-        reviewSegId={capture.mode === "review" && capture.review ? capture.review.session_id : ""}
-        onSelectTask={(taskId) => void runCmd("task_select", { taskId })}
-        onRename={(name) => void runCmd("batch_rename", { name })}
-        onOpenWizard={() => void runCmd("wizard_open")}
+        reviewSegId={view.kind === "review" ? view.review.session_id : ""}
+        onSelectTask={(taskId) => run("task_select", { taskId })}
+        onRename={(name) => run("batch_rename", { name })}
+        onOpenWizard={() => run("wizard_open")}
         onNote={(text, level) => void logLocalNote(text, level)}
       />
 
       <div className="cp-grid">
         <div className="cp-grid__main" id="cp-main">
-          {showChecklist ? (
+          {view.kind === "checklist" && (
             <ChecklistCard
               checks={capture.checks}
               passCount={capture.pass_count}
-              openId={openCheckId}
-              activeId={activeCheckId}
-              nextStage={nextStage}
+              openId={accordion.openId}
+              activeId={accordion.activeId}
+              nextStage={view.stage}
               busy={Boolean(capture.batch_applying)}
-              onToggleOpen={toggleCheck}
+              onToggleOpen={accordion.toggle}
               onEnterPrecheck={() => setPrecheckEntered(true)}
-              onStartTrial={() => void runCmd("batch_start")}
-              onCommand={(cmd, args) => void runCmd(cmd, args)}
-              onOpenFloatPreview={() => setPreviewModalOpen(true)}
-              onOpenStartBoard={() => setStartBoardOpen(true)}
-            />
-          ) : capture.mode === "review" && capture.review ? (
-            <ReviewCard
-              review={capture.review}
-              markTags={capture.mark_tags}
-              restoreNote={capture.restore_note}
-              onCommand={(cmd, args) => void runCmd(cmd, args)}
-            />
-          ) : capture.precheck && nextStage === "precheck" ? (
-            <PrecheckCard
-              precheck={capture.precheck}
-              onStartBatch={(payload) => void runCmd("batch_start", payload)}
-            />
-          ) : (
-            <BeatsCard
-              capture={capture}
-              onCommand={(cmd, args) => void runCmd(cmd, args)}
-              onOpenChangeWearer={() => setWearerOpen(true)}
+              onCommand={run}
+              onOpenFloatPreview={() => setDialog("preview")}
+              onOpenStartBoard={() => setDialog("startBoard")}
             />
           )}
+          {view.kind === "review" && (
+            <ReviewCard
+              review={view.review}
+              markTags={capture.mark_tags}
+              restoreNote={capture.restore_note}
+              onCommand={run}
+            />
+          )}
+          {view.kind === "precheck" && (
+            <PrecheckCard precheck={view.precheck} onStartBatch={(payload) => run("batch_start", payload)} />
+          )}
+          {view.kind === "beats" && <BeatsCard capture={capture} onCommand={run} onOpenChangeWearer={() => setDialog("wearer")} />}
         </div>
 
         <div className="cp-grid__side" id="cp-side" ref={sideRef}>
@@ -229,9 +133,9 @@ export function CapturePage(): React.ReactElement {
             telemetry={capture.telemetry}
             verify={Boolean(capture.focus_preview)}
             capturing={capturing}
-            isFullscreen={isFullscreen}
-            onOpenModal={() => setPreviewModalOpen(true)}
-            onToggleFullscreen={toggleFullscreen}
+            isFullscreen={fullscreen.isFullscreen}
+            onOpenModal={() => setDialog("preview")}
+            onToggleFullscreen={fullscreen.toggle}
           />
         </div>
       </div>
@@ -239,52 +143,45 @@ export function CapturePage(): React.ReactElement {
       <ActivityLog entries={capture.log} />
 
       <PreviewModal
-        open={previewModalOpen}
-        onClose={() => setPreviewModalOpen(false)}
+        open={dialog === "preview"}
+        onClose={closeDialog}
         preview={capture.preview}
         telemetry={capture.telemetry}
       />
 
       <RecheckModal
-        open={recheckOpen}
-        onClose={() => setRecheckOpen(false)}
-        capture={capture}
-        onCommand={(cmd, args) => void runCmd(cmd, args)}
-        onOpenFloatPreview={() => {
-          setRecheckOpen(false);
-          setPreviewModalOpen(true);
-        }}
+        open={dialog === "recheck"}
+        onClose={closeDialog}
+        checks={capture.checks}
+        onCommand={run}
+        onOpenFloatPreview={() => setDialog("preview")}
       />
 
       <ChangeWearerModal
-        open={wearerOpen}
-        onClose={() => setWearerOpen(false)}
+        open={dialog === "wearer"}
+        onClose={closeDialog}
         wearers={capture.wearers}
         currentWearer={capture.last_wearer}
         device={capture.device}
-        onSubmit={(wearer) => void runCmd("change_wearer", { wearer })}
+        onSubmit={(wearer) => run("change_wearer", { wearer })}
       />
 
-      <StartBoardServicesModal
-        open={startBoardOpen}
-        onClose={() => setStartBoardOpen(false)}
-        boardServices={capture.board_services ?? null}
-        onSubmit={(payload) => void runCmd("board_services_start", payload)}
-      />
+      {boardServices && (
+        <StartBoardServicesModal
+          open={dialog === "startBoard"}
+          onClose={closeDialog}
+          boardServices={boardServices}
+          onSubmit={(payload) => run("board_services_start", payload)}
+        />
+      )}
 
-      <EndBatchWizardModal wizard={capture.wizard ?? null} onCommand={runCmd} />
-
-      <ConfirmModal
-        dialog={confirmDialog}
-        onConfirm={() => void confirmPendingDialog()}
-        onCancel={dismissConfirmDialog}
-      />
+      {capture.wizard && <EndBatchWizard wizard={capture.wizard} onCommand={send} />}
 
       {capture.calib && (
         <CalibrationGuide
           calib={capture.calib}
-          onCommand={(cmd, args) => void runCmd(cmd, args)}
-          onNote={(text) => void logLocalNote(text, "info")}
+          onCommand={run}
+          onNote={note}
         />
       )}
     </main>

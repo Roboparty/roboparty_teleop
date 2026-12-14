@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import brandLogoBlue from "@assets/logo/logo矢量_蓝色.svg";
 import { useAppStore } from "../shared/store/appStore";
+import { CommandConfirmDialog } from "./CommandConfirmDialog";
 import { SideNav, type NavItem } from "./SideNav";
 import styles from "./Shell.module.css";
 
@@ -88,6 +89,8 @@ export function AppShell(): React.ReactElement {
           <Outlet />
         </div>
       </div>
+
+      <CommandConfirmDialog />
     </div>
   );
 }
