@@ -9,6 +9,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@assets": path.resolve(import.meta.dirname, "../assets"),
+      // Test-only aliases: mirrored test folders would otherwise need deep relative imports.
+      "@src": path.resolve(import.meta.dirname, "src"),
+      "@tests": path.resolve(import.meta.dirname, "tests"),
     },
   },
   server: {
@@ -39,5 +42,8 @@ export default defineConfig({
     globals: true,
     setupFiles: "./tests/setup.ts",
     css: true,
+    clearMocks: true,
+    restoreMocks: true,
+    unstubGlobals: true,
   },
 });

@@ -12,7 +12,7 @@
 
 ### 1.1 运行时装配 (`AppRuntime`)
 
-采集模块采用单进程 `asyncio` 架构, 由 `gateway/app.py` 中的 `AppRuntime` 将各模块装配为统一运行时; 支持通过 `--mock` / `RP_APP_MOCK=1` 无缝切换硬件无关模拟适配器 (`MockTeleopService`, `MockRobotLinkService`, `MockPicoPcServiceManager`, `MockStandbyPreviewService`), 领域层 (B5 / B6) 与网关/中枢/存储 (B1 / B2 / B10) 保持完全一致.
+采集模块采用单进程 `asyncio` 架构, 由 `gateway/runtime.py` 中的 `AppRuntime` 将各模块装配为统一运行时; 支持通过 `--mock` / `RP_APP_MOCK=1` 无缝切换硬件无关模拟适配器 (`MockTeleopService`, `MockRobotLinkService`, `MockPicoPcServiceManager`, `MockStandbyPreviewService`), 领域层 (B5 / B6) 与网关/中枢/存储 (B1 / B2 / B10) 保持完全一致.
 
 ```mermaid
 flowchart TB
@@ -65,22 +65,22 @@ flowchart TB
 ```
 
 启动与停止顺序 (`AppRuntime.start` / `stop`):
-1. **启动**: 启动 B2 推送协程 → 启动 B4 ROS 探针 → 刷新板端/本机磁盘 → 检查板端 screen 会话 → 检查 PICO PC Service → 发布初始 `capture` 状态 → 后台启动待机 3D 预览与 PICO PC Service 5 秒轮询监控.
-2. **停止**: 取消 PICO 监控与待机预览任务 → 等待在途命令结束 → 取消 B6 定时器 → 依次停止待机预览, 遥操子进程 (`force=True`), ROS 探针, 状态中枢, 刷盘并关闭 SQLite 连接.
+1. **启动**: 启动 B2 推送协程 → 启动 B4 ROS 探针 → 刷新板端/本机磁盘 → 检查板端 screen 会话 → 检查 PICO PC Service (两项检查失败仅记录告警日志, 不阻塞启动) → 发布初始 `capture` 状态 → 后台启动待机 3D 预览与 PICO PC Service 5 秒轮询监控.
+2. **停止**: 取消 PICO 监控与待机预览任务 (异常退出记录日志) → 等待在途命令结束 → 取消 B6 定时器 → 依次停止待机预览, 遥操子进程 (`force=True`), ROS 探针, 状态中枢, 刷盘并关闭 SQLite 连接 (`AsyncExitStack` 保证前一步抛错时后续步骤仍执行).
 
 ### 1.2 生产代码目录与模块映射
 
 | 模块 | 文件路径 (`app/backend/src/rp_app/`) | 核心职责 |
 | :-: | --- | --- |
 | 配置/入口 | `config.py`, `main.py` | 环境变量与仓库基线加载 (`AppConfig`, `RobotConfig`), CLI `rp-app` 启动入口 |
-| 契约/导出 | `contracts.py`, `export_schemas.py` | Pydantic v2 REST/WS/视图模型契约; 导出 `openapi.json` 与 `ws-stream.schema.json` |
-| B1 网关 | `gateway/app.py`, `gateway/proxy.py` | `AppRuntime`, FastAPI 路由, 本机访问中间件, 命令幂等与在途屏蔽, `/preview` HTTP/WS 反代 |
+| 契约/导出 | `contracts/`, `export_schemas.py` | Pydantic v2 REST/WS/视图模型契约; 导出 `openapi.json` 与 `ws-stream.schema.json` |
+| B1 网关 | `gateway/runtime.py`, `app.py`, `access.py`, `commands.py`, `proxy.py`, `duplex.py` | `AppRuntime` 适配器装配与启停, FastAPI 路由与静态托管, 本机访问 ASGI 中间件与操作端依赖, 命令幂等与在途屏蔽, `/preview` HTTP/WS 反代, WS 双向泵 |
 | B2 中枢 | `hub/state_hub.py` | `StateHub`: `rev` 递增, 100 ms 脏合并刷新, 256 条历史回放, 操作端租约与 3 s 断线宽限 |
-| B3 遥操 | `teleop/service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py` | 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动 |
-| B4 链路 | `robotlink/service.py`, `probe_worker.py`, `board_services.py`, `control.py` | 独立 ROS 2 Humble 探针与网卡自愈, 孤立录制接管停止, SSH `df`, 板端 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制 |
-| B5 就绪 | `readiness/service.py` | `ReadinessService`: 7 项准备清单评估, 人工确认 (`robotReady`, `calibrated`, `previewOk`) 持久化与失效规则 |
-| B6 编排 | `workflow/engine.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志 |
-| B10 存储 | `store/database.py`, `store/overlays.py` | SQLite WAL 持久化与 512 条写失败缓冲队列, 不可变 `rp_teleop` 与 FastDDS 配置覆盖层生成 |
+| B3 遥操 | `teleop/process.py`, `service.py`, `parser.py`, `telemetry.py`, `preview.py`, `pico_service.py`, `mocks.py` | 公共子进程运行时基元, 档位 A 子进程生命周期与按键注入, 契约化日志解析, 性能日志遥测, 待机 3D 预览, PICO PC Service 探测与守护启动, 硬件无关 Mock 适配器 |
+| B4 链路 | `robotlink/ssh.py`, `probe.py`, `probe_worker.py`, `board_diagnostics.py`, `board_services.py`, `control.py`, `service.py`, `mocks.py` | 共享 SSH 校验与受限子进程原语, 独立 ROS 2 Humble 探针监督与网卡自愈, 孤立录制接管停止, 板端启动诊断与 `screen` 服务启停, 白名单 `std_srvs/Trigger` 分步控制, 门面协调与 `df` 查询, 硬件无关 Mock 适配器 |
+| B5 就绪 | `readiness/acks.py`, `checklist.py`, `service.py` | 人工确认 (`robotReady`, `calibrated`, `previewOk`) 的有效期, 活跃续期, 持久化与依赖失效 (`calibrated` → `previewOk`); 以 `ReadinessFacts` 为输入的 7 项准备清单纯函数评估; `ReadinessService` 门面 |
+| B6 编排 | `workflow/engine.py`, `receipts.py` | `CaptureWorkflowEngine`: 批次/段/节拍步骤推导, 软硬守卫与确认令牌, 硬件门禁同步, 标定引导, 段验收, 结束批次向导, 告警去重日志; 命令结果到回执状态的判定 (`classify_outcome`) |
+| B10 存储 | `store/schema.py`, `store/sqlite.py`, `store/database.py`, `store/overlays.py` | 版本化 Schema/索引迁移、SQLite WAL 连接与严格 FIFO 512 条写失败缓冲引擎、业务元数据存储与不可变 `rp_teleop`/FastDDS 配置覆盖层生成 |
 
 ### 1.3 运行参数与默认阈值 (`config.py`)
 
@@ -106,11 +106,11 @@ flowchart TB
 
 ### 2.1 访问控制与操作端租约
 
-- **本机访问中间件 (`local_guard`)**: 未启用 `allow_lan` 时, 非回环客户端 HTTP 请求返回 `403`, WebSocket 连接以关闭码 `1008` 拒绝.
+- **本机访问中间件 (`LocalOnlyMiddleware`)**: 纯 ASGI 中间件, 同时覆盖 HTTP 与全部 WebSocket 端点 (含 `/api/v1/stream` 与 `/preview`). 未启用 `allow_lan` 时, 非回环客户端 HTTP 请求返回 `403`, WebSocket 握手以关闭码 `1008` 拒绝.
 - **单操作端租约 (`StateHub`)**:
   - 浏览器会话通过 `sessionStorage` 维护客户端标识, REST 请求携带请求头 `X-RP-Client-Id`, WebSocket 通过 `?client_id=<id>` 传入.
   - 当前无操作端时, 首个建立 WS 连接或发起写请求的客户端自动获得操作权.
-  - 写接口 (`POST /api/v1/commands/{command_name}`, `POST /api/v1/tasks`) 校验 `is_operator(client_id)`, 非操作端返回 `403 ErrorDetail(code="NOT_OPERATOR")`.
+  - 写接口 (`POST /api/v1/commands/{command_name}`, `POST /api/v1/tasks`) 通过 `require_operator` 依赖校验 `is_operator(client_id)`, 非操作端返回 `403 ErrorDetail(code="NOT_OPERATOR")`; `POST /api/v1/operator/claim` 缺少请求头时返回 `400 ErrorDetail(code="MISSING_CLIENT_ID")`. 两者均为平铺的 `ErrorDetail` 响应体.
   - 操作端断开全部 WS 标签页后, 启动 **`RELEASE_GRACE_S = 3.0` 秒**宽限定时器, 避免页面刷新瞬间丢失操作权; 超时仍未重连则自动移交给其他在线订阅者 (无则置空) 并推送 `operator` delta.
   - 其他只读窗口可随时调用 `POST /api/v1/operator/claim` 接管操作权, 或由持有者调用 `POST /api/v1/operator/release` 主动释放.
 
@@ -134,7 +134,7 @@ flowchart TB
 ### 2.3 命令幂等、在途屏蔽与确认令牌协议
 
 - **请求体 (`CommandRequest`)**: `{command_id?, confirm_token?, who?, args}`. 未传 `command_id` 时由网关生成随机 hex.
-- **幂等与在途去重 (`AppRuntime.run_command`)**:
+- **幂等与在途去重 (`gateway/commands.py` · `CommandExecutor`)**:
   - 幂等键为 `(client_id, command_id)`.
   - 已完成回执缓存于 LRU `OrderedDict` (上限 512 条), 重复提交直接返回相同结果.
   - 正在执行的相同键复用同一 `asyncio.Task`, 并以 `asyncio.shield(task)` 包装: **单个 HTTP 调用方断连不会取消已发往硬件的执行任务**.
@@ -142,7 +142,7 @@ flowchart TB
 - **正常回执 (`CommandReceipt`, HTTP `200`)**:
   - `{command_id, command, status: "confirmed" | "failed" | "unknown", rev, data, error}`. 当前网关生产实现的普通成功命令统一返回 `confirmed`; `accepted` 虽保留在 `CommandReceipt` 类型声明中, 但当前不作为外层命令回执赋值, 机器人控制中的“已受理”属于 `robot_control` 子步骤状态.
   - 执行结束后立即调用 `hub.publish_state_change("capture")` 推进 `rev`, 随后广播 `event: "command_receipt"`.
-  - 特殊部分失败/未知回执映射:
+  - 特殊部分失败/未知回执映射 (B6 `workflow/receipts.py` · `classify_outcome`, 网关仅组装回执):
     - `wrap_up`: 停止或复原任一步失败时返回 `status="failed"`, `error.code="WRAP_UP_FAILED"`.
     - `board_services_start` / `board_services_stop`: 结果为 `failed` / `unknown` 时映射 `status` 与 `BOARD_SERVICES_FAILED` / `BOARD_SERVICES_UNKNOWN`.
     - `pico_service_start`: 启动失败映射 `PICO_SERVICE_NOT_INSTALLED` / `PICO_SERVICE_FAILED`; 若 PC Service 已就绪但自动重连 PICO 遥操失败, 映射 `TELEOP_START_FAILED`.
@@ -151,11 +151,11 @@ flowchart TB
   - 返回 `{"code": "confirm_required", "confirm": {code, title, text, confirm_label, token, rev, resolve_cmd}}`.
   - 令牌为单次有效, **60 秒过期**, 绑定 `cmd` (存在 `resolve_cmd` 时绑定 `resolve_cmd`), `scope_key` 以及**领域状态指纹** (`_confirmation_fingerprint`, 覆盖当前操作相关的关键业务状态而不被高频遥测刷新误伤). 过期, 不匹配或状态已变化时返回 `409` (`INVALID_CONFIRM_TOKEN` / `EXPIRED_CONFIRM_TOKEN` / `MISMATCH_CONFIRM_TOKEN` / `STALE_CONFIRM_TOKEN`).
 
-### 2.4 状态推送与前端视图模型 (`StateHub` & `contracts.py`)
+### 2.4 状态推送与前端视图模型 (`StateHub` & `contracts/`)
 
 - **消息类型**:
   - `snapshot`: `{type: "snapshot", rev, data: AppSnapshot}`
-  - `delta`: `{type: "delta", topic: "capture" | "operator" | "telemetry", rev, data}` (生产中由 `publish_state_change` 发布 `capture` 与 `operator` 域)
+  - `delta`: `{type: "delta", topic: "capture", rev, data: CaptureStateView}` 或 `{type: "delta", topic: "operator", rev, data: OperatorView}`, 按 `topic` 区分 (由 `publish_state_change` 发布)
   - `event`: `{type: "event", event: "control_event" | "recording_finished" | "command_receipt" | "notice", rev, data}` (生产中网关广播 `control_event` 与 `command_receipt`)
 - **合并与断线续传**:
   - 后台刷新协程每 `0.1 s` 检查脏标记并合并广播一次 `capture` delta; 关键命令完成时同步立即广播.
@@ -259,7 +259,7 @@ stateDiagram-v2
 
 ## 4. 机器人链路、板端服务与分步使能 (B4)
 
-### 4.1 独立 ROS 2 Humble 探针与自动恢复 (`robotlink/probe_worker.py`, `service.py`)
+### 4.1 独立 ROS 2 Humble 探针与自动恢复 (`robotlink/probe_worker.py`, `probe.py`)
 
 - **独立进程隔离**: 通过 `bash -c` 加载 `rp_teleop/scripts/ros_environment.sh` (`rp_source_ros`) 后, 以系统 `/usr/bin/python3 -u probe_worker.py` 运行, 剔除 `VIRTUAL_ENV`/`CONDA_*`, 使主后端 `uv` 环境与系统 ROS 2 Humble 完全隔离.
 - **通信与订阅**:
@@ -279,7 +279,7 @@ stateDiagram-v2
 - **双重会话核验**: 在 `RobotLinkService.takeover_stop()` 与 `probe_worker.py` 发送 `/recording/stop` 前**两次核对**当前活跃 `(session_id, request_id)` 与目标完全一致, 防止误停新开始的录制.
 - **超时**: 等待 `/recording/stop` 服务 `5 s`, 异步调用等待 `15 s`, 外部等待 `20 s`; 超时返回结果未知, 绝不自动重试.
 
-### 4.3 板端服务 SSH 生命周期管理 (`robotlink/board_services.py`)
+### 4.3 板端服务 SSH 生命周期管理 (`robotlink/board_services.py`, `board_diagnostics.py`, `ssh.py`)
 
 全部 SSH 操作均为固定白名单命令, 强制 `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=8`, 且由 `_op_lock` 串行保护:
 
@@ -319,6 +319,10 @@ stateDiagram-v2
 ## 5. 采集就绪评估 (B5 采集侧)
 
 生产代码 `ReadinessService` (`readiness/service.py`) 评估 **7 项**准备清单, 全部通过自动得出就绪结论; 人工确认记录持久化到 SQLite `acks` 表, 重启后保留仍在有效期内的确认.
+
+- **职责划分**: `acks.py` 的 `AckBook` 只持有仍勾选的确认, 写穿到 `acks` 表; 读取无副作用 (过期即视为未勾选, 重启加载时过滤, 无需回写). `checklist.py` 的 `evaluate_checklist(facts, checked)` 是纯函数, 输入由 B6 `workflow/queries.py` 的 `build_readiness_facts` 汇总. `ReadinessService` 仅组合两者, 对 B6 暴露 `evaluate` / `all_pass` / `is_checked` / `set_ack` / `invalidate` / `touch_activity`.
+- **依赖失效**: 清除 `calibrated` 或使其由未勾选变为勾选时, 自动清除 `previewOk` (新的或失去的标定都必须重新核对预览); 调用方只需声明触发事件对应的上游确认项.
+- **使能按钮可用性**: `robot` 项内网页使能按钮的 `enabled` / `reason` 由 B6 `build_robot_control_buttons` 生成, 与 `robot_control` 命令共用同一守卫规则 `guards.robot_control_block` (板端服务启停中, 链路离线, 已有 `normal` 组动作在途, 录制/待验收/未结段), 按钮与命令执行结果始终一致; `stop` / `disable` 组不受此规则约束.
 
 ```mermaid
 flowchart LR
@@ -487,7 +491,7 @@ stateDiagram-v2
 
 ### 7.1 SQLite (WAL) 存储模型 (`store/database.py`)
 
-`AppStore` 使用本机单文件 SQLite (`<data_dir>/app.db`), 开启 `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`, 通过 `MIGRATIONS` (当前 v1) 版本化建表:
+`AppStore` (`store/database.py`) 组合 `SQLiteEngine` (`store/sqlite.py`) 与版本化 `MIGRATIONS` (`store/schema.py`), 使用本机单文件 SQLite (`<data_dir>/app.db`), 开启 `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`, 当前迁移版本为 v2 (v1 建表, v2 补充高频查询二级索引):
 
 ```mermaid
 erDiagram
@@ -593,17 +597,17 @@ erDiagram
 - **表清单 (共 11 张)**: 上述 10 张业务表 + `schema_migrations(version, applied_at)`.
 - **演示任务种子**: 仅在 `--mock` 模式且 `tasks` 表为空时写入 3 条演示任务 (`pick_cup`, `fold_towel`, `pour_water`); 真机模式不自动注入假任务.
 - **任务累计进度口径 (`list_tasks`)**: `done = base_done + COUNT(已关闭非体验批次中 origin != 'external' 且 status IN ('accepted', 'deferred') 的段)`, 批次条实时展示叠加当前未关闭批次的 `done` (上限封顶 `target`).
-- **写失败降级缓冲**: 遇到 `sqlite3.Error` 不抛出中断录制, 而是置 `write_degraded=True` 并将 SQL + 参数追加至内存 `deque(maxlen=512)` 缓冲队列, 在下次写入或优雅停机时自动 `flush_buffered_writes()`, 同时经 `_sync_alerts` 向页面提示"记录单暂不可保存".
+- **写失败降级缓冲**: 遇到 `sqlite3.Error` 不抛出中断录制, 而是回滚事务、置 `write_degraded=True` 并将原子语句组按严格 FIFO 写入最多 512 组的内存缓冲; 缓冲未清空前新写入排入队尾, 在下次写入或优雅停机时自动 `flush_buffered_writes()`. 缓冲满时保留已有队列并拒绝新写入, 累计记录溢出组数, 经 `_sync_alerts` 明确提示可能丢失记录, 不静默淘汰旧写入.
 
 ### 7.2 不可变运行覆盖层 (`store/overlays.py`)
 
-`rp_teleop` 仓库配置文件始终保持只读:
+`rp_teleop` 仓库配置文件始终保持只读, 所有覆盖层文件通过同目录临时文件 + `os.replace` 原子落盘:
 - **遥操覆盖层 (`build_teleop_overlay`)**:
   1. 校验任务名符合 `^[A-Za-z0-9_-]{1,64}$`.
-  2. 读取基线 `configs/teleop/{pnlink,pico}.yaml`, 将顶层相对路径键 (`robot`, `hands`, `body`, `controller`, `dexpilot`, `dj06`, `gamepad`, `recording`) 与 `pn.provider.path` 全部改写为仓库内绝对路径; 按需覆盖 `pn_overrides` (`server_ip`, `server_port`, `local_ip`).
+  2. 读取基线 `configs/teleop/{pnlink,pico}.yaml`, 将顶层相对路径键 (`robot`, `hands`, `body`, `controller`, `dexpilot`, `dj06`, `gamepad`) 与 `pn.provider.path` 全部改写为仓库内绝对路径; 按需覆盖 `pn_overrides` (`server_ip`, `server_port`, `local_ip`).
   3. 强制 `logging.performance = true`, `logging.performance_dir = <data_dir>/logs/performance`, 将当前任务名写入独立 `recording.yaml`.
-  4. 计算内容 SHA-256 前 16 位作为 `config_hash`, 写入不可变目录 `<data_dir>/overlays/<hash>/{recording.yaml, <device>.yaml, manifest.json}` 并记录至 `runs.config_hash`.
-- **FastDDS 覆盖层 (`build_dds_overlay`)**: 校验 IPv4 地址合法性, 复制 `configs/ros/fastdds_robot_link.xml` 并替换全部 `<address>` 节点, 写入 `<data_dir>/overlays/dds_<12位哈希>/fastdds_robot_link.xml`.
+  4. 计算内容 SHA-256 前 16 位作为 `config_hash`, 原子写入不可变目录 `<data_dir>/overlays/<hash>/{recording.yaml, <device>.yaml, manifest.json}` 并记录至 `runs.config_hash`.
+- **FastDDS 覆盖层 (`build_dds_overlay`)**: 校验 IPv4 地址合法性, 复制 `configs/ros/fastdds_robot_link.xml` 并替换全部 `<address>` 节点, 按渲染后的 XML 内容 SHA-256 前 12 位原子写入 `<data_dir>/overlays/dds_<12位哈希>/fastdds_robot_link.xml`.
 
 ---
 
@@ -684,16 +688,21 @@ sequenceDiagram
 
 ### 8.3 生产测试覆盖 (`app/backend/tests/`)
 
-| 测试文件 | 覆盖范围 |
+测试目录按 `src/rp_app` 的包结构组织; 共享夹具在 `conftest.py`, 测试替身与构造器在 `support/` (离线 `RobotLinkService`, 脚本化板端 SSH, 假探针脚本, HTTP 命令客户端, SQLite 写故障注入). 测试不访问真实网络与硬件.
+
+| 测试目录 / 文件 | 覆盖范围 |
 | --- | --- |
-| `test_parser_contract.py` | 档位 A 日志解析契约 (`[control]`, `[state]`, `[worker]`, `[pn]`, `[recording]`, `[dj06]`, `[gamepad]`, 粘连行, legacy PICO 空闲, 遥测读取) |
-| `test_fake_teleop.py` | 假遥操子进程端到端集成 (启动 ready, 按键注入与 `seq` 确认, `NO_FRESH_INPUT`, 退出升级) |
-| `test_robotlink_probe.py` | B4 ROS 探针自动恢复 (网卡上线/抖动, 板端已启动但探针静默重启, stderr 排空, 并发锁保护) |
-| `test_board_services.py` | SSH 板端 `screen` 检查, 重复启动拒绝, 一次性 sudo PTY 防泄露, 非 sudo 日志诊断, 停止同步安全守卫 |
-| `test_robot_control.py` | 白名单 SSH Trigger 协议解析, `normal` 串行与 `stop`/`disable` `_epoch` 抢占, 超时不重试 |
-| `test_pico_service.py` | `RoboticsServiceProcess` `/proc` 探测, 局域网 IP 排序, 守护启动, 选择 PICO 自动拉起与重连 |
-| `test_overlays_and_store.py` | SQLite WAL 迁移/持久化/写失败缓冲队列, 不可变遥操与 FastDDS 覆盖层生成 |
-| `test_api_workflow.py` | REST/WS 契约, 操作端租约与 3 s 宽限, 命令幂等与在途屏蔽, 7 项就绪, 软硬守卫与确认令牌指纹, 单段/体验/孤立录制/向导全流程 |
+| `teleop/test_parser.py`, `teleop/test_telemetry.py` | 档位 A 日志解析契约 (`[control]`, `[state]`, `[worker]`, `[pn]`, `[recording]`, `[dj06]`, `[gamepad]`, 粘连行, legacy PICO 空闲, 遥测读取) |
+| `teleop/test_service.py`, `teleop/test_preview.py` | 假遥操子进程端到端集成 (启动 ready, 按键注入与 `seq` 确认, `NO_FRESH_INPUT`, 退出升级, 取消等待清理), 待机 3D 预览生命周期与回退 |
+| `teleop/test_pico_service.py` | `RoboticsServiceProcess` `/proc` 探测, 局域网 IP 排序, 守护启动与崩溃识别 |
+| `robotlink/test_probe.py` | B4 ROS 探针自动恢复 (网卡上线/抖动, 板端已启动但探针静默重启, stderr 排空, 并发锁保护, 接管停止快速失败) |
+| `robotlink/test_board_services.py`, `robotlink/test_board_diagnostics.py` | SSH 板端 `screen` 检查, 重复启动拒绝, 一次性 sudo PTY 防泄露, 非 sudo 日志诊断 |
+| `robotlink/test_control.py` | 白名单 SSH Trigger 协议解析, `normal` 串行与 `stop`/`disable` `_epoch` 抢占, 超时不重试 |
+| `store/` | SQLite WAL 迁移/持久化/写失败缓冲队列, 不可变遥操与 FastDDS 覆盖层生成 |
+| `readiness/test_acks.py` | 人工确认项过期, 标定变更连带作废预览确认, 续期 |
+| `workflow/` | 录制归属与开录超时, 重启恢复, 一键收尾, 输入设备与硬件按键门控, 验收与向导, 板端服务停止同步安全守卫, 选择 PICO 自动拉起与重连, 孤立录制拦截 |
+| `gateway/` | REST/WS 契约, 操作端租约与 3 s 宽限, 命令幂等与在途屏蔽, 7 项就绪, 软硬守卫与确认令牌指纹, 仅本机访问守卫, 预览代理, schema 导出, 单段/体验/孤立录制/向导全流程 |
+| `test_config.py` | 数据目录与环境变量覆盖 |
 
 ---
 

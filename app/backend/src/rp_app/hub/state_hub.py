@@ -9,8 +9,10 @@ from typing import Any, Callable
 
 from ..contracts import (
     AppSnapshot,
+    CaptureDeltaMessage,
+    OperatorDeltaMessage,
     OperatorView,
-    StreamDeltaMessage,
+    StateTopic,
     StreamEventMessage,
     StreamSnapshotMessage,
 )
@@ -55,13 +57,17 @@ class StateHub:
     def mark_dirty(self) -> None:
         self._dirty = True
 
-    def publish_state_change(self, topic: str = "capture") -> AppSnapshot:
+    def publish_state_change(self, topic: StateTopic = "capture") -> AppSnapshot:
         """Advance rev immediately and broadcast a delta to all live WS subscribers."""
         self._rev += 1
         self._dirty = False
         snap = self.snapshot()
-        payload = snap.capture.model_dump(by_alias=True) if topic == "capture" else snap.operator.model_dump()
-        msg = StreamDeltaMessage(topic=topic, rev=self._rev, data=payload).model_dump(by_alias=True)
+        delta = (
+            CaptureDeltaMessage(topic="capture", rev=self._rev, data=snap.capture)
+            if topic == "capture"
+            else OperatorDeltaMessage(topic="operator", rev=self._rev, data=snap.operator)
+        )
+        msg = delta.model_dump(by_alias=True)
         self._history.append(msg)
         self._broadcast(msg)
         return snap

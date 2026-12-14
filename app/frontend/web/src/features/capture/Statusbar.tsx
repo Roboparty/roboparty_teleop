@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import type { BoardServiceView, StatusPillView, StatusbarView } from "../../shared/api/generated/ws-stream";
-import { useLiveElapsed } from "./useLiveElapsed";
+import { useLiveElapsed } from "./hooks/useLiveElapsed";
 
 const BOARD_SESSION_LABELS: Record<string, string> = {
   inference_session: "推理 (WBC)",

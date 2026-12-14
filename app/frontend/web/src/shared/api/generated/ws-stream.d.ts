@@ -272,22 +272,25 @@ export type Upload = number;
 export type Wearers1 = string[];
 export type LastWearer = string;
 export type ShortcutsEnabled = boolean;
-export type Message6 = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage;
+export type Message6 = StreamSnapshotMessage | (CaptureDeltaMessage | OperatorDeltaMessage) | StreamEventMessage;
 export type Type = "snapshot";
 export type Rev1 = number;
 export type Type1 = "delta";
-export type Topic = "capture" | "operator" | "telemetry";
+export type Topic = "capture";
 export type Rev2 = number;
-export type Type2 = "event";
-export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
+export type Type2 = "delta";
+export type Topic1 = "operator";
 export type Rev3 = number;
+export type Type3 = "event";
+export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
+export type Rev4 = number;
 export type CommandId = string | null;
 export type ConfirmToken = string | null;
 export type Who1 = string | null;
 export type CommandId1 = string;
 export type Command = string;
 export type Status3 = "accepted" | "confirmed" | "failed" | "unknown";
-export type Rev4 = number;
+export type Rev5 = number;
 export type Code = string;
 export type Object1 = string;
 export type Problem = string;
@@ -298,7 +301,7 @@ export type Title2 = string;
 export type Text5 = string;
 export type ConfirmLabel = string;
 export type Token = string;
-export type Rev5 = number;
+export type Rev6 = number;
 export type ResolveCmd = string | null;
 
 /**
@@ -423,8 +426,8 @@ export interface BoardServiceView {
   stop_reason?: StopReason;
   default_ego?: DefaultEgo;
   requires_password?: RequiresPassword;
-  robot_user?: RobotUser;
-  robot_host?: RobotHost;
+  robot_user: RobotUser;
+  robot_host: RobotHost;
   last_result?: BoardServiceLastResult | null;
   [k: string]: unknown;
 }
@@ -756,29 +759,33 @@ export interface WizardSummaryView {
   [k: string]: unknown;
 }
 export interface StreamSnapshotMessage {
-  type?: Type;
+  type: Type;
   rev: Rev1;
   data: AppSnapshot;
   [k: string]: unknown;
 }
-export interface StreamDeltaMessage {
-  type?: Type1;
+export interface CaptureDeltaMessage {
+  type: Type1;
   topic: Topic;
   rev: Rev2;
+  data: CaptureStateView;
+  [k: string]: unknown;
+}
+export interface OperatorDeltaMessage {
+  type: Type2;
+  topic: Topic1;
+  rev: Rev3;
+  data: OperatorView;
+  [k: string]: unknown;
+}
+export interface StreamEventMessage {
+  type: Type3;
+  event: Event;
+  rev: Rev4;
   data: Data;
   [k: string]: unknown;
 }
 export interface Data {
-  [k: string]: unknown;
-}
-export interface StreamEventMessage {
-  type?: Type2;
-  event: Event;
-  rev: Rev3;
-  data: Data1;
-  [k: string]: unknown;
-}
-export interface Data1 {
   [k: string]: unknown;
 }
 export interface CommandRequest {
@@ -795,12 +802,12 @@ export interface CommandReceipt {
   command_id: CommandId1;
   command: Command;
   status: Status3;
-  rev: Rev4;
-  data?: Data2;
+  rev: Rev5;
+  data?: Data1;
   error?: ErrorDetail | null;
   [k: string]: unknown;
 }
-export interface Data2 {
+export interface Data1 {
   [k: string]: unknown;
 }
 export interface ErrorDetail {
@@ -821,7 +828,7 @@ export interface ConfirmPrompt {
   text: Text5;
   confirm_label?: ConfirmLabel;
   token: Token;
-  rev: Rev5;
+  rev: Rev6;
   resolve_cmd?: ResolveCmd;
   [k: string]: unknown;
 }

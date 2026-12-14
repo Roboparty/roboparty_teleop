@@ -1,0 +1,21 @@
+.page {
+  margin: 24px;
+  padding: 24px;
+  max-width: 680px;
+  background: var(--rp-surface);
+  border: 1px solid var(--rp-line);
+  border-radius: var(--rp-radius-lg);
+  box-shadow: var(--rp-shadow);
+}
+
+.page h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+.page p {
+  margin: 0 0 12px;
+  color: var(--rp-text-secondary);
+}

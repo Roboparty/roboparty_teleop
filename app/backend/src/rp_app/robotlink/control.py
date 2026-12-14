@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -21,6 +20,13 @@ import subprocess
 from typing import Any, Callable
 
 from ..config import RobotConfig
+from .ssh import (
+    build_remote_ros_prefix,
+    build_ssh_argv,
+    is_ssh_preconnect_error,
+    utc_now,
+    validate_remote_path,
+)
 
 
 @dataclass(frozen=True)
@@ -89,7 +95,6 @@ NORMAL_GROUP = "normal"
 ACCEPTED_SERVICES = frozenset({"/dexhand_left/reset", "/dexhand_right/reset"})
 ACCEPTED_NOTE = "已受理, 不代表回零已完成"
 CONTROL_TIMEOUT_S = 30.0
-ROBOT_RMW = "rmw_fastrtps_cpp"
 
 SERVICE_LABELS = {
     "/init_motors": "电机使能",
@@ -166,37 +171,6 @@ finally:
         pass
 '''
 
-_PRECONNECT_RE = re.compile(
-    r"Connection refused|Could not resolve hostname|No route to host|"
-    r"Network is unreachable|Permission denied|Host key verification failed|"
-    r"REMOTE HOST IDENTIFICATION HAS CHANGED|No \S+ host key is known|"
-    r"Connection timed out"
-)
-
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def validate_host(host: str) -> str:
-    if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,253}", host):
-        raise ValueError("机器人主机名配置不合法")
-    return host
-
-
-def validate_user(user: str) -> str:
-    if not isinstance(user, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,31}", user):
-        raise ValueError("SSH 用户名配置不合法")
-    return user
-
-
-def validate_remote_path(path: str) -> str:
-    if not isinstance(path, str) or not path.startswith("/") or "\x00" in path:
-        raise ValueError("机器人部署路径必须是绝对路径")
-    if ".." in Path(path).parts or not re.fullmatch(r"/[A-Za-z0-9_./-]{1,240}", path):
-        raise ValueError("机器人部署路径配置不合法")
-    return path.rstrip("/") or "/"
-
 
 def parse_trigger_reply(stdout: str, expected_service: str | None = None) -> dict[str, Any] | None:
     """Extract and validate the marker-tagged JSON result from remote stdout."""
@@ -265,49 +239,24 @@ class RobotTriggerClient:
             return self._disable_lock
         return self._normal_lock
 
-    def _build_ssh_argv(self, service: str) -> list[str]:
-        user = validate_user(self.robot.user)
-        host = validate_host(self.robot.host)
-        port = int(self.robot.port)
-        if not 1 <= port <= 65535:
-            raise ValueError("SSH 端口配置不合法")
-        deploy = validate_remote_path(self.robot.deploy_dir)
-        ros_setup = validate_remote_path(self.robot.ros_setup)
-        domain = str(self.robot.domain_id)
-        if not re.fullmatch(r"\d{1,3}", domain) or not 0 <= int(domain) <= 232:
-            raise ValueError("ROS_DOMAIN_ID 配置不合法")
-        rmw = str(self.robot.rmw_implementation or ROBOT_RMW)
-        if rmw != ROBOT_RMW:
-            raise ValueError("机器人端仅验证过 Fast DDS (rmw_fastrtps_cpp)")
-        prof_cfg = str(self.robot.control_dds_profile or "assets/rt_fastdds_profile.xml")
+    def _resolve_control_dds_profile(self, deploy: str) -> str:
+        prof_cfg = self.robot.control_dds_profile
         if prof_cfg.startswith("/"):
-            profile = validate_remote_path(prof_cfg)
-        else:
-            rel = prof_cfg.removeprefix("./")
-            if ".." in Path(rel).parts or not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", rel):
-                raise ValueError("机器人控制 DDS 配置路径不合法")
-            profile = f"{deploy}/{rel}"
+            return validate_remote_path(prof_cfg)
+        rel = prof_cfg.removeprefix("./")
+        if ".." in Path(rel).parts or not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", rel):
+            raise ValueError("机器人控制 DDS 配置路径不合法")
+        return f"{deploy}/{rel}"
 
-        remote_cmd = (
-            f"cd {shlex.quote(deploy)} && source {shlex.quote(ros_setup)} && "
-            f"export ROS_DOMAIN_ID={domain} ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION={rmw} "
-            f"FASTRTPS_DEFAULT_PROFILES_FILE={shlex.quote(profile)} && "
-            f"exec python3 -c {shlex.quote(REMOTE_TRIGGER_CLIENT)} {shlex.quote(service)}"
+    def _build_ssh_argv(self, service: str) -> list[str]:
+        deploy = validate_remote_path(self.robot.deploy_dir)
+        profile = self._resolve_control_dds_profile(deploy)
+        prefix = build_remote_ros_prefix(
+            self.robot,
+            extra_exports={"FASTRTPS_DEFAULT_PROFILES_FILE": profile},
         )
-        return [
-            "ssh",
-            "-p",
-            str(port),
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-o",
-            "ConnectTimeout=8",
-            "--",
-            f"{user}@{host}",
-            "bash -lc " + shlex.quote(remote_cmd),
-        ]
+        remote_cmd = f"{prefix} && exec python3 -c {shlex.quote(REMOTE_TRIGGER_CLIENT)} {shlex.quote(service)}"
+        return build_ssh_argv(self.robot, "bash -lc " + shlex.quote(remote_cmd))
 
     async def _exec_ssh(self, argv: list[str], timeout_s: float) -> tuple[int, str]:
         if self._runner is not None:
@@ -363,7 +312,7 @@ class RobotTriggerClient:
 
         if rc in (126, 127):
             return RobotControlStep(service=service, label=label, status="failed", message=f"板端无法执行控制客户端 (rc={rc})")
-        if rc == 255 and _PRECONNECT_RE.search(stdout or ""):
+        if rc == 255 and is_ssh_preconnect_error(stdout):
             last_line = next((ln.strip() for ln in reversed((stdout or "").splitlines()) if ln.strip()), f"rc={rc}")
             return RobotControlStep(service=service, label=label, status="failed", message=f"SSH 未连上板端: {last_line}")
         return RobotControlStep(
@@ -440,6 +389,6 @@ class RobotTriggerClient:
                 label=spec.label,
                 status=status,
                 message=message,
-                updated_at=_utc_now(),
+                updated_at=utc_now(),
                 steps=steps,
             )

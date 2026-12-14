@@ -8,8 +8,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 
 DEFAULT_WEARERS = ("张三", "李四", "王五", "赵六")
 DEFAULT_MARK_TAGS = ("抖动", "输入超时", "手滑", "机器人异常", "其他")
@@ -45,7 +43,6 @@ class RobotConfig:
 @dataclass(frozen=True)
 class AppConfig:
     repo_root: Path
-    app_dir: Path
     backend_dir: Path
     teleop_dir: Path
     data_dir: Path
@@ -70,7 +67,12 @@ class AppConfig:
     pico_pc_server_ip: str = ""
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").lower() in ("1", "true", "yes")
+
+
 def _read_transfer_defaults(teleop_dir: Path) -> dict[str, Any]:
+    """Read rp_teleop's recording_transfer.json; a missing or malformed file yields no overrides."""
     path = teleop_dir / "configs" / "recording_transfer.json"
     if not path.is_file():
         return {}
@@ -81,37 +83,27 @@ def _read_transfer_defaults(teleop_dir: Path) -> dict[str, Any]:
         return {}
 
 
-def read_pnlink_network(teleop_dir: Path) -> dict[str, Any]:
-    """Read PN-Link network fields from rp_teleop baseline (server_ip is top-level under pn)."""
-    path = teleop_dir / "configs" / "teleop" / "pnlink.yaml"
-    if not path.is_file():
-        return {"local_ip": "10.42.0.101", "local_port": 8002, "server_ip": "10.42.0.202", "server_port": 8080}
-    try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        pn = doc.get("pn") or {}
-        net = pn.get("network") or {}
-        return {
-            "local_ip": str(net.get("local_ip", "10.42.0.101")),
-            "local_port": int(net.get("local_port", 8002)),
-            "server_ip": str(pn.get("server_ip", net.get("server_ip", "10.42.0.202"))),
-            "server_port": int(pn.get("server_port", net.get("server_port", 8080))),
-        }
-    except (OSError, ValueError, yaml.YAMLError):
-        return {"local_ip": "10.42.0.101", "local_port": 8002, "server_ip": "10.42.0.202", "server_port": 8080}
+def _robot_config(transfer: dict[str, Any]) -> RobotConfig:
+    """Layer the robot target; precedence is env vars > recording_transfer.json > field defaults."""
+    d = RobotConfig()
+    raw_host = str(transfer.get("host", f"{d.user}@{d.host}"))
+    user, host = raw_host.split("@", 1) if "@" in raw_host else (d.user, raw_host)
 
+    raw_sessions = os.environ.get("RP_ROBOT_SESSIONS", "").strip()
+    sessions = tuple(s.strip() for s in raw_sessions.split(",") if s.strip()) if raw_sessions else d.sessions
 
-def read_device_transition_ms(teleop_dir: Path, device: str) -> int:
-    """Read body transition_ms from the baseline config (defaults to 2000 ms)."""
-    cfg_name = "pnlink.yaml" if device == "pnlink" else "pico.yaml"
-    path = teleop_dir / "configs" / "teleop" / cfg_name
-    if not path.is_file():
-        return 2000
-    try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        transitions = (doc.get("runtime") or {}).get("transition_ms") or {}
-        return max(int(float(transitions.get("body", 2000))), int(float(transitions.get("left", 300))), int(float(transitions.get("right", 300))))
-    except (OSError, ValueError, yaml.YAMLError):
-        return 2000
+    return RobotConfig(
+        user=os.environ.get("RP_ROBOT_USER", user),
+        host=os.environ.get("RP_ROBOT_HOST", host),
+        port=int(os.environ.get("RP_ROBOT_PORT", transfer.get("port", d.port))),
+        remote_root=os.environ.get("RP_ROBOT_REMOTE_ROOT", str(transfer.get("remote_root", d.remote_root))),
+        deploy_dir=os.environ.get("RP_ROBOT_DEPLOY_DIR", d.deploy_dir),
+        ros_setup=os.environ.get("RP_ROBOT_ROS_SETUP", d.ros_setup),
+        control_dds_profile=os.environ.get("RP_ROBOT_DDS_PROFILE") or d.control_dds_profile,
+        domain_id=os.environ.get("ROS_DOMAIN_ID", d.domain_id),
+        rmw_implementation=os.environ.get("RMW_IMPLEMENTATION", d.rmw_implementation),
+        sessions=sessions,
+    )
 
 
 def load_config(
@@ -122,68 +114,32 @@ def load_config(
     port: int | None = None,
     allow_lan: bool | None = None,
 ) -> AppConfig:
+    """Resolve config; precedence is explicit arguments > env vars > repo baselines > field defaults."""
     backend_dir = Path(__file__).resolve().parents[2]
     app_dir = backend_dir.parent
     repo_root = app_dir.parent
     teleop_dir = Path(os.environ.get("RP_TELEOP_DIR", repo_root / "rp_teleop")).resolve()
-    env_mock = os.environ.get("RP_APP_MOCK", "").lower() in ("1", "true", "yes")
-    use_mock = mock_mode if mock_mode is not None else env_mock
+    use_mock = mock_mode if mock_mode is not None else _env_flag("RP_APP_MOCK")
     configured_data = data_dir or os.environ.get("RP_APP_DATA_DIR")
     default_data = backend_dir / "data" / ("mock" if use_mock else "production")
-    resolved_data = Path(configured_data or default_data).resolve()
     transfer = _read_transfer_defaults(teleop_dir)
-
-    raw_host = str(transfer.get("host", "robo@192.168.137.250"))
-    if "@" in raw_host:
-        robot_user, robot_host = raw_host.split("@", 1)
-    else:
-        robot_user, robot_host = "robo", raw_host
-
-    raw_sessions = os.environ.get("RP_ROBOT_SESSIONS", "").strip()
-    robot_sessions = (
-        tuple(s.strip() for s in raw_sessions.split(",") if s.strip())
-        if raw_sessions
-        else DEFAULT_ROBOT_SESSIONS
-    )
-
-    robot = RobotConfig(
-        user=os.environ.get("RP_ROBOT_USER", robot_user),
-        host=os.environ.get("RP_ROBOT_HOST", robot_host),
-        port=int(os.environ.get("RP_ROBOT_PORT", transfer.get("port", 22))),
-        remote_root=os.environ.get("RP_ROBOT_REMOTE_ROOT", str(transfer.get("remote_root", "/home/robo/rp1_deploy_wbc/recordings/raw"))),
-        deploy_dir=os.environ.get("RP_ROBOT_DEPLOY_DIR", "/home/robo/rp1_deploy_wbc"),
-        ros_setup=os.environ.get("RP_ROBOT_ROS_SETUP", "/opt/ros/jazzy/setup.bash"),
-        control_dds_profile=os.environ.get("RP_ROBOT_DDS_PROFILE", "assets/rt_fastdds_profile.xml"),
-        domain_id=os.environ.get("ROS_DOMAIN_ID", "0"),
-        rmw_implementation=os.environ.get("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp"),
-        sessions=robot_sessions,
-    )
-
-    local_rec_rel = str(transfer.get("local_root", "recordings"))
-    local_recordings_dir = (
-        Path(local_rec_rel)
-        if Path(local_rec_rel).is_absolute()
-        else (repo_root / local_rec_rel).resolve()
-    )
-
-    env_lan = os.environ.get("RP_APP_ALLOW_LAN", "").lower() in ("1", "true", "yes")
+    local_recordings = Path(str(transfer.get("local_root", "recordings")))
 
     return AppConfig(
         repo_root=repo_root,
-        app_dir=app_dir,
         backend_dir=backend_dir,
         teleop_dir=teleop_dir,
-        data_dir=resolved_data,
+        data_dir=Path(configured_data or default_data).resolve(),
         web_dist_dir=(app_dir / "frontend" / "web" / "dist").resolve(),
         pose_assets_dir=(teleop_dir / "docs" / "assets" / "pnlink_sop").resolve(),
-        local_recordings_dir=local_recordings_dir,
-        host=host or os.environ.get("RP_APP_HOST", "127.0.0.1"),
-        port=int(port if port is not None else os.environ.get("RP_APP_PORT", "8090")),
-        allow_lan=allow_lan if allow_lan is not None else env_lan,
+        local_recordings_dir=local_recordings if local_recordings.is_absolute() else (repo_root / local_recordings).resolve(),
+        host=host or os.environ.get("RP_APP_HOST", AppConfig.host),
+        port=int(port if port is not None else os.environ.get("RP_APP_PORT", AppConfig.port)),
+        allow_lan=allow_lan if allow_lan is not None else _env_flag("RP_APP_ALLOW_LAN"),
         mock_mode=use_mock,
-        takeover_stop_enabled=os.environ.get("RP_APP_TAKEOVER_STOP", "").lower() in ("1", "true", "yes"),
-        capture_setup=os.environ.get("CAPTURE_SETUP", ""),
-        pico_service_dir=Path(os.environ.get("RP_PICO_SERVICE_DIR", "/opt/apps/roboticsservice")).expanduser(),
-        pico_pc_server_ip=os.environ.get("RP_PICO_PC_SERVER_IP", "").strip(),
-        robot=robot,
+        takeover_stop_enabled=_env_flag("RP_APP_TAKEOVER_STOP"),
+        capture_setup=os.environ.get("CAPTURE_SETUP", AppConfig.capture_setup),
+        pico_service_dir=Path(os.environ.get("RP_PICO_SERVICE_DIR", AppConfig.pico_service_dir)).expanduser(),
+        pico_pc_server_ip=os.environ.get("RP_PICO_PC_SERVER_IP", AppConfig.pico_pc_server_ip).strip(),
+        robot=_robot_config(transfer),
     )

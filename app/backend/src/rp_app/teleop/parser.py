@@ -9,6 +9,8 @@ from typing import Any
 
 
 CHANNELS = ("body", "left", "right")
+CHANNEL_LABELS = {"body": "身体", "left": "左手", "right": "右手"}
+DEVICE_LABELS = {"pnlink": "PN-Link", "pico": "PICO"}
 WORKERS = ("source", "body", "left", "right")
 STANDBY_STALE_REASONS = frozenset({"publication permitted", "E off"})
 
@@ -46,7 +48,6 @@ PREVIEW_RE = re.compile(r"^RP1 preview: (?P<url>http\S+)")
 PN_COUNTDOWN_RE = re.compile(r"^\[pn\] calibration starts in (?P<s>\d+)s$")
 PN_FAILED_RE = re.compile(r"^\[pn\] calibration failed: (?P<detail>.*) \(code=(?P<code>-?\d+)\)$")
 PN_RESULT_RE = re.compile(r"^\[pn\] command=(?P<key>[nfcr]) result=(?P<detail>.*) code=(?P<code>-?\d+)$")
-PN_QUEUED_RE = re.compile(r"^\[pn\] command=(?P<key>[nfcr]) queued generation=\d+$")
 PN_POSE_RE = re.compile(
     r"^\[pn\] (?P<pose>[^:]+): (?:(?P<prepare>preparing)|countdown (?P<countdown>\d+)|"
     r"(?P<percent>\d+)%(?P<finishing>; waiting for calibration completion)?)$"
@@ -172,49 +173,7 @@ class TeleopLogParser:
             return
 
         if line.startswith("[control] "):
-            if line.startswith("[control] action=STOP result=publication-revoked"):
-                self.facts.stop_requested_by_teleop = True
-                self.facts.publish = False
-                events.append(ParsedEvent("stopping", {"text": line}))
-                return
-            m = CONTROL_RE.match(line)
-            if m:
-                self.facts.mode = m["m1"]
-                self.facts.publish = _parse_bool_e(m["e1"])
-                lanes: dict[str, str] = {}
-                recording_request_id = ""
-                for token in m["lanes"].split():
-                    if "=" in token:
-                        k, v = token.split("=", 1)
-                        if k in self.facts.lanes:
-                            self.facts.lanes[k]["arm"] = v
-                            lanes[k] = v
-                        elif k == "request_id" and m["action"] == "RECORD_START":
-                            recording_request_id = v
-                result = m["result"].strip()
-                ok = not any(w in result for w in ("ignored", "rejected", "overflow"))
-                if ok and m["action"] == "HW_LOCK":
-                    self.facts.hardware_controls_unlocked = False
-                elif ok and m["action"] == "HW_UNLOCK":
-                    self.facts.hardware_controls_unlocked = True
-                events.append(
-                    ParsedEvent(
-                        "control",
-                        {
-                            "source": m["source"],
-                            "seq": int(m["seq"]),
-                            "action": m["action"],
-                            "result": result,
-                            "ok": ok,
-                            "mode_before": m["m0"],
-                            "mode": m["m1"],
-                            "publish_before": _parse_bool_e(m["e0"]),
-                            "publish": self.facts.publish,
-                            "lanes": lanes,
-                            **({"request_id": recording_request_id} if recording_request_id else {}),
-                        },
-                    )
-                )
+            self._parse_control(line, events)
             return
 
         if line.startswith("[state] "):
@@ -268,6 +227,50 @@ class TeleopLogParser:
         if m:
             self.facts.preview_url = m["url"]
             events.append(ParsedEvent("preview", {"url": m["url"]}))
+
+    def _parse_control(self, line: str, events: list[ParsedEvent]) -> None:
+        if line.startswith("[control] action=STOP result=publication-revoked"):
+            self.facts.stop_requested_by_teleop = True
+            self.facts.publish = False
+            events.append(ParsedEvent("stopping", {"text": line}))
+            return
+        m = CONTROL_RE.match(line)
+        if not m:
+            return
+        self.facts.mode = m["m1"]
+        self.facts.publish = _parse_bool_e(m["e1"])
+        lanes: dict[str, str] = {}
+        recording_request_id = ""
+        for token in m["lanes"].split():
+            if "=" not in token:
+                continue
+            k, v = token.split("=", 1)
+            if k in self.facts.lanes:
+                self.facts.lanes[k]["arm"] = v
+                lanes[k] = v
+            elif k == "request_id" and m["action"] == "RECORD_START":
+                recording_request_id = v
+        result = m["result"].strip()
+        ok = not any(w in result for w in ("ignored", "rejected", "overflow"))
+        if ok and m["action"] == "HW_LOCK":
+            self.facts.hardware_controls_unlocked = False
+        elif ok and m["action"] == "HW_UNLOCK":
+            self.facts.hardware_controls_unlocked = True
+        payload: dict[str, Any] = {
+            "source": m["source"],
+            "seq": int(m["seq"]),
+            "action": m["action"],
+            "result": result,
+            "ok": ok,
+            "mode_before": m["m0"],
+            "mode": m["m1"],
+            "publish_before": _parse_bool_e(m["e0"]),
+            "publish": self.facts.publish,
+            "lanes": lanes,
+        }
+        if recording_request_id:
+            payload["request_id"] = recording_request_id
+        events.append(ParsedEvent("control", payload))
 
     def _parse_pn(self, line: str, events: list[ParsedEvent]) -> None:
         calib = self.facts.calib

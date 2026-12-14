@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 import tempfile
+from typing import Any
 
 from .config import load_config
 from .contracts import StreamSchemaBundle
@@ -21,18 +22,15 @@ def export_all(output_dir: Path) -> tuple[Path, Path]:
             openapi_spec = app.openapi()
         finally:
             app.state.runtime.store.close()
-    openapi_path = output_dir / "openapi.json"
-    ws_schema_path = output_dir / "ws-stream.schema.json"
+    return (
+        _write_json(output_dir / "openapi.json", openapi_spec),
+        _write_json(output_dir / "ws-stream.schema.json", StreamSchemaBundle.model_json_schema(by_alias=True)),
+    )
 
-    openapi_path.write_text(
-        json.dumps(openapi_spec, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    ws_schema_path.write_text(
-        json.dumps(StreamSchemaBundle.model_json_schema(by_alias=True), indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    return openapi_path, ws_schema_path
+
+def _write_json(path: Path, doc: dict[str, Any]) -> Path:
+    path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
 
 
 def main() -> int:

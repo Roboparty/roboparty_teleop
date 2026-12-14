@@ -1,0 +1,93 @@
+/* Global status pills on the right of the header. */
+
+.statuses {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--rp-warn-bg);
+  border: 1px solid var(--rp-warn-line);
+  color: var(--rp-warn);
+  white-space: nowrap;
+}
+
+.message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Shared small primary button, compacted to fit inside the 30px pill. */
+.claimBtn {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+}
+
+.mockBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--rp-selected-bg);
+  border: 1px solid var(--rp-brand-200);
+  color: var(--rp-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Keep control available on the first row and fit connection/mode below it. */
+@media (max-width: 760px) {
+  .statuses {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 6px;
+  }
+
+  .pill {
+    box-sizing: border-box;
+    padding: 0 6px;
+  }
+
+  .control {
+    order: -1;
+    grid-column: 1 / -1;
+    justify-self: end;
+    max-width: 100%;
+    gap: 4px;
+    height: 28px;
+  }
+
+  .detail {
+    display: none;
+  }
+
+  .connection {
+    grid-column: 1;
+    height: 20px;
+  }
+
+  .mockBadge {
+    grid-column: 2;
+    box-sizing: border-box;
+    height: 20px;
+    padding: 0 6px;
+  }
+}

@@ -1,0 +1,63 @@
+"""B2 WebSocket stream envelopes and the schema bundle exported for frontend typegen."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .common import ErrorDetail
+from .commands import CommandReceipt, CommandRequest, ConfirmRequiredResponse
+from .snapshot import AppSnapshot, CaptureStateView, OperatorView
+
+
+class _Envelope(BaseModel):
+    """Server-emitted stream envelope. `type` is always serialized, so the exported schema
+    marks it required and clients can discriminate on it."""
+
+    model_config = ConfigDict(json_schema_mode_override="serialization", json_schema_serialization_defaults_required=True)
+
+
+class StreamSnapshotMessage(_Envelope):
+    type: Literal["snapshot"] = "snapshot"
+    rev: int
+    data: AppSnapshot
+
+
+class CaptureDeltaMessage(_Envelope):
+    type: Literal["delta"] = "delta"
+    topic: Literal["capture"]
+    rev: int
+    data: CaptureStateView
+
+
+class OperatorDeltaMessage(_Envelope):
+    type: Literal["delta"] = "delta"
+    topic: Literal["operator"]
+    rev: int
+    data: OperatorView
+
+
+StreamDeltaMessage = Annotated[CaptureDeltaMessage | OperatorDeltaMessage, Field(discriminator="topic")]
+StateTopic = Literal["capture", "operator"]
+
+
+class StreamEventMessage(_Envelope):
+    type: Literal["event"] = "event"
+    event: Literal["control_event", "recording_finished", "command_receipt", "notice"]
+    rev: int
+    data: dict[str, Any]
+
+
+StreamMessage = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage
+
+
+class StreamSchemaBundle(BaseModel):
+    """Root envelope exported as JSON Schema for frontend TypeScript generation."""
+
+    snapshot: AppSnapshot
+    message: StreamMessage
+    command_request: CommandRequest
+    command_receipt: CommandReceipt
+    confirm_required: ConfirmRequiredResponse
+    error_detail: ErrorDetail

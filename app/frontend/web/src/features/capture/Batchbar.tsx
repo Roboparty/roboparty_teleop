@@ -1,6 +1,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import React, { useEffect, useState } from "react";
 import type { BatchView } from "../../shared/api/generated/ws-stream";
+import { Button } from "../../shared/components/Button";
 import { Icon } from "../../shared/components/Icon";
 
 function copyToClipboard(text: string, onDone: (ok: boolean) => void): void {
@@ -267,15 +268,9 @@ export function Batchbar({
         <span className={`tag${batch.deferred ? " tag--warn" : ""}`}>待补记 {batch.deferred}</span>
       </div>
 
-      <button
-        type="button"
-        className="btn btn--secondary btn--sm"
-        disabled={Boolean(batch.end_blocked)}
-        title={batch.end_blocked || undefined}
-        onClick={onOpenWizard}
-      >
+      <Button size="sm" disabled={Boolean(batch.end_blocked)} title={batch.end_blocked || undefined} onClick={onOpenWizard}>
         {batch.trial ? "结束体验" : "结束批次"}
-      </button>
+      </Button>
     </section>
   );
 }

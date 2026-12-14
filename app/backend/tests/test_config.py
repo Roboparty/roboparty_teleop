@@ -1,0 +1,46 @@
+"""Runtime configuration: data directories and environment overrides."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from rp_app.config import RobotConfig, load_config
+
+
+def test_default_data_dirs_and_takeover_configuration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RP_APP_DATA_DIR", raising=False)
+    monkeypatch.delenv("RP_APP_TAKEOVER_STOP", raising=False)
+    mock = load_config(mock_mode=True)
+    production = load_config(mock_mode=False)
+    assert mock.data_dir == mock.backend_dir / "data" / "mock"
+    assert production.data_dir == production.backend_dir / "data" / "production"
+    assert not production.takeover_stop_enabled
+
+    monkeypatch.setenv("RP_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RP_APP_TAKEOVER_STOP", "1")
+    override = load_config(mock_mode=False)
+    assert override.data_dir == tmp_path
+    assert override.takeover_stop_enabled
+
+
+def test_pc_server_preference_is_read_from_runtime_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RP_PICO_PC_SERVER_IP", " 192.168.20.44 ")
+    assert load_config(mock_mode=False, data_dir=tmp_path).pico_pc_server_ip == "192.168.20.44"
+
+
+@pytest.mark.parametrize("profile", ["", "assets/custom.xml"])
+def test_robot_dds_profile_override(monkeypatch: pytest.MonkeyPatch, profile: str) -> None:
+    monkeypatch.setenv("RP_ROBOT_DDS_PROFILE", profile)
+    assert load_config().robot.control_dds_profile == (profile or RobotConfig().control_dds_profile)
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("  ", RobotConfig().sessions),
+    (", ,", ()),
+    (" capture, , joy ", ("capture", "joy")),
+])
+def test_robot_sessions_override(monkeypatch: pytest.MonkeyPatch, raw: str, expected: tuple[str, ...]) -> None:
+    monkeypatch.setenv("RP_ROBOT_SESSIONS", raw)
+    assert load_config().robot.sessions == expected

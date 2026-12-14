@@ -7,7 +7,7 @@ export interface ModalProps {
   onOpenChange: (open: boolean) => void;
   title: React.ReactNode;
   description?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
   dismissible?: boolean;

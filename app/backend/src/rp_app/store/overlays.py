@@ -7,15 +7,17 @@ from dataclasses import dataclass
 import hashlib
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Any
 import xml.etree.ElementTree as ET
 
 import yaml
 
 
-PATH_KEYS = ("robot", "hands", "body", "controller", "dexpilot", "dj06", "gamepad", "recording")
+PATH_KEYS = ("robot", "hands", "body", "controller", "dexpilot", "dj06", "gamepad")
 TASK_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEVICE_CONFIGS = {
     "pnlink": "configs/teleop/pnlink.yaml",
@@ -41,6 +43,87 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
+def _write_text_once(path: Path, content: str) -> None:
+    """Write an immutable text file atomically if it does not already exist."""
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _resolve_teleop_doc(
+    doc: dict[str, Any],
+    *,
+    base_dir: Path,
+    performance_dir: Path | None,
+    pn_overrides: dict[str, Any] | None,
+) -> Path:
+    """Resolve relative paths, apply PN overrides, and configure performance telemetry logging."""
+    for key in PATH_KEYS:
+        val = doc.get(key)
+        if isinstance(val, str):
+            doc[key] = str((base_dir / val).resolve())
+
+    pn = doc.get("pn")
+    if isinstance(pn, dict):
+        provider = pn.get("provider")
+        if isinstance(provider, dict) and isinstance(provider.get("path"), str):
+            provider["path"] = str((base_dir / provider["path"]).resolve())
+        if pn_overrides:
+            if "server_ip" in pn_overrides:
+                pn["server_ip"] = str(pn_overrides["server_ip"])
+            if "server_port" in pn_overrides:
+                pn["server_port"] = int(pn_overrides["server_port"])
+            if "local_ip" in pn_overrides:
+                net = pn.setdefault("network", {})
+                net["local_ip"] = str(pn_overrides["local_ip"])
+
+    logging_cfg = doc.setdefault("logging", {})
+    if not isinstance(logging_cfg, dict):
+        logging_cfg = doc["logging"] = {}
+    resolved_perf_dir = (
+        performance_dir.resolve()
+        if performance_dir is not None
+        else (base_dir / str(logging_cfg.get("performance_dir", "../../logs/performance"))).resolve()
+    )
+    logging_cfg["performance"] = True
+    logging_cfg["performance_dir"] = str(resolved_perf_dir)
+    return resolved_perf_dir
+
+
+def _resolve_recording_doc(doc: dict[str, Any], *, base_dir: Path, task: str) -> dict[str, Any]:
+    """Load baseline recording config and override its batch task name."""
+    rec_raw = doc.get("recording")
+    if isinstance(rec_raw, str):
+        rec_doc = copy.deepcopy(_load_yaml((base_dir / rec_raw).resolve()))
+    elif isinstance(rec_raw, dict):
+        rec_doc = copy.deepcopy(rec_raw)
+    else:
+        rec_doc = {}
+    rec_doc["task"] = task
+    return rec_doc
+
+
+def _extract_runtime_hints(doc: dict[str, Any], *, device: str) -> tuple[int, int]:
+    vis = doc.get("visualization") or {}
+    preview_port = int(vis.get("port", 8083 if device == "pnlink" else 8082))
+    transitions = (doc.get("runtime") or {}).get("transition_ms") or {}
+    transition_ms = max(
+        int(float(transitions.get("body", 2000))),
+        int(float(transitions.get("left", 300))),
+        int(float(transitions.get("right", 300))),
+    )
+    return preview_port, transition_ms
+
+
 def build_teleop_overlay(
     *,
     teleop_dir: Path,
@@ -63,57 +146,14 @@ def build_teleop_overlay(
     base_dir = baseline.parent
     doc = copy.deepcopy(_load_yaml(baseline))
 
-    # Resolve all top-level relative references to repository absolute paths.
-    for key in PATH_KEYS:
-        val = doc.get(key)
-        if isinstance(val, str) and key != "recording":
-            doc[key] = str((base_dir / val).resolve())
-
-    # Resolve pn.provider.path if present.
-    pn = doc.get("pn")
-    if isinstance(pn, dict):
-        provider = pn.get("provider")
-        if isinstance(provider, dict) and isinstance(provider.get("path"), str):
-            provider["path"] = str((base_dir / provider["path"]).resolve())
-        if pn_overrides:
-            if "server_ip" in pn_overrides:
-                pn["server_ip"] = str(pn_overrides["server_ip"])
-            if "server_port" in pn_overrides:
-                pn["server_port"] = int(pn_overrides["server_port"])
-            if "local_ip" in pn_overrides:
-                net = pn.setdefault("network", {})
-                net["local_ip"] = str(pn_overrides["local_ip"])
-
-    # Resolve performance_dir so B3 always knows where JSON telemetry logs live.
-    logging_cfg = doc.setdefault("logging", {})
-    if not isinstance(logging_cfg, dict):
-        logging_cfg = doc["logging"] = {}
-    resolved_perf_dir = (
-        performance_dir.resolve()
-        if performance_dir is not None
-        else (base_dir / str(logging_cfg.get("performance_dir", "../../logs/performance"))).resolve()
+    resolved_perf_dir = _resolve_teleop_doc(
+        doc,
+        base_dir=base_dir,
+        performance_dir=performance_dir,
+        pn_overrides=pn_overrides,
     )
-    logging_cfg["performance"] = True
-    logging_cfg["performance_dir"] = str(resolved_perf_dir)
-
-    # Load baseline recording.yaml and apply the batch task name.
-    rec_raw = doc.get("recording")
-    if isinstance(rec_raw, str):
-        rec_doc = copy.deepcopy(_load_yaml((base_dir / rec_raw).resolve()))
-    elif isinstance(rec_raw, dict):
-        rec_doc = copy.deepcopy(rec_raw)
-    else:
-        rec_doc = {}
-    rec_doc["task"] = clean_task
-
-    vis = doc.get("visualization") or {}
-    preview_port = int(vis.get("port", 8083 if device == "pnlink" else 8082))
-    transitions = (doc.get("runtime") or {}).get("transition_ms") or {}
-    transition_ms = max(
-        int(float(transitions.get("body", 2000))),
-        int(float(transitions.get("left", 300))),
-        int(float(transitions.get("right", 300))),
-    )
+    rec_doc = _resolve_recording_doc(doc, base_dir=base_dir, task=clean_task)
+    preview_port, transition_ms = _extract_runtime_hints(doc, device=device)
 
     fingerprint_payload = json.dumps(
         {"baseline": str(baseline), "doc": doc, "recording": rec_doc},
@@ -128,27 +168,23 @@ def build_teleop_overlay(
     config_path = overlay_dir / f"{device}.yaml"
     doc["recording"] = str(recording_path)
 
-    if not recording_path.exists():
-        recording_path.write_text(
-            yaml.safe_dump(rec_doc, sort_keys=False, allow_unicode=True),
-            encoding="utf-8",
-        )
-    if not config_path.exists():
-        header = f"# Auto-generated immutable overlay ({config_hash}) from {baseline}\n"
-        config_path.write_text(
-            header + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True),
-            encoding="utf-8",
-        )
-    manifest_path = overlay_dir / "manifest.json"
-    if not manifest_path.exists():
-        manifest_path.write_text(
-            json.dumps(
-                {"hash": config_hash, "device": device, "task": clean_task, "baseline": str(baseline)},
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+    _write_text_once(
+        recording_path,
+        yaml.safe_dump(rec_doc, sort_keys=False, allow_unicode=True),
+    )
+    header = f"# Auto-generated immutable overlay ({config_hash}) from {baseline}\n"
+    _write_text_once(
+        config_path,
+        header + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True),
+    )
+    _write_text_once(
+        overlay_dir / "manifest.json",
+        json.dumps(
+            {"hash": config_hash, "device": device, "task": clean_task, "baseline": str(baseline)},
+            indent=2,
+            ensure_ascii=False,
+        ),
+    )
 
     return OverlayResult(
         config_hash=config_hash,
@@ -181,10 +217,9 @@ def build_dds_overlay(
     for el in addresses:
         el.text = validated_ip
 
-    digest = hashlib.sha256(f"{template}:{validated_ip}".encode("utf-8")).hexdigest()[:12]
+    rendered_bytes = ET.tostring(tree.getroot(), encoding="utf-8", xml_declaration=True)
+    digest = hashlib.sha256(rendered_bytes).hexdigest()[:12]
     target_dir = (overlays_root / f"dds_{digest}").resolve()
-    target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "fastdds_robot_link.xml"
-    if not target.exists():
-        tree.write(target, encoding="utf-8", xml_declaration=True)
+    _write_text_once(target, rendered_bytes.decode("utf-8"))
     return target

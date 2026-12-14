@@ -391,15 +391,9 @@ export interface components {
              * @default true
              */
             requires_password: boolean;
-            /**
-             * Robot User
-             * @default robo
-             */
+            /** Robot User */
             robot_user: string;
-            /**
-             * Robot Host
-             * @default 192.168.137.250
-             */
+            /** Robot Host */
             robot_host: string;
             last_result?: components["schemas"]["BoardServiceLastResult"] | null;
         };
@@ -1331,6 +1325,15 @@ export interface operations {
                     "application/json": components["schemas"]["OperatorView"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1419,6 +1422,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Validation Error */
