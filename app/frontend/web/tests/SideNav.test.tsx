@@ -1,13 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { SideNav, type NavItem } from "../src/app/SideNav";
-
-const ITEMS: NavItem[] = [
-  { id: "capture", label: "采集", to: "/capture", icon: "navCapture" },
-  { id: "data", label: "数据", to: "/data", icon: "navData" },
-  { id: "settings", label: "设置", to: "/settings", icon: "navSettings" },
-];
+import { SideNav } from "../src/app/SideNav";
 
 describe("SideNav", () => {
   it("starts collapsed, expands on mouse enter, and collapses after 80ms delay on mouse leave", () => {
@@ -15,7 +9,7 @@ describe("SideNav", () => {
     try {
       render(
         <MemoryRouter initialEntries={["/capture"]}>
-          <SideNav items={ITEMS} currentId="capture" />
+          <SideNav />
         </MemoryRouter>,
       );
 
@@ -45,7 +39,7 @@ describe("SideNav", () => {
   it("does not expand on touch pointerenter and collapses immediately on Escape", () => {
     render(
       <MemoryRouter initialEntries={["/data"]}>
-        <SideNav items={ITEMS} currentId="data" />
+        <SideNav />
       </MemoryRouter>,
     );
     const aside = document.getElementById("side-nav")!;
@@ -62,7 +56,7 @@ describe("SideNav", () => {
   it("clamps dynamically measured expanded width to at least 120px", () => {
     render(
       <MemoryRouter initialEntries={["/capture"]}>
-        <SideNav items={ITEMS} currentId="capture" />
+        <SideNav />
       </MemoryRouter>,
     );
     const aside = document.getElementById("side-nav")!;

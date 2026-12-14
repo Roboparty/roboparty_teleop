@@ -1,0 +1,46 @@
+/* Global status pills on the right of the header. */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--rp-warn-bg);
+  border: 1px solid var(--rp-warn-line);
+  color: var(--rp-warn);
+  white-space: nowrap;
+}
+
+.claimBtn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--rp-primary);
+  border-radius: 6px;
+  background: var(--rp-primary);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.claimBtn:hover {
+  background: var(--rp-primary-hover);
+}
+
+.mockBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--rp-selected-bg);
+  border: 1px solid var(--rp-brand-200);
+  color: var(--rp-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}

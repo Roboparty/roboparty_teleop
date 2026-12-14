@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import "./capture.css";
 import { useAppStore } from "../../shared/store/appStore";
 import { ActivityLog } from "./ActivityLog";
 import { Batchbar } from "./Batchbar";
