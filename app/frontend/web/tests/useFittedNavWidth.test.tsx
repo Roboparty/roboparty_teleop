@@ -2,14 +2,16 @@ import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useFittedNavWidth } from "../src/app/useFittedNavWidth";
+import styles from "../src/app/SideNav.module.css";
 
 const LABELS = ["采集", "数据", "设置"];
 const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
 
 function WidthHarness({ labels = LABELS }: { labels?: readonly string[] }) {
   const ref = useRef<HTMLElement | null>(null);
-  useFittedNavWidth(ref, labels, "nav-width-probe");
-  return <aside ref={ref} data-testid="nav-root" />;
+  useFittedNavWidth(ref, labels, styles.probe);
+  // The real side-nav root class supplies the geometry tokens the hook reads.
+  return <aside ref={ref} className={styles.sideNav} data-testid="nav-root" />;
 }
 
 function deferFonts() {
@@ -35,7 +37,7 @@ describe("useFittedNavWidth", () => {
     render(<WidthHarness />);
     const root = screen.getByTestId("nav-root");
     expect(root.style.getPropertyValue("--rp-side-nav-width")).toBe("127px");
-    expect(root.querySelector(".nav-width-probe")).toBeNull();
+    expect(root.querySelector(`.${styles.probe}`)).toBeNull();
   });
 
   it("clamps width and recalculates from current measurements and tokens on resize", () => {

@@ -1,5 +1,10 @@
-/* Side nav (side-nav/design.md): always occupies the collapsed width (64px) in flow; the expanded panel floats above content. */
+/* Side nav (side-nav/design.md): always occupies the collapsed width in flow; the expanded panel floats above content.
+   The geometry below is the single source for useFittedNavWidth, which fits --rp-side-nav-width inline. */
 .sideNav {
+  --rp-side-nav-collapsed-width: 64px;
+  --rp-side-nav-width: 120px;
+  --rp-side-nav-min-width: 120px;
+  --rp-side-nav-max-width: 240px;
   --rp-side-nav-padding: 12px;
   --rp-side-nav-item-start: 10px;
   --rp-side-nav-item-end: 14px;
@@ -99,6 +104,12 @@
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+@media (max-width: 760px) {
+  .sideNav {
+    --rp-side-nav-max-width: 200px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

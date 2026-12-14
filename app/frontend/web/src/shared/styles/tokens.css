@@ -1,4 +1,4 @@
-/* Shared RoboParty design tokens (DESIGN.md + side-nav + capture).
+/* Shared RoboParty design tokens (DESIGN.md + shell + capture).
    Fonts are bundled from app/frontend/assets/fonts/barlow via @assets alias (zero CDN). */
 
 @font-face {
@@ -81,25 +81,23 @@
   --rp-err-bg: #fef2f2;
   --rp-err-line: #fecaca;
 
-  --cp-dot-ok: #16a34a;
-  --cp-dot-warn: #d97706;
-  --cp-dot-err: #dc2626;
-  --cp-dot-idle: #94a3b8;
-  --cp-warn-solid: #b45309;
+  /* Status dots/bars (one step brighter than the text colors) and the solid warn fill */
+  --rp-dot-ok: #16a34a;
+  --rp-dot-warn: #d97706;
+  --rp-dot-err: #dc2626;
+  --rp-dot-idle: #94a3b8;
+  --rp-warn-solid: #b45309;
 
-  --cp-radius-lg: 16px;
-  --cp-radius-md: 12px;
-  --cp-radius-sm: 8px;
-  --cp-line: #e5eaf1;
-  --cp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
-  --cp-shadow-raised: 0 0 0 3px rgba(10, 60, 150, 0.1), 0 8px 20px -8px rgba(10, 60, 150, 0.28);
-  --cp-ring: 0 0 0 3px rgba(10, 60, 150, 0.12);
+  /* Surfaces: radii, hairline, elevation, focus ring */
+  --rp-radius-lg: 16px;
+  --rp-radius-md: 12px;
+  --rp-radius-sm: 8px;
+  --rp-line: #e5eaf1;
+  --rp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
+  --rp-shadow-raised: 0 0 0 3px rgba(10, 60, 150, 0.1), 0 8px 20px -8px rgba(10, 60, 150, 0.28);
+  --rp-ring: 0 0 0 3px rgba(10, 60, 150, 0.12);
 
-  /* Shell geometry */
-  --rp-side-nav-width: 120px;
-  --rp-side-nav-min-width: 120px;
-  --rp-side-nav-max-width: 240px;
-  --rp-side-nav-collapsed-width: 64px;
+  /* Shell geometry shared by the header and the side nav */
   --rp-header-height: 56px;
 
   /* 19 px grid background */
@@ -109,12 +107,6 @@
     linear-gradient(to right, var(--rp-grid-line) 1px, transparent 1px) 0 0 / var(--rp-grid-size) var(--rp-grid-size),
     linear-gradient(to bottom, var(--rp-grid-line) 1px, transparent 1px) 0 0 / var(--rp-grid-size) var(--rp-grid-size),
     var(--rp-page-bg);
-}
-
-@media (max-width: 760px) {
-  :root {
-    --rp-side-nav-max-width: 200px;
-  }
 }
 
 body {

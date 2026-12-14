@@ -3,6 +3,7 @@ import { useEffect, type RefObject } from "react";
 /**
  * Fits `--rp-side-nav-width` on `root` to the widest label as actually rendered (side-nav/design.md §2):
  * `2 × padding + item-start + icon + gap + label + item-end`, clamped to the min/max tokens.
+ * All geometry is read from the `--rp-side-nav-*` properties declared on `root` (SideNav.module.css).
  * Re-measured once web fonts load and on window resize. `probeClassName` must render text like a nav label.
  */
 export function useFittedNavWidth(
@@ -18,7 +19,7 @@ export function useFittedNavWidth(
     const fit = () => {
       if (disposed) return;
       const css = getComputedStyle(root);
-      const px = (name: string, fallback: number) => parseFloat(css.getPropertyValue(`--rp-side-nav-${name}`)) || fallback;
+      const px = (name: string) => parseFloat(css.getPropertyValue(`--rp-side-nav-${name}`));
 
       const probe = document.createElement("span");
       probe.className = probeClassName;
@@ -30,11 +31,12 @@ export function useFittedNavWidth(
       }
       probe.remove();
 
-      const padding = 2 * px("padding", 12) + px("item-start", 10) + px("item-end", 14);
-      const iconSpace = px("icon-size", 20) + px("item-gap", 12);
+      const padding = 2 * px("padding") + px("item-start") + px("item-end");
+      const iconSpace = px("icon-size") + px("item-gap");
       const ideal = Math.ceil(widest + padding + iconSpace);
-      const clamped = Math.min(px("max-width", 240), Math.max(px("min-width", 120), ideal));
-      root.style.setProperty("--rp-side-nav-width", `${clamped}px`);
+      const clamped = Math.min(px("max-width"), Math.max(px("min-width"), ideal));
+      // Geometry is unreadable until the stylesheet applies; keep the declared default width meanwhile.
+      if (Number.isFinite(clamped)) root.style.setProperty("--rp-side-nav-width", `${clamped}px`);
     };
 
     fit();

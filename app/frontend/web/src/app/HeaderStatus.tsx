@@ -1,9 +1,10 @@
 import React from "react";
+import { Button } from "../shared/components/Button";
 import { useAppStore } from "../shared/store/appStore";
 import styles from "./HeaderStatus.module.css";
 
 /** Global status on the right of the header: backend link, operator control, and mock mode. */
-export function HeaderStatus(): React.ReactElement {
+export function HeaderStatus(): React.ReactElement | null {
   const connection = useAppStore((s) => s.connection);
   const clientId = useAppStore((s) => s.clientId);
   const holderId = useAppStore((s) => s.snapshot?.operator?.holder_id ?? null);
@@ -12,20 +13,26 @@ export function HeaderStatus(): React.ReactElement {
 
   const isReadOnly = Boolean(holderId && holderId !== clientId);
 
+  if (connection === "connected" && !isReadOnly && !mockMode) return null;
+
+  const connectionText = connection === "connecting" ? "正在连接后端…" : "后端连接中断, 正在重连…";
+
   return (
-    <>
+    <div className={styles.statuses}>
       {connection !== "connected" && (
-        <span className={styles.pill} role="status">
-          {connection === "connecting" ? "正在连接后端…" : "后端连接中断, 正在重连…"}
+        <span className={`${styles.pill} ${styles.connection}`} role="status" title={connectionText}>
+          <span className={styles.message}>{connectionText}</span>
         </span>
       )}
 
       {isReadOnly && (
-        <span className={styles.pill} role="status">
-          只读观看 (另一窗口持有操作权)
-          <button type="button" className={styles.claimBtn} onClick={() => void claimControl()}>
+        <span className={`${styles.pill} ${styles.control}`} role="status" title="只读观看 (另一窗口持有操作权)">
+          <span className={styles.message}>
+            只读观看<span className={styles.detail}> (另一窗口持有操作权)</span>
+          </span>
+          <Button variant="primary" size="sm" className={styles.claimBtn} onClick={() => void claimControl()}>
             接管操作
-          </button>
+          </Button>
         </span>
       )}
 
@@ -34,6 +41,6 @@ export function HeaderStatus(): React.ReactElement {
           模拟模式
         </span>
       )}
-    </>
+    </div>
   );
 }

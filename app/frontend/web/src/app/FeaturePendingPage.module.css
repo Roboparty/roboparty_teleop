@@ -3,9 +3,9 @@
   padding: 24px;
   max-width: 680px;
   background: var(--rp-surface);
-  border: 1px solid var(--cp-line);
-  border-radius: var(--cp-radius-lg);
-  box-shadow: var(--cp-shadow);
+  border: 1px solid var(--rp-line);
+  border-radius: var(--rp-radius-lg);
+  box-shadow: var(--rp-shadow);
 }
 
 .page h2 {

@@ -39,7 +39,6 @@ export function SideNav(): React.ReactElement {
   return (
     <aside
       ref={rootRef}
-      id="side-nav"
       className={styles.sideNav}
       data-collapsed={String(collapsed)}
       onPointerEnter={(ev) => {
@@ -68,7 +67,6 @@ export function SideNav(): React.ReactElement {
             section={section}
             markCurrent
             className={styles.item}
-            data-page={section.id}
             title={section.label}
           >
             <Icon name={section.icon} className={styles.icon} />

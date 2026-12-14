@@ -70,4 +70,31 @@ describe("HeaderStatus", () => {
     }));
     expect(screen.queryByRole("button", { name: "接管操作" })).not.toBeInTheDocument();
   });
+
+  it("renders nothing when connected with control and no mock mode", () => {
+    useAppStore.setState({ snapshot: { ...makeBaseSnapshot(), mock_mode: false } });
+    const { container } = render(<HeaderStatus />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("groups simultaneous statuses and preserves their full descriptions", () => {
+    const snapshot = makeBaseSnapshot();
+    const claimControl = vi.fn<typeof initialStore.claimControl>().mockResolvedValue(undefined);
+    useAppStore.setState({
+      connection: "reconnecting",
+      snapshot: { ...snapshot, operator: { ...snapshot.operator, holder_id: "other" } },
+      claimControl,
+    });
+    render(<HeaderStatus />);
+    const connection = screen.getByTitle("后端连接中断, 正在重连…");
+    const control = screen.getByTitle("只读观看 (另一窗口持有操作权)");
+    const badge = screen.getByText("模拟模式");
+    expect(connection).toHaveAttribute("role", "status");
+    expect(control).toHaveAttribute("role", "status");
+    expect(connection.parentElement).toBe(control.parentElement);
+    expect(badge.parentElement).toBe(control.parentElement);
+    expect(control).toHaveTextContent("只读观看 (另一窗口持有操作权)");
+    fireEvent.click(screen.getByRole("button", { name: "接管操作" }));
+    expect(claimControl).toHaveBeenCalledExactlyOnceWith();
+  });
 });

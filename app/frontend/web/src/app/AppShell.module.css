@@ -18,11 +18,8 @@
   border-bottom: 1px solid var(--rp-divider-soft);
 }
 
-.brand {
-  flex: none;
-}
-
 .brandLink {
+  flex: none;
   display: flex;
   align-items: center;
   height: 40px;
@@ -34,10 +31,6 @@
   flex: none;
   height: 40px;
   width: auto;
-}
-
-.spacer {
-  flex: 1;
 }
 
 .row {

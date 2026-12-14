@@ -24,12 +24,9 @@ export function AppShell(): React.ReactElement {
   return (
     <div className={styles.app}>
       <header className={styles.header}>
-        <div id="brand" className={styles.brand}>
-          <SectionLink section={HOME_SECTION} className={styles.brandLink} aria-label={`RoboParty, 返回${HOME_SECTION.label}`}>
-            <img className={styles.brandLogo} src={brandLogoBlue} alt="" />
-          </SectionLink>
-        </div>
-        <span className={styles.spacer} />
+        <SectionLink section={HOME_SECTION} className={styles.brandLink} aria-label={`RoboParty, 返回${HOME_SECTION.label}`}>
+          <img className={styles.brandLogo} src={brandLogoBlue} alt="" />
+        </SectionLink>
         <HeaderStatus />
       </header>
 
