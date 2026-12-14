@@ -80,6 +80,9 @@ from .snapshot import (
     AppSnapshot,
 )
 from .stream import (
+    CaptureDeltaMessage,
+    OperatorDeltaMessage,
+    StateTopic,
     StreamSnapshotMessage,
     StreamDeltaMessage,
     StreamEventMessage,
@@ -103,6 +106,7 @@ __all__ = [
     "BoardServiceView",
     "BoardSessionView",
     "CalibrationView",
+    "CaptureDeltaMessage",
     "CaptureStateView",
     "ChannelId",
     "CheckProblem",
@@ -125,6 +129,7 @@ __all__ = [
     "MoreGuardView",
     "MoreMenuView",
     "OldBatchNoticeView",
+    "OperatorDeltaMessage",
     "OperatorView",
     "PageMode",
     "PicoServiceActionId",
@@ -141,6 +146,7 @@ __all__ = [
     "RobotControlStepReceipt",
     "RobotMode",
     "SegmentActiveView",
+    "StateTopic",
     "StatusPillView",
     "StatusbarView",
     "StreamDeltaMessage",

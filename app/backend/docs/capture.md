@@ -155,7 +155,7 @@ flowchart TB
 
 - **消息类型**:
   - `snapshot`: `{type: "snapshot", rev, data: AppSnapshot}`
-  - `delta`: `{type: "delta", topic: "capture" | "operator" | "telemetry", rev, data}` (生产中由 `publish_state_change` 发布 `capture` 与 `operator` 域)
+  - `delta`: `{type: "delta", topic: "capture", rev, data: CaptureStateView}` 或 `{type: "delta", topic: "operator", rev, data: OperatorView}`, 按 `topic` 区分 (由 `publish_state_change` 发布)
   - `event`: `{type: "event", event: "control_event" | "recording_finished" | "command_receipt" | "notice", rev, data}` (生产中网关广播 `control_event` 与 `command_receipt`)
 - **合并与断线续传**:
   - 后台刷新协程每 `0.1 s` 检查脏标记并合并广播一次 `capture` delta; 关键命令完成时同步立即广播.

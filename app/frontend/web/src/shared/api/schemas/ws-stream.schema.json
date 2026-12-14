@@ -755,6 +755,36 @@
       "title": "CalibrationView",
       "type": "object"
     },
+    "CaptureDeltaMessage": {
+      "properties": {
+        "type": {
+          "const": "delta",
+          "default": "delta",
+          "title": "Type",
+          "type": "string"
+        },
+        "topic": {
+          "const": "capture",
+          "title": "Topic",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "data": {
+          "$ref": "#/$defs/CaptureStateView"
+        }
+      },
+      "required": [
+        "type",
+        "topic",
+        "rev",
+        "data"
+      ],
+      "title": "CaptureDeltaMessage",
+      "type": "object"
+    },
     "CaptureStateView": {
       "properties": {
         "mode": {
@@ -1802,6 +1832,36 @@
       "title": "OldBatchNoticeView",
       "type": "object"
     },
+    "OperatorDeltaMessage": {
+      "properties": {
+        "type": {
+          "const": "delta",
+          "default": "delta",
+          "title": "Type",
+          "type": "string"
+        },
+        "topic": {
+          "const": "operator",
+          "title": "Topic",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "data": {
+          "$ref": "#/$defs/OperatorView"
+        }
+      },
+      "required": [
+        "type",
+        "topic",
+        "rev",
+        "data"
+      ],
+      "title": "OperatorDeltaMessage",
+      "type": "object"
+    },
     "OperatorView": {
       "properties": {
         "holder_id": {
@@ -2558,41 +2618,6 @@
       "title": "StatusbarView",
       "type": "object"
     },
-    "StreamDeltaMessage": {
-      "properties": {
-        "type": {
-          "const": "delta",
-          "default": "delta",
-          "title": "Type",
-          "type": "string"
-        },
-        "topic": {
-          "enum": [
-            "capture",
-            "operator",
-            "telemetry"
-          ],
-          "title": "Topic",
-          "type": "string"
-        },
-        "rev": {
-          "title": "Rev",
-          "type": "integer"
-        },
-        "data": {
-          "additionalProperties": true,
-          "title": "Data",
-          "type": "object"
-        }
-      },
-      "required": [
-        "topic",
-        "rev",
-        "data"
-      ],
-      "title": "StreamDeltaMessage",
-      "type": "object"
-    },
     "StreamEventMessage": {
       "properties": {
         "type": {
@@ -2622,6 +2647,7 @@
         }
       },
       "required": [
+        "type",
         "event",
         "rev",
         "data"
@@ -2646,6 +2672,7 @@
         }
       },
       "required": [
+        "type",
         "rev",
         "data"
       ],
@@ -2884,7 +2911,21 @@
           "$ref": "#/$defs/StreamSnapshotMessage"
         },
         {
-          "$ref": "#/$defs/StreamDeltaMessage"
+          "discriminator": {
+            "mapping": {
+              "capture": "#/$defs/CaptureDeltaMessage",
+              "operator": "#/$defs/OperatorDeltaMessage"
+            },
+            "propertyName": "topic"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CaptureDeltaMessage"
+            },
+            {
+              "$ref": "#/$defs/OperatorDeltaMessage"
+            }
+          ]
         },
         {
           "$ref": "#/$defs/StreamEventMessage"

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppSnapshot, StreamDeltaMessage } from "../src/shared/api/generated/ws-stream";
+import type { AppSnapshot, CaptureDeltaMessage, OperatorDeltaMessage } from "../src/shared/api/generated/ws-stream";
 import { applyStreamMessage } from "../src/shared/api/stream";
 
 const base = {
@@ -21,14 +21,25 @@ describe("applyStreamMessage", () => {
     const fresh = { ...base, rev: 9 };
     expect(applyStreamMessage(null, { type: "snapshot", rev: 9, data: fresh })).toBe(fresh);
 
-    const delta: StreamDeltaMessage = { type: "delta", topic: "operator", rev: 4, data: { holder_id: "b" } };
+    const delta: OperatorDeltaMessage = { type: "delta", topic: "operator", rev: 4, data: { holder_id: "b" } };
     expect(applyStreamMessage(base, delta)).toEqual({ ...base, rev: 4, operator: { holder_id: "b" } });
   });
 
-  it("returns the same reference when a delta cannot apply", () => {
-    const telemetry: StreamDeltaMessage = { type: "delta", topic: "telemetry", rev: 4, data: {} };
-    expect(applyStreamMessage(base, telemetry)).toBe(base);
-    expect(applyStreamMessage(null, { ...telemetry, topic: "capture" })).toBeNull();
+  it("merges capture deltas and advances rev while preserving operator state", () => {
+    const capture = { ...base.capture, focus_preview: true };
+    const delta: CaptureDeltaMessage = { type: "delta", topic: "capture", rev: 4, data: capture };
+    const snapshot = applyStreamMessage(base, delta);
+
+    expect(snapshot).toEqual({ ...base, rev: 4, capture });
+    expect(snapshot?.capture).toBe(capture);
+    expect(snapshot?.operator).toBe(base.operator);
+    expect(base.rev).toBe(3);
+    expect(base.capture).not.toBe(capture);
+  });
+
+  it("ignores deltas until a snapshot exists", () => {
+    const delta: CaptureDeltaMessage = { type: "delta", topic: "capture", rev: 4, data: base.capture };
+    expect(applyStreamMessage(null, delta)).toBeNull();
   });
 });
 

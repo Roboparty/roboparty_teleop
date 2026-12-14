@@ -1,8 +1,7 @@
 import type {
   AppSnapshot,
-  CaptureStateView,
-  OperatorView,
-  StreamDeltaMessage,
+  CaptureDeltaMessage,
+  OperatorDeltaMessage,
   StreamSnapshotMessage,
 } from "./generated/ws-stream";
 import { API_BASE, getClientId } from "./http";
@@ -10,7 +9,7 @@ import { API_BASE, getClientId } from "./http";
 export type ConnectionState = "connecting" | "connected" | "reconnecting";
 
 /** Stream messages that carry state. Event messages are not consumed by the UI. */
-export type StateMessage = StreamSnapshotMessage | StreamDeltaMessage;
+export type StateMessage = StreamSnapshotMessage | CaptureDeltaMessage | OperatorDeltaMessage;
 
 export interface StreamHandlers {
   /** Last applied rev, so the server can replay history instead of resending a snapshot. */
@@ -26,14 +25,9 @@ const MAX_BACKOFF_MS = 5000;
 export function applyStreamMessage(snapshot: AppSnapshot | null, msg: StateMessage): AppSnapshot | null {
   if (msg.type === "snapshot") return msg.data;
   if (!snapshot) return snapshot;
-  switch (msg.topic) {
-    case "capture":
-      return { ...snapshot, rev: msg.rev, capture: msg.data as unknown as CaptureStateView };
-    case "operator":
-      return { ...snapshot, rev: msg.rev, operator: msg.data as unknown as OperatorView };
-    default:
-      return snapshot;
-  }
+  return msg.topic === "capture"
+    ? { ...snapshot, rev: msg.rev, capture: msg.data }
+    : { ...snapshot, rev: msg.rev, operator: msg.data };
 }
 
 function buildStreamUrl(since: number | null): string {
