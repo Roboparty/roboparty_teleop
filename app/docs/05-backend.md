@@ -332,7 +332,7 @@ B10 保存**只有人才知道**的业务信息, 取代 3.3.2 的人工记录单
 
 > **模块落点**:
 > - **采集侧 (已实现)**: `store/database.py` 已实现 Migration v1 的 **11 张表** (`schema_migrations`, `tasks`, `batches`, `runs`, `segments`, `acceptances`, `marks`, `acks`, `segment_events`, `settings`, `wizard_state`) 以及 512 条写失败内存缓冲队列, 详见 **[采集模块后端设计 §7.1](../backend/docs/capture.md#71-sqlite-wal-存储模型-storedatabasepy)**.
-> - **数据侧 (设计待审阅)**: Migration v3 新增的 5 张表 (v2 已用于索引) (`qc_records`, `archive_marks`, `derived_sessions`, `jobs`, `job_items`), 补记修订规则与 CSV 记录单导出详见 **[数据模块后端开发文档 §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)**. 下图为覆盖全系统的概念模型.
+> - **数据侧 (设计待审阅)**: Migration v3 新增的 6 张表 (v2 已用于索引) (`qc_records`, `archive_marks`, `derived_sessions`, `redo_requests`, `jobs`, `job_items`), 补记修订规则与 CSV 记录单导出详见 **[数据模块后端开发文档 §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)**. 下图为覆盖全系统的概念模型.
 
 ```mermaid
 erDiagram
