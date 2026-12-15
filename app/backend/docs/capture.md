@@ -4,7 +4,7 @@
 
 - **定位**: 采集模块后端的权威详细设计, 由 [Part V 后端功能与交付方案](../../docs/05-backend.md) 拆分并引用.
 - **权威基准**: **严格以生产代码 `app/backend/src/rp_app/` 为准**; 本文所有接口, 命令, 状态字段, 守卫码, 超时与存储表结构均与当前生产实现一一对应.
-- **边界**: 本文覆盖采集页所需的全部后端实现 (B1 接入网关, B2 状态中枢, B3 遥操服务与待机预览/PICO PC Service, B4 机器人链路与板端服务/使能控制, B5 采集就绪评估, B6 采集编排, B10 采集元数据与不可变覆盖层). 数据模块后端 (B4 数据侧 / B7 / B8 / B9 / B10 数据侧) 见 [data.md](./data.md); 尚未拆分的**设置页诊断修复**仍维护在 [Part V](../../docs/05-backend.md).
+- **边界**: 本文覆盖采集页所需的全部后端实现 (B1 接入网关, B2 状态中枢, B3 遥操服务与待机预览/PICO PC Service, B4 机器人链路与板端服务/使能控制, B5 采集就绪评估, B6 采集编排, B10 采集元数据与不可变覆盖层). 数据模块后端 (B4 数据侧 / B7 / B8 / B9 / B10 数据侧) 见 [data.md](./data.md); 任务模块后端 (B11 任务与身份, 任务平台适配器, 以及对本文 B6 / B10 的扩展, 设计待审阅) 见 [tasks.md](./tasks.md); 尚未拆分的**设置页诊断修复**仍维护在 [Part V](../../docs/05-backend.md).
 
 ---
 
@@ -124,7 +124,7 @@ flowchart TB
 | `POST /api/v1/operator/claim` | B1 / B2 | 需 `X-RP-Client-Id` | 抢占/认领操作端租约, 返回 `OperatorView` |
 | `POST /api/v1/operator/release` | B1 / B2 | 需 `X-RP-Client-Id` | 释放操作端租约, 返回 `OperatorView` |
 | `GET /api/v1/tasks` | B10 | 只读 | 查询全部启用任务及其已结算累计段数 |
-| `POST /api/v1/tasks` | B10 | 仅操作端 | 新增或更新任务 (`id`, `name`, `target`, `base_done`), 触发 `capture` 推送 |
+| `POST /api/v1/tasks` | B10 | 仅操作端 | 新增或更新任务 (`id`, `name`, `target`, `base_done`), 触发 `capture` 推送. 任务模块落地后两条任务接口由 B11 接管 (`POST` 仅模拟任务源可用), 并新增 `/api/v1/me`, `/api/v1/tasks/mine` 等, 见 [tasks.md §7.1](./tasks.md#71-rest-端点) |
 | `POST /api/v1/commands/{command_name}` | B1 → B6 | 仅操作端 | 采集模块统一写命令入口 (共 40 条命令, 见 [§6.5](#65-采集命令全量清单-post-apiv1commandscommand_name)) |
 | `GET /api/v1/pose-assets/{filename}` | B1 | 只读 | 提供 PN-Link 标定姿态图 (`rp_teleop/docs/assets/pnlink_sop/*.webp`, 严格匹配 `^[a-z0-9_]+\.webp$`) |
 | `ANY /preview`, `ANY /preview/{subpath}` | B1 | 只读 | HTTP 反向代理到当前激活的本机 Viser 预览服务 |
@@ -467,7 +467,7 @@ stateDiagram-v2
 | | `calib_retry` / `calib_close` | — | 重置至第 ① 步 / 关闭引导 (进行中关闭记录作废日志) |
 | | `change_wearer` | `{wearer: str}` | 更新穿戴者列表与当前批次穿戴者, 失效 `calibrated` + `previewOk` |
 | **批次管理** | `batch_rename` | `{name: str}` | 修改批次名 (最多 40 字符) |
-| | `task_select` | `{taskId \| task_id: str}` | 草稿批次绑定未采完任务, 默认计划段数 = 任务剩余段数 |
+| | `task_select` | `{taskId \| task_id: str}` | 草稿批次绑定未采完任务, 默认计划段数 = 任务剩余段数 (任务模块落地后增加 `from` 参数, 暂停 / 取消 / 未登录守卫、草稿同步刷新与开始前最终校验、任务要求预填, 见 [tasks.md §8.1](./tasks.md#81-命令与视图)) |
 | | `trial_select` / `trial_cancel` | — | 切换/取消体验一段 (`trial_HHMMSS`, 计划 1 段) |
 | | `batch_start` | `{target?, meta?, wearer?}` | 校验计划段数与单段上限, 刷新磁盘; 若任务名与遥操生效值不同则重启遥操应用覆盖层, 成功后置 `open` (失败保持 `draft`); 穿戴者变更时连带触发 `change_wearer` |
 | **段验收** | `open_review` | — | 将 `_review.opened` 置为 `True`, 页面切入 `review` 模式 |
@@ -596,7 +596,7 @@ erDiagram
 
 - **表清单 (共 11 张)**: 上述 10 张业务表 + `schema_migrations(version, applied_at)`.
 - **演示任务种子**: 仅在 `--mock` 模式且 `tasks` 表为空时写入 3 条演示任务 (`pick_cup`, `fold_towel`, `pour_water`); 真机模式不自动注入假任务.
-- **任务累计进度口径 (`list_tasks`)**: `done = base_done + COUNT(已关闭非体验批次中 origin != 'external' 且 status IN ('accepted', 'deferred') 的段)`, 批次条实时展示叠加当前未关闭批次的 `done` (上限封顶 `target`).
+- **任务累计进度口径 (`list_tasks`)**: `done = base_done + COUNT(已关闭非体验批次中 origin != 'external' 且 status IN ('accepted', 'deferred') 的段)`, 批次条实时展示叠加当前未关闭批次的 `done` (上限封顶 `target`). 任务模块落地后改为 `平台已结算 + 本机未被平台确认的有效段`, 本地任务的结果与本公式一致, 见 [tasks.md §2.2](./tasks.md#22-进度口径) 与 [§9 Migration v3](./tasks.md#9-存储-migration-v3-storeschemapy).
 - **写失败降级缓冲**: 遇到 `sqlite3.Error` 不抛出中断录制, 而是回滚事务、置 `write_degraded=True` 并将原子语句组按严格 FIFO 写入最多 512 组的内存缓冲; 缓冲未清空前新写入排入队尾, 在下次写入或优雅停机时自动 `flush_buffered_writes()`. 缓冲满时保留已有队列并拒绝新写入, 累计记录溢出组数, 经 `_sync_alerts` 明确提示可能丢失记录, 不静默淘汰旧写入.
 
 ### 7.2 不可变运行覆盖层 (`store/overlays.py`)

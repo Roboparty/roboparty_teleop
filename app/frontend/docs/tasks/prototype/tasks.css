@@ -1,0 +1,162 @@
+/* 任务页 prototype. 色值, 字号来自 app/frontend/DESIGN.md.
+   页面外壳与通用部件 (按钮, 标签, 布局栏, 卡片 .card / .panel-hero / .sec / .panel__foot, 资源图例 .res / .res-group,
+   iOS 分组 .ios-group / .ios-row, 筛选片 .chip, 状态胶囊 .sb-pill, 菜单 .menu, 原型演示面板 .demo) 直接复用
+   ../../capture/prototype/capture.css, 与采集页同一套设计语言, 不复制. 本文件只有任务页布局 (--tk-*) 与任务页特有部件. */
+
+/* ===================== 页面布局 ===================== */
+.tk { --tk-list-w: 496px; --tk-main-min: 360px; --tk-drawer-w: 560px;
+  flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0; }
+.tk[hidden] { display: none; }
+
+/* 概览条: 与采集页批次条 (.cp-batchbar) 同一布局栏, 标题 + 竖线 + 字段, 右侧同步状态.
+   计数项是可点击按钮, 保持 inline-flex (不采用批次条宽屏的 display: contents 与 2em 最小宽), 使数字与单位紧贴且保留键盘焦点框. */
+.tk .bb-item.tk-count { position: relative; display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 2px 4px; border: 0; background: transparent; font: inherit; cursor: pointer; border-radius: 6px; }
+.tk .bb-item.tk-count + .bb-item.tk-count { margin-left: 24px; padding-left: 4px; border-left: 0; }
+.tk .bb-item.tk-count + .bb-item.tk-count::before { content: ""; position: absolute; left: -12px; top: 50%; transform: translateY(-50%); width: 1px; height: 18px; background: var(--cp-line); pointer-events: none; }
+.tk .bb-item.tk-count > .bb-k { margin-right: 0; }
+.tk .bb-item.tk-count > .bb-v { flex: none; min-width: 0; font-size: 16px; }
+.tk .bb-item.tk-count + .bb-item.tk-count > :first-child { margin-left: 0; padding-left: 0; border-left: 0; }
+.tk-count:hover .bb-k { color: var(--rp-text); }
+.tk-count.is-warn .bb-k, .tk-count.is-warn .bb-v { color: var(--rp-warn); }
+.tk-sync { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+
+/* 主区: 左栏任务列表 (与采集页左栏同宽 496 px) + 右栏任务详情, 两栏等高, 只有卡片中间段滚动. */
+.tk-grid { flex: 1 1 0; min-height: var(--tk-main-min); display: grid; grid-template-columns: var(--tk-list-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; }
+.tk-grid > .card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tk-grid > .card > .panel-hero, .tk-grid > .card > .panel__foot { flex: none; }
+
+/* ===================== 任务列表 ===================== */
+.tk-search { position: relative; display: block; margin-top: 12px; }
+.tk-search .ico { position: absolute; left: 10px; top: 10px; color: var(--rp-text-secondary); pointer-events: none; }
+.tk-search .input { padding-left: 34px; }
+.tk-list { list-style: none; margin: 0; padding: 12px 0 16px; display: flex; flex-direction: column; gap: 8px; }
+
+/* 任务卡片: 内嵌项 (12 px 圆角, 浅描边), 选中态与准备清单选中项一致: 浅蓝底 + 品牌蓝描边 + 下方投影. */
+.tk-item { position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 96px; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--cp-line); border-radius: var(--cp-radius-md); background: var(--rp-surface); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+.tk-item:hover { background: var(--rp-subtle-bg); }
+.tk-item.is-selected { background: var(--rp-selected-bg); border-color: var(--rp-primary); box-shadow: var(--cp-shadow-raised); }
+.tk-item.is-current::before { content: ""; position: absolute; left: -1px; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rp-primary); }
+.tk-item__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tk-item__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tk-item.is-selected .tk-item__title { font-size: 16px; color: var(--rp-primary); }
+.tk-item.is-muted:not(.is-selected) .tk-item__title, .tk-item.is-muted:not(.is-selected) .tk-item__nums { color: var(--rp-text-secondary); }
+.tk-item__tags { display: flex; gap: 4px; flex: none; }
+.tk-item__meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.tk-item__progress { display: flex; align-items: center; gap: 12px; }
+.tk-item__nums { flex: none; font-size: 12px; line-height: 18px; color: var(--rp-text); }
+.tk-warn-text { color: var(--rp-warn); }
+.tk-ok-text { color: var(--rp-ok); }
+.tk-code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; line-height: 18px; }
+
+/* 进度条: 与批次条任务进度条同色同圆角. 当前批次的段以虚线段叠在已结算之后, 表示 "还没结算". */
+.tk-pbar { position: relative; flex: 1; min-width: 0; height: 4px; border-radius: 2px; background: #e8edf3; overflow: hidden; }
+.tk-pbar--lg { height: 8px; border-radius: 4px; }
+.tk-pbar__fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--rp-primary); }
+.tk-pbar--ok .tk-pbar__fill { background: var(--cp-dot-ok); }
+.tk-pbar--idle .tk-pbar__fill { background: var(--cp-dot-idle); }
+.tk-pbar__cur { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, var(--rp-brand-200) 0 4px, transparent 4px 6px); }
+
+/* ===================== 任务详情 ===================== */
+/* 与批次前检查, 段验收同样的分区节奏: 分区之间 18 px, 内容与小标题左对齐占满卡片宽度. */
+.panel--task .sec { padding: 0; }
+.panel--task .sec + .sec { margin-top: 18px; border-top: 0; }
+.panel--task .panel__body > .sec:first-child { margin-top: 16px; }
+.panel--task .sec:last-of-type { margin-bottom: 16px; }
+.panel--task .sec__body { padding-left: 0; }
+.panel--task .res-group { background: var(--rp-subtle-bg); box-shadow: none; }
+.panel--task .panel-hero__sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.panel--task .panel-hero__sub .tk-code { color: var(--rp-text); }
+.panel--task .card__title { min-width: 0; }
+.tk-copy { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--rp-text-secondary); cursor: pointer; }
+.tk-copy:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
+
+/* 进度: 关键数值 20 px / 600 (DESIGN.md §4) + 进度条 + 剩余段数, 下方资源图例拆分来源. */
+.tk-prog { display: flex; align-items: center; gap: 16px; }
+.tk-prog__n { flex: none; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--rp-primary); }
+.tk-prog__n small { margin-left: 4px; font-size: 14px; font-weight: 400; color: var(--rp-text-secondary); }
+.tk-prog__rest { flex: none; color: var(--rp-text-secondary); }
+.tk-prog__rest b { font-weight: 400; color: var(--rp-text); }
+
+/* 任务要求: 资源图例分 3 列 2 行, 占满卡片宽度, 与采集页段验收 .rv-metrics 同结构 (行间细线分隔). */
+.res-group.tk-res-3 { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; }
+.res-group.tk-res-3 > .res { padding-block: 10px; }
+.res-group.tk-res-3 > .res:nth-child(3n + 1) { border-left: 0; }
+.res-group.tk-res-3 > .res:nth-child(n + 4) { border-top: 1px solid var(--cp-line); }
+.res-group.tk-res-3 .res__v[title] { cursor: default; }
+
+/* 任务指令, 备注: iOS 分组里的整段文字. */
+.ios-group.tk-text { padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 参考资料: iOS 分组的链接行. */
+.tk-ref { gap: 10px; color: var(--rp-primary); text-decoration: none; }
+.tk-ref .ico { flex: none; }
+.tk-ref__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-ref:hover .tk-ref__name { text-decoration: underline; }
+.tk-ref.is-disabled { color: var(--rp-text-secondary); cursor: not-allowed; }
+.tk-ref.is-disabled:hover .tk-ref__name { text-decoration: none; }
+
+/* 本机采集记录: iOS 分组里的表格, 行高 40 px, 行间细线与 .ios-row 一致. */
+.tk-table-wrap { overflow-x: auto; }
+.tk-table { width: 100%; border-collapse: collapse; }
+.tk-table th { height: 36px; padding: 0 14px; text-align: left; font-size: 12px; line-height: 18px; font-weight: 400; color: var(--rp-text-secondary); white-space: nowrap; }
+.tk-table td { height: 40px; padding: 0 14px; border-top: 1px solid var(--cp-line); white-space: nowrap; }
+.tk-table .num { text-align: right; }
+.tk-table__act { text-align: right; }
+.tk-table__act .btn--link { font-size: 12px; line-height: 18px; }
+.tk-table__act .btn--link + .btn--link { margin-left: 12px; }
+.tk-report { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.tk-report--ok { color: var(--rp-ok); }
+.tk-report--warn { color: var(--rp-warn); }
+.tk-report--err { color: var(--rp-err); }
+.tk-report[title] { cursor: help; }
+.tk-report .spin { width: 12px; height: 12px; }
+
+/* 空状态: 居中, 图标沿用分区图标的浅蓝方块. */
+.tk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; min-height: 240px; padding: 24px; text-align: center; color: var(--rp-text-secondary); }
+.tk-empty .sec__ico { width: 40px; height: 40px; margin: 0 0 4px; border-radius: 12px; }
+.tk-empty__title { margin: 0; color: var(--rp-text); font-weight: 600; }
+.tk-empty .btn { min-width: 160px; }
+
+/* ===================== 顶部栏账号胶囊 ===================== */
+.tk-acct { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; height: 30px; padding: 0 12px 0 4px; border: 1px solid #e2e8f0; border-radius: 15px; background: var(--rp-subtle-bg); font: inherit; font-size: 12px; line-height: 18px; color: var(--rp-text); white-space: nowrap; cursor: pointer; }
+.tk-acct:hover { background: #f1f5f9; border-color: var(--rp-divider); }
+.tk-acct--out { padding: 0 12px; color: var(--rp-text-secondary); cursor: default; }
+.tk-acct--out:hover { background: var(--rp-subtle-bg); border-color: #e2e8f0; }
+.tk-acct__avatar { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--rp-selected-bg); color: var(--rp-primary); font-weight: 600; }
+.tk-acct-menu .menu__pop { min-width: 240px; }
+.tk-acct-menu .menu__info { padding: 8px 10px 10px; border-bottom: 1px solid var(--cp-line); margin-bottom: 6px; }
+.tk-acct-menu .menu__info b { display: block; font-weight: 600; }
+.tk-acct-menu .menu__info span { display: block; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+
+/* ===================== 原型占位页 (采集 / 数据 / 设置) ===================== */
+.tk-ph { max-width: 760px; }
+.tk-ph .panel__foot { display: flex; gap: 12px; margin-top: 16px; }
+.tk-log { margin-top: 10px; }
+.tk-log .ios-row { gap: 10px; font-size: 12px; line-height: 18px; }
+.tk-log__lv { flex: none; width: 28px; }
+.tk-log__row--ok .tk-log__lv { color: var(--rp-ok); }
+.tk-log__row--warn { color: var(--rp-warn); }
+
+/* ===================== 响应 ===================== */
+.tk-scrim { display: none; }
+@media (max-width: 1100px) {
+  .tk-grid { grid-template-columns: minmax(0, 1fr); }
+  .tk-grid > .tk-detail { position: fixed; z-index: 25; top: var(--rp-header-height); right: 0; bottom: 0; width: min(var(--tk-drawer-w), 100vw); border-radius: 0; border-width: 0 0 0 1px; box-shadow: -12px 0 32px -12px rgba(15, 23, 42, 0.28); transform: translateX(100%); visibility: hidden; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s 160ms; }
+  .tk-grid > .tk-detail.is-open { transform: none; visibility: visible; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s; }
+  .tk-drawer-open .tk-scrim { display: block; position: fixed; inset: var(--rp-header-height) 0 0 0; z-index: 24; background: rgba(15, 23, 42, 0.32); }
+}
+@media (max-width: 760px) {
+  .tk-grid > .tk-detail { width: 100vw; }
+  .res-group.tk-res-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .res-group.tk-res-3 > .res:nth-child(3n + 1) { border-left: 1px solid var(--cp-line); }
+  .res-group.tk-res-3 > .res:nth-child(2n + 1) { border-left: 0; }
+  .res-group.tk-res-3 > .res:nth-child(n + 3) { border-top: 1px solid var(--cp-line); }
+  .tk-acct__name { display: none; }
+  .tk-acct { padding: 0 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tk-grid > .tk-detail { transition: none; }
+}
+
+/* 去采集被拒绝时的原因 (命令失败): 与不可用原因同位置, 错误色. */
+.panel__foot > .reason.is-err { color: var(--rp-err); }

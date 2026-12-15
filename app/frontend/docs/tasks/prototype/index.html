@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>任务 · RoboParty 遥操作</title>
+  <link rel="stylesheet" href="../../../assets/fonts/fonts.css">
+  <!-- 页面外壳与侧边导航栏复用 side-nav 原型; 通用部件与原型演示面板复用采集页原型样式, 均不复制. -->
+  <link rel="stylesheet" href="../../side-nav/prototype/side-nav.css">
+  <link rel="stylesheet" href="../../capture/prototype/capture.css">
+  <link rel="stylesheet" href="tasks.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div id="brand"></div>
+      <span class="app-header__spacer" aria-hidden="true"></span>
+      <!-- 顶部栏右侧: 后端连接状态, 只读提示, 模拟账号标签, 账号胶囊 (design.md §8.1). -->
+      <div class="app-header__status" id="account"></div>
+    </header>
+    <div class="app__row">
+      <aside id="side-nav"></aside>
+      <div class="app__body">
+        <main class="tk" id="tk" aria-label="任务">
+          <section class="cp-batchbar" id="tk-summary" aria-label="概览"></section>
+          <div class="tk-grid">
+            <section class="card panel tk-listcard" id="tk-list" aria-labelledby="tk-list-title"></section>
+            <div class="tk-scrim" id="tk-scrim" aria-hidden="true"></div>
+            <section class="card panel panel--task tk-detail" id="tk-detail" aria-label="任务详情"></section>
+          </div>
+        </main>
+        <main class="tk" id="placeholder" hidden></main>
+      </div>
+    </div>
+  </div>
+
+  <!-- 原型演示面板: 与采集页原型相同的样式与结构. 切换场景, 注入平台侧事件, 不属于任务页设计. -->
+  <aside class="demo" id="demo" aria-label="原型演示"></aside>
+
+  <script src="../../side-nav/prototype/side-nav.js"></script>
+  <script src="mock-backend.js"></script>
+  <script src="view.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

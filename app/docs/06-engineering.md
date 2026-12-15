@@ -7,7 +7,7 @@
 - **目标**: 明确 `app` 生产代码的目录落点, 前后端技术栈选型, 环境边界与开发部署形态.
 - **输入**: Part IV 的前端交互边界, Part V 的后端模块设计, `app/frontend/DESIGN.md` 视觉规范及 `app/frontend/docs/` 模块设计文档.
 - **输出**: 可直接据此初始化前后端工程和联调的工程基线.
-- **关联**: 业务语义以 Part III 为准, 页面交互以 Part IV 和 `app/frontend/docs/*/design.md` 为准, 后端模块与接口契约以 Part V, `app/backend/docs/capture.md` 和 `app/backend/docs/data.md` 为准.
+- **关联**: 业务语义以 Part III 为准, 页面交互以 Part IV 和 `app/frontend/docs/*/design.md` 为准, 后端模块与接口契约以 Part V, `app/backend/docs/capture.md`, `app/backend/docs/data.md` 和 `app/backend/docs/tasks.md` 为准.
 
 ## 6 工程结构与技术栈
 
@@ -33,13 +33,13 @@ app/
 │       ├── src/
 │       │   ├── app/            # 外壳, 侧边导航, 路由, 全局状态栏, API / WS 客户端
 │       │   ├── shared/         # DESIGN.md tokens 与基础样式, 弹窗/焦点原语, 通用组件
-│       │   └── features/       # capture / data / settings 业务页面模块
+│       │   └── features/       # tasks / capture / data / settings 业务页面模块
 │       ├── tests/              # 组件测试与端到端测试
 │       └── dist/               # 生产构建产物 (不入版本库, 由后端 B1 静态托管)
 └── backend/                    # 后端生产工程 (独立 uv / Python 项目)
     ├── pyproject.toml          # 独立依赖与配置, 不污染根项目和 rp_teleop/.venv
     ├── uv.lock                 # 后端依赖锁文件
-    ├── src/rp_app/             # 按 Part V §5.17 划分 B1–B10 模块
+    ├── src/rp_app/             # 按 Part V §5.17 划分 B1–B11 模块
     │   ├── gateway/            # B1: REST, WebSocket, 操作端令牌, 预览/回放反代, 静态托管
     │   ├── hub/                # B2: 状态中枢 (全量快照 + 增量推送)
     │   ├── teleop/             # B3: 遥操进程管理, 档位 A/B 桥接, 日志解析, 遥测
@@ -49,7 +49,9 @@ app/
     │   ├── library/            # B7: 板端与本机合并, 阶段与下一步动作推导, 待办计数
     │   ├── qc/                 # B8: L1–L4 清单, 结论校验, Rerun 回放查看器管理
     │   ├── jobs/               # B9: 长任务队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)
-    │   └── store/              # B10: SQLite(WAL), 设置, 配置覆盖层生成
+    │   ├── store/              # B10: SQLite(WAL), 设置, 配置覆盖层生成
+    │   ├── tasks/              # B11: 账号会话, 任务镜像同步, 进度与视图推导, 上报队列
+    │   └── platform/           # 任务平台适配器: 客户端协议, 模拟平台 (夹具), HTTP 客户端 (预留)
     ├── data/                   # 运行数据 (app.db, overlays/, jobs/, logs/, 不入版本库)
     └── tests/                  # 日志契约测试, 假遥操, 假机器人, 状态机与任务引擎测试
 ```
@@ -59,7 +61,7 @@ app/
 | 目录 | 定位 | 边界约定 |
 | --- | --- | --- |
 | `app/frontend/docs/` | 模块设计文档与静态原型 | 存放各功能模块的 `design.md` 与可点击静态原型 (`prototype/`, 保持无构建可独立打开, 仅作设计与交互参考, 不直接改成生产代码) |
-| `app/frontend/web/` | 生产前端工程 | 承载统一 SPA (采集 / 数据 / 设置); 复用 `app/frontend/assets/` 的字体与标识, 打包输出到 `dist/` |
+| `app/frontend/web/` | 生产前端工程 | 承载统一 SPA (任务 / 采集 / 数据 / 设置); 复用 `app/frontend/assets/` 的字体与标识, 打包输出到 `dist/` |
 | `app/backend/` | 生产后端工程 | 独立 `pyproject.toml` 与 `.venv`; 通过导入标准库工具或子进程调用复用 `rp_teleop`, 不改写 `rp_teleop` 运行时 |
 | `app/backend/data/` | 本机运行态目录 | 存放 SQLite 数据库, 配置覆盖层, 任务与运行日志; 与 `recordings/` 分离, 加入 `.gitignore` |
 
@@ -69,10 +71,10 @@ app/
 
 | 层次 | 选型 | 职责与约定 |
 | --- | --- | --- |
-| UI 框架 | **React 19** | 声明式组件树, 承载采集, 数据, 设置三个页面及质检工作区 |
+| UI 框架 | **React 19** | 声明式组件树, 承载任务, 采集, 数据, 设置四个页面及质检工作区 |
 | 语言与契约 | **TypeScript** | REST 类型从 FastAPI 的 OpenAPI 生成, 覆盖命令回执, `409 confirm_required` 及统一错误结构. `/api/v1/stream` 的 `snapshot / delta / event` 类型从后端单独导出的 JSON Schema 生成 |
 | 构建工具 | **Vite 8** | 开发期代理 `/api`, `/preview`, `/replay`, 并为 `/api` 和 `/preview` 启用 WebSocket 代理. 生产期构建为纯静态 `dist/` (含本地字体, 图标与标定示意图), 零外网 / CDN 依赖 |
-| 路由 | **React Router** | 轻量单页路由 (`capture` / `data` / `settings` 及质检工作区), 不引入 SSR 框架 |
+| 路由 | **React Router** | 轻量单页路由 (`tasks` / `capture` / `data` / `settings` 及质检工作区), 不引入 SSR 框架 |
 | 状态与通信 | **Zustand + 原生 `fetch` / `WebSocket`** | 单一 store 承接后端推送的权威状态与版本号 `rev`, 配合细粒度 selector 避免 200 ms 遥测刷新打断输入与焦点; 写命令统一封装幂等 `command_id` 与软限制二次确认流程 |
 | 样式体系 | **CSS Tokens + CSS Modules** | 直接沿用 `DESIGN.md` 与原型沉淀的 `--rp-*` / `--cp-*` CSS 变量体系, 不强套 Ant Design / MUI 等重样式组件库 |
 | 无障碍交互原语 | **轻量 Headless 原语 (如 Radix UI)** | 用于对话框, 弹层菜单, 单选组等需要严格焦点陷阱, `Esc` 归位与方向键导航的场景, 保持 100% 自定义视觉 |
@@ -178,6 +180,7 @@ flowchart LR
 | `RP_ROBOT_SESSIONS` | `inference_session,joy_session,dexhand_session,capture_session` | 板端服务启停/状态检查的目标 `screen` 会话列表 (逗号分隔) |
 | `RP_ROBOT_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | 板端 ROS 2 环境脚本路径 |
 | `RP_ROBOT_DDS_PROFILE` | `assets/rt_fastdds_profile.xml` | 板端 Trigger 调用使用的 Fast DDS profile (相对 `RP_ROBOT_DEPLOY_DIR` 或绝对路径) |
+| `RP_TASK_SOURCE` | `mock` | (任务模块, 设计中) 任务来源: `mock` 读写本机夹具, `platform` 连接账号与任务平台 (平台上线后启用). 其余任务模块参数 (`RP_PLATFORM_URL`, `RP_PLATFORM_FIXTURE`, `RP_PLATFORM_MOCK_OFFLINE`, `RP_STATION_ID`) 见 [tasks.md §1.3](../backend/docs/tasks.md#13-运行参数-configpy) |
 | `RP_BACKEND_ORIGIN` | `http://127.0.0.1:8090` | 仅前端 Vite `pnpm dev` 使用, 指定后端代理目标 |
 
 ### 6.5 工程实施顺序
@@ -188,6 +191,7 @@ flowchart LR
 2. **业务模块落地**:
    - 按硬件解耦优先 (Part V 5.18 默认顺序): **P1 数据页** (B4-SSH, B7, B8, B9, B10) → **P2 设置与诊断** (B5 诊断, 覆盖层) → **P3 采集页** (B3 档位 A, B4-ROS 探针, B5 就绪, B6) → **P4 增强** (档位 B 控制接口, 孤立录制接管强化, 回放按时刻跳转).
    - 当前已完成 P0 底座与 P3 采集页 (`app/frontend/web/src/features/capture/` + `app/backend/src/rp_app/`), 后续按序补齐 P1 数据页与 P2 设置页.
+   - **任务模块** (设计待审阅, 见 [tasks.md §12.1](../backend/docs/tasks.md#121-分期)) 只依赖已完成的 P0 + P3, 可与 P1 / P2 并行: T1 镜像与任务页 → T2 要求预填与进度上报 → T3 接入真实账号与任务平台 (依赖平台上线).
 
 
 [← 返回总览](../README.md)

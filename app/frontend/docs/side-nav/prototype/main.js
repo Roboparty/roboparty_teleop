@@ -1,6 +1,10 @@
 // 单页应用路由用 hash 模拟. 正式实现中由前端路由接管.
-// 数据, 设置图标取自 Lucide (ISC 许可): database, settings; 采集图标为自绘. 正式工程按所选图标库替换.
+// 任务, 数据, 设置图标取自 Lucide (ISC 许可): clipboard-list, database, settings; 采集图标为自绘. 正式工程按所选图标库替换.
 const ICONS = {
+  tasks:
+    '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>' +
+    '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>' +
+    '<path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
   // 采集: 取景框 + 录制点 (自绘, 沿用 Lucide 24 px 网格与线性风格). 取景四角表示"框住画面采集", 中心实心点是通用的"录制"符号.
   capture:
     '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>' +
@@ -14,12 +18,13 @@ const ICONS = {
 };
 
 const PAGES = [
+  { id: "tasks", label: "任务", href: "#/tasks", icon: ICONS.tasks, desc: "我的任务 → 任务要求 → 去采集" },
   { id: "capture", label: "采集", href: "#/capture", icon: ICONS.capture, desc: "准备 → 批次 → 单段采集流程 → 段验收" },
   { id: "data", label: "数据", href: "#/data", icon: ICONS.data, desc: "回传 → 质检 → 归档 → 清理" },
   { id: "settings", label: "设置", href: "#/settings", icon: ICONS.settings, desc: "默认值 / 连接 / 一键诊断" },
 ];
 
-const idFromHash = () => PAGES.find((p) => location.hash === p.href)?.id ?? "capture";
+const idFromHash = () => PAGES.find((p) => location.hash === p.href)?.id ?? "tasks";
 
 // 标识在页面顶部栏左侧, 侧栏在其下方.
 createBrand(document.getElementById("brand"), {

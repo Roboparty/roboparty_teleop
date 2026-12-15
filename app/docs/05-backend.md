@@ -11,14 +11,15 @@
 
 ## 5 后端功能
 
-本节面向**后端和前端开发者, 以及产品设计者**, 作为后端**总架构与交付概览**, 说明第 4 节三个页面背后的后端: 它由哪些模块组成, 各模块**负责什么, 不负责什么**, 模块之间如何协作, 以及如何**复用 `rp_teleop` 现有实现而不改变其行为**. 前端只渲染状态, 发送意图; 规则, 判定, 顺序, 防错和状态推导都在后端.
+本节面向**后端和前端开发者, 以及产品设计者**, 作为后端**总架构与交付概览**, 说明第 4 节四个页面背后的后端: 它由哪些模块组成, 各模块**负责什么, 不负责什么**, 模块之间如何协作, 以及如何**复用 `rp_teleop` 现有实现而不改变其行为**. 前端只渲染状态, 发送意图; 规则, 判定, 顺序, 防错和状态推导都在后端.
 
 各模块详细设计与开发文档按 `app/backend/docs/` 拆分, 本节保留总体架构, 跨模块协作, 尚未拆分的模块设计 (设置页诊断与配置) 以及部署交付方案:
 
 - **采集模块后端 (已实现, 以 `app/backend/src/rp_app/` 生产代码为准)**: [capture.md](../backend/docs/capture.md)
 - **数据模块后端 (设计待审阅, B4 数据侧 / 录制数据适配器 / B7 / B8 / B9 / B10 数据侧)**: [data.md](../backend/docs/data.md)
+- **任务模块后端 (设计待审阅, B11 任务与身份 / 任务平台适配器 / B6 与 B10 扩展)**: [tasks.md](../backend/docs/tasks.md)
 
-> **本节起点**: 第 4.8 节"前端依赖后端提供的能力"中的 8 项清单.
+> **本节起点**: 第 4.8 节"前端依赖后端提供的能力"中的 9 项清单.
 > **本节终点**: 每项能力都有明确的责任模块, 数据来源, 接口形态和降级方式. 前端不需要知道环境变量, ROS, SSH, 目录结构和命令行参数.
 
 ### 5.1 设计目标与原则
@@ -44,7 +45,8 @@
 | 急停, 停止机器人 | 当前没有软件急停, 软件开关也不等于停机(2.6) | 板端手柄 / 急停 |
 | 备份, 上传到团队存储 | 当前系统不提供(3.5.6) | 数据管理员, 后端只记录"已留存"标记 |
 | 质检阈值判定, 训练数据转换 | 阈值由数据使用方决定(3.5.3) | 数据使用方 |
-| 多用户账号, 远程多机部署 | 现场是单机单操作端(4.3) | 通过"操作端令牌"保证同一时刻一个操作端 |
+| 账号注册与登录认证, 任务的创建与分配 | 由外部的账号与任务平台负责(4.9); 本系统只作为客户端 | 账号与任务平台 (尚未开发). 本系统每台采集电脑同一时刻登录一个账号, 缓存分配给它的任务并回报进度 (B11, 见 [tasks.md](../backend/docs/tasks.md)) |
+| 多账号同时操作, 远程多机部署 | 现场是单机单操作端(4.3) | 通过"操作端令牌"保证同一时刻一个操作端 |
 
 ### 5.2 总体架构
 
@@ -54,7 +56,7 @@
 
 ```mermaid
 flowchart TB
-    FE["<b>前端</b> 采集 / 数据 / 设置<br/>只渲染状态, 发送意图"]
+    FE["<b>前端</b> 任务 / 采集 / 数据 / 设置<br/>只渲染状态, 发送意图"]
 
     subgraph ACC["接入层"]
         B1["<b>B1 接入网关</b><br/>REST + WebSocket<br/>操作端令牌 · 命令回执 · 预览反代"]
@@ -65,6 +67,7 @@ flowchart TB
         B6["<b>B6 采集编排</b><br/>批次 · 段 · 流程步骤 · 守卫 · 验收"]
         B7["<b>B7 录制库</b><br/>合并板端与本机 · 阶段 · 下一步动作"]
         B8["<b>B8 质检</b><br/>L1 - L4 · 结论 · 回放视图"]
+        B11["<b>B11 任务与身份</b><br/>账号 · 任务镜像 · 进度 · 上报队列"]
     end
 
     subgraph PLAT["平台层 (无业务规则)"]
@@ -77,6 +80,7 @@ flowchart TB
         B3["<b>B3 遥操服务</b><br/>进程 · 命令 · 设备 · 遥测"]
         B4["<b>B4 机器人链路</b><br/>ROS 探针 · SSH 通道"]
         ADP_DATA["<b>录制数据适配器</b><br/>目录 / JSON / repository 工具<br/>→ 规范化录制事实"]
+        ADP_PF["<b>任务平台适配器</b><br/>账号 · 任务 · 上报<br/>(本期为模拟平台)"]
     end
 
     EXT1["rp_teleop 遥操进程<br/>(五个进程, 键盘 / 日志)"]
@@ -85,12 +89,16 @@ flowchart TB
     EXT3 --> ADP_DATA
     ADP_DATA --> B7 & B8
     EXT4["离线工具<br/>transfer · replay · smooth · rerun"]
+    EXT5[("账号与任务平台<br/>(外部, 尚未开发)")]
 
     FE <-->|"REST / WebSocket"| B1
-    B1 --> B5 & B6 & B7 & B8 & B9 & B10
+    B1 --> B5 & B6 & B7 & B8 & B9 & B10 & B11
+    B6 -->|"任务可选性 · 批次结束"| B11
+    B11 --> B10 & ADP_PF
+    ADP_PF <-->|"HTTP (待平台上线)"| EXT5
     B2 -.->|"推送"| B1
     B3 & B4 -.->|"事实"| B2
-    B5 & B6 & B7 & B8 -.->|"派生状态"| B2
+    B5 & B6 & B7 & B8 & B11 -.->|"派生状态"| B2
     B6 -->|"命令"| B3
     B6 --> B10
     B5 --> B3 & B4
@@ -120,6 +128,7 @@ flowchart TB
 | B8 | 质检 | L1 - L4 清单, 结论建议与校验, 回放视图服务 | 数据传输, 缓存生成(B9) | 质检结论(经 B10 持久化) | 质检工作区 |
 | B9 | 任务引擎 | 长任务的排队, 资源锁, 进度, 取消, 续传, 重启恢复; 清理的"计划 - 确认 - 执行" | 任务的业务含义 | 任务记录 | 数据页, 质检工作区 |
 | B10 | 存储与配置 | 记录单库, 设置, 配置覆盖层, 导出 | 业务规则 | 全部业务元数据, 设置 | 设置页, 各页面的持久化 |
+| B11 | 任务与身份 | 当前账号, 任务平台任务的本机镜像与同步, 进度拆分, 任务显示状态与 "去采集" 可用性, 批次结束后的进度上报队列 | 任务的创建与分配 (平台), 批次与段 (B6), 登录认证 (账号平台) | 任务镜像, 上报记录, 同步状态 (经 B10 持久化) | 任务页, 采集页任务下拉 |
 
 #### 协作规则
 
@@ -237,7 +246,7 @@ B2 从实际用于序列化的 Pydantic 消息模型导出 WebSocket JSON Schema
 
 #### 视图模型: 前端只渲染
 
-采集页, 数据页的每个动作都由后端直接给出**是否可用, 为什么不可用, 是否需要确认**, 前端不做业务判断. 采集页的完整生产视图模型 (`AppSnapshot` / `CaptureStateView`, 包含 7 项准备清单, `beats`, `statusbar`, `telemetry`, `preview`, `log`, `more`, `board_services`, `calib`, `wizard`) 与 WebSocket 增量回放 / 100 ms 合并推送细节已拆分至 **[采集模块后端设计 §2.4](../backend/docs/capture.md#24-状态推送与前端视图模型-statehub--contractspy)** (前端渲染见[采集页设计](../frontend/docs/capture/design.md#3-页面模式)).
+采集页, 数据页的每个动作都由后端直接给出**是否可用, 为什么不可用, 是否需要确认**, 前端不做业务判断. 采集页的完整生产视图模型 (`AppSnapshot` / `CaptureStateView`, 包含 7 项准备清单, `beats`, `statusbar`, `telemetry`, `preview`, `log`, `more`, `board_services`, `calib`, `wizard`) 与 WebSocket 增量回放 / 100 ms 合并推送细节已拆分至 **[采集模块后端设计 §2.4](../backend/docs/capture.md#24-状态推送与前端视图模型-statehub--contracts)** (前端渲染见[采集页设计](../frontend/docs/capture/design.md#3-页面模式)).
 
 ### 5.5 遥操服务(B3)
 
@@ -332,6 +341,7 @@ B10 保存**只有人才知道**的业务信息, 取代 3.3.2 的人工记录单
 
 > **模块落点**:
 > - **采集侧 (已实现)**: `store/database.py` 已实现 Migration v1 的 **11 张表** (`schema_migrations`, `tasks`, `batches`, `runs`, `segments`, `acceptances`, `marks`, `acks`, `segment_events`, `settings`, `wizard_state`) 以及 512 条写失败内存缓冲队列, 详见 **[采集模块后端设计 §7.1](../backend/docs/capture.md#71-sqlite-wal-存储模型-storedatabasepy)**.
+> - **任务侧 (设计待审阅)**: Migration v3 扩展 `tasks` 为任务平台镜像并新增 `task_reports` 上报队列, 详见 **[任务模块后端开发文档 §9](../backend/docs/tasks.md#9-存储-migration-v3-storeschemapy)**. 版本号与数据侧迁移按实际合入顺序顺延.
 > - **数据侧 (设计待审阅)**: Migration v2 新增的 5 张表 (`qc_records`, `archive_marks`, `derived_sessions`, `jobs`, `job_items`), 补记修订规则与 CSV 记录单导出详见 **[数据模块后端开发文档 §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)**. 下图为覆盖全系统的概念模型.
 
 ```mermaid
@@ -502,7 +512,10 @@ B1 只做协议适配和通用能力, **不含业务判断**: 每个接口把请
 | 全局 | `GET /api/v1/health`, `GET /api/v1/state`, `WS /api/v1/stream` | B1 / B2 | 已实现 | 健康检查, 全量 `AppSnapshot` 与增量/事件推送 |
 | 全局 | `POST /api/v1/operator/claim`, `/api/v1/operator/release` | B1 / B2 | 已实现 | 认领 / 释放操作端租约 |
 | 全局 | `ANY/WS /preview`, `/preview/*`, `GET /api/v1/pose-assets/{filename}`, `GET /*` | B1 | 已实现 | 预览反向代理, PN 标定姿态图与前端 `dist/` 静态托管 |
-| 采集 | `GET /api/v1/tasks`, `POST /api/v1/tasks` | B10 | 已实现 | 查询任务与累计进度, 新增/更新任务 |
+| 采集 | `GET /api/v1/tasks`, `POST /api/v1/tasks` | B10 | 已实现 | 查询任务与累计进度, 新增/更新任务. 任务模块落地后由 B11 接管: `GET` 保留兼容, `POST` 仅模拟任务源可用 ([tasks.md §7.1](../backend/docs/tasks.md#71-rest-端点)) |
+| 任务 | `GET /api/v1/me` | B11 | 设计中 | 当前账号与登录状态 |
+| 任务 | `GET /api/v1/tasks/mine`, `GET /api/v1/tasks/{task_id}` | B11 | 设计中 | 我的任务列表与详情 (含进度拆分, 采集记录与主按钮) |
+| 任务 | `POST /api/v1/tasks/sync`, `POST /api/v1/tasks/reports/{report_id}/retry` | B11 | 设计中 | 手动同步, 重新上报被拒收的批次 ([tasks.md §7](../backend/docs/tasks.md#7-接入契约)) |
 | 采集 | `POST /api/v1/commands/{command_name}` | B1 → B6 | 已实现 | 统一采集写命令入口 (共 40 条命令, 覆盖板端启停, 白名单 Trigger 使能, 人工确认, PICO PC Service, 设备选择, 跟随/开录/停录/复原/一键收尾/标定/批次/段验收/结束向导/孤立录制处理), 完整清单见 **[capture.md §6.5](../backend/docs/capture.md#65-采集命令全量清单-post-apiv1commandscommand_name)** |
 | 数据 | `GET /api/v1/recordings?tab=&batch=&q=`, `GET /api/v1/recordings/{id}`, `POST .../acceptance` | B7 / B10 | 设计中 | 总-分列表, 详情时间线与补记修订 (完整清单见 **[data.md §2.2](../backend/docs/data.md#22-rest-端点全量清单)**) |
 | 数据 | `POST /api/v1/jobs`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}/{cancel, resume}` | B9 | 设计中 | 回传, 回放生成, 平滑等长任务 ([data.md §5](../backend/docs/data.md#5-任务引擎与两阶段清理-b9--jobs)) |
@@ -575,6 +588,7 @@ app/backend/
   docs/
     capture.md       采集模块后端详细设计 (以生产代码为准)
     data.md          数据模块后端开发文档 (设计待审阅)
+    tasks.md         任务模块后端开发文档 (设计待审阅)
   src/rp_app/
     config.py        运行时路径、环境变量与阈值配置
     contracts/      Pydantic v2 REST/WS 与视图模型契约 (按视图树分模块, 包级统一导出)
@@ -590,8 +604,10 @@ app/backend/
     library/         B7  [设计待审阅, 见 data.md] 录制数据适配器, 合并, 阶段, 动作可用性与时间线
     qc/              B8  [设计待审阅, 见 data.md] L1–L4 清单, 结论校验, Rerun 回放查看器托管
     jobs/            B9  [设计待审阅, 见 data.md] 队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)
+    tasks/           B11 [设计待审阅, 见 tasks.md] 账号会话, 任务镜像同步, 进度与视图推导, 上报队列
+    platform/        适配 [设计待审阅, 见 tasks.md] 任务平台客户端协议, 模拟平台 (夹具), HTTP 客户端 (预留)
   data/              运行数据 (production/ · mock/: app.db, overlays/, logs/), 不入版本库
-  tests/             8 个已落地采集后端测试套件 (见 capture.md §8.3) + 后续数据/任务测试 (见 data.md §9.3)
+  tests/             8 个已落地采集后端测试套件 (见 capture.md §8.3) + 后续数据/长任务测试 (见 data.md §9.3) + 任务模块测试 (见 tasks.md §12.3)
 ```
 
 #### 测试策略
@@ -609,7 +625,7 @@ app/backend/
 
 ### 5.18 能力对照与交付
 
-#### 对照第 4.8 节的 8 项能力
+#### 对照第 4.8 节的 9 项能力
 
 | # | 前端依赖的能力(4.8) | 责任模块 | 接口 | 降级 |
 | :-: | --- | --- | --- | --- |
@@ -621,6 +637,7 @@ app/backend/
 | 6 | **诊断与修复** | B5, B10(覆盖层), B3(重启) | `GET /api/v1/diagnostics`, `POST .../fix` (规划中) | 修复失败时保留原配置 |
 | 7 | **任务名随批次生效** | B6(提交), B10(覆盖层), B3(重启) | `POST /api/v1/commands/batch_start` | 前端不出现"重启"概念 |
 | 8 | **回放视图** | B8 | `POST /api/v1/recordings/{id}/replay/open` (规划中) | 回退为标记列表加手动定位 |
+| 9 | **任务同步与进度上报**(新增能力) | B11, 任务平台适配器 | `GET /api/v1/me`, `GET /api/v1/tasks/mine`, `POST /api/v1/tasks/sync` (设计中) | 平台不可达时使用本机缓存, 上报排队并退避重试, 不阻塞采集 |
 
 #### 交付顺序与当前进度
 
@@ -630,6 +647,7 @@ app/backend/
 | :-: | --- | :-: | --- | --- |
 | P0 + P3 | **底座与采集页后端**: B1, B2, B3(档位 A + 待机预览 + PICO PC Service), B4(ROS 探针 + 板端 SSH 启停/Trigger), B5(7 项就绪), B6, B10(11 表 + 覆盖层) | **已实现** ([capture.md](../backend/docs/capture.md)) | 现场环境与 `rp_teleop` | 取代启动命令, 键盘控制, 板端启停/分步使能与记录单的采集部分 |
 | P1 | **数据页后端**: B4(SSH 录制清单), B7, B8, B9, B10(质检/归档/导出) | 设计待审阅 ([data.md](../backend/docs/data.md)) | **不需要遥操和 ROS** | 取代 `./record` 菜单, 回放工具和记录单的质检部分 |
+| T | **任务模块**: B11, 任务平台适配器 (模拟), B6 守卫与预填, B10 Migration v3; 接入真实平台依赖账号与任务平台上线 | 设计待审阅 ([tasks.md](../backend/docs/tasks.md)) | P0 + P3 | 采集人员登录后直接看到分配的任务, 进度自动回报 |
 | P2 | **设置与诊断**: B5(设置页自检与一键修复), 设置页配置应用 | 规划中 | B10 覆盖层与存储 | 取代 YAML, 环境变量和 `ip` 命令排查 |
 | P4 | **增强**: 档位 B 控制接口, 孤立录制接管强化, 抽检提醒, 回放按时刻跳转 | 规划中 | P1–P3 | 提高稳定性, 补足体验 |
 
@@ -646,6 +664,19 @@ app/backend/
 | 5 | 后端进程用户可读取 DJ06 / Xbox 的 `/dev/input/event*`, 并能按名称探测 | 1.5.1 ③ | 诊断项提示授权 |
 | 6 | 板端具备 `python3`, `rsync`, `flock`, 且已配置免密 SSH | 回传文档的要求 | 诊断项"回传通道可用"失败并给出指引 |
 | 7 | 删除 `processed/` 派生目录作为新增能力与团队现有的手工管理约定不冲突 | 3.5.5 | 保持手工管理, 不提供该清理类型 |
+
+### 5.19 任务与身份(B11)
+
+> 任务模块为 5.18 之后新增的模块. 为保持既有章节编号与交叉引用不变, 编号排在最后.
+
+B11 让本系统成为外部**账号与任务平台**的客户端: 维护当前登录账号 (一台采集电脑同一时刻一个账号), 把分配给该账号的采集任务同步为本机只读镜像 (离线可用), 推导任务页需要的显示状态, 进度拆分与 "去采集" 可用性, 并在批次结束后把有效段数排队上报平台.
+
+- **数据主权**: 平台是任务定义的权威, 本机是批次与段的权威. 进度按同版本平台累计与报告确认结果一起对账, 再叠加未确认报告, 防止响应丢失重复计数; 旧版本响应不覆盖新镜像.
+- **适配器隔离**: 平台尚未开发, 经 `TaskPlatform` 协议访问, 本期由读写本机夹具文件的模拟平台实现; 期望的 HTTP 契约写在文档中作为与平台对接的起点.
+- **与 B6 协作**: `task_select` 与 `batch_start` 的任务守卫 (暂停, 取消, 已采完, 设备要求) 与任务页主按钮共用同一判定; `wizard_close` 通过一次 B10 事务关闭批次并插入报告; 草稿在同步后刷新, 开始前重新校验, 已开始批次保留快照.
+- **降级**: 平台不可达或登录过期时使用缓存, 上报排队退避重试, 现场采集不受影响.
+
+完整的进度口径, 同步与合并规则, 上报状态机, 接口与视图模型, Migration v3 及测试计划见 **[任务模块后端开发文档](../backend/docs/tasks.md)** (前端交互见 [任务页设计](../frontend/docs/tasks/design.md)).
 
 
 [← 返回总览](../README.md)
