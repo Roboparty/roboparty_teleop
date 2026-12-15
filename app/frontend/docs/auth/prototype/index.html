@@ -8,6 +8,8 @@
   <!-- 页面外壳与侧边导航栏直接复用 side-nav 原型, 不复制. -->
   <link rel="stylesheet" href="../../side-nav/prototype/side-nav.css">
   <link rel="stylesheet" href="login.css">
+  <!-- 原型演示面板样式, 不属于设计 -->
+  <link rel="stylesheet" href="styles/demo.css">
 </head>
 <body>
   <!-- 登录页: 不显示顶部栏和侧边导航栏 -->
@@ -54,7 +56,17 @@
     <header class="app-header">
       <div id="brand"></div>
       <div class="app-header__right">
-        <div class="header-status" id="header-status"></div>
+        <div class="header-status" id="header-status">
+          <span class="pill" id="conn-pill" role="status" hidden>
+            <span class="sb-dot sb-dot--warn" aria-hidden="true"></span>
+            <span class="pill__msg">后端连接中断, 正在重连…</span>
+          </span>
+          <span class="pill" id="watch-pill" role="status" hidden>
+            <span class="sb-dot sb-dot--warn" aria-hidden="true"></span>
+            <span class="pill__msg">只读观看<span class="pill__detail"> (本账号已在另一处登录)</span></span>
+            <button class="btn btn--primary btn--xs" id="occupy-btn" type="button">在此处操作</button>
+          </span>
+        </div>
         <div class="account" id="account">
           <button class="account__btn" id="account-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
             <span class="account__avatar" id="account-avatar" aria-hidden="true"></span>
@@ -69,7 +81,7 @@
                 <div class="account__sub" id="account-menu-display"></div>
               </div>
             </div>
-            <dl class="account__facts" id="account-facts"></dl>
+            <dl class="kv account__facts" id="account-facts"></dl>
             <div class="account__sep" role="separator"></div>
             <button class="account__item" id="account-logout" type="button" role="menuitem">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>
@@ -98,10 +110,10 @@
           <section class="cp-log" id="cp-log" aria-label="最近操作">
             <header class="lg-head">
               <h2 class="lg-title" id="lg-title">最近操作</h2>
-              <span class="lg-sum tnum" id="lg-sum"></span>
-              <div class="lg-filter" id="lg-filter" role="radiogroup" aria-label="筛选"></div>
+              <span class="lg-sum tnum"></span>
+              <div class="lg-filter" role="radiogroup" aria-label="筛选"></div>
             </header>
-            <ol class="lg-list" id="log-list" role="log" aria-labelledby="lg-title" tabindex="0"></ol>
+            <ol class="lg-list" role="log" aria-labelledby="lg-title" tabindex="0"></ol>
           </section>
         </div>
       </div>
@@ -170,6 +182,15 @@
 
   <script src="../../side-nav/prototype/side-nav.js"></script>
   <script src="mock-backend.js"></script>
+  <!-- 普通脚本按依赖顺序加载, 直接打开 file:// 即可运行; 模块统一挂在 window.LoginPrototype 下. -->
+  <script src="src/config.js"></script>
+  <script src="src/format.js"></script>
+  <script src="src/dom.js"></script>
+  <script src="src/auth.js"></script>
+  <script src="src/activity-log.js"></script>
+  <script src="src/login-view.js"></script>
+  <script src="src/header.js"></script>
+  <script src="src/demo-panel.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

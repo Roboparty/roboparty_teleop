@@ -1,0 +1,89 @@
+/* 登录页: 卡片, 标题, 原因提示, 表单字段 */
+.login {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  /* 上下留白 3 : 4, 卡片略偏上 */
+  grid-template-rows: minmax(24px, 3fr) auto minmax(24px, 4fr);
+  justify-items: center;
+  padding: 0 16px;
+}
+.login__card {
+  grid-row: 2;
+  box-sizing: border-box;
+  width: min(400px, 100%);
+  padding: 36px 32px 28px;
+  background: var(--rp-surface);
+  border: 1px solid var(--rp-line);
+  border-radius: var(--rp-radius-lg);
+  box-shadow: var(--rp-shadow);
+}
+.login__head { padding-bottom: 20px; border-bottom: 1px solid var(--rp-divider-soft); }
+.login__logo { display: block; height: 40px; width: auto; }
+.login__title { margin: 24px 0 0; font-size: 24px; line-height: 32px; font-weight: 700; color: var(--rp-text); }
+.login__subtitle { margin: 4px 0 0; font-size: 14px; line-height: 22px; color: var(--rp-text-secondary); }
+/* 无框单行状态提示 (DESIGN.md §6.2) */
+.login__notice { margin: 16px 0 0; font-size: 14px; line-height: 22px; font-weight: 400; color: var(--rp-text-secondary); }
+.login__notice--warn { color: var(--rp-warn); }
+.login__form { display: flex; flex-direction: column; gap: 16px; margin-top: 20px; }
+.login__error { margin: 0; font-size: 14px; line-height: 22px; font-weight: 400; color: var(--rp-err); }
+.login__error:empty { display: none; }
+.login__foot {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--rp-divider-soft);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text-secondary);
+}
+
+.field { display: flex; flex-direction: column; }
+.field__label { margin-bottom: 4px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.field__control { position: relative; }
+.field__input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-control-border);
+  border-radius: var(--rp-radius-sm);
+  background: var(--rp-surface);
+  color: var(--rp-text);
+  font: inherit;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.field__input:focus {
+  outline: none;
+  border-color: var(--rp-primary);
+  box-shadow: inset 0 0 0 1px var(--rp-primary), var(--rp-ring);
+}
+.field__input[aria-invalid="true"] { border-color: var(--rp-err); }
+.field__input[aria-invalid="true"]:focus { box-shadow: inset 0 0 0 1px var(--rp-err), 0 0 0 3px rgba(153, 27, 27, 0.12); }
+.field__input[readonly] { background: var(--rp-subtle-bg); color: var(--rp-text-secondary); }
+.field__input--with-btn { padding-right: 44px; }
+.field__toggle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rp-text-secondary);
+  cursor: pointer;
+}
+.field__toggle:hover { background: var(--rp-nav-hover-bg); color: var(--rp-text); }
+.field__toggle:focus-visible { outline: 2px solid var(--rp-primary); outline-offset: 0; }
+.field__toggle .ico { width: 18px; height: 18px; }
+.field__help { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.field__error { margin: 4px 0 0; font-size: 12px; line-height: 18px; font-weight: 400; color: var(--rp-err); }
+.field__error:empty { display: none; }
+
+@media (max-width: 760px) {
+  .login__card { padding: 28px 24px 24px; }
+}

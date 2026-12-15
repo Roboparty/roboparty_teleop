@@ -1,0 +1,115 @@
+/* 通用控件: 按钮, 圆形关闭按钮, 状态圆点与标签, 筛选片, 键值列表, 说明文字 (与 capture.css / components.css 一致) */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--rp-radius-sm);
+  background: transparent;
+  color: var(--rp-text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn--primary { background: var(--rp-primary); color: #fff; }
+.btn--primary:hover { background: var(--rp-primary-hover); }
+.btn--primary:active { background: var(--rp-primary-active); }
+.btn--primary:not([disabled]) { box-shadow: 0 1px 2px rgba(10, 60, 150, 0.24); }
+.btn--secondary { background: var(--rp-surface); border-color: var(--rp-control-border); }
+.btn--secondary:hover { background: var(--rp-nav-hover-bg); }
+.btn[disabled] { cursor: not-allowed; }
+.btn--primary[disabled] { background: var(--rp-disabled-bg); color: var(--rp-text-secondary); }
+.btn--primary.is-busy[disabled] { background: var(--rp-brand-100); color: var(--rp-primary); cursor: progress; }
+.btn--block { width: 100%; height: 40px; }
+.btn--xs { height: 24px; padding: 0 10px; gap: 6px; font-size: 12px; line-height: 18px; border-radius: 6px; }
+.btn--xs .spin { width: 12px; height: 12px; border-width: 1.5px; }
+
+/* 头部圆形关闭按钮 (与 capture.css .head-btn 一致) */
+.head-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--rp-nav-hover-bg);
+  color: var(--rp-text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.head-btn:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
+.head-btn .ico { width: 18px; height: 18px; }
+
+/* 状态圆点与标签 (与 capture.css .sb-dot / .tag 一致, 状态文字一律 400) */
+.sb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rp-dot-idle); flex: none; }
+.sb-dot--ok { background: var(--rp-dot-ok); box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16); }
+.sb-dot--warn { background: var(--rp-dot-warn); box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.16); }
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  white-space: nowrap;
+  background: var(--rp-nav-hover-bg);
+  color: var(--rp-text-secondary);
+  border: 1px solid transparent;
+  box-sizing: border-box;
+}
+.tag--ok { background: var(--rp-ok-bg); color: var(--rp-ok); border-color: var(--rp-ok-line); }
+.tag--warn { background: var(--rp-warn-bg); color: var(--rp-warn); border-color: var(--rp-warn-line); }
+.tag--seg { height: 28px; border: 0; border-radius: 999px; padding-inline: 12px; background: var(--rp-nav-hover-bg); color: var(--rp-text-secondary); font-size: 14px; line-height: 22px; font-weight: 400; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--rp-nav-hover-bg);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--rp-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.chip:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
+.chip[aria-checked="true"] { background: var(--rp-selected-bg); border-color: var(--rp-brand-200); color: var(--rp-primary); }
+
+/* 键值列表 (账号菜单, 弹窗中的对方登录信息) */
+.kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+.kv dt { color: var(--rp-text-secondary); white-space: nowrap; }
+.kv dd { margin: 0; min-width: 0; font-variant-numeric: tabular-nums; }
+.kv__status { display: inline-flex; align-items: center; gap: 6px; }
+.kv__status--ok { color: var(--rp-ok); }
+.kv__status--warn { color: var(--rp-warn); }
+
+.help { margin: 6px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.help:empty { display: none; }

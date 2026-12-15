@@ -6,6 +6,7 @@
   const SESSION_TTL_MS = 12 * 3600 * 1000;
   const DEFAULT_GRACE_S = 300; // 5 分钟, 可配置 (RP_APP_AUTH_SEAT_GRACE_S)
   const LATENCY_MS = 450;
+  const PRESENCE_WINDOW_MS = 5000; // 最近一次心跳在此时间内显示为 "在线"
 
   // 本期唯一账号. 正式实现由账号提供方 (AccountProvider) 校验, 将来换成账号管理平台.
   const ACCOUNTS = { admin: { password: "admin", display_name: "管理员" } };
@@ -74,7 +75,7 @@
       ip: s.ip,
       agent: s.agent,
       created_at: s.created_at,
-      online: now() - s.last_seen <= 5000,
+      online: now() - s.last_seen <= PRESENCE_WINDOW_MS,
       last_seen_at: s.last_seen,
     };
   }
@@ -164,11 +165,8 @@
         (db) => {
           const { session, error } = requireSession(db, token);
           if (error) return { error };
-          // 最后的占用者重连且账号空闲: 自动恢复占用.
-          if (db.seats[session.account] === session.id) {
-            online(db, session);
-            db.releaseReasons[session.account] = null;
-          }
+          // 最后的占用者重连 (requireSession 已刷新心跳): 自动恢复占用.
+          if (db.seats[session.account] === session.id) db.releaseReasons[session.account] = null;
           return { session: view(db, session) };
         },
         { latency: 0 },

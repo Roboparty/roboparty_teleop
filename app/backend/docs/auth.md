@@ -1,8 +1,8 @@
 # 登录与会话 (Auth) 后端设计
 
-[← 返回 Part V 后端总览](../../docs/05-backend.md) \| [登录前端设计](../../frontend/docs/login/design.md) \| [采集模块后端设计](./capture.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
+[← 返回 Part V 后端总览](../../docs/05-backend.md) \| [登录前端设计](../../frontend/docs/auth/design.md) \| [采集模块后端设计](./capture.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
-- **定位**: RoboParty 数采平台的账号登录, 登录会话, "同一账号只能在一处操作" 与服务端踢出会话的后端开发文档. 界面与交互以 [login/design.md](../../frontend/docs/login/design.md) 为准, 原型见 [login/README.md](../../frontend/docs/login/README.md).
+- **定位**: RoboParty 数采平台的账号登录, 登录会话, "同一账号只能在一处操作" 与服务端踢出会话的后端开发文档. 界面与交互以 [auth/design.md](../../frontend/docs/auth/design.md) 为准, 原型见 [auth/README.md](../../frontend/docs/auth/README.md).
 - **状态**: 设计稿, 生产代码尚未实现. 现有代码的事实 (接入网关, 操作端租约, 存储迁移) 以 `app/backend/src/rp_app/` 为准, 本文只描述需要新增和修改的部分.
 - **边界**: 账号的创建, 停用, 改密由外部账号管理平台负责 (尚未开发). 本系统只做客户端登录: 校验账号密码, 签发本机会话, 约束同一账号的操作位置. 本期内置唯一账号 `admin` / `admin`.
 
@@ -340,7 +340,7 @@ CREATE TABLE IF NOT EXISTS auth_seats (
 
 ## 10. 前端对接要点
 
-正式前端 (`app/frontend/web/`) 需配合的改动, 详细交互见 [login/design.md](../../frontend/docs/login/design.md):
+正式前端 (`app/frontend/web/`) 需配合的改动, 详细交互见 [auth/design.md](../../frontend/docs/auth/design.md):
 
 - 全站标题 (`index.html` 与路由 `document.title`) 统一为 **"RoboParty 数采平台"**.
 - 新增 `/login` 路由与路由守卫: 启动时 `GET /api/v1/auth/session`, `401` 则按错误码跳 `/login?reason=<expired|kicked|invalid>&next=<原路径>`.

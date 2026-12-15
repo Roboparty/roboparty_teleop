@@ -5,21 +5,41 @@
 ## 目录
 
 ```
-login/
-├── design.md             设计文档
-├── README.md             本文件
+auth/
+├── design.md               设计文档
+├── README.md               本文件
 └── prototype/
-    ├── index.html        登录页, 登录后的页面外壳, 对话框与演示面板
-    ├── main.js           路由门禁, 登录表单, 账号占用提示, 账号菜单, 状态同步与日志
-    ├── mock-backend.js   模拟后端 (接口形状与 auth.md 一致), 状态存在 localStorage
-    └── login.css         登录页与账号相关组件样式 (对齐 DESIGN.md 与 capture.css)
+    ├── index.html          登录页, 登录后的页面外壳, 对话框与演示面板的静态结构
+    ├── main.js             入口: 路由门禁, 页面外壳, 组装各模块, 状态同步定时器
+    ├── mock-backend.js     模拟后端 (接口形状与 auth.md 一致), 状态存在 localStorage
+    ├── login.css           样式入口, 依次引入 styles/ 下除 demo.css 外的文件
+    ├── src/
+    │   ├── config.js       常量, 页面与图标, 登录页原因提示
+    │   ├── format.js       时间, 时长, 来源格式化 (纯函数)
+    │   ├── dom.js          键值列表, 状态圆点, 按钮处理中等 DOM 小工具
+    │   ├── auth.js         登录会话: 保存, 恢复, 同步, 在此处操作, 退出; 不访问 DOM
+    │   ├── activity-log.js 「最近操作」: 条目, 筛选, 限高与渐隐
+    │   ├── login-view.js   登录表单与 "账号已在另一处登录" 弹窗
+    │   ├── header.js       顶部栏状态, 「在此处操作」, 账号菜单与退出确认
+    │   └── demo-panel.js   演示面板 (不属于设计)
+    └── styles/
+        ├── tokens.css      补充的设计变量 (命名与 web/src/shared/styles/tokens.css 一致)
+        ├── base.css        页面底色, 焦点框, 图标, 旋转图标
+        ├── controls.css    按钮, 标签, 状态圆点, 筛选片, 键值列表
+        ├── login-page.css  登录页与表单字段
+        ├── shell.css       页面外壳, 顶部栏状态胶囊, 账号菜单
+        ├── content.css     页面内容示意与「最近操作」
+        ├── modal.css       对话框
+        └── demo.css        演示面板 (不属于设计, index.html 单独引入)
 ```
+
+`src/` 下的模块是普通脚本, 按依赖顺序由 `index.html` 引入, 统一挂在 `window.LoginPrototype` 下, 依赖通过参数传入. 不用 ES 模块是因为 Chrome 不允许 `file://` 页面加载模块脚本; 原型规模不需要构建步骤. 依赖方向单向: `config` / `format` / `dom` 是底层, 不依赖其他模块; `auth` 除底层外只依赖模拟后端接口; 各视图模块 (`activity-log` / `login-view` / `header` / `demo-panel`) 互不引用, 由 `main.js` 组装.
 
 原型直接复用 [side-nav 原型](../side-nav/prototype/) 的 `side-nav.js` 与 `side-nav.css`, 共享字体与标识位于 `app/frontend/assets/`.
 
 ## 启动
 
-静态文件, 无需安装依赖, 无需构建. 用 Chrome / Edge 直接打开 `prototype/index.html`, 或在 `app/frontend` 下运行 `python3 -m http.server`, 访问 `/docs/login/prototype/`. Firefox 需用静态服务器打开 (原因见 [side-nav/README.md](../side-nav/README.md#启动)).
+静态文件, 无需安装依赖, 无需构建. 用 Chrome / Edge 直接打开 `prototype/index.html`, 或在 `app/frontend` 下运行 `python3 -m http.server`, 访问 `/docs/auth/prototype/`. Firefox 需用静态服务器打开 (原因见 [side-nav/README.md](../side-nav/README.md#启动)).
 
 账号 `admin`, 密码 `admin`.
 
