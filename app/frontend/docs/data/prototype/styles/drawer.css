@@ -1,6 +1,6 @@
 /* 详情抽屉 (设计 §4): 时间线, 完整性, 记录单, 派生与路径. */
 
-.dp-drawer { display: flex; flex-direction: column; overflow: hidden; position: sticky; top: calc(var(--rp-header-height) + var(--dp-pad)); height: calc(100vh - var(--rp-header-height) - 2 * var(--dp-pad)); width: var(--dp-drawer-w); animation: dp-slide 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.dp-drawer { display: flex; flex-direction: column; overflow: hidden; width: var(--dp-drawer-w); animation: dp-slide 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes dp-slide { from { transform: translateX(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dp-drawer { animation: none; } }
 .dp.has-drawer:not(.is-qc) { grid-template-columns: minmax(0, 1fr) var(--dp-drawer-w); }

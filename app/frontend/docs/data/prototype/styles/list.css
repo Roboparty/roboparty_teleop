@@ -1,7 +1,9 @@
 /* 首页列表 (设计 §3): 页面布局, 概览条, 工具栏, 列表行, 进度四格, 行内任务进度, 派生子行. */
 
 .dp { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dp-gap); align-items: start; padding: var(--dp-pad); }
-.dp-main { display: flex; flex-direction: column; gap: var(--dp-gap); min-width: 0; }
+.dp-main { display: flex; flex-direction: column; gap: var(--dp-gap); min-width: 0; min-height: 0; }
+/* 列表页占满视口高度, 页面本身不滚动: 超出部分在列表区域内部滚动 (质检工作区仍随页面滚动). */
+.dp:not(.is-qc) { height: calc(100vh - var(--rp-header-height)); grid-template-rows: minmax(0, 1fr); align-items: stretch; }
 .dp.is-qc { display: block; }
 
 /* ---------- 1. 概览条 ---------- */
@@ -60,10 +62,18 @@
 .dp-notice__list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* ---------- 3. 列表 ---------- */
-.dp-list { padding: 0; overflow: visible; }
+/* 列表区域填满剩余空间: 表头固定, 横纵滚动条只在表头之下的行区 (.dp-tbody) 内, 图例固定在区域底部.
+   表头铺满整行, 随行区横向滚动; 右内边距加上行区滚动条宽度 --dp-sbw (data.js 实测), 以保持列对齐. 视口过矮时保留最小高度, 由页面兜底滚动. */
+.dp-list { display: flex; flex-direction: column; flex: 1; min-height: 240px; padding: 0; overflow: hidden; }
+.dp-table-grid { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.dp-table-grid:has(> .dp-tbody:empty) { display: none; }
+.dp-thead { flex: none; overflow: hidden; background: var(--rp-subtle-bg); border-bottom: 1px solid var(--dp-line); }
+.dp-tbody { flex: 1; min-height: 0; overflow: auto; }
+.dp-table-grid .dp-row { min-width: min-content; }
+.dp-list > :is(#dp-empty, #dp-legend) { flex: none; }
 .dp-row { display: grid; grid-template-columns: var(--dp-cols); align-items: center; column-gap: 12px; box-sizing: border-box; min-height: var(--dp-row-h); padding: 6px 16px 6px 12px; border-top: 1px solid var(--dp-line); position: relative; cursor: pointer; outline: none; }
 .dp-rw:first-child .dp-row { border-top: 0; }
-.dp-row--head { min-height: 40px; padding-top: 0; padding-bottom: 0; border-bottom: 1px solid var(--dp-line); color: var(--rp-text-secondary); font-size: 12px; font-weight: 600; cursor: default; background: var(--rp-subtle-bg); border-radius: var(--dp-radius-lg) var(--dp-radius-lg) 0 0; }
+.dp-row--head { min-height: 40px; padding-top: 0; padding-bottom: 0; padding-right: calc(16px + var(--dp-sbw, 0px)); color: var(--rp-text-secondary); font-size: 12px; font-weight: 600; cursor: default; }
 .dp-row:not(.dp-row--head):hover { background: #f8fafc; }
 .dp-row.is-selected { background: #f6f9fe; }
 .dp-row.is-active, .dp-row.is-active:hover { background: var(--rp-selected-bg); }

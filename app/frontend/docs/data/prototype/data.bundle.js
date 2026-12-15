@@ -2220,6 +2220,15 @@
 			app: $(".app")
 		};
 		let view = null;
+		const syncHead = () => {
+			el.head.scrollLeft = el.rows.scrollLeft;
+		};
+		const syncTable = () => {
+			el.head.style.setProperty("--dp-sbw", `${el.rows.offsetWidth - el.rows.clientWidth}px`);
+			syncHead();
+		};
+		el.rows.addEventListener("scroll", syncHead, { passive: true });
+		new ResizeObserver(syncTable).observe(el.rows);
 		function applyHash() {
 			const { route, params } = parseHash(location.hash);
 			const prev = ui.route;
@@ -2255,6 +2264,7 @@
 			el.drawer.hidden = !ui.drawer;
 			el.page.classList.toggle("has-drawer", !!ui.drawer);
 			if (ui.drawer) patch(el.drawer, renderDrawer(d, ui));
+			syncTable();
 		}
 		function renderQc() {
 			view = backend.list({ tab: "all" });

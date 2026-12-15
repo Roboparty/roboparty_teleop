@@ -20,7 +20,7 @@
   .dp.has-drawer .dp-c--prog { grid-area: prog; }
   .dp.has-drawer .dp-c--act { grid-area: act; }
   .dp.has-drawer .dp-c--act > .btn { min-width: 0; }
-  .dp.has-drawer .dp-row--head { display: none; }
+  .dp.has-drawer .dp-thead { display: none; }
 }
 /* 小于 1280 时详情使用覆盖式抽屉。 */
 @media (max-width: 1279px) {
@@ -43,7 +43,11 @@
 /* ≤ 760: 列表转为卡片行, 详情抽屉全屏并带顶部返回栏 */
 @media (max-width: 760px) {
   :root { --dp-pad: 12px; }
-  .dp-row--head { display: none; }
+  /* 窄屏下概览与工具栏换行后所剩高度过小, 列表随页面滚动. */
+  .dp:not(.is-qc) { height: auto; }
+  .dp-list { flex: none; min-height: 0; overflow: visible; }
+  .dp-tbody { overflow: visible; }
+  .dp-thead { display: none; }
   .dp-row, .dp.has-drawer .dp-row { grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "sel id prog" ". meta meta" ". concl concl" ". act act"; row-gap: 6px; padding: 12px; }
   .dp-c--sel { grid-area: sel; align-self: start; padding-top: 2px; }
   .dp-c--id { grid-area: id; }

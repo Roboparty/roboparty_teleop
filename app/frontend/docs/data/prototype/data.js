@@ -19,6 +19,15 @@ export function mountData(backend, { initialRoute } = {}) {
     overlay: $("#dp-overlay"), toast: $("#dp-toast"), app: $(".app"),
   };
   let view = null;
+  // 表头铺满整行且不滚动: 横向随行区同步, 右侧补上行区纵向滚动条的宽度以保持列对齐.
+  // 列表每次渲染后与行区尺寸变化 (窗口, 抽屉) 时同步.
+  const syncHead = () => { el.head.scrollLeft = el.rows.scrollLeft; };
+  const syncTable = () => {
+    el.head.style.setProperty("--dp-sbw", `${el.rows.offsetWidth - el.rows.clientWidth}px`);
+    syncHead();
+  };
+  el.rows.addEventListener("scroll", syncHead, { passive: true });
+  new ResizeObserver(syncTable).observe(el.rows);
 
   function applyHash() {
     const { route, params } = parseHash(location.hash);
@@ -53,6 +62,7 @@ export function mountData(backend, { initialRoute } = {}) {
     el.drawer.hidden = !ui.drawer;
     el.page.classList.toggle("has-drawer", !!ui.drawer);
     if (ui.drawer) patch(el.drawer, renderDrawer(d, ui));
+    syncTable();
   }
 
   function renderQc() {
