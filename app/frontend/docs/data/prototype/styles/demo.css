@@ -1,0 +1,14 @@
+/* 原型演示面板 (不属于设计). */
+
+.demo { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: 268px; max-height: calc(100vh - 96px); overflow: auto; box-sizing: border-box; padding: 12px 14px; background: #fff; border: 1.5px dashed #a855f7; border-radius: 12px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14); font-size: 12px; line-height: 18px; }
+.demo[data-collapsed="true"] { width: auto; padding: 0; overflow: visible; }
+.demo__toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; color: #7e22ce; cursor: pointer; }
+.demo[data-collapsed="true"] .demo__toggle { padding: 8px 12px; }
+.demo h5 { margin: 12px 0 6px; font-size: 12px; color: #6b21a8; }
+.demo label { display: flex; align-items: center; gap: 6px; margin: 4px 0; cursor: pointer; }
+.demo select, .demo .btn { width: 100%; }
+.demo .btn { height: 28px; font-size: 12px; margin-top: 4px; padding: 0 8px; border-color: #c084fc; color: #6b21a8; background: #faf5ff; }
+.demo .btn:hover:not([disabled]) { background: #f3e8ff; }
+.demo .btn[disabled] { opacity: 0.5; }
+.demo__row { display: flex; gap: 6px; }
+.demo__note { margin: 10px 0 0; color: var(--rp-text-secondary); }
