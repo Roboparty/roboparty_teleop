@@ -4,7 +4,7 @@
   const LP = (window.LoginPrototype ??= {});
   const { ICONS, LAST_USER_KEY, LOGIN_NOTICES } = LP.config;
   const { dayTime, formatDuration, placeLine } = LP.format;
-  const { $, fillFacts, statusNode, renderBusy } = LP.dom;
+  const { $, fillFacts, statusNode, renderBusy, isBackdropClick } = LP.dom;
 
   function presenceNode(p) {
     const text = p.online ? "在线" : `离线 ${formatDuration(Math.max(1, (Date.now() - p.last_seen_at) / 1000))}`;
@@ -155,7 +155,7 @@
     $("in-use-switch").addEventListener("click", switchAccount);
     $("in-use-close").addEventListener("click", switchAccount);
     inUse.addEventListener("cancel", (ev) => { ev.preventDefault(); switchAccount(); });
-    inUse.addEventListener("click", (ev) => { if (ev.target === inUse) switchAccount(); });
+    inUse.addEventListener("click", (ev) => { if (isBackdropClick(ev, inUse)) switchAccount(); });
 
     setPasswordVisible(false);
 

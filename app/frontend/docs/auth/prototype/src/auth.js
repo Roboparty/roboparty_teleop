@@ -46,11 +46,13 @@
     let session = null;
     let connected = true;
     let occupying = false;
+    let loggingOut = false;
     let warnedExpiry = false;
 
     function clear() {
       token = null;
       session = null;
+      loggingOut = false;
       sessionStorage.removeItem(TOKEN_KEY);
     }
 
@@ -64,17 +66,18 @@
       get session() { return session; },
       get connected() { return connected; },
       get occupying() { return occupying; },
+      get loggingOut() { return loggingOut; },
 
-      /** 页面加载时确认已保存的会话. 返回失效原因; 无令牌, 恢复成功或后端不可达时返回 null. */
+      /** 页面加载时确认已保存的会话. 返回失效或连接失败原因; 无令牌或恢复成功时返回 null. */
       async restore() {
         if (!token) return null;
         let res;
         try {
           res = await api.session(token);
         } catch {
-          // 后端不可达: 本次停在登录页, 令牌仍留在 sessionStorage, 后端恢复后刷新页面即可恢复登录.
+          // 保留已保存的令牌, 登录页说明连接失败并引导刷新重试.
           token = null;
-          return null;
+          return "unavailable";
         }
         if (res.error) {
           clear();
@@ -95,6 +98,7 @@
         session = res.session;
         connected = true;
         occupying = false;
+        loggingOut = false;
         warnedExpiry = false;
         sessionStorage.setItem(TOKEN_KEY, token);
       },
@@ -153,13 +157,22 @@
       },
 
       async logout() {
+        if (loggingOut || !token) return;
+        const asked = token;
+        loggingOut = true;
+        onChange();
         try {
-          await api.logout(token);
+          await api.logout(asked);
+          if (token === asked) leave("logout");
         } catch {
-          onLog("error", "后端服务 无法连接, 退出登录失败. 请确认后端已启动后重试.");
-          return;
+          if (token === asked) onLog("error", "后端服务 无法连接, 退出登录失败. 请确认后端已启动后重试.");
+        } finally {
+          // 会话可能在等待期间到期或被替换, 旧请求不得影响新会话.
+          if (token === asked) {
+            loggingOut = false;
+            onChange();
+          }
         }
-        leave("logout");
       },
 
       /** 不经后端直接作废本处会话 (演示面板重置数据时使用). */

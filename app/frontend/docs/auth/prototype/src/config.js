@@ -38,6 +38,7 @@
       logout: { text: "已退出登录.", warn: false },
       kicked: { text: "当前登录已被服务端下线, 请重新登录.", warn: true },
       invalid: { text: "登录状态已失效, 请重新登录.", warn: false },
+      unavailable: { text: "无法连接后端服务, 暂时无法恢复登录. 请确认后端已启动后刷新页面重试.", warn: true },
     },
   };
 })();

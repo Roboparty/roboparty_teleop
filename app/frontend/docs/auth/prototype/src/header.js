@@ -2,7 +2,7 @@
 (() => {
   const LP = (window.LoginPrototype ??= {});
   const { dayTime, formatDuration, hm } = LP.format;
-  const { $, fillFacts, statusNode, renderBusy } = LP.dom;
+  const { $, fillFacts, statusNode, renderBusy, isBackdropClick } = LP.dom;
 
   function createHeader({ auth }) {
     const occupyBtn = $("occupy-btn");
@@ -28,9 +28,15 @@
       // 账号按钮与菜单
       const initial = s.account.slice(0, 1).toUpperCase();
       $("account-avatar").textContent = initial;
+      $("account-avatar").hidden = auth.loggingOut;
+      $("account-busy").hidden = !auth.loggingOut;
+      accountBtn.disabled = auth.loggingOut;
+      accountBtn.setAttribute("aria-busy", String(auth.loggingOut));
+      $("account-logout").disabled = auth.loggingOut;
       $("account-menu-avatar").textContent = initial;
-      $("account-name").textContent = s.account;
-      accountBtn.title = `${s.account} · ${s.display_name}`;
+      $("account-name").textContent = auth.loggingOut ? "退出中…" : s.account;
+      accountBtn.title = auth.loggingOut ? "正在退出登录…" : `${s.account} · ${s.display_name}`;
+      accountBtn.setAttribute("aria-label", auth.loggingOut ? "正在退出登录…" : `${s.account} · ${s.display_name}`);
       $("account-menu-name").textContent = s.account;
       $("account-menu-display").textContent = s.display_name;
       fillFacts($("account-facts"), [
@@ -58,6 +64,7 @@
     // -- 退出登录: 本处正在操作时先确认, 只读观看直接退出 --
 
     function onLogoutClick() {
+      if (auth.loggingOut) return;
       closeMenu();
       if (auth.session?.mode !== "active") return auth.logout();
       logoutDlg.showModal();
@@ -87,7 +94,7 @@
     });
     $("logout-close").addEventListener("click", cancelLogout);
     logoutDlg.addEventListener("cancel", (ev) => { ev.preventDefault(); cancelLogout(); });
-    logoutDlg.addEventListener("click", (ev) => { if (ev.target === logoutDlg) cancelLogout(); });
+    logoutDlg.addEventListener("click", (ev) => { if (isBackdropClick(ev, logoutDlg)) cancelLogout(); });
 
     return { render, closeMenu };
   }

@@ -71,6 +71,8 @@
   line-height: 1;
   font-weight: 600;
 }
+.account__busy { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; }
+.account__btn:disabled { background: var(--rp-brand-100); color: var(--rp-primary); cursor: progress; }
 .account__avatar--lg { width: 36px; height: 36px; font-size: 16px; }
 .account__name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account__caret { color: var(--rp-text-secondary); }
@@ -115,7 +117,14 @@
   .app-header { padding: 0 16px; gap: 8px; }
   .app-header__right { gap: 8px; }
   .pill { gap: 6px; padding-left: 8px; }
-  .pill__msg { flex: none; }
+  .pill__msg { flex: 0 1 auto; }
+  .pill > .btn { flex: none; }
+  /* 窄屏有状态胶囊时另起一行, 空间不足继续换行, 保留完整状态文字与操作入口. */
+  .app-header:has(.header-status > .pill:not([hidden])) { height: auto; min-height: var(--rp-header-height); flex-wrap: wrap; padding-block: 10px; row-gap: 8px; }
+  .app-header:has(.header-status > .pill:not([hidden])) .app-header__right { display: contents; }
+  .app-header:has(.header-status > .pill:not([hidden])) .account { order: 1; margin-left: auto; }
+  .app-header:has(.header-status > .pill:not([hidden])) .header-status { order: 2; flex-basis: 100%; flex-wrap: wrap; }
+  .app-header:has(.header-status > .pill:not([hidden])) .pill { max-width: 100%; }
   .pill__detail { display: none; }
   .account__btn { padding: 0 6px; gap: 4px; }
   .account__name { display: none; }

@@ -129,8 +129,10 @@
   async function main() {
     // 页面加载: 有令牌先确认会话是否仍有效, 再决定进入页面还是登录页.
     const reason = await auth.restore();
-    if (reason && parseHash().path !== "login") {
-      history.replaceState(null, "", `#/login?reason=${reason}&next=${currentPageId()}`);
+    if (reason) {
+      const { path, params } = parseHash();
+      const next = path === "login" ? params.get("next") || "capture" : currentPageId();
+      history.replaceState(null, "", `#/login?reason=${reason}&next=${encodeURIComponent(next)}`);
     }
     addEventListener("hashchange", render);
     // 其他标签页改变了共享状态时立即同步.

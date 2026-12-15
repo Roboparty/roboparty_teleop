@@ -38,5 +38,12 @@
     btn.replaceChildren(spin, busyLabel);
   }
 
-  LP.dom = { $, fillFacts, statusNode, renderBusy };
+  // dialog 自身也包含内边距, 仅凭 target 无法区分内部留白与外部遮罩.
+  function isBackdropClick(ev, dialog) {
+    if (ev.target !== dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return ev.clientX < rect.left || ev.clientX >= rect.right || ev.clientY < rect.top || ev.clientY >= rect.bottom;
+  }
+
+  LP.dom = { $, fillFacts, statusNode, renderBusy, isBackdropClick };
 })();
