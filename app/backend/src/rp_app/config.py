@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
 from pathlib import Path
@@ -65,6 +65,12 @@ class AppConfig:
     telemetry_stale_s: float = 2.0
     per_seg_gb: float = DEFAULT_PER_SEG_GB
     pico_pc_server_ip: str = ""
+    # Data module (backend/docs/data.md §1.3).
+    remote_list_cache_ttl_s: float = 15.0
+    cleanup_plan_ttl_s: float = 600.0
+    replay_viewer_idle_timeout_s: float = 900.0
+    replay_viewer_limit: int = 2
+    ssh_connect_timeout_s: int = 5
 
 
 def _env_flag(name: str) -> bool:
@@ -123,16 +129,16 @@ def load_config(
     configured_data = data_dir or os.environ.get("RP_APP_DATA_DIR")
     default_data = backend_dir / "data" / ("mock" if use_mock else "production")
     transfer = _read_transfer_defaults(teleop_dir)
-    local_recordings = Path(str(transfer.get("local_root", "recordings")))
+    data_root = Path(configured_data or default_data).resolve()
 
     return AppConfig(
         repo_root=repo_root,
         backend_dir=backend_dir,
         teleop_dir=teleop_dir,
-        data_dir=Path(configured_data or default_data).resolve(),
+        data_dir=data_root,
         web_dist_dir=(app_dir / "frontend" / "web" / "dist").resolve(),
         pose_assets_dir=(teleop_dir / "docs" / "assets" / "pnlink_sop").resolve(),
-        local_recordings_dir=local_recordings if local_recordings.is_absolute() else (repo_root / local_recordings).resolve(),
+        local_recordings_dir=_local_recordings_dir(transfer, teleop_dir, data_root, use_mock),
         host=host or os.environ.get("RP_APP_HOST", AppConfig.host),
         port=int(port if port is not None else os.environ.get("RP_APP_PORT", AppConfig.port)),
         allow_lan=allow_lan if allow_lan is not None else _env_flag("RP_APP_ALLOW_LAN"),
@@ -141,5 +147,30 @@ def load_config(
         capture_setup=os.environ.get("CAPTURE_SETUP", AppConfig.capture_setup),
         pico_service_dir=Path(os.environ.get("RP_PICO_SERVICE_DIR", AppConfig.pico_service_dir)).expanduser(),
         pico_pc_server_ip=os.environ.get("RP_PICO_PC_SERVER_IP", AppConfig.pico_pc_server_ip).strip(),
-        robot=_robot_config(transfer),
+        robot=_mock_robot_root(_robot_config(transfer), data_root) if use_mock else _robot_config(transfer),
+        remote_list_cache_ttl_s=float(os.environ.get("RP_DATA_REMOTE_CACHE_TTL_S", AppConfig.remote_list_cache_ttl_s)),
+        cleanup_plan_ttl_s=float(os.environ.get("RP_DATA_CLEANUP_PLAN_TTL_S", AppConfig.cleanup_plan_ttl_s)),
+        replay_viewer_idle_timeout_s=float(os.environ.get("RP_REPLAY_VIEWER_IDLE_S", AppConfig.replay_viewer_idle_timeout_s)),
     )
+
+
+def _mock_robot_root(robot: RobotConfig, data_dir: Path) -> RobotConfig:
+    """Mock mode keeps a local directory standing in for the robot recording root."""
+    if os.environ.get("RP_ROBOT_REMOTE_ROOT"):
+        return robot
+    return replace(robot, remote_root=str(data_dir / "mock_robot_raw"))
+
+
+def _local_recordings_dir(transfer: dict[str, Any], teleop_dir: Path, data_dir: Path, mock: bool) -> Path:
+    """Resolve the local recordings root exactly as rp_teleop does, so both share `.transfer.lock`.
+
+    Precedence: ``RP_LOCAL_RECORDINGS_DIR`` > isolated ``<data_dir>/mock_recordings`` in mock mode >
+    ``recording_transfer.json`` ``local_root`` (relative paths resolve against ``teleop_dir``).
+    """
+    override = os.environ.get("RP_LOCAL_RECORDINGS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    if mock:
+        return data_dir / "mock_recordings"
+    configured = Path(str(transfer.get("local_root", "recordings"))).expanduser()
+    return configured if configured.is_absolute() else (teleop_dir / configured).resolve()

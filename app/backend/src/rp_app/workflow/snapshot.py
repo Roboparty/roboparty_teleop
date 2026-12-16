@@ -73,7 +73,8 @@ class SnapshotBuilder:
         b = batch_st.batch
         segs = b.get("segments", [])
         done = batch_st.done_count()
-        redo = sum(1 for s in segs if s.get("status") == "redo")
+        # Field redo segments plus data-page redo requests, once per source session (data.md §6.2).
+        redo = self._engine.store.records.redo_count(b["id"]) if b.get("id") else sum(1 for s in segs if s.get("status") == "redo")
         deferred = sum(1 for s in segs if s.get("status") == "deferred")
         t_obj = task_map.get(b["task_id"]) if b.get("task_id") else None
 
@@ -359,7 +360,7 @@ class SnapshotBuilder:
             recording=rec_pill,
             telemetry=tele_pill,
             publish=PublishSwitchView(on=teleop.facts.publish, processing="publish_toggle" in st.activity.pending_cmds),
-            todo=saved_cnt + deferred_cnt,
+            todo=data_todo if (data_todo := self._engine.data_todo()) is not None else saved_cnt + deferred_cnt,
         )
 
     def _build_review_view(self) -> ReviewView | None:

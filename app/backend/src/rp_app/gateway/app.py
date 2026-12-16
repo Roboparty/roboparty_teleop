@@ -30,7 +30,9 @@ from .access import (
     operator_dependency,
     require_client_id,
 )
+from .data_routes import build_data_router, build_replay_router, data_error_handler
 from .duplex import run_until_first_exits
+from ..library.errors import DataError
 from .proxy import proxy_http_preview, proxy_ws_preview
 from .runtime import AppRuntime
 
@@ -62,6 +64,7 @@ def create_app(
     app.state.runtime = rt
     app.add_middleware(LocalOnlyMiddleware, allow_lan=cfg.allow_lan)
     app.add_exception_handler(AccessDenied, access_denied_handler)
+    app.add_exception_handler(DataError, data_error_handler)
     # Closure-bound dependency: string annotations cannot see locals, so it is used as a default value.
     require_operator = Depends(operator_dependency(rt.hub))
     not_operator = {403: {"model": ErrorDetail}}
@@ -108,6 +111,11 @@ def create_app(
     async def run_command(command_name: str, payload: CommandRequest, operator: str = require_operator):
         command_id = (payload.command_id or "").strip() or uuid.uuid4().hex
         return await rt.commands.run(operator, command_id, command_name, payload)
+
+    # -- Data module (recordings, QC, jobs, cleanup, export, replay proxy) ------
+
+    app.include_router(build_data_router(rt.data, rt.hub, require_operator))
+    app.include_router(build_replay_router(rt.data))
 
     # -- WebSocket state stream -------------------------------------------------
 

@@ -151,6 +151,17 @@
         },
         "capture": {
           "$ref": "#/$defs/CaptureStateView"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DataSummaryView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1396,6 +1407,70 @@
         "confirm"
       ],
       "title": "ConfirmRequiredResponse",
+      "type": "object"
+    },
+    "DataDeltaMessage": {
+      "description": "Data page change signal: refresh lists when `library_rev` moves (data.md §2.3).",
+      "properties": {
+        "type": {
+          "const": "delta",
+          "default": "delta",
+          "title": "Type",
+          "type": "string"
+        },
+        "topic": {
+          "const": "data",
+          "title": "Topic",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "data": {
+          "$ref": "#/$defs/DataSummaryView"
+        }
+      },
+      "required": [
+        "type",
+        "topic",
+        "rev",
+        "data"
+      ],
+      "title": "DataDeltaMessage",
+      "type": "object"
+    },
+    "DataSummaryView": {
+      "description": "Pushed over WS (`delta` topic `data`) so pages refresh lists when `library_rev` changes.",
+      "properties": {
+        "counts": {
+          "$ref": "#/$defs/TodoCountsView"
+        },
+        "robot_online": {
+          "title": "Robot Online",
+          "type": "boolean"
+        },
+        "recording_gate_active": {
+          "title": "Recording Gate Active",
+          "type": "boolean"
+        },
+        "active_jobs": {
+          "default": 0,
+          "title": "Active Jobs",
+          "type": "integer"
+        },
+        "library_rev": {
+          "default": 0,
+          "title": "Library Rev",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "counts",
+        "robot_online",
+        "recording_gate_active"
+      ],
+      "title": "DataSummaryView",
       "type": "object"
     },
     "DeviceSelectView": {
@@ -2764,6 +2839,37 @@
       "title": "TelemetryChannelView",
       "type": "object"
     },
+    "TodoCountsView": {
+      "properties": {
+        "transfer": {
+          "default": 0,
+          "title": "Transfer",
+          "type": "integer"
+        },
+        "qc": {
+          "default": 0,
+          "title": "Qc",
+          "type": "integer"
+        },
+        "deferred": {
+          "default": 0,
+          "title": "Deferred",
+          "type": "integer"
+        },
+        "cleanup": {
+          "default": 0,
+          "title": "Cleanup",
+          "type": "integer"
+        },
+        "total": {
+          "default": 0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "title": "TodoCountsView",
+      "type": "object"
+    },
     "WizardStep1View": {
       "properties": {
         "pass": {
@@ -2914,6 +3020,7 @@
           "discriminator": {
             "mapping": {
               "capture": "#/$defs/CaptureDeltaMessage",
+              "data": "#/$defs/DataDeltaMessage",
               "operator": "#/$defs/OperatorDeltaMessage"
             },
             "propertyName": "topic"
@@ -2924,6 +3031,9 @@
             },
             {
               "$ref": "#/$defs/OperatorDeltaMessage"
+            },
+            {
+              "$ref": "#/$defs/DataDeltaMessage"
             }
           ]
         },

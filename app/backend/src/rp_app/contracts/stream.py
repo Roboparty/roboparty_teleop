@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .common import ErrorDetail
 from .commands import CommandReceipt, CommandRequest, ConfirmRequiredResponse
+from .data import DataSummaryView
 from .snapshot import AppSnapshot, CaptureStateView, OperatorView
 
 
@@ -38,8 +39,17 @@ class OperatorDeltaMessage(_Envelope):
     data: OperatorView
 
 
-StreamDeltaMessage = Annotated[CaptureDeltaMessage | OperatorDeltaMessage, Field(discriminator="topic")]
-StateTopic = Literal["capture", "operator"]
+class DataDeltaMessage(_Envelope):
+    """Data page change signal: refresh lists when `library_rev` moves (data.md §2.3)."""
+
+    type: Literal["delta"] = "delta"
+    topic: Literal["data"]
+    rev: int
+    data: DataSummaryView
+
+
+StreamDeltaMessage = Annotated[CaptureDeltaMessage | OperatorDeltaMessage | DataDeltaMessage, Field(discriminator="topic")]
+StateTopic = Literal["capture", "operator", "data"]
 
 
 class StreamEventMessage(_Envelope):

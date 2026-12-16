@@ -16,6 +16,8 @@ export interface ModalProps {
   focusCloseOnOpen?: boolean;
   restoreOpenerFocus?: boolean;
   role?: "dialog" | "alertdialog";
+  /** Extra class on the dialog surface (feature-scoped styles). */
+  className?: string;
 }
 
 /**
@@ -37,6 +39,7 @@ export function Modal({
   focusCloseOnOpen = true,
   restoreOpenerFocus = false,
   role = "dialog",
+  className,
 }: ModalProps): React.ReactElement {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -46,7 +49,7 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="modal-backdrop">
           <Dialog.Content
-            className={`modal${wide ? " modal--wide" : ""}`}
+            className={`modal${wide ? " modal--wide" : ""}${className ? ` ${className}` : ""}`}
             role={role}
             onOpenAutoFocus={(ev) => {
               if (restoreOpenerFocus && document.activeElement instanceof HTMLElement) {

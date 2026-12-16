@@ -3,7 +3,7 @@
 [← 返回 Part V 后端总览](../../docs/05-backend.md) \| [数据页前端设计](../../frontend/docs/data/design.md) \| [采集模块后端设计](./capture.md) \| [Part II 数据链路](../../docs/02-data-flow.md) \| [Part III 业务流程](../../docs/03-workflow.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
 - **定位**: 数据模块后端的权威设计与开发文档, 由 [Part V 后端功能与交付方案](../../docs/05-backend.md) 拆分并引用, 与 [数据页前端设计](../../frontend/docs/data/design.md) 一一对应.
-- **当前状态**: **设计待审阅** (尚未开始编码; 审阅定稿后按 [§9 分期实施](#9-分期实施模拟模式与测试验证计划) 落地至 `app/backend/src/rp_app/`).
+- **当前状态**: **M1–M4 已编码, 待现场验收**. 代码位于 `app/backend/src/rp_app/` 的 `library/` (B7 与适配器), `jobs/` (B9 与两阶段清理), `qc/` (B8 与查看器托管), `store/records.py` (Migration v3) 与 `gateway/data_routes.py`; 前端位于 `app/frontend/web/src/features/data/`. `--mock` 模式在 `<data_dir>/mock_robot_raw` 与 `<data_dir>/mock_recordings` 生成 §9.2 全部典型状态, 回传使用 `transfer.pull_one` 本身; 回放生成与平滑在模拟模式下写出同结构的文件, 查看器为页面内示意. [§9.4](#94-现场待验证清单) 现场项 (Rerun 嵌入与反代, 板端 SSH, 离线回放环境, 真实样本) 尚未验证.
 - **边界**: 本文覆盖数据模块所需的全部后端能力: **B4 数据侧 SSH 通道**, **录制数据适配器**, **B7 统一录制库**, **B8 质检与回放视图服务**, **B9 长任务引擎与两阶段清理**, **B10 数据域持久化 (Migration v3) 与记录单导出**, 以及在已有 **B1 / B2** 基础上的路由与推送扩展. 已落地的采集模块后端见 [capture.md](./capture.md).
 - **核心约束**: **机器数据以文件为准, 业务数据以库为准**; **复用 `rp_teleop` 已验证实现而不改写其规则**; **前端零业务逻辑**, 阶段, 动作可用性, 清理风险与质检建议均由后端输出.
 - **录制数据核对**: 本文的字段与规则已按板端 WBC `capture_recorder` (schema v6) 源码与本仓库 `rp_teleop` 离线工具逐项核对 (2026-12-14), 核对依据, 缺口与已定方案见 [§10 录制数据可满足性核对](#10-录制数据可满足性核对). 正文中凡与 §10 冲突之处以 §10 为准.

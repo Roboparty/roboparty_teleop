@@ -264,7 +264,8 @@ class BatchController:
             r = rec.review
             tags = [str(t) for t in (args.get("tags") or [])]
             note = str(args.get("note") or "").strip()
-            kept_marks = [m for m in r.marks if m["tag"] in tags] if tags else []
+            # "Decide later" keeps every field mark for the data page; accept / redo keep the selected tags only.
+            kept_marks = list(r.marks) if cmd == "defer" else [m for m in r.marks if m["tag"] in tags] if tags else []
             self._engine.store.save_segment({
                 "session_id": r.session_id,
                 "batch_id": batch_st.batch["id"],

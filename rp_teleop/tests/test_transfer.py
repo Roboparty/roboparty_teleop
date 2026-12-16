@@ -234,3 +234,21 @@ def test_cli_batch_continues_after_failure_and_replay_uses_verified_path(tmp_pat
     assert transfer.main([*base, "--latest", "--replay"]) == 0
     assert commands[0][1:] == [str(local / "raw/session_2"), "--output",
                                str(local / "replay/session_2"), "--mode", "local"]
+
+
+def test_list_recordings_adds_read_only_fields_without_changing_status(tmp_path):
+    directory = recording(tmp_path, "s1")
+    metadata = json.loads((directory / "session.json").read_text())
+    metadata.update(schema_version=6, task="pick_cup", ego_enabled=True, error=None,
+                    missing_topics=["/imu"], queue_dropped=0)
+    (directory / "session.json").write_text(json.dumps(metadata))
+    recording(tmp_path, "s2", status="recording")
+
+    rows = {row["name"]: row for row in transfer.list_recordings(tmp_path)}
+
+    assert [row["name"] for row in transfer.list_recordings(tmp_path)] == ["s1", "s2"]
+    assert rows["s1"]["status"] == "saved" and rows["s1"]["duration_s"] == 2.0
+    assert {k: rows["s1"][k] for k in ("schema_version", "task", "ego_enabled", "missing_topics", "queue_dropped")} == {
+        "schema_version": 6, "task": "pick_cup", "ego_enabled": True, "missing_topics": ["/imu"], "queue_dropped": 0}
+    assert rows["s1"]["closed_time_ns"] == 1_000_000_000 + 2_000_000_000
+    assert rows["s2"]["status"] == "recording"

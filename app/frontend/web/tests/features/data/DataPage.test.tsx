@@ -1,0 +1,189 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { describe, expect, it, vi, type Mock } from "vitest";
+import { DataPage } from "@src/features/data/DataPage";
+import { QcPage } from "@src/features/data/QcPage";
+import { setupAppStore } from "@tests/support/store";
+import fixtures from "./fixtures.json";
+
+setupAppStore();
+
+type Reply = { status?: number; body: unknown };
+type Handler = (url: string, init: RequestInit) => Reply | undefined;
+
+function mockFetch(handler: Handler = () => undefined): Mock {
+  const fn = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    const custom = handler(url, init);
+    const route = custom ?? defaults(url, init);
+    return new Response(JSON.stringify(route.body), { status: route.status ?? 200, headers: { "Content-Type": "application/json" } });
+  });
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+function defaults(url: string, init: RequestInit): Reply {
+  const method = init.method ?? "GET";
+  if (url.includes("/recordings?")) return { body: fixtures.list };
+  if (url.endsWith("/qc") && method === "GET") return { body: fixtures.qc };
+  if (url.includes("/cleanup/scopes")) return { body: fixtures.scopes };
+  if (url.includes("/cleanup/plans") && !url.includes("execute")) return { body: fixtures.plan };
+  if (/\/recordings\/[^/]+$/.test(url) && method === "GET") return { body: fixtures.detail };
+  return { body: { ok: true, skipped: [] } };
+}
+
+const calls = (fetchMock: Mock, part: string) =>
+  fetchMock.mock.calls.filter(([u]) => String(u).includes(part)).map(([u, init]) => ({ url: String(u), init: init as RequestInit }));
+
+function Where() {
+  const loc = useLocation();
+  return <span data-testid="where">{loc.pathname + loc.search}</span>;
+}
+
+function renderAt(path = "/data?tab=all") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/data" element={<DataPage />} />
+        <Route path="/data/:sessionId/qc" element={<QcPage />} />
+      </Routes>
+      <Where />
+    </MemoryRouter>,
+  );
+}
+
+const row = (suffix: string) => document.querySelector(`[data-row$="_${suffix}"]`) as HTMLElement;
+
+describe("DataPage", () => {
+  it("renders backend rows, overview counts and per-row next steps without deriving state", async () => {
+    mockFetch();
+    renderAt();
+    await waitFor(() => expect(row("a02c")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /待回传\s*6/ })).toBeInTheDocument();
+    expect(within(row("a02c")).getByRole("button", { name: "回传" })).toBeInTheDocument();
+    expect(within(row("77c2a")).getByRole("button", { name: "查看原因与取证指引" })).toBeInTheDocument();
+    expect(within(row("77c2a")).getAllByText("未正常收尾").length).toBeGreaterThan(0);
+    // The smoothed source shows its derived child row.
+    expect(screen.getByText("上半身平滑 60ms")).toBeInTheDocument();
+  });
+
+  it("submits a transfer job for the row's primary button", async () => {
+    const fetchMock = mockFetch();
+    renderAt();
+    await waitFor(() => expect(row("a02c")).toBeInTheDocument());
+    fireEvent.click(within(row("a02c")).getByRole("button", { name: "回传" }));
+    await waitFor(() => expect(calls(fetchMock, "/api/v1/jobs")).toHaveLength(1));
+    const body = JSON.parse(String(calls(fetchMock, "/api/v1/jobs")[0].init.body));
+    expect(body).toMatchObject({ kind: "transfer", targets: [fixtures.list.rows[0].session_id] });
+    expect(await screen.findByText("已提交回传")).toBeInTheDocument();
+  });
+
+  it("explains a disabled action instead of running it", async () => {
+    const fetchMock = mockFetch();
+    renderAt();
+    await waitFor(() => expect(row("77c2a")).toBeInTheDocument());
+    fireEvent.click(within(row("77c2a")).getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /清理/ }));
+    expect(await screen.findByText(/录制未正常收尾, 系统不删除未收尾数据/, { selector: ".toast span" })).toBeInTheDocument();
+    expect(calls(fetchMock, "/cleanup")).toHaveLength(0);
+  });
+
+  it("filters through the URL and the backend query", async () => {
+    const fetchMock = mockFetch();
+    renderAt("/data");
+    await waitFor(() => expect(row("a02c")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /待质检/ }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toContain("sub=qc"));
+    await waitFor(() => expect(calls(fetchMock, "subfilter=qc").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole("tab", { name: /异常/ }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/data?tab=abnormal"));
+  });
+
+  it("opens the detail drawer from a row and closes it with Escape", async () => {
+    mockFetch();
+    renderAt();
+    await waitFor(() => expect(row("c03")).toBeInTheDocument());
+    fireEvent.click(row("c03"));
+    expect(await screen.findByRole("heading", { name: fixtures.detail.session_id })).toBeInTheDocument();
+    expect(screen.getByText("生命周期时间线")).toBeInTheDocument();
+    expect(screen.getByTestId("where").textContent).toContain(`id=${fixtures.detail.session_id}`);
+    expect(document.querySelectorAll("#dp-sec-derived tbody tr")).toHaveLength(16);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("id="));
+  });
+
+  it("validates the archive dialog locally, then posts the archive mark", async () => {
+    const fetchMock = mockFetch();
+    renderAt(`/data?tab=all&id=${fixtures.detail.session_id}`);
+    const drawer = await screen.findByRole("complementary");
+    fireEvent.click(await within(drawer).findByRole("button", { name: "标记已归档" }));
+    const dialog = await screen.findByRole("dialog", { name: "标记已归档" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认标记已归档" }));
+    expect(within(dialog).getByText("请先勾选确认已留存到团队存储")).toBeInTheDocument();
+    expect(calls(fetchMock, "/archive")).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("checkbox"));
+    fireEvent.change(within(dialog).getByPlaceholderText("填写姓名"), { target: { value: "赵质检" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认标记已归档" }));
+    await waitFor(() => expect(calls(fetchMock, "/archive")).toHaveLength(1));
+    expect(JSON.parse(String(calls(fetchMock, "/archive")[0].init.body))).toEqual({ confirmed: true, operator: "赵质检", location: "" });
+  });
+
+  it("keeps the cleanup delete button disabled until every risk is acknowledged and 删除 is typed", async () => {
+    const fetchMock = mockFetch((url) => (url.includes("/execute") ? { body: { ok: true, job_id: "job_1", skipped: [] } } : undefined));
+    renderAt();
+    await waitFor(() => expect(row("a02c")).toBeInTheDocument());
+    fireEvent.click(within(row("a02c")).getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /清理/ }));
+    const scopeDialog = await screen.findByRole("dialog", { name: "清理 · 选择范围" });
+    await waitFor(() => expect(within(scopeDialog).getAllByRole("radio").length).toBe(3));
+    fireEvent.click(within(scopeDialog).getByRole("radio", { name: /删除板端副本/ }));
+    fireEvent.click(within(scopeDialog).getByRole("button", { name: "生成清理计划" }));
+    const confirm = await screen.findByRole("alertdialog");
+    const del = within(confirm).getByRole("button", { name: /^删除 1 段/ });
+    expect(del).toBeDisabled();
+    for (const box of within(confirm).getAllByRole("checkbox")) fireEvent.click(box);
+    expect(del).toBeDisabled();
+    fireEvent.change(within(confirm).getByPlaceholderText("删除"), { target: { value: "删除" } });
+    expect(del).toBeEnabled();
+    fireEvent.click(del);
+    await waitFor(() => expect(calls(fetchMock, "/execute")).toHaveLength(1));
+    expect(JSON.parse(String(calls(fetchMock, "/execute")[0].init.body))).toEqual({
+      ack_risks: ["NO_LOCAL_COPY", "NOT_ARCHIVED", "NOT_INSPECTED"], confirm_text: "删除",
+    });
+  });
+});
+
+describe("QcPage", () => {
+  it("blocks 合格 until every report warning is acknowledged, and releases the viewer on leave", async () => {
+    const fetchMock = mockFetch();
+    const view = renderAt(`/data/${fixtures.qc.session_id}/qc`);
+    expect(await screen.findByText("L1 完整性")).toBeInTheDocument();
+    expect(screen.getByText(/右手命令/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /^合格/ }));
+    fireEvent.change(screen.getByPlaceholderText("填写姓名"), { target: { value: "赵质检" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存质检结论" }));
+    expect(await screen.findByText(/存在未逐条确认/)).toBeInTheDocument();
+    expect(calls(fetchMock, "/qc").filter((c) => c.init.method === "PUT")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "已确认无影响" }));
+    await waitFor(() => expect(calls(fetchMock, `/qc/warnings/${fixtures.qc.l1.warnings[0].key}`)).toHaveLength(1));
+
+    await act(async () => view.unmount());
+    expect(calls(fetchMock, "/replay").some((c) => c.init.method === "DELETE")).toBe(true);
+  });
+
+  it("requires a time range and reason for 有条件可用", async () => {
+    const fetchMock = mockFetch();
+    renderAt(`/data/${fixtures.qc.session_id}/qc`);
+    expect(await screen.findByText("L1 完整性")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /有条件可用/ }));
+    fireEvent.change(screen.getByPlaceholderText("填写姓名"), { target: { value: "赵质检" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存质检结论" }));
+    expect(await screen.findByText(/必须填写问题时间段/)).toBeInTheDocument();
+    expect(screen.getByText("选择有条件可用时必须填写原因")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/00:12-00:18/), { target: { value: "00:12-00:18" } });
+    fireEvent.change(screen.getByPlaceholderText(/必填/), { target: { value: "右手短时卡顿" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存质检结论" }));
+    await waitFor(() => expect(calls(fetchMock, "/qc").filter((c) => c.init.method === "PUT")).toHaveLength(1));
+  });
+});

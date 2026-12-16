@@ -85,7 +85,7 @@ interface HttpReply {
 }
 
 /** Resolves to null on network failure; HTTP error statuses are returned, not thrown. */
-async function send(path: string, method: "GET" | "POST", payload?: unknown): Promise<HttpReply | null> {
+async function send(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: unknown): Promise<HttpReply | null> {
   const headers: Record<string, string> = { [CLIENT_ID_HEADER]: getClientId() };
   if (payload !== undefined) headers["Content-Type"] = "application/json";
   try {
@@ -105,6 +105,17 @@ function toResult<T>(reply: HttpReply | null): ApiResult<T> {
   if (!reply.ok) return { kind: "error", status: reply.status, detail: parseErrorDetail(reply.body, reply.status) };
   if (reply.body === null) return { kind: "error", status: reply.status, detail: INVALID_RESPONSE };
   return { kind: "ok", data: reply.body as T };
+}
+
+/** Generic JSON request against `/api/v1`; HTTP errors come back as `{kind: "error"}` with the ErrorDetail body. */
+export async function apiRequest<T>(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+  payload?: unknown,
+): Promise<ApiResult<T> & { body?: unknown }> {
+  const reply = await send(path, method, payload);
+  const result = toResult<T>(reply);
+  return result.kind === "error" ? { ...result, body: reply?.body } : result;
 }
 
 export async function fetchSnapshot(): Promise<ApiResult<AppSnapshot>> {

@@ -1,17 +1,24 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { CapturePage } from "../features/capture/CapturePage";
 import { AppShell } from "./AppShell";
 import { FeaturePendingPage } from "./FeaturePendingPage";
 import { HOME_SECTION, SECTIONS, type SectionId } from "./sections";
 
+// The data pages load on first visit, keeping the capture page's initial bundle small.
+const DataPage = lazy(() => import("../features/data/DataPage").then((m) => ({ default: m.DataPage })));
+const QcPage = lazy(() => import("../features/data/QcPage").then((m) => ({ default: m.QcPage })));
+
+function Loading(): React.ReactElement {
+  return <p className="help" role="status" style={{ padding: 24 }}>正在加载…</p>;
+}
+
 const PAGES: Record<SectionId, React.ReactElement> = {
   capture: <CapturePage />,
   data: (
-    <FeaturePendingPage
-      title="数据管理"
-      summary="回传录制数据, 质检, 标记归档, 两阶段清理, 以及数据的追溯时间线."
-    />
+    <Suspense fallback={<Loading />}>
+      <DataPage />
+    </Suspense>
   ),
   settings: (
     <FeaturePendingPage
@@ -28,6 +35,14 @@ export function AppRoutes(): React.ReactElement {
         {SECTIONS.map((s) => (
           <Route key={s.id} path={s.path} element={PAGES[s.id]} />
         ))}
+        <Route
+          path="/data/:sessionId/qc"
+          element={
+            <Suspense fallback={<Loading />}>
+              <QcPage />
+            </Suspense>
+          }
+        />
         {/* "/" and unknown paths alike. */}
         <Route path="*" element={<Navigate to={HOME_SECTION.path} replace />} />
       </Route>
