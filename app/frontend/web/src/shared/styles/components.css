@@ -18,6 +18,7 @@
 .modal--wide { width: min(640px, 100%); }
 .modal__head { display: flex; align-items: center; gap: 8px; margin: -4px -8px 8px 0; }
 .modal__head .spacer { flex: 1; }
+.modal__head .head-btn[data-pointer-initial]:focus-visible { outline: none; }
 .modal__title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .modal__text { margin: 0 0 20px; }
 .modal__foot { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 20px; }

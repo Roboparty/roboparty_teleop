@@ -101,6 +101,49 @@ describe("AccountMenu", () => {
     expect(logout).toHaveBeenCalledOnce();
   });
 
+  it("hides only the initial close ring when the logout item is clicked, even after keyboard navigation", async () => {
+    const user = userEvent.setup();
+    render(<AccountMenu />);
+    const trigger = screen.getByRole("button", { name: "admin · 管理员" });
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    await user.click(screen.getByRole("menuitem", { name: "退出登录" }));
+
+    const close = screen.getByRole("button", { name: "取消 (Esc)" });
+    expect(close).toHaveFocus();
+    expect(close).toHaveAttribute("data-pointer-initial");
+    await user.keyboard("{ArrowLeft}");
+    expect(close).toHaveFocus();
+    expect(close).not.toHaveAttribute("data-pointer-initial");
+    await user.keyboard("{Escape}");
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "退出登录" }));
+    const reopened = screen.getByRole("button", { name: "取消 (Esc)" });
+    expect(reopened).toHaveAttribute("data-pointer-initial");
+    act(() => screen.getByRole("button", { name: "退出登录" }).focus());
+    await user.tab({ shift: true });
+    expect(reopened).toHaveFocus();
+    expect(reopened).not.toHaveAttribute("data-pointer-initial");
+  });
+
+  it("keeps the close ring for keyboard selection after a mouse-opened menu, and Enter cancels", async () => {
+    const user = userEvent.setup();
+    const logout = vi.fn(async () => {});
+    useAuthStore.setState({ logout });
+    render(<AccountMenu />);
+    const trigger = screen.getByRole("button", { name: "admin · 管理员" });
+    await user.click(trigger);
+    await user.keyboard("{ArrowDown}{Enter}");
+    const close = screen.getByRole("button", { name: "取消 (Esc)" });
+    expect(close).toHaveFocus();
+    expect(close).not.toHaveAttribute("data-pointer-initial");
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveFocus();
+    expect(logout).not.toHaveBeenCalled();
+  });
+
   it("logs a watching place out without asking", async () => {
     const user = userEvent.setup();
     const logout = vi.fn(async () => {});

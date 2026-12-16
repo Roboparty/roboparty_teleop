@@ -19,7 +19,8 @@ export function AccountMenu(): React.ReactElement | null {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   // Read when the menu closes, in the same tick the item is chosen; state would still be stale.
   const openingConfirm = useRef(false);
-  const [confirming, setConfirming] = useState(false);
+  const pointerSelection = useRef(false);
+  const [confirmSource, setConfirmSource] = useState<"pointer" | "keyboard" | null>(null);
   if (!session) return null;
 
   const watch = session.mode === "watch";
@@ -61,6 +62,7 @@ export function AccountMenu(): React.ReactElement | null {
             onCloseAutoFocus={(ev) => {
               if (openingConfirm.current) ev.preventDefault();
               openingConfirm.current = false;
+              pointerSelection.current = false;
             }}
           >
             <div className={styles.head}>
@@ -84,10 +86,18 @@ export function AccountMenu(): React.ReactElement | null {
             <DropdownMenu.Separator className={styles.separator} />
             <DropdownMenu.Item
               className={styles.item}
+              // Radix's select event doesn't carry the input source. Pointer-up also covers
+              // pressing the trigger and dragging onto the item before releasing.
+              onPointerUp={(ev) => {
+                pointerSelection.current = ev.button === 0;
+              }}
+              onKeyDown={() => {
+                pointerSelection.current = false;
+              }}
               onSelect={() => {
                 if (watch) return void logout();
                 openingConfirm.current = true;
-                setConfirming(true);
+                setConfirmSource(pointerSelection.current ? "pointer" : "keyboard");
               }}
             >
               <Icon name="logout" />
@@ -98,8 +108,9 @@ export function AccountMenu(): React.ReactElement | null {
       </DropdownMenu.Root>
 
       <Modal
-        open={confirming}
-        onOpenChange={(open) => !open && setConfirming(false)}
+        open={confirmSource !== null}
+        onOpenChange={(open) => !open && setConfirmSource(null)}
+        hideInitialCloseRing={confirmSource === "pointer"}
         role="alertdialog"
         title="退出登录?"
         description="退出后此处不能再操作, 账号可以在其他地方登录并操作. 板端录制与遥操不会因此停止."
@@ -108,7 +119,7 @@ export function AccountMenu(): React.ReactElement | null {
           <Button
             variant="primary"
             onClick={() => {
-              setConfirming(false);
+              setConfirmSource(null);
               void logout();
             }}
           >
