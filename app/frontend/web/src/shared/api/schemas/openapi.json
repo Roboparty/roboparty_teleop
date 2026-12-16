@@ -39,6 +39,321 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "Login",
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "Logout",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "summary": "Get Session",
+        "operationId": "get_session_api_v1_auth_session_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/occupy": {
+      "post": {
+        "summary": "Occupy",
+        "operationId": "occupy_api_v1_auth_occupy_post",
+        "parameters": [
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/auth/sessions": {
+      "get": {
+        "summary": "Admin List Sessions",
+        "operationId": "admin_list_sessions_api_v1_admin_auth_sessions_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSessionList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/auth/kick": {
+      "post": {
+        "summary": "Admin Kick",
+        "operationId": "admin_kick_api_v1_admin_auth_kick_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KickRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KickResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -86,6 +401,26 @@
             },
             "description": "Bad Request"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -132,6 +467,16 @@
               }
             }
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -164,6 +509,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         }
       },
@@ -210,6 +565,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "403": {
             "content": {
@@ -285,6 +650,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "403": {
             "content": {
@@ -457,6 +832,150 @@
           "level"
         ],
         "title": "ActivityLogEntryView"
+      },
+      "AdminSeatItem": {
+        "properties": {
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "last_holder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Holder"
+          },
+          "release_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "logout",
+                  "expired",
+                  "offline",
+                  "kicked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account"
+        ],
+        "title": "AdminSeatItem"
+      },
+      "AdminSessionItem": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "active",
+              "watch"
+            ],
+            "title": "Mode"
+          },
+          "ip": {
+            "type": "string",
+            "title": "Ip"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "title": "Last Seen At"
+          },
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          },
+          "grace_remaining_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Remaining S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "account",
+          "mode",
+          "ip",
+          "agent",
+          "created_at",
+          "expires_at",
+          "last_seen_at",
+          "online"
+        ],
+        "title": "AdminSessionItem"
+      },
+      "AdminSessionList": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSessionItem"
+            },
+            "type": "array",
+            "title": "Sessions"
+          },
+          "seats": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSeatItem"
+            },
+            "type": "array",
+            "title": "Seats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessions",
+          "seats"
+        ],
+        "title": "AdminSessionList"
       },
       "AppSnapshot": {
         "properties": {
@@ -1987,6 +2506,85 @@
         ],
         "title": "KeyHint"
       },
+      "KickRequest": {
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "seat",
+              "all"
+            ],
+            "title": "Scope",
+            "default": "seat"
+          }
+        },
+        "type": "object",
+        "title": "KickRequest",
+        "description": "Kick one session (`session_id`) or an account's seat holder / all its sessions (`account` + `scope`)."
+      },
+      "KickResponse": {
+        "properties": {
+          "kicked_session_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kicked Session Ids"
+          },
+          "account_released": {
+            "type": "boolean",
+            "title": "Account Released"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kicked_session_ids",
+          "account_released"
+        ],
+        "title": "KickResponse"
+      },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest"
+      },
       "MarkEntryView": {
         "properties": {
           "tag": {
@@ -2103,6 +2701,28 @@
             "type": "integer",
             "title": "Connected Clients",
             "default": 0
+          },
+          "holder_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Account"
+          },
+          "holder_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Session Id"
           }
         },
         "type": "object",
@@ -2200,6 +2820,45 @@
         },
         "type": "object",
         "title": "PicoServiceView"
+      },
+      "PlaceView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "ip": {
+            "type": "string",
+            "title": "Ip"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "title": "Last Seen At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "ip",
+          "agent",
+          "created_at",
+          "online",
+          "last_seen_at"
+        ],
+        "title": "PlaceView",
+        "description": "Where another session of the same account is (shown in the \"已在另一处登录\" dialog and hints)."
       },
       "PrecheckView": {
         "properties": {
@@ -2705,6 +3364,93 @@
           "trial"
         ],
         "title": "SegmentActiveView"
+      },
+      "SessionView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "active",
+              "watch"
+            ],
+            "title": "Mode"
+          },
+          "account_free": {
+            "type": "boolean",
+            "title": "Account Free"
+          },
+          "release_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "logout",
+                  "expired",
+                  "offline",
+                  "kicked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Reason"
+          },
+          "grace_s": {
+            "type": "number",
+            "title": "Grace S"
+          },
+          "occupied_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceView"
+            },
+            "type": "array",
+            "title": "Others"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "account",
+          "display_name",
+          "created_at",
+          "expires_at",
+          "mode",
+          "account_free",
+          "grace_s"
+        ],
+        "title": "SessionView",
+        "description": "The caller's own login session; every field is derived by the backend (the frontend only renders)."
       },
       "StatusPillView": {
         "properties": {

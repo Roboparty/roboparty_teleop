@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .auth import SessionMessage, SessionView
 from .common import ErrorDetail
 from .commands import CommandReceipt, CommandRequest, ConfirmRequiredResponse
 from .snapshot import AppSnapshot, CaptureStateView, OperatorView
@@ -49,7 +50,7 @@ class StreamEventMessage(_Envelope):
     data: dict[str, Any]
 
 
-StreamMessage = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage
+StreamMessage = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage | SessionMessage
 
 
 class StreamSchemaBundle(BaseModel):
@@ -61,3 +62,4 @@ class StreamSchemaBundle(BaseModel):
     command_receipt: CommandReceipt
     confirm_required: ConfirmRequiredResponse
     error_detail: ErrorDetail
+    session: SessionView

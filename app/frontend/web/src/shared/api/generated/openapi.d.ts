@@ -38,6 +38,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Logout */
+        post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session */
+        get: operations["get_session_api_v1_auth_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/occupy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Occupy */
+        post: operations["occupy_api_v1_auth_occupy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin List Sessions */
+        get: operations["admin_list_sessions_api_v1_admin_auth_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/auth/kick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Kick */
+        post: operations["admin_kick_api_v1_admin_auth_kick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operator/claim": {
         parameters: {
             query?: never;
@@ -161,6 +263,50 @@ export interface components {
              * @enum {string}
              */
             level: "info" | "ok" | "warn" | "error";
+        };
+        /** AdminSeatItem */
+        AdminSeatItem: {
+            /** Account */
+            account: string;
+            /** Session Id */
+            session_id?: string | null;
+            /** Last Holder */
+            last_holder?: string | null;
+            /** Release Reason */
+            release_reason?: ("logout" | "expired" | "offline" | "kicked") | null;
+        };
+        /** AdminSessionItem */
+        AdminSessionItem: {
+            /** Session Id */
+            session_id: string;
+            /** Account */
+            account: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "active" | "watch";
+            /** Ip */
+            ip: string;
+            /** Agent */
+            agent: string;
+            /** Created At */
+            created_at: string;
+            /** Expires At */
+            expires_at: string;
+            /** Last Seen At */
+            last_seen_at: string;
+            /** Online */
+            online: boolean;
+            /** Grace Remaining S */
+            grace_remaining_s?: number | null;
+        };
+        /** AdminSessionList */
+        AdminSessionList: {
+            /** Sessions */
+            sessions: components["schemas"]["AdminSessionItem"][];
+            /** Seats */
+            seats: components["schemas"]["AdminSeatItem"][];
         };
         /** AppSnapshot */
         AppSnapshot: {
@@ -751,6 +897,36 @@ export interface components {
             /** Key */
             key: string;
         };
+        /**
+         * KickRequest
+         * @description Kick one session (`session_id`) or an account's seat holder / all its sessions (`account` + `scope`).
+         */
+        KickRequest: {
+            /** Session Id */
+            session_id?: string | null;
+            /** Account */
+            account?: string | null;
+            /**
+             * Scope
+             * @default seat
+             * @enum {string}
+             */
+            scope: "seat" | "all";
+        };
+        /** KickResponse */
+        KickResponse: {
+            /** Kicked Session Ids */
+            kicked_session_ids: string[];
+            /** Account Released */
+            account_released: boolean;
+        };
+        /** LoginRequest */
+        LoginRequest: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+        };
         /** MarkEntryView */
         MarkEntryView: {
             /** Tag */
@@ -797,6 +973,10 @@ export interface components {
              * @default 0
              */
             connected_clients: number;
+            /** Holder Account */
+            holder_account?: string | null;
+            /** Holder Session Id */
+            holder_session_id?: string | null;
         };
         /** PicoServiceView */
         PicoServiceView: {
@@ -844,6 +1024,24 @@ export interface components {
             can_start: boolean;
             /** Start Reason */
             start_reason?: string | null;
+        };
+        /**
+         * PlaceView
+         * @description Where another session of the same account is (shown in the "已在另一处登录" dialog and hints).
+         */
+        PlaceView: {
+            /** Session Id */
+            session_id: string;
+            /** Ip */
+            ip: string;
+            /** Agent */
+            agent: string;
+            /** Created At */
+            created_at: string;
+            /** Online */
+            online: boolean;
+            /** Last Seen At */
+            last_seen_at: string;
         };
         /** PrecheckView */
         PrecheckView: {
@@ -1061,6 +1259,36 @@ export interface components {
              * @default false
              */
             running: boolean;
+        };
+        /**
+         * SessionView
+         * @description The caller's own login session; every field is derived by the backend (the frontend only renders).
+         */
+        SessionView: {
+            /** Session Id */
+            session_id: string;
+            /** Account */
+            account: string;
+            /** Display Name */
+            display_name: string;
+            /** Created At */
+            created_at: string;
+            /** Expires At */
+            expires_at: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "active" | "watch";
+            /** Account Free */
+            account_free: boolean;
+            /** Release Reason */
+            release_reason?: ("logout" | "expired" | "offline" | "kicked") | null;
+            /** Grace S */
+            grace_s: number;
+            occupied_by?: components["schemas"]["PlaceView"] | null;
+            /** Others */
+            others?: components["schemas"]["PlaceView"][];
         };
         /** StatusPillView */
         StatusPillView: {
@@ -1303,6 +1531,264 @@ export interface operations {
                     "application/json": components["schemas"]["AppSnapshot"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_session_api_v1_auth_session_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    occupy_api_v1_auth_occupy_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-RP-Client-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_list_sessions_api_v1_admin_auth_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSessionList"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_kick_api_v1_admin_auth_kick_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KickRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KickResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     claim_operator_api_v1_operator_claim_post: {
@@ -1327,6 +1813,24 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1365,6 +1869,15 @@ export interface operations {
                     "application/json": components["schemas"]["OperatorView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1396,6 +1909,15 @@ export interface operations {
                     }[];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
         };
     };
     upsert_task_api_v1_tasks_post: {
@@ -1422,6 +1944,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Forbidden */
@@ -1468,6 +1999,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandReceipt"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Forbidden */

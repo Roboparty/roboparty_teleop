@@ -23,6 +23,9 @@ from .status import ActivityLogEntryView, PreviewView, StatusbarView, TelemetryC
 class OperatorView(BaseModel):
     holder_id: str | None = None
     connected_clients: int = 0
+    # Login session behind the lease holder: tells "another tab" apart from "another account" (auth.md §6).
+    holder_account: str | None = None
+    holder_session_id: str | None = None
 
 
 class CaptureStateView(BaseModel):

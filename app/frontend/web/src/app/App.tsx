@@ -1,7 +1,9 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useAuthStore } from "../features/auth/authStore";
 import { CapturePage } from "../features/capture/CapturePage";
 import { AppShell } from "./AppShell";
+import { LOGIN_PATH, LoginRoute, RequireAuth } from "./authRoutes";
 import { FeaturePendingPage } from "./FeaturePendingPage";
 import { HOME_SECTION, SECTIONS, type SectionId } from "./sections";
 
@@ -24,7 +26,14 @@ const PAGES: Record<SectionId, React.ReactElement> = {
 export function AppRoutes(): React.ReactElement {
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route path={LOGIN_PATH} element={<LoginRoute />} />
+      <Route
+        element={
+          <RequireAuth>
+            <AppShell />
+          </RequireAuth>
+        }
+      >
         {SECTIONS.map((s) => (
           <Route key={s.id} path={s.path} element={PAGES[s.id]} />
         ))}
@@ -36,6 +45,9 @@ export function AppRoutes(): React.ReactElement {
 }
 
 export function App(): React.ReactElement {
+  const restore = useAuthStore((s) => s.restore);
+  useEffect(() => void restore(), [restore]);
+
   return (
     <BrowserRouter>
       <AppRoutes />

@@ -19,13 +19,25 @@ from ..contracts import (
 
 
 RELEASE_GRACE_S = 3.0
+# Queue sentinel asking the stream handler to close its socket with the given code/reason (never sent to clients).
+CLOSE_KEY = "__close__"
 
 
 class StateHub:
     """In-process asyncio state hub (single-instance deployment, no external broker)."""
 
-    def __init__(self, build_snapshot: Callable[[int, OperatorView], AppSnapshot]) -> None:
+    def __init__(
+        self,
+        build_snapshot: Callable[[int, OperatorView], AppSnapshot],
+        *,
+        is_eligible: Callable[[str], bool] | None = None,
+        describe_client: Callable[[str], tuple[str, str] | None] | None = None,
+    ) -> None:
+        """``is_eligible(client_id)``: may this tab hold the operator lease (its session holds the account seat).
+        ``describe_client(client_id)``: ``(account, session_id)`` behind a tab, shown in `OperatorView`."""
         self._build_snapshot = build_snapshot
+        self._is_eligible = is_eligible or (lambda _client_id: True)
+        self._describe_client = describe_client or (lambda _client_id: None)
         self._rev = 1
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._history: deque[dict[str, Any]] = deque(maxlen=256)
@@ -44,9 +56,12 @@ class StateHub:
         return self._operator_id
 
     def operator_view(self) -> OperatorView:
+        owner = self._describe_client(self._operator_id) if self._operator_id else None
         return OperatorView(
             holder_id=self._operator_id,
             connected_clients=len(self._subscribers),
+            holder_account=owner[0] if owner else None,
+            holder_session_id=owner[1] if owner else None,
         )
 
     def snapshot(self) -> AppSnapshot:
@@ -111,7 +126,7 @@ class StateHub:
             pending_release.cancel()
 
         operator_changed = False
-        if self._operator_id is None:
+        if self._operator_id is None and self._is_eligible(client_id):
             self._operator_id = client_id
             operator_changed = True
 
@@ -143,13 +158,13 @@ class StateHub:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             if self._operator_id == client_id:
-                self._operator_id = next(iter(self._subscribers), None)
+                self._operator_id = self._next_eligible()
             return
 
         def _release() -> None:
             self._release_handles.pop(client_id, None)
             if client_id not in self._subscribers and self._operator_id == client_id:
-                self._operator_id = next(iter(self._subscribers), None)
+                self._operator_id = self._next_eligible()
                 self.publish_state_change("operator")
 
         existing = self._release_handles.pop(client_id, None)
@@ -170,33 +185,96 @@ class StateHub:
 
     def release_operator(self, client_id: str) -> OperatorView:
         if self._operator_id == client_id:
-            self._operator_id = next((cid for cid in self._subscribers if cid != client_id), None)
+            self._operator_id = self._next_eligible(exclude=client_id)
             self.publish_state_change("operator")
         return self.operator_view()
 
     def is_operator(self, client_id: str | None) -> bool:
         if not client_id:
             return False
+        if self._operator_id is not None and not self._is_eligible(self._operator_id):
+            self.reevaluate_operator(preferred=client_id)
         if self._operator_id is None:
-            # First active writer automatically becomes operator if no holder exists.
+            if not self._is_eligible(client_id):
+                return False
+            # First eligible writer automatically becomes operator if no holder exists.
             self._operator_id = client_id
             self.mark_dirty()
             return True
         return self._operator_id == client_id
 
+    def reevaluate_operator(self, preferred: str | None = None) -> None:
+        """Drop a lease holder that lost eligibility and fill a free lease from eligible clients.
+
+        A free lease goes to ``preferred`` when eligible, else to the first eligible live subscriber.
+        An eligible holder is never displaced here (taking over stays an explicit `claim`).
+        """
+        holder = self._operator_id
+        if holder is not None and self._is_eligible(holder):
+            return
+        if preferred and self._is_eligible(preferred):
+            successor: str | None = preferred
+        else:
+            successor = self._next_eligible(exclude=holder)
+        if successor != holder:
+            if holder is not None:
+                pending = self._release_handles.pop(holder, None)
+                if pending is not None:
+                    pending.cancel()
+            self._operator_id = successor
+            self.publish_state_change("operator")
+
+    def _next_eligible(self, exclude: str | None = None) -> str | None:
+        return next((cid for cid in self._subscribers if cid != exclude and self._is_eligible(cid)), None)
+
+    # -- Targeted delivery (per-session messages, forced close) -------------------
+
+    def send_to(self, client_ids: list[str], message: dict[str, Any]) -> None:
+        """Deliver ``message`` only to these clients; it is not part of the rev sequence or replay history."""
+        for client_id in client_ids:
+            for queue in list(self._subscribers.get(client_id, ())):
+                _put_dropping_oldest(queue, message)
+
+    def close_clients(self, client_ids: list[str], code: int, reason: str) -> None:
+        """Close every stream socket of these clients with ``code``/``reason`` and stop feeding them."""
+        sentinel = {CLOSE_KEY: {"code": code, "reason": reason}}
+        for client_id in client_ids:
+            queues = self._subscribers.pop(client_id, set())
+            pending = self._release_handles.pop(client_id, None)
+            if pending is not None:
+                pending.cancel()
+            for queue in queues:
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait(sentinel)
+            if self._operator_id == client_id:
+                self._operator_id = self._next_eligible(exclude=client_id)
+                self.publish_state_change("operator")
+        self.mark_dirty()
+
     def _broadcast(self, msg: dict[str, Any]) -> None:
         for queues in list(self._subscribers.values()):
             for queue in list(queues):
-                try:
-                    queue.put_nowait(msg)
-                except asyncio.QueueFull:
-                    # Drop oldest to keep live UI fresh; stalled clients recover via snapshot.
-                    try:
-                        queue.get_nowait()
-                        queue.put_nowait(msg)
-                    except (asyncio.QueueEmpty, asyncio.QueueFull):
-                        pass
+                _put_dropping_oldest(queue, msg)
+
+
+def _put_dropping_oldest(queue: asyncio.Queue[dict[str, Any]], msg: dict[str, Any]) -> None:
+    try:
+        queue.put_nowait(msg)
+    except asyncio.QueueFull:
+        # Drop oldest to keep live UI fresh; stalled clients recover via snapshot.
+        try:
+            queue.get_nowait()
+            queue.put_nowait(msg)
+        except (asyncio.QueueEmpty, asyncio.QueueFull):
+            pass
 
 
 def now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def close_message(msg: dict[str, Any]) -> tuple[int, str] | None:
+    """Decode a `close_clients` sentinel into ``(code, reason)``; None for ordinary stream messages."""
+    close = msg.get(CLOSE_KEY)
+    return (int(close["code"]), str(close["reason"])) if isinstance(close, dict) else None

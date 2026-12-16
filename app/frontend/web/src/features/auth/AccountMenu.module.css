@@ -1,0 +1,148 @@
+/* Header account button and menu (auth/design.md §6.1). */
+
+.button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--rp-line);
+  border-radius: 18px;
+  background: var(--rp-surface);
+  color: var(--rp-text);
+  font: inherit;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.button:hover,
+.button[data-state="open"] {
+  background: var(--rp-nav-hover-bg);
+  border-color: var(--rp-divider);
+}
+
+.button:disabled {
+  background: var(--rp-brand-100);
+  color: var(--rp-primary);
+  cursor: progress;
+}
+
+.avatar,
+.busy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+.avatar {
+  border-radius: 50%;
+  background: var(--rp-primary);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.avatarLarge {
+  width: 36px;
+  height: 36px;
+  font-size: 16px;
+}
+
+.name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caret {
+  color: var(--rp-text-secondary);
+}
+
+.menu {
+  z-index: 30;
+  box-sizing: border-box;
+  width: 268px;
+  padding: 6px;
+  background: var(--rp-surface);
+  border: 1px solid var(--rp-line);
+  border-radius: var(--rp-radius-md);
+  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.18);
+  font-family: var(--rp-font);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--rp-text);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+}
+
+.ident {
+  min-width: 0;
+}
+
+.account {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.displayName {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text-secondary);
+}
+
+.facts {
+  padding: 4px 10px 8px;
+}
+
+.separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--rp-divider-soft);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--rp-text);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.item[data-highlighted] {
+  background: var(--rp-nav-hover-bg);
+}
+
+.item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--rp-primary);
+}
+
+@media (max-width: 760px) {
+  .button {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .name {
+    display: none;
+  }
+}

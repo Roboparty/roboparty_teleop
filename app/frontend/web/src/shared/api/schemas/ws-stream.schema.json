@@ -1880,6 +1880,30 @@
           "default": 0,
           "title": "Connected Clients",
           "type": "integer"
+        },
+        "holder_account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holder Account"
+        },
+        "holder_session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holder Session Id"
         }
       },
       "title": "OperatorView",
@@ -1979,6 +2003,45 @@
         }
       },
       "title": "PicoServiceView",
+      "type": "object"
+    },
+    "PlaceView": {
+      "description": "Where another session of the same account is (shown in the \"已在另一处登录\" dialog and hints).",
+      "properties": {
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "ip": {
+          "title": "Ip",
+          "type": "string"
+        },
+        "agent": {
+          "title": "Agent",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "online": {
+          "title": "Online",
+          "type": "boolean"
+        },
+        "last_seen_at": {
+          "title": "Last Seen At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "ip",
+        "agent",
+        "created_at",
+        "online",
+        "last_seen_at"
+      ],
+      "title": "PlaceView",
       "type": "object"
     },
     "PrecheckView": {
@@ -2496,6 +2559,115 @@
       "title": "SegmentActiveView",
       "type": "object"
     },
+    "SessionMessage": {
+      "description": "Per-connection stream message; not part of the `rev` sequence or the replay history.",
+      "properties": {
+        "type": {
+          "const": "session",
+          "default": "session",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionView"
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ],
+      "title": "SessionMessage",
+      "type": "object"
+    },
+    "SessionView": {
+      "description": "The caller's own login session; every field is derived by the backend (the frontend only renders).",
+      "properties": {
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "account": {
+          "title": "Account",
+          "type": "string"
+        },
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "expires_at": {
+          "title": "Expires At",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "active",
+            "watch"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "account_free": {
+          "title": "Account Free",
+          "type": "boolean"
+        },
+        "release_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "logout",
+                "expired",
+                "offline",
+                "kicked"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Release Reason"
+        },
+        "grace_s": {
+          "title": "Grace S",
+          "type": "number"
+        },
+        "occupied_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaceView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "others": {
+          "items": {
+            "$ref": "#/$defs/PlaceView"
+          },
+          "title": "Others",
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_id",
+        "account",
+        "display_name",
+        "created_at",
+        "expires_at",
+        "mode",
+        "account_free",
+        "grace_s"
+      ],
+      "title": "SessionView",
+      "type": "object"
+    },
     "StatusPillView": {
       "properties": {
         "text": {
@@ -2929,6 +3101,9 @@
         },
         {
           "$ref": "#/$defs/StreamEventMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionMessage"
         }
       ],
       "title": "Message"
@@ -2944,6 +3119,9 @@
     },
     "error_detail": {
       "$ref": "#/$defs/ErrorDetail"
+    },
+    "session": {
+      "$ref": "#/$defs/SessionView"
     }
   },
   "required": [
@@ -2952,7 +3130,8 @@
     "command_request",
     "command_receipt",
     "confirm_required",
-    "error_detail"
+    "error_detail",
+    "session"
   ],
   "title": "StreamSchemaBundle",
   "type": "object"

@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ActivityLogEntryView } from "../../shared/api/generated/ws-stream";
 import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
+import type { ActivityRow } from "../../shared/store/appStore";
 
 const LOG_LEVEL_LABEL: Record<string, string> = {
   info: "信息",
@@ -11,7 +11,7 @@ const LOG_LEVEL_LABEL: Record<string, string> = {
 
 const VISIBLE_ROWS = 3;
 
-export function ActivityLog({ entries }: { entries: ActivityLogEntryView[] }): React.ReactElement {
+export function ActivityLog({ entries }: { entries: ActivityRow[] }): React.ReactElement {
   const [filter, setFilter] = useState<"all" | "attn">("all");
   const listRef = useRef<HTMLOListElement | null>(null);
 
@@ -82,7 +82,7 @@ export function ActivityLog({ entries }: { entries: ActivityLogEntryView[] }): R
       >
         {rows.length > 0 ? (
           rows.map((e) => (
-            <li key={e.id} className={`lg-row lg-row--${e.level}`}>
+            <li key={e.key} className={`lg-row lg-row--${e.level}`}>
               <time className="lg-t">{e.time}</time>
               <span className="lg-lv">{LOG_LEVEL_LABEL[e.level] || "信息"}</span>
               <span className="lg-who">{e.who}</span>

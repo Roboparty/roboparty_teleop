@@ -143,6 +143,33 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
             ON segment_events(session_id);
         """,
     ),
+    (
+        3,
+        """
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            session_id     TEXT PRIMARY KEY,
+            token_hash     TEXT NOT NULL UNIQUE,
+            account        TEXT NOT NULL,
+            display_name   TEXT NOT NULL,
+            created_at     TEXT NOT NULL,
+            expires_at     TEXT NOT NULL,
+            revoked_at     TEXT,
+            revoked_reason TEXT,
+            client_ip      TEXT NOT NULL DEFAULT '',
+            agent          TEXT NOT NULL DEFAULT '',
+            last_seen_at   TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_account ON auth_sessions(account);
+
+        CREATE TABLE IF NOT EXISTS auth_seats (
+            account        TEXT PRIMARY KEY,
+            session_id     TEXT,
+            last_holder    TEXT,
+            release_reason TEXT,
+            updated_at     TEXT NOT NULL
+        );
+        """,
+    ),
 )
 
 DEFAULT_DEMO_TASKS: tuple[dict[str, Any], ...] = (
