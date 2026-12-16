@@ -124,11 +124,15 @@ class BuiltinAccountProvider:
 | 项 | 规则 |
 | --- | --- |
 | 令牌 | `secrets.token_urlsafe(32)`, 只在 `Set-Cookie` 中出现一次. 库中只存 `sha256(token)` |
-| Cookie | `rp_session=<token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=<剩余秒数>`. 不设 `Domain`; 本机 HTTP 访问不设 `Secure`, 配置 HTTPS 时加上. `Max-Age` 与会话剩余时间一致, 到期后浏览器不再发送该 Cookie (见 4.4 关于 `AUTH_SESSION_EXPIRED` 的说明) |
+| Cookie | `rp_session_<数据库路径摘要>=<token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=<剩余秒数>`. 不设 `Domain`; 本机 HTTP 访问不设 `Secure`, 配置 HTTPS 时加上. `Max-Age` 与会话剩余时间一致, 到期后浏览器不再发送该 Cookie (见 4.4 关于 `AUTH_SESSION_EXPIRED` 的说明) |
 | 会话标识 | 另生成公开的 `session_id` (`ses_` + 12 位随机), 用于 `SessionView`, `OperatorView`, 管理命令与日志. 不能用来认证 |
 | 一处 = 一个浏览器 | 同一浏览器的标签页共享 Cookie, 即同一会话. 隐身窗口, 不同浏览器是不同会话 |
 
-前端不读取令牌. `fetch` 同源请求默认携带 Cookie; WebSocket 握手同样自动携带. Vite 开发服务器经代理转发到 8090, Cookie 落在 5173 源上, 同样可用.
+前端不读取令牌。同源 `fetch` 和 WebSocket 握手自动携带 Cookie。Vite 经代理转发到 8090 时同样适用。Cookie 按主机共享，不按端口隔离。
+
+Cookie 后缀取数据库规范绝对路径的 SHA-256 前 16 位，使独立 worktree、正式模式和 mock 模式互不覆盖。切换端口仍可恢复同一数据库的会话。数据库迁移到不同路径后，需重新登录。
+
+兼容旧的 `rp_session`。仅在没有当前数据库专属 Cookie 时读取旧 Cookie，并由当前数据库验证令牌。受保护 REST 请求验证成功后，以原会话剩余有效期写入专属 Cookie。已有专属 Cookie 时不回退到旧 Cookie。登录和退出只设置或删除当前数据库的专属 Cookie，保留其他数据库及旧共享 Cookie。退出仍会撤销当前数据库中对应的旧会话。
 
 ### 4.2 面向前端的端点
 
@@ -226,7 +230,7 @@ WebSocket 关闭码:
 | --- | --- |
 | `login` 成功 | 新建会话. 若账号无有效占用者, 写 `auth_seats(account, session_id, last_holder=session_id, release_reason=None)`, 返回 `active`; 否则返回 `watch` |
 | `attach(session, client_id)` (WS 订阅建立) | 会话连接数 +1, 取消该会话的宽限定时器. 若账号空闲且 `last_holder == session`, 恢复占用 |
-| `detach(session, client_id)` (WS 断开) | 连接数 -1. 归零且本会话是占用者时启动宽限定时器 (`auth_seat_grace_s`, 默认 **300 s**; 配置为 `0` 时立即释放) |
+| `detach(session, client_id)` (WS 断开) | 连接数 -1. 归零且本会话是占用者时保存截止时间并启动宽限定时器 (`auth_seat_grace_s`, 默认 **300 s**; 配置为 `0` 时立即释放) |
 | 宽限到期 | 清空 `auth_seats.session_id`, 保留 `last_holder`, 记 `release_reason="offline"`; 推送账号状态变化 |
 | `occupy(session)` | 有效占用者存在且不是本会话 → `409`; 否则写入本会话为占用者与 `last_holder`, 清空 `release_reason` |
 | `logout` / 到期 | 撤销会话 (`revoked_reason="logout"` 或到期); 若是占用者或 `last_holder`, 一并清空并记 `release_reason="logout"` / `"expired"`; 释放其租约资格; 关闭其全部 WS (`4401`) |
@@ -309,7 +313,7 @@ WebSocket 关闭码:
 
 ## 8. 存储
 
-`store/schema.py` 新增迁移版本 **3** (当前最新为 2):
+`store/schema.py` 的版本 3 引入会话表，版本 4 为操作权表增加 `grace_expires_at`，已有数据自动升级。
 
 ```sql
 CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -332,13 +336,14 @@ CREATE TABLE IF NOT EXISTS auth_seats (
     session_id     TEXT,                      -- 当前占用者, NULL 表示空闲
     last_holder    TEXT,                      -- 最后的占用者, 用于自动恢复 (退出/到期/踢出时清空)
     release_reason TEXT,                      -- 'logout' | 'expired' | 'offline' | 'kicked' | NULL
+    grace_expires_at TEXT,                     -- 持久化的离线保留截止时间，在线时 NULL
     updated_at     TEXT NOT NULL
 );
 ```
 
-- 会话入库, 后端重启后已登录的浏览器无需重新登录. 占用关系也入库: 重启后所有会话视为离线, 占用者的宽限定时器从启动时刻开始计时 (按当前 `auth_seat_grace_s`), 宽限内重连即恢复.
+- 会话和占用关系入库，未到期 Cookie 可在重启后恢复登录。离线时保存 `grace_expires_at`，重启按剩余时间恢复，已经到期的保留立即释放。正常停服时为在线占用者记录断开时间，已经离线的占用者沿用原截止时间。旧数据库及异常退出没有截止时间时，以 `last_seen_at + auth_seat_grace_s` 恢复。在线会话每 10 秒保存活动时间，因此异常退出后的恢复时间最多可能提前约 10 秒。
 - `revoked_reason` 持久化使被踢出后的浏览器在下次 REST 请求时也能拿到准确的 `401 AUTH_SESSION_KICKED`.
-- `last_seen_at` 在 WS 断开和每次 REST 请求时更新 (节流到每 10 秒最多写一次), 只用于展示 "离线 N 秒 / M 分 S 秒".
+- `last_seen_at` 在 WS 断开、在线定期检查及 REST 请求时更新。REST 写入节流到每 10 秒一次。该字段用于展示离线时间，也用于旧数据库和异常退出后的保留期恢复。
 - 启动时删除 `expires_at` 或 `revoked_at` 早于 7 天前的会话记录.
 - 写失败沿用 `AppStore` 的处理方式; 会话签发写库失败时登录返回 `500`, 不签发只存在于内存的会话.
 
@@ -406,7 +411,9 @@ CREATE TABLE IF NOT EXISTS auth_seats (
 | 会话到期 | 已建立的 WS 以 `4401 AUTH_SESSION_EXPIRED` 关闭; 占用释放 (`release_reason="expired"`); 浏览器 Cookie 已过期 → REST `401 AUTH_REQUIRED`, 仍携带旧令牌 → `401 AUTH_SESSION_EXPIRED`; 录制不受影响 |
 | `rp-app auth` CLI | `sessions` 列出占用者 / 只读会话与占用行; `kick --account` 踢出占用者并使其后续请求 `401 AUTH_SESSION_KICKED`; 未知会话, 错误令牌返回退出码 `1` 并打印后端文案; 缺令牌文件, 后端未运行返回 `2`; `--session` 与 `--account` 互斥 |
 | 同一浏览器两个标签页 | 同一会话; 租约在两者间按原规则「接管」 |
-| 后端重启 | 未到期会话仍有效; 占用者宽限内重连恢复占用 |
+| 后端重启 | 未到期会话仍有效，沿用持久化的保留截止时间，已到期则释放 |
+| 切换独立后端 / worktree / mock | Cookie 各自保留，登录和退出不覆盖其他数据库的凭据 |
+| 旧共享 Cookie 升级 | 验证后迁移到专属 Cookie，保持原会话到期时间 |
 | 退出登录 | `204`, Cookie 清除, 该会话全部 WS 以 `4401` 关闭, 再次退出仍 `204` |
 | 契约 | `export_schemas` 输出包含 `/api/v1/auth/*` 与 `SessionMessage`, `test_schemas.py` 覆盖 |
 

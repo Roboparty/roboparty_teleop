@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,7 @@ afterEach(() => {
   useAuthStore.setState(initialAuth, true);
   useAppStore.setState(initialApp, true);
   document.title = originalTitle;
+  vi.useRealTimers();
 });
 
 describe("login gate", () => {
@@ -187,8 +188,8 @@ describe("login page", () => {
 });
 
 describe("account already in use", () => {
-  async function loginAsWatcher(user: ReturnType<typeof userEvent.setup>, fetchMock = vi.fn()) {
-    fetchMock.mockResolvedValueOnce(json(makeWatchSession()));
+  async function loginAsWatcher(user: ReturnType<typeof userEvent.setup>, fetchMock = vi.fn(), session = makeWatchSession()) {
+    fetchMock.mockResolvedValueOnce(json(session));
     vi.stubGlobal("fetch", fetchMock);
     renderAt("/login?next=%2Fdata");
     await user.type(screen.getByLabelText("账号"), "admin");
@@ -212,6 +213,57 @@ describe("account already in use", () => {
     expect(useAppStore.getState().pageLog[0]).toMatchObject({
       level: "warn", text: "账号 admin 已在另一处登录 (192.168.1.23). 本处为只读观看.",
     });
+  });
+
+  it("explains an offline holder without suggesting another page is online", async () => {
+    const session = makeWatchSession();
+    session.occupied_by!.online = false;
+    session.occupied_by!.last_seen_at = new Date(Date.now() - 120_000).toISOString();
+    const dialog = await loginAsWatcher(userEvent.setup(), vi.fn(), session);
+    expect(dialog).toHaveAccessibleName("账号 admin 的此前会话已离线");
+    expect(dialog).toHaveTextContent("操作权仍在离线保留期内");
+    expect(dialog).not.toHaveTextContent("已在另一处登录");
+  });
+
+  it("refreshes the pending dialog when the offline seat is released", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn();
+    const dialog = await loginAsWatcher(user, fetchMock);
+    fetchMock.mockResolvedValue(json(makeWatchSession({ account_free: true, occupied_by: null, release_reason: "offline" })));
+    await waitFor(() => expect(dialog).toHaveAccessibleName("账号 admin 的操作权已释放"), { timeout: 2500 });
+    expect(dialog).toHaveTextContent("进入页面后，可在顶部栏点击「在此处操作」");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/auth/session", expect.objectContaining({ method: "GET" }));
+    await user.click(within(dialog).getByRole("button", { name: "进入页面" }));
+    expect(location()).toBe("/data");
+    expect(useAuthStore.getState().session?.account_free).toBe(true);
+    const calls = fetchMock.mock.calls.length;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+  });
+
+  it("keeps a failed refresh visible and leaves the dialog when the session expires", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn();
+    const dialog = await loginAsWatcher(user, fetchMock);
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent("无法更新账号占用状态"), { timeout: 2500 });
+    fetchMock.mockResolvedValueOnce(json({ code: "AUTH_SESSION_EXPIRED" }, 401));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 2500 });
+    expect(screen.getByRole("alert")).toHaveTextContent("登录状态已变化，请重新登录。");
+    expect(screen.getByLabelText("密码")).toHaveValue("");
+  });
+
+  it("finishes logout before allowing a new login to replace the cookie", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn();
+    const dialog = await loginAsWatcher(user, fetchMock);
+    let finishLogout!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finishLogout = resolve; }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^换个账号$/ }));
+    expect(screen.getByRole("button", { name: "登录中…" })).toBeDisabled();
+    expect(screen.getByLabelText("密码")).toHaveAttribute("readonly");
+    await act(async () => finishLogout(new Response(null, { status: 204 })));
+    expect(screen.getByRole("button", { name: "登录" })).toBeEnabled();
   });
 
   it.each(["换个账号 button", "close button", "Escape"])("drops the read-only session via %s", async (how) => {

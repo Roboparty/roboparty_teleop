@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, W
 from fastapi.responses import FileResponse, PlainTextResponse
 
 from .. import __version__
-from ..auth import AUTH_CLOSE_CODE, COOKIE_NAME, AuthError, AuthSession
+from ..auth import AUTH_CLOSE_CODE, AuthError, AuthSession
 from ..config import AppConfig, load_config
 from ..contracts import (
     AdminSessionList,
@@ -28,6 +28,7 @@ from ..contracts import (
     SessionView,
     TaskCreateRequest,
 )
+from .cookies import SessionCookies
 from .access import (
     AccessDenied,
     ClientId,
@@ -74,7 +75,8 @@ def create_app(
     app.add_exception_handler(AccessDenied, access_denied_handler)
     app.add_exception_handler(AuthError, access_denied_handler)
     # Closure-bound dependencies: string annotations cannot see locals, so they are used as default values.
-    session_fn = session_dependency(rt.auth)
+    session_cookies = SessionCookies(rt.store.db_path)
+    session_fn = session_dependency(rt.auth, session_cookies)
     active_fn = active_session_dependency(rt.auth, session_fn)
     require_session = Depends(session_fn)
     require_active = Depends(active_fn)
@@ -83,13 +85,6 @@ def create_app(
     protected = [require_session]
     unauthorized = {401: {"model": ErrorDetail}}
     not_operator = {**unauthorized, 403: {"model": ErrorDetail}}
-    secure_cookie = False  # Local HTTP only; set once HTTPS termination is configured (auth.md §12).
-
-    def set_session_cookie(response: Response, token: str, max_age_s: int) -> None:
-        response.set_cookie(
-            COOKIE_NAME, token, max_age=max_age_s, path="/", httponly=True, samesite="strict", secure=secure_cookie
-        )
-
     # -- Health & state ---------------------------------------------------------
 
     @app.get("/api/v1/health")
@@ -113,16 +108,16 @@ def create_app(
             payload.password,
             client_ip=request.client.host if request.client else "",
             user_agent=request.headers.get("user-agent"),
-            current_token=request.cookies.get(COOKIE_NAME),
+            current_token=session_cookies.token(request.cookies),
         )
-        set_session_cookie(response, result.token, result.max_age_s)
+        session_cookies.set(response, result.token, result.max_age_s)
         return result.view
 
     @app.post("/api/v1/auth/logout", status_code=204, response_class=Response)
     async def logout(request: Request) -> Response:
-        rt.auth.logout(request.cookies.get(COOKIE_NAME))
+        rt.auth.logout(session_cookies.token(request.cookies))
         response = Response(status_code=204)
-        response.delete_cookie(COOKIE_NAME, path="/", httponly=True, samesite="strict", secure=secure_cookie)
+        session_cookies.clear(response)
         return response
 
     @app.get("/api/v1/auth/session", response_model=SessionView, responses=unauthorized)
@@ -237,7 +232,7 @@ def create_app(
         accept turns into an HTTP 403 handshake failure, which surfaces to scripts only as 1006).
         """
         try:
-            session = rt.auth.resolve(websocket.cookies.get(COOKIE_NAME))
+            session = rt.auth.resolve(session_cookies.token(websocket.cookies))
         except AuthError as exc:
             await websocket.accept()
             await websocket.close(code=AUTH_CLOSE_CODE, reason=exc.detail.code)
@@ -265,7 +260,7 @@ def create_app(
     @app.websocket("/preview/{subpath:path}")
     async def preview_ws(websocket: WebSocket, subpath: str = "") -> None:
         try:
-            rt.auth.resolve(websocket.cookies.get(COOKIE_NAME))
+            rt.auth.resolve(session_cookies.token(websocket.cookies))
         except AuthError as exc:
             await websocket.accept()
             await websocket.close(code=AUTH_CLOSE_CODE, reason=exc.detail.code)

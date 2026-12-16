@@ -10,6 +10,7 @@ import styles from "./HeaderStatus.module.css";
 function occupyTitle(session: SessionView): string {
   const holder = session.occupied_by;
   if (session.account_free || !holder) return `在此处获得账号 ${session.account} 的操作权`;
+  if (!holder.online) return `账号 ${session.account} 的此前会话已离线，操作权仍在保留期内。保留期结束后可在此处操作。`;
   return `账号 ${session.account} 正在另一处操作 (登录于 ${clockTime(holder.created_at)}, ${holder.ip}). 对方退出, 被服务端下线或离线 ${formatDuration(session.grace_s)}后可在此处操作.`;
 }
 
@@ -29,6 +30,11 @@ export function HeaderStatus(): React.ReactElement | null {
   const occupy = useAuthStore((s) => s.occupy);
 
   const watch = session?.mode === "watch";
+  const watchReason = session?.account_free
+    ? "操作权已释放"
+    : session?.occupied_by?.online === false
+      ? "此前会话离线，操作权暂时保留"
+      : "本账号已在另一处登录";
   const leaseReadOnly = !watch && Boolean(holderId && holderId !== clientId);
   const disconnected = connection !== "connected";
 
@@ -45,9 +51,9 @@ export function HeaderStatus(): React.ReactElement | null {
       )}
 
       {watch && session && (
-        <span className={`${styles.pill} ${styles.control}`} role="status" title="只读观看 (本账号已在另一处登录)">
+        <span className={`${styles.pill} ${styles.control}`} role="status" title={`只读观看 (${watchReason})`}>
           <span className={styles.message}>
-            只读观看<span className={styles.detail}> (本账号已在另一处登录)</span>
+            只读观看<span className={styles.detail}> ({watchReason})</span>
           </span>
           <Button
             variant="primary"

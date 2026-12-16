@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import brandLogoBlue from "@assets/logo/logo矢量_蓝色.svg";
 import type { SessionView } from "../../shared/api/generated/ws-stream";
-import { login, logout } from "../../shared/api/http";
+import { fetchSession, login, logout } from "../../shared/api/http";
 import { Button } from "../../shared/components/Button";
 import { Icon } from "../../shared/components/Icon";
 import { APP_NAME } from "../../shared/lib/appName";
@@ -38,6 +38,8 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
   const [showPassword, setShowPassword] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [pending, setPending] = useState<SessionView | null>(null);
+  const [pendingError, setPendingError] = useState("");
+  const pendingId = pending?.session_id;
   const notice = reason ? NOTICES[reason] : null;
 
   useEffect(() => {
@@ -45,6 +47,34 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
     // A remembered account goes straight to the password.
     (userRef.current?.value ? passRef : userRef).current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (!pendingId) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const res = await fetchSession();
+      if (!active) return;
+      if (res.kind === "ok" && res.data.session_id === pendingId) {
+        setPending(res.data);
+        setPendingError("");
+      } else if (res.kind === "ok" || res.status === 401) {
+        setPending(null);
+        setPassword("");
+        setFormError("登录状态已变化，请重新登录。");
+        return;
+      } else {
+        setPendingError("无法更新账号占用状态，请确认后端连接。");
+      }
+      timer = setTimeout(() => void refresh(), 1000);
+    };
+    setPendingError("");
+    timer = setTimeout(() => void refresh(), 1000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [pendingId]);
 
   const edit = (field: Field, value: string) => {
     (field === "username" ? setUsername : setPassword)(value);
@@ -94,10 +124,14 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
   };
 
   /** Drop the read-only session just created and go back to the form for another account. */
-  const switchAccount = () => {
+  const switchAccount = async () => {
     setPending(null);
     setPassword("");
-    void logout();
+    // Finish clearing the old cookie before another login can set a new one.
+    setBusy(true);
+    const res = await logout();
+    setBusy(false);
+    if (res.kind === "error") setFormError("退出此前登录失败，请确认后端连接后重试。");
   };
 
   const capsId = "login-caps";
@@ -202,7 +236,7 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
         <p className={styles.foot}>账号由管理员统一分配. 忘记密码或需要新账号, 请联系管理员.</p>
       </div>
 
-      <InUseDialog session={pending} onEnter={enterReadOnly} onSwitchAccount={switchAccount} returnFocusRef={userRef} />
+      <InUseDialog session={pending} error={pendingError} onEnter={enterReadOnly} onSwitchAccount={switchAccount} returnFocusRef={userRef} />
     </main>
   );
 }

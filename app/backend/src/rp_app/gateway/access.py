@@ -6,14 +6,15 @@ from collections.abc import Callable
 import hmac
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
-from ..auth import COOKIE_NAME, AuthError, AuthService, AuthSession, watch_only
+from ..auth import AuthError, AuthService, AuthSession, watch_only
 from ..contracts import ErrorDetail
 from ..hub.state_hub import StateHub
+from .cookies import SessionCookies
 
 LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "testclient", ""})
 # The admin channel is stricter than the local-only guard: real loopback addresses only, LAN mode or not.
@@ -83,18 +84,23 @@ def require_client_id(client_id: ClientId) -> str:
     return client_id
 
 
-def session_dependency(auth: AuthService) -> Callable[[Request], AuthSession]:
+def session_dependency(auth: AuthService, cookies: SessionCookies) -> Callable[..., AuthSession]:
     """Build the dependency that admits only requests carrying a valid login-session cookie."""
 
-    def require_session(request: Request) -> AuthSession:
-        session = auth.resolve(request.cookies.get(COOKIE_NAME))
+    def require_session(request: Request, response: Response) -> AuthSession:
+        token = cookies.token(request.cookies)
+        session = auth.resolve(token)
+        if cookies.name not in request.cookies:
+            # Only a token validated by this database can migrate from the legacy cookie.
+            assert token is not None
+            cookies.set(response, token, auth.remaining_ttl_s(session))
         auth.touch(session)
         return session
 
     return require_session
 
 
-def active_session_dependency(auth: AuthService, require_session: Callable[[Request], AuthSession]) -> Callable[..., AuthSession]:
+def active_session_dependency(auth: AuthService, require_session: Callable[..., AuthSession]) -> Callable[..., AuthSession]:
     """Valid session that also holds its account seat (`watch` sessions get 403 ACCOUNT_WATCH_ONLY)."""
 
     def require_active(client_id: ClientId, session: AuthSession = Depends(require_session)) -> AuthSession:

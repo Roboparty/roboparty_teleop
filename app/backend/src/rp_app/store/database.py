@@ -475,20 +475,22 @@ class AppStore:
         session_id: str | None,
         last_holder: str | None,
         release_reason: str | None,
+        grace_expires_at: str | None = None,
     ) -> None:
         self._db.execute_write(
             """
-            INSERT INTO auth_seats (account, session_id, last_holder, release_reason, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO auth_seats (account, session_id, last_holder, release_reason, updated_at, grace_expires_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(account) DO UPDATE SET
                 session_id=excluded.session_id,
                 last_holder=excluded.last_holder,
                 release_reason=excluded.release_reason,
-                updated_at=excluded.updated_at
+                updated_at=excluded.updated_at,
+                grace_expires_at=excluded.grace_expires_at
             """,
-            (account, session_id, last_holder, release_reason, utc_now_iso()),
+            (account, session_id, last_holder, release_reason, utc_now_iso(), grace_expires_at),
         )
 
     def list_auth_seats(self) -> list[dict[str, Any]]:
-        rows = self._db.fetchall("SELECT account, session_id, last_holder, release_reason FROM auth_seats")
+        rows = self._db.fetchall("SELECT account, session_id, last_holder, release_reason, grace_expires_at FROM auth_seats")
         return [dict(row) for row in rows]

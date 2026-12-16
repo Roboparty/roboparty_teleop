@@ -46,6 +46,19 @@ describe("session log lines", () => {
     expect(enteredLine(makeWatchSession(), "restore")).toEqual(["warn", "本处为只读观看: 账号 admin 已在另一处操作."]);
   });
 
+  it("describes offline and free seats accurately when entering", () => {
+    const offline = makeWatchSession();
+    offline.occupied_by!.online = false;
+    expect(enteredLine(offline, "login")).toEqual([
+      "warn", "账号 admin 的此前会话已离线，操作权暂时保留。本处为只读观看。",
+    ]);
+    expect(enteredLine(offline, "restore")[1]).not.toContain("已在另一处");
+    const free = makeWatchSession({ account_free: true, occupied_by: null });
+    expect(enteredLine(free, "login")).toEqual([
+      "info", "账号 admin 的操作权已释放。可点「在此处操作」开始操作。",
+    ]);
+  });
+
   it("reports being taken over and getting the seat back", () => {
     expect(describeTransitions(makeSession(), makeWatchSession())).toEqual([
       ["warn", "账号 admin 已在另一处开始操作 (192.168.1.23). 本处转为只读观看."],

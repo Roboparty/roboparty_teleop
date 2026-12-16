@@ -18,6 +18,10 @@ const where = (s: SessionView) => s.occupied_by?.ip || "未知来源";
 export function enteredLine(session: SessionView, how: "login" | "restore"): LogLine {
   const acc = session.account;
   if (session.mode === "watch") {
+    if (session.account_free) return ["info", `账号 ${acc} 的操作权已释放。可点「在此处操作」开始操作。`];
+    if (session.occupied_by?.online === false) {
+      return ["warn", `账号 ${acc} 的此前会话已离线，操作权暂时保留。本处为只读观看。`];
+    }
     return how === "login"
       ? ["warn", `账号 ${acc} 已在另一处登录 (${where(session)}). 本处为只读观看.`]
       : ["warn", `本处为只读观看: 账号 ${acc} 已在另一处操作.`];

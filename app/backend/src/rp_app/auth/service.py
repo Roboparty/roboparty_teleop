@@ -5,7 +5,9 @@ Single-process asyncio: every mutation runs on the event loop, so no locks are n
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
+from datetime import timedelta
 import logging
 from typing import Any, Literal, Protocol
 
@@ -101,10 +103,12 @@ class AuthService:
         self._clock = clock
         self._provider = provider
         self.sessions = SessionRegistry(store, ttl_s=ttl_s, clock=clock, on_expire=self._on_expired)
-        self.seats = AccountSeats(store, grace_s=grace_s, on_grace_expired=self._on_grace_expired)
+        self.seats = AccountSeats(store, grace_s=grace_s, on_grace_expired=self._on_grace_expired, clock=clock)
         self._live: LiveChannel | None = None
         self._client_session: dict[str, str] = {}
         self._last_pushed: dict[str, dict[str, Any]] = {}
+        self._presence_handle: asyncio.TimerHandle | None = None
+        self._stopped = False
 
     def bind_live_channel(self, live: LiveChannel) -> None:
         self._live = live
@@ -116,21 +120,58 @@ class AuthService:
     # -- lifecycle ----------------------------------------------------------------------
 
     def start(self) -> None:
-        """Restore timers after a restart: every session is offline, so held seats enter grace from now."""
+        """Restore the persisted offline deadlines without extending them on each restart."""
+        self._stopped = False
         self.sessions.start()
+        self._schedule_presence_touch()
         for seat in self.seats.all():
             holder = self.sessions.get(seat.holder)
             if seat.holder and not self.sessions.is_valid(holder):
                 state = holder.state(self._clock()) if holder else "expired"
                 self.seats.release(seat.account, "expired" if state == "expired" else state, forget=seat.holder)
-            elif seat.holder:
-                self.seats.arm_grace(seat.account, seat.holder, first_connect=True)
+            elif seat.holder and holder is not None:
+                # Legacy rows and abrupt process exits have no saved offline deadline.
+                deadline = seat.grace_expires_at or (holder.last_seen_at + timedelta(seconds=self.grace_s))
+                self.seats.arm_grace(seat.account, seat.holder, expires_at=deadline)
             if seat.last_holder and not self.sessions.is_valid(self.sessions.get(seat.last_holder)):
                 self.seats.forget(seat.account, seat.last_holder)
 
     def stop(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        if self._presence_handle is not None:
+            self._presence_handle.cancel()
+            self._presence_handle = None
+        # Record a real disconnect for live holders before the hub tears down its sockets.
+        for seat in self.seats.all():
+            if seat.holder and self.seats.is_online(seat.holder):
+                holder = self.sessions.get(seat.holder)
+                if holder is not None:
+                    self.sessions.touch(holder, force_write=True)
+                self.seats.arm_grace(seat.account, seat.holder)
         self.sessions.stop()
         self.seats.stop()
+
+    def _schedule_presence_touch(self) -> None:
+        """Persist recent presence so an abrupt exit can also recover a bounded grace period."""
+        if self._presence_handle is not None:
+            self._presence_handle.cancel()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+
+        def refresh() -> None:
+            self._presence_handle = None
+            if self._stopped:
+                return
+            for session in self.sessions.valid_sessions():
+                if self.seats.is_online(session.session_id):
+                    self.sessions.touch(session, force_write=True)
+            self._schedule_presence_touch()
+
+        self._presence_handle = loop.call_later(SessionRegistry.TOUCH_WRITE_INTERVAL_S, refresh)
 
     # -- resolution -----------------------------------------------------------------------
 
@@ -148,6 +189,9 @@ class AuthService:
         if state == "kicked":
             raise session_kicked()
         raise auth_required()
+
+    def remaining_ttl_s(self, session: AuthSession) -> int:
+        return max(1, int((session.expires_at - self._clock()).total_seconds()))
 
     def touch(self, session: AuthSession) -> None:
         self.sessions.touch(session)
@@ -285,7 +329,7 @@ class AuthService:
             session.session_id,
             "active" if self.is_active(session) else "watch",
         )
-        max_age = max(1, int((session.expires_at - self._clock()).total_seconds()))
+        max_age = self.remaining_ttl_s(session)
         return LoginResult(view=self.view(session), token=token, max_age_s=max_age)
 
     def logout(self, token: str | None) -> None:
@@ -329,6 +373,9 @@ class AuthService:
     def detach(self, session: AuthSession, client_id: str) -> None:
         """A stream connection closed. Ended sessions have already been cleaned up."""
         if session.ended or not self.sessions.is_valid(session):
+            return
+        if self._stopped:
+            self.seats.disconnect(session.session_id, client_id)
             return
         self.seats.disconnect(session.session_id, client_id)
         if not self.seats.is_online(session.session_id):

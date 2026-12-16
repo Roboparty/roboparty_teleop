@@ -26,6 +26,20 @@ describe("read-only because the account is operated elsewhere", () => {
     expect(button.title).toMatch(/^账号 admin 正在另一处操作 \(登录于 \d\d:\d\d, 192\.168\.1\.23\)\. .*离线 5 分钟后可在此处操作\.$/);
   });
 
+  it("describes an offline holder and updates its reason after release", () => {
+    const session = makeWatchSession();
+    session.occupied_by!.online = false;
+    useAuthStore.setState({ session });
+    render(<HeaderStatus />);
+    const pill = screen.getByTitle("只读观看 (此前会话离线，操作权暂时保留)");
+    const button = within(pill).getByRole("button", { name: "在此处操作" });
+    expect(button).toBeDisabled();
+    expect(button.title).toContain("此前会话已离线");
+    act(() => useAuthStore.setState({ session: makeWatchSession({ account_free: true, occupied_by: null }) }));
+    expect(screen.getByTitle("只读观看 (操作权已释放)")).toBeVisible();
+    expect(button).toBeEnabled();
+  });
+
   it("replaces the lease pill: watching is the reason, not another tab", () => {
     useAuthStore.setState({ session: makeWatchSession() });
     withLeaseHolder("other-tab");

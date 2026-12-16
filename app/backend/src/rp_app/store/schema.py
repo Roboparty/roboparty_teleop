@@ -170,6 +170,10 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
         );
         """,
     ),
+    (
+        4,
+        "ALTER TABLE auth_seats ADD COLUMN grace_expires_at TEXT;",
+    ),
 )
 
 DEFAULT_DEMO_TASKS: tuple[dict[str, Any], ...] = (

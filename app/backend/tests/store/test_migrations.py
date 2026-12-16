@@ -37,7 +37,7 @@ def test_migration_v1_to_v2_is_idempotent(tmp_path: Path) -> None:
         versions = {row[0] for row in check.execute("SELECT version FROM schema_migrations")}
         indexes = {row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
         tables = {row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert versions == {1, 2, 3}
+    assert versions == {version for version, _ in MIGRATIONS}
     assert {"auth_sessions", "auth_seats"} <= tables
     assert "idx_auth_sessions_account" in indexes
     assert {

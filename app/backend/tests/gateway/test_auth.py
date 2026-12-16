@@ -22,6 +22,7 @@ from rp_app.auth import summarize_agent
 from rp_app.config import AppConfig, load_config
 from rp_app.export_schemas import export_all
 from rp_app.gateway import create_app
+from rp_app.gateway.cookies import SessionCookies
 from support.api import Api
 
 CHROME_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -104,11 +105,11 @@ def test_login_issues_httponly_strict_cookie_and_stores_only_the_token_hash(anon
     assert view["session_id"].startswith("ses_") and len(view["session_id"]) == 16
 
     cookie = res.headers["set-cookie"]
-    for attribute in ("rp_session=", "HttpOnly", "SameSite=strict", "Path=/", "Max-Age=43"):
+    for attribute in (f"{SessionCookies(mock_cfg.data_dir / 'app.db').name}=", "HttpOnly", "SameSite=strict", "Path=/", "Max-Age=43"):
         assert attribute.lower() in cookie.lower(), cookie
     assert "domain" not in cookie.lower() and "secure" not in cookie.lower()
 
-    token = anon_client.cookies["rp_session"]
+    token = anon_client.cookies[SessionCookies(mock_cfg.data_dir / "app.db").name]
     with sqlite3.connect(mock_cfg.data_dir / "app.db") as db:
         rows = db.execute("SELECT token_hash, session_id FROM auth_sessions").fetchall()
     assert len(rows) == 1 and rows[0][1] == view["session_id"]
@@ -409,7 +410,7 @@ def test_session_expiry_closes_the_stream_releases_the_seat_and_401s(mock_cfg: A
     with TestClient(create_app(replace(mock_cfg, auth_session_ttl_s=1.0), fast_mock=True)) as client:
         api, watcher_client = Api(client), browser(client)
         assert api.login().status_code == 200
-        token = client.cookies["rp_session"]
+        token = client.cookies[SessionCookies(mock_cfg.data_dir / "app.db").name]
         watcher = Api(watcher_client, "cli-w")
         with stream(client, "cli-a") as ws:
             next_session(ws)
@@ -419,7 +420,7 @@ def test_session_expiry_closes_the_stream_releases_the_seat_and_401s(mock_cfg: A
         # a token that is still presented after expiry gets the specific code.
         assert client.get("/api/v1/state").json()["code"] == "AUTH_REQUIRED"
         client.cookies.clear()
-        res = client.get("/api/v1/state", headers={"cookie": f"rp_session={token}"})
+        res = client.get("/api/v1/state", headers={"cookie": f"{SessionCookies(mock_cfg.data_dir / 'app.db').name}={token}"})
         assert res.status_code == 401 and res.json()["code"] == "AUTH_SESSION_EXPIRED"
         seats = api.admin_sessions().json()["seats"]
         assert seats == [{"account": "admin", "session_id": None, "last_holder": None, "release_reason": "expired"}]
@@ -431,10 +432,10 @@ def test_logout_is_idempotent_clears_the_cookie_and_closes_every_stream(client: 
         next_session(ws_a)
         res = api.logout()
         assert res.status_code == 204
-        assert 'rp_session=""' in res.headers["set-cookie"] or "Max-Age=0" in res.headers["set-cookie"]
+        assert "Max-Age=0" in res.headers["set-cookie"]
         assert closed_with(ws_a) == (4401, "AUTH_REQUIRED")
         assert closed_with(ws_b) == (4401, "AUTH_REQUIRED")
-    assert "rp_session" not in client.cookies
+    assert SessionCookies(Api(client).runtime.store.db_path).name not in client.cookies
     assert api.logout().status_code == 204
     assert api.session().json()["code"] == "AUTH_REQUIRED"
 
