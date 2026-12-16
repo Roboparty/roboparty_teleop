@@ -13,6 +13,8 @@
 - `controller/`：`events.js` 只做事件委托，按 `data-act` 分发到各功能模块（`list`、`drawer`、`dialogs`、`qc`、`keyboard`），各模块共用 `runtime.js`。新增交互只需在对应模块的处理表中登记。
 - `styles/`：按页面区域拆分的样式，由 `index.html` 按 base → list → drawer → dialogs → qc → demo → responsive 的顺序引入。响应式规则放在最后，以保持层叠顺序。
 
+设计语言以采集页原型（`../../capture/prototype/capture.css`）为准。`styles/base.css` 中的外壳、按钮、标签、菜单、分段控件、iOS 分组表单、分区标题、资源图例与对话框，和采集页同名规则取值相同，修改采集页的这些规则时需同步修改此处。数据页独有的组件（标签页、轻提示、最终删除按钮、进度四格、计数徽标）见 `../design.md` §2.3。
+
 修改 JavaScript 源码后，在本目录执行构建，再刷新页面。修改样式无需构建。
 
 构建复用 `app/frontend/web` 的 Vite 依赖，需要 Node.js 24。首次构建前，在 `app/frontend/web` 目录执行 `pnpm install --frozen-lockfile`。
@@ -39,7 +41,7 @@ node --check data.bundle.js
 
 ## 自动回归
 
-在本目录使用 Node.js 24 执行模拟后端和界面回归，不会连接机器人或删除磁盘录制。抽屉与列表测试复用上述前端依赖中的 jsdom，加载构建后的原型，检查详情抽屉的模态语义、背景隔离、点击遮罩收起和嵌套确认框关闭后的焦点恢复，以及计数徽标的 99+ 封顶、子筛选不重复展示和进度四格的颜色语义。
+在本目录使用 Node.js 24 执行模拟后端和界面回归，不会连接机器人或删除磁盘录制。抽屉与列表测试复用上述前端依赖中的 jsdom，加载构建后的原型，检查详情抽屉的模态语义、背景隔离、点击遮罩收起和嵌套确认框关闭后的焦点恢复，计数徽标的 99+ 封顶、子筛选不重复展示和进度四格的颜色语义，以及批次弹出菜单、位置分段控件的键盘操作和对话框只保留一个满宽主按钮。
 
 ```bash
 node --test tests/*.test.mjs

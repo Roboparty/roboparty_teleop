@@ -40,7 +40,7 @@ export function createRuntime({ backend, ui, render, navigate, listHash }) {
   function openMenu(name) {
     ui.menu = name;
     render();
-    $(".menu__pop [role='menuitem']")?.focus({ preventScroll: true });
+    ($(".menu__pop [aria-checked='true']") || $(".menu__pop [role^='menuitem']"))?.focus({ preventScroll: true });
     $(".menu__pop")?.scrollIntoView({ block: "nearest" });
   }
   function closeMenu({ restore = false } = {}) {

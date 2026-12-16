@@ -29,7 +29,11 @@
           <div class="dp-main" id="dp-main">
             <section class="dp-ov" id="dp-ov" aria-label="概览"></section>
             <section class="dp-tb" id="dp-tb" aria-label="筛选与批量操作"></section>
-            <section class="dp-list" aria-label="已录制数据">
+            <section class="dp-list" aria-labelledby="dp-list-title">
+              <header class="dp-list__head card__head">
+                <h2 class="card__title" id="dp-list-title">已录制数据</h2>
+                <span class="help">按开始时间倒序 · 点击行查看详情</span>
+              </header>
               <div class="dp-table-grid" role="table" aria-label="已录制数据">
                 <div role="rowgroup" class="dp-thead" id="dp-head"></div>
                 <div role="rowgroup" class="dp-tbody" id="dp-rows"></div>

@@ -223,6 +223,11 @@
 		corner: "<path d=\"M4 4v7a4 4 0 0 0 4 4h12\"/>",
 		activity: "<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>",
 		film: "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 3v18\"/><path d=\"M3 7.5h4\"/><path d=\"M3 12h18\"/><path d=\"M3 16.5h4\"/><path d=\"M17 3v18\"/><path d=\"M17 7.5h4\"/><path d=\"M17 16.5h4\"/>",
+		chevrons: "<path d=\"m7 15 5 5 5-5\"/><path d=\"m7 9 5-5 5 5\"/>",
+		timeline: "<path d=\"M3 12h4\"/><path d=\"M17 12h4\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/>",
+		shield: "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>",
+		clipboard: "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>",
+		layers: "<path d=\"m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z\"/><path d=\"m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65\"/><path d=\"m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65\"/>",
 		external: "<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>",
 		lock: "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>"
 	};
@@ -230,13 +235,14 @@
 	var spin = "<span class=\"spin\" aria-hidden=\"true\"></span>";
 	/** 状态标签: 文字 + 色调 (颜色只辅助识别). tone: ok | warn | err | primary | neutral. */
 	var tag = (text, tone = "neutral", extra = "") => `<span class="tag${tone && tone !== "neutral" ? ` tag--${tone}` : ""}"${extra}>${esc(text)}</span>`;
-	/** 右上角关闭叉号. */
-	var closeBtn = (act, label = "关闭", k = "close") => `<button type="button" class="icon-btn" aria-label="${esc(label)}" title="${esc(label)} (Esc)" ${act} data-k="${esc(k)}">${icon("close")}</button>`;
-	/** 定宽计数徽标: 超过 99 显示 "99+", 完整数值放在 title 与读屏文字里. 宽度固定, 数字位数变化不挪动相邻控件. */
-	function countBadge(n, cls = "") {
-		const text = n > 99 ? "99+" : String(n);
-		if (n <= 99) return `<span class="dp-num tnum${cls ? ` ${cls}` : ""}">${text}</span>`;
-		return `<span class="dp-num tnum${cls ? ` ${cls}` : ""}" title="${n}"><span aria-hidden="true">${text}</span><span class="sr-only">${n}</span></span>`;
+	/** 右上角关闭叉号: 30 px 圆形标题栏按钮 (同采集页 .head-btn). */
+	var closeBtn = (act, label = "关闭", k = "close") => `<button type="button" class="head-btn" aria-label="${esc(label)}" title="${esc(label)} (Esc)" ${act} data-k="${esc(k)}">${icon("close")}</button>`;
+	/** 定宽计数徽标: 超过 99 显示 "99+", 完整数值放在 title 与读屏文字里. 宽度固定, 数字位数变化不挪动相邻控件.
+	*  tone: "" (中性灰) | "primary" (品牌蓝实底, 同采集页待办计数) | "warn" (警告实底). */
+	function countBadge(n, tone = "") {
+		const cls = `dp-num tnum${tone ? ` dp-num--${tone}` : ""}`;
+		if (n <= 99) return `<span class="${cls}">${n}</span>`;
+		return `<span class="${cls}" title="${n}"><span aria-hidden="true">99+</span><span class="sr-only">${n}</span></span>`;
 	}
 	// controller/browser.js
 	var FOCUSABLE = ":is(button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]):not([tabindex=\"-1\"])";
@@ -317,7 +323,7 @@
 		function openMenu(name) {
 			ui.menu = name;
 			render();
-			$(".menu__pop [role='menuitem']")?.focus({ preventScroll: true });
+			($(".menu__pop [aria-checked='true']") || $(".menu__pop [role^='menuitem']"))?.focus({ preventScroll: true });
 			$(".menu__pop")?.scrollIntoView({ block: "nearest" });
 		}
 		function closeMenu({ restore = false } = {}) {
@@ -669,15 +675,15 @@
 		/** 菜单项: ↑/↓ 循环, Home / End 首尾. */
 		function moveMenu(ev, pop) {
 			ev.preventDefault();
-			const items = $$("[role='menuitem']", pop);
+			const items = $$("[role^='menuitem']", pop);
 			const i = items.indexOf(ev.target);
 			const k = ev.key;
 			items[k === "Home" ? 0 : k === "End" ? items.length - 1 : (i + (k === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
 		}
-		/** 标签页与位置胶囊: ←/→ 切换并保持焦点. */
+		/** 标签页与位置分段控件: ←/→ 切换并保持焦点. */
 		function moveSegment(ev, t, role) {
 			ev.preventDefault();
-			const group = $$(role === "tab" ? ".dp-tab" : ".dp-seg__opt", t.parentElement);
+			const group = $$(role === "tab" ? ".dp-tab" : ".ios-seg__opt", t.parentElement);
 			const next = group[(group.indexOf(t) + (ev.key === "ArrowRight" ? 1 : -1) + group.length) % group.length];
 			next.click();
 			$(`[data-k="${CSS.escape(next.dataset.k)}"]`)?.focus();
@@ -719,7 +725,7 @@
 				return null;
 			}
 			const role = t.getAttribute?.("role");
-			if ((role === "tab" || role === "radio" && t.closest(".dp-seg")) && ["ArrowLeft", "ArrowRight"].includes(ev.key)) return moveSegment(ev, t, role);
+			if ((role === "tab" || role === "radio" && t.closest(".dp-loc")) && ["ArrowLeft", "ArrowRight"].includes(ev.key)) return moveSegment(ev, t, role);
 			if (t.classList?.contains("dp-row") && !t.classList.contains("dp-row--derived")) {
 				if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
 					ev.preventDefault();
@@ -832,6 +838,11 @@
 					subfilter: el.dataset.tab === "pending" ? ui.params.subfilter : null
 				}),
 				location: (el) => setParams({ location: el.dataset.loc }),
+				"batch-pick": (el) => {
+					ui.menu = null;
+					setParams({ batch: el.dataset.batch });
+					document.querySelector("[data-k=\"tb-batch\"]")?.focus();
+				},
 				"clear-filters": () => setParams({
 					subfilter: null,
 					batch: "",
@@ -858,7 +869,7 @@
 				clearTimeout(searchTimer);
 				searchTimer = setTimeout(() => setParams({ q: t.value }), 200);
 			} },
-			changes: { batch: (t) => setParams({ batch: t.value }) }
+			changes: {}
 		};
 	}
 	// controller/qc.js
@@ -1282,12 +1293,14 @@
 			title: "标记已归档",
 			body: `<p class="modal__text">录制 <span class="dp-code">${esc(d.id)}</span>${d.legacy ? " (旧格式, 不要求质检)" : ""}</p>
       <form class="dp-form" data-act="dialog-form" novalidate>
-        <label class="dp-check-row"><input type="checkbox" data-act="dlg-input" data-field="confirmed" data-k="ar-confirm"${attr(d.confirmed, "checked")}${attr(!d.confirmed, "data-autofocus")}>
+        <label class="check"><input type="checkbox" data-act="dlg-input" data-field="confirmed" data-k="ar-confirm"${attr(d.confirmed, "checked")}${attr(!d.confirmed, "data-autofocus")}>
           <span>我已将该数据留存到团队存储 <span class="muted">(系统仅记录归档状态, 不会拷贝或上传文件)</span></span></label>
         ${fieldError$1(e.confirmed)}
-        <label class="dp-field"><span>归档人</span><input class="input" data-act="dlg-input" data-field="operator" value="${esc(d.operator)}" placeholder="填写姓名" autocomplete="off" data-k="ar-operator">${fieldError$1(e.operator)}</label>
-        <label class="dp-field"><span>存放位置 / 备注 <span class="muted">(可选)</span></span><input class="input" data-act="dlg-input" data-field="location" value="${esc(d.location)}" placeholder="如 NAS 路径, 硬盘编号" autocomplete="off" data-k="ar-location"></label>
-        ${fieldError$1(e.form)}
+        <div class="ios-group">
+          <label class="ios-row"><span class="ios-row__k">归档人<span class="req">*</span></span><input class="ios-input" data-act="dlg-input" data-field="operator" value="${esc(d.operator)}" placeholder="填写姓名" autocomplete="off" data-k="ar-operator"></label>
+          <label class="ios-row"><span class="ios-row__k">存放位置</span><input class="ios-input" data-act="dlg-input" data-field="location" value="${esc(d.location)}" placeholder="可选, 如 NAS 路径, 硬盘编号" autocomplete="off" data-k="ar-location"></label>
+        </div>
+        ${fieldError$1(e.operator)}${fieldError$1(e.form)}
       </form>`,
 			foot: `<button type="button" class="btn btn--primary btn--block${busyAttr(d.busy)} data-act="dialog-ok" data-k="dlg-ok">${d.busy ? spin : ""}确认标记已归档</button>`
 		});
@@ -1299,9 +1312,12 @@
 			title: "生成平滑版本 (上半身)",
 			body: `<p class="modal__text">原录制 <span class="dp-code">${esc(d.id)}</span></p>
       <div class="dp-note" id="dlg-note">${icon("info")}<p>离线处理, 使用未来样本, 不能用于实时控制; 原始数据不变; 平滑会同时抑制快速动作, 请对比后再决定是否采用. 处理后的 <code>/joint_states</code> 和 <code>/action</code> 仍描述原始执行, 不是机器人对平滑目标的响应.</p></div>
-      <form class="dp-form dp-form--row" data-act="dialog-form" novalidate>
-        <label class="dp-field"><span>sigma_ms</span><input class="input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="sigma" value="${esc(d.sigma)}" data-k="sm-sigma" data-autofocus>${fieldError$1(e.sigma)}</label>
-        <label class="dp-field"><span>gap_ms</span><input class="input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="gap" value="${esc(d.gap)}" data-k="sm-gap">${fieldError$1(e.gap)}</label>
+      <form class="dp-form" data-act="dialog-form" novalidate>
+        <div class="ios-group">
+          <label class="ios-row"><span class="ios-row__k">sigma</span><input class="ios-input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="sigma" value="${esc(d.sigma)}" data-k="sm-sigma" data-autofocus><span class="ios-unit">ms</span></label>
+          <label class="ios-row"><span class="ios-row__k">gap</span><input class="ios-input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="gap" value="${esc(d.gap)}" data-k="sm-gap"><span class="ios-unit">ms</span></label>
+        </div>
+        ${fieldError$1(e.sigma)}${fieldError$1(e.gap)}
       </form>
       <p class="help">输出到 <code>processed/${esc(d.id)}_upper_gaussian${sigma > 0 ? sigma : "…"}ms</code>, 只平滑腰部与双臂的跟踪参考. 完成后在原录制下方以派生子行展示.</p>
       ${fieldError$1(e.form)}`,
@@ -1315,7 +1331,7 @@
 			const off = !s.available;
 			const on = d.scope === s.id;
 			return `<label class="dp-scope${on ? " is-on" : ""}${off ? " is-off" : ""}">
-      <input type="radio" name="cl-scope" value="${s.id}" data-act="dlg-input" data-field="scope" data-k="cl-scope-${s.id}"${attr(on, "checked")}${attr(off, "disabled")}${attr(on, "data-autofocus")}>
+      <input type="radio" class="dp-radio" name="cl-scope" value="${s.id}" data-act="dlg-input" data-field="scope" data-k="cl-scope-${s.id}"${attr(on, "checked")}${attr(off, "disabled")}${attr(on, "data-autofocus")}>
       <span class="dp-scope__main"><b>${esc(s.label)}</b><span>${esc(s.desc)}</span></span>
       <span class="dp-scope__n tnum${off ? " muted" : ""}" title="${esc(s.reason || "")}">${off ? esc(s.reason || "不适用") : `可执行 ${s.available} / ${s.total} 段`}</span></label>`;
 		}).join("");
@@ -1341,7 +1357,7 @@
 			if (!r.requires_ack) return `<div class="dp-risk is-fixed">${icon("lock", "ico--sm")}<span><b>${esc(r.message)}</b></span></div>`;
 			const on = d.ack.includes(r.code);
 			return `<label class="dp-risk is-${r.level}">
-      <input type="checkbox" data-act="dlg-ack" data-code="${r.code}" data-k="cl-ack-${r.code}"${attr(on, "checked")}>
+      <input type="checkbox" class="dp-check" data-act="dlg-ack" data-code="${r.code}" data-k="cl-ack-${r.code}"${attr(on, "checked")}>
       <span><b>${esc(r.ack)}</b><span>${esc(r.message)}: ${esc(r.session_ids.map(shortId).join(", "))}</span></span></label>`;
 		}).join("");
 		const blocked = p.blocked.length ? `<div class="dp-blocked"><h4>${icon("info", "ico--sm")}以下 ${p.blocked.length} 项不满足条件, 已自动排除</h4>
@@ -1353,11 +1369,12 @@
         <div><span>预计释放</span><b class="tnum">${esc(p.total_text)}</b></div>
         <div><span>计划有效期</span><b class="tnum${left < 60 ? " tone-err" : ""}">${left ? `至 ${esc(fmtClock(p.expires_at))}` : "已过期"}</b></div>
       </div>
-      <button type="button" class="btn btn--link btn--xs" aria-expanded="${showItems}" data-act="dlg-toggle-items" data-k="cl-items">${showItems ? "收起" : "展开"}核对每段录制编号与完整路径 ${icon(showItems ? "chevron" : "chevronRight", "ico--sm")}</button>
+      <button type="button" class="btn btn--link btn--sm" aria-expanded="${showItems}" data-act="dlg-toggle-items" data-k="cl-items">${showItems ? "收起" : "展开"}核对每段录制编号与完整路径 ${icon(showItems ? "chevron" : "chevronRight", "ico--sm")}</button>
       ${showItems ? `<ol class="dp-plan__items">${items}</ol>` : ""}
       ${blocked}
       <div class="dp-risks" role="group" aria-label="风险确认">${risks}</div>
-      <label class="dp-field"><span>输入 <b>删除</b> 以确认</span><input class="input" data-act="dlg-input" data-field="confirmText" value="${esc(d.confirmText)}" autocomplete="off" spellcheck="false" data-k="cl-text" placeholder="删除"></label>
+      <p class="ios-list__head">输入"删除"两字以确认</p>
+      <div class="ios-group"><label class="ios-row"><span class="ios-row__k">确认</span><input class="ios-input" data-act="dlg-input" data-field="confirmText" value="${esc(d.confirmText)}" autocomplete="off" spellcheck="false" data-k="cl-text" placeholder="删除"></label></div>
       ${fieldError$1(d.error)}` : `${blocked}<p class="modal__text">没有可执行的清理项, 磁盘不会改动.</p>${fieldError$1(d.error)}`;
 		const hint = !p.items.length ? "" : !allAck ? "请逐项勾选风险确认" : !textOk ? "请输入\"删除\"" : "";
 		return modal({
@@ -1416,7 +1433,7 @@
 		const items = actions.map((a) => `<button type="button" class="menu__item" role="menuitem" tabindex="-1" data-act="action" data-action="${esc(a.id)}" data-id="${esc(id)}"${itemExtra}${attr(!a.enabled, "aria-disabled", "true")}${attr(a.diagnostic_target && !a.enabled, "data-diag", a.diagnostic_target)} data-k="${esc(menuKey)}-${esc(a.id)}">
       <b>${esc(a.label)}</b>${!a.enabled && a.disabled_reason ? `<span>${esc(a.disabled_reason)}</span>` : ""}</button>`).join("");
 		return `<div class="menu">
-    <button type="button" class="${text ? "btn btn--secondary btn--sm" : "icon-btn icon-btn--more"}" aria-haspopup="menu" aria-expanded="${open}" aria-label="${esc(label)}" title="${esc(label)}" data-act="menu" data-menu="${esc(menuKey)}" data-k="${esc(menuKey)}">${text ? `${esc(text)} ${icon("chevron", "ico--sm")}` : icon("more")}</button>
+    <button type="button" class="${text ? "btn btn--secondary btn--sm" : "head-btn"}" aria-haspopup="menu" aria-expanded="${open}" aria-label="${esc(label)}" title="${esc(label)}" data-act="menu" data-menu="${esc(menuKey)}" data-k="${esc(menuKey)}">${text ? `${esc(text)} ${icon("chevron", "ico--sm")}` : icon("more")}</button>
     ${open ? `<div class="menu__pop" role="menu" aria-label="${esc(label)}">${items}</div>` : ""}
   </div>`;
 	}
@@ -1443,7 +1460,7 @@
 		const cancel = job.cancellable ? `<button type="button" class="btn btn--secondary btn--sm" data-act="action" data-action="${job.kind === "transfer" ? "cancel_transfer" : "cancel_job"}" data-id="${esc(id)}" data-k="${esc(k)}-cancel">取消</button>` : "";
 		return `<div class="dp-job${job.state === "waiting" ? " is-waiting" : ""}" role="status" aria-label="${esc(job.stageText)}">
     <div class="dp-job__main">
-      <span class="dp-job__bar${pct == null ? " is-indeterminate" : ""}"><i style="width:${pct ?? 100}%"></i></span>
+      <span class="bar dp-job__bar${pct == null ? " is-indeterminate" : ""}"><i style="width:${pct ?? 100}%"></i></span>
       <span class="dp-job__text tnum">${esc(job.kind === "replay_build" ? `生成回放 ${pct ?? 0}%` : job.stageText)}</span>
     </div>${cancel}</div>`;
 	}
@@ -1465,14 +1482,25 @@
 	/** 采集结论标签 (capture_outcome) + 现场判重采标记. */
 	var outcomeTag = (outcome, fieldRedo = false) => `${tag(outcome, OUTCOME_TONE[outcome] || "neutral")}${fieldRedo ? ` ${tag("现场判重采")}` : ""}`;
 	// view/drawer.js
-	var sec = (id, title, body, { extra = "", cls = "" } = {}) => `<section class="dp-sec ${cls}" id="dp-sec-${id}" aria-labelledby="dp-sec-${id}-t">
-  <div class="dp-sec__head"><h3 class="dp-sec__title" id="dp-sec-${id}-t">${title}</h3>${extra}</div>${body}</section>`;
+	var SEC_ICON = {
+		forensic: "alert",
+		timeline: "history",
+		machine: "shield",
+		sheet: "clipboard",
+		derived: "layers",
+		paths: "folder"
+	};
+	var sec = (id, title, body, { extra = "", sub = "", cls = "" } = {}) => `<section class="dp-sec sec${cls ? ` ${cls}` : ""}" id="dp-sec-${id}" aria-labelledby="dp-sec-${id}-t">
+  <div class="sec__head"><span class="sec__ico" aria-hidden="true">${icon(SEC_ICON[id])}</span>
+    <div class="sec__hd"><h3 class="sec__title" id="dp-sec-${id}-t">${title}</h3>${sub ? `<p class="sec__sub">${sub}</p>` : ""}</div>
+    ${extra ? `<div class="sec__aside">${extra}</div>` : ""}</div>
+  ${body ? `<div class="dp-sec__body">${body}</div>` : ""}</section>`;
 	var kv = (pairs) => `<dl class="dp-kv">${pairs.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
 	var copyBtn = (text, key, ui, label = "复制") => {
 		const done = ui.copied === key;
-		return `<button type="button" class="btn btn--secondary btn--xs${done ? " is-done" : ""}" data-act="copy" data-text="${esc(text)}" data-copy-key="${esc(key)}" data-k="${esc(key)}" aria-label="${esc(`${label} ${text}`)}">${done ? `${icon("check", "ico--sm")}已复制` : label}</button>`;
+		return `<button type="button" class="btn btn--secondary btn--sm${done ? " is-done" : ""}" data-act="copy" data-text="${esc(text)}" data-copy-key="${esc(key)}" data-k="${esc(key)}" aria-label="${esc(`${label} ${text}`)}">${done ? `${icon("check", "ico--sm")}已复制` : label}</button>`;
 	};
-	var toggle = (key, open, label, ui) => `<button type="button" class="btn btn--link btn--xs" aria-expanded="${open}" data-act="dr-toggle" data-key="${esc(key)}" data-k="dt-${esc(key)}">${esc(label)} ${icon(open ? "chevron" : "chevronRight", "ico--sm")}</button>`;
+	var toggle = (key, open, label, ui) => `<button type="button" class="btn btn--link btn--sm" aria-expanded="${open}" data-act="dr-toggle" data-key="${esc(key)}" data-k="dt-${esc(key)}">${esc(label)} ${icon(open ? "chevron" : "chevronRight", "ico--sm")}</button>`;
 	function head(d, ui) {
 		const id = d.session_id;
 		const menuKey = "drawer-more";
@@ -1499,23 +1527,23 @@
 	function timeline$1(d, ui) {
 		const openKey = ui.drawer.open.tl;
 		const nodes = d.timeline.map((s, i) => {
-			const mark = s.state === "done" ? icon("check", "ico--sm") : s.state === "error" ? "!" : s.state === "current" ? "<i></i>" : "";
+			const mark = s.state === "done" ? icon("check") : s.state === "error" ? "!" : String(i + 1);
 			const open = openKey === s.key;
 			return `<li class="dp-tl__node is-${s.state}">
       <button type="button" class="dp-tl__btn" aria-expanded="${open}" data-act="dr-toggle" data-key="tl" data-value="${s.key}" data-k="tl-${s.key}" title="${s.history.length ? "查看该阶段的修订与事件记录" : "暂无记录"}">
         <span class="dp-tl__dot" aria-hidden="true">${mark}</span>
-        <span class="dp-tl__title">${i + 1}. ${esc(s.title)}</span>
+        <span class="dp-tl__title">${esc(s.title)}</span>
         <span class="dp-tl__meta tnum">${esc([s.time, s.person].filter(Boolean).join(" · ") || "—")}</span>
         <span class="dp-tl__sum">${esc(s.summary)}</span>
       </button></li>`;
 		}).join("");
 		const cur = d.timeline.find((s) => s.key === openKey);
-		return sec("timeline", "生命周期时间线", `<ol class="dp-tl">${nodes}</ol>${cur ? `<div class="dp-tl__hist"><h4>${esc(cur.title)} · 修订与事件记录</h4>${cur.history.length ? `<ol>${cur.history.map((h) => `<li><span class="tnum muted">${esc(h.time)}</span>${esc(h.text)}</li>`).join("")}</ol>` : `<p class="help">暂无记录.</p>`}</div>` : ""}`, { extra: `<span class="help">点击阶段查看修订与事件</span>` });
+		return sec("timeline", "生命周期时间线", `<ol class="dp-tl">${nodes}</ol>${cur ? `<div class="dp-tl__hist"><h4>${esc(cur.title)} · 修订与事件记录</h4>${cur.history.length ? `<ol>${cur.history.map((h) => `<li><span class="tnum muted">${esc(h.time)}</span>${esc(h.text)}</li>`).join("")}</ol>` : `<p class="help">暂无记录.</p>`}</div>` : ""}`, { sub: "点击阶段查看修订与事件" });
 	}
 	function forensic$1(d) {
 		const g = d.forensic;
 		if (!g) return "";
-		return sec("forensic", `${icon("alert", "ico--sm")}异常原因与取证指引`, `
+		return sec("forensic", "异常原因与取证指引", `
     <div class="dp-forensic">
       <p class="dp-forensic__title">${esc(g.title)}</p>
       <p>${esc(g.note)}</p>
@@ -1526,7 +1554,7 @@
 		])}
       <h4>取证指引</h4>
       <ol class="dp-steps">${g.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
-    </div>`, { cls: "dp-sec--alert" });
+    </div>`, { cls: "is-alert" });
 	}
 	function machine$1(d, ui) {
 		const m = d.machine;
@@ -1557,7 +1585,7 @@
 				d.transfer_info ? `来源 ${d.transfer_info.source_host}` : "—",
 				d.local_verified ? "ok" : d.local_state === "present" ? "warn" : "neutral"
 			]
-		].map(([k, v, sub, tone]) => `<div class="dp-tile tone-${tone}"><span class="dp-tile__k">${esc(k)}</span><b class="tnum">${esc(v)}</b><span class="dp-tile__sub" title="${esc(sub)}">${esc(sub)}</span></div>`).join("");
+		].map(([k, v, sub, tone]) => `<div class="dp-tile is-${tone}"><span class="dp-tile__k">${esc(k)}</span><b class="tnum">${esc(v)}</b><span class="dp-tile__sub" title="${esc(sub)}">${esc(sub)}</span></div>`).join("");
 		const egoText = m.ego_enabled ? `启用 · ${esc(m.ego.name)} ${esc(m.ego.serial)} · ${m.ego.width}×${m.ego.height} ${esc(m.ego.codec)} ${m.ego.fps} fps · IMU ${m.ego.imu_rate} Hz` : "未启用";
 		const counts = compactTable(["话题", {
 			label: "消息数",
@@ -1632,13 +1660,17 @@
 		const marks = s.marks.length ? `<ul class="dp-marks">${s.marks.map((m) => `<li><span class="dp-mark tnum">${esc(m.at)}</span>${esc(m.tag)}</li>`).join("")}</ul>` : `<span class="muted">无</span>`;
 		const body = form ? `<form class="dp-form" data-act="sheet-form" novalidate>
       <p class="help">${s.mode === "fill" ? "补填后该段不再计入待补记." : "修订不覆盖原记录, 每次保存追加一个新版本."}</p>
-      <fieldset class="dp-field"><legend>采集结论</legend>
-        <div class="dp-radios" role="radiogroup">${OUTCOMES.map((o) => `<label class="dp-radio"><input type="radio" name="sh-outcome" value="${o}" data-act="sheet-input" data-field="outcome" data-k="sh-o-${o}"${attr(form.outcome === o, "checked")}><span>${o}</span></label>`).join("")}</div>
-        ${errs.outcome ? `<p class="field-error">${esc(errs.outcome)}</p>` : ""}</fieldset>
-      <label class="dp-field"><span>穿戴者</span><input class="input input--sm" data-act="sheet-input" data-field="wearer" value="${esc(form.wearer)}" data-k="sh-wearer" autocomplete="off">
-        ${errs.wearer ? `<p class="field-error">${esc(errs.wearer)}</p>` : ""}</label>
-      <label class="dp-field"><span>现场备注 <span class="muted">(可选)</span></span><textarea class="input" rows="2" data-act="sheet-input" data-field="note" data-k="sh-note">${esc(form.note)}</textarea></label>
-      ${errs.form ? `<p class="field-error">${esc(errs.form)}</p>` : ""}
+      <div class="ios-group">
+        <div class="ios-row" role="radiogroup" aria-labelledby="sh-outcome-k"><span class="ios-row__k" id="sh-outcome-k">采集结论<span class="req">*</span></span>
+          <div class="ios-seg">${OUTCOMES.map((o) => `<label class="ios-seg__opt"><input type="radio" name="sh-outcome" value="${o}" data-act="sheet-input" data-field="outcome" data-k="sh-o-${o}"${attr(form.outcome === o, "checked")}><span>${o}</span></label>`).join("")}</div></div>
+        <label class="ios-row"><span class="ios-row__k">穿戴者<span class="req">*</span></span><input class="ios-input" data-act="sheet-input" data-field="wearer" value="${esc(form.wearer)}" placeholder="填写姓名" data-k="sh-wearer" autocomplete="off"></label>
+        <label class="ios-row ios-row--top"><span class="ios-row__k">现场备注</span><textarea class="ios-input" rows="2" placeholder="可选" data-act="sheet-input" data-field="note" data-k="sh-note">${esc(form.note)}</textarea></label>
+      </div>
+      ${[
+			"outcome",
+			"wearer",
+			"form"
+		].map((k) => errs[k] ? `<p class="field-error">${esc(errs[k])}</p>` : "").join("")}
       <div class="dp-form__foot"><button type="submit" class="btn btn--primary btn--sm${busy ? " is-busy" : ""}" data-k="sh-save"${attr(busy, "disabled")}>${s.mode === "fill" ? "保存记录单" : "保存修订"}</button>
         <button type="button" class="btn btn--link btn--sm" data-act="sheet-cancel" data-k="sh-cancel">取消</button></div>
     </form>` : "";
@@ -1656,7 +1688,7 @@
 			["异常标记", marks]
 		])}
     ${body}
-    <div class="dp-sec__foot">${hist}</div>`, { extra: btn });
+    <div class="dp-sec__foot">${hist}</div>`, s.mode ? { extra: btn } : { sub: esc(s.blocked_reason) });
 	}
 	function derived(d, ui) {
 		if (!d.derived_details.length) return "";
@@ -1688,7 +1720,7 @@
 			j.smooth_rms_step_rad.toFixed(4),
 			j.max_change_rad.toFixed(4)
 		]))}
-    </div>`).join(""), { extra: `<span class="help">平滑同时抑制快速动作, 请对比后再决定是否采用</span>` });
+    </div>`).join(""), { sub: "平滑同时抑制快速动作, 请对比后再决定是否采用" });
 	}
 	function paths$1(d, ui) {
 		const open = !!ui.drawer.open.paths;
@@ -1722,7 +1754,7 @@
 		const sub = r.batch_name ? `${esc(r.task_name || "—")} · ${esc(r.batch_name)}` : esc(r.task_name || "—");
 		return `<div class="dp-c dp-c--id" role="cell">
     <div class="dp-l1"><span class="dp-id tnum" title="${esc(r.session_id)}">${esc(shortId(r.session_id))}</span>
-      <button type="button" class="icon-btn icon-btn--xs${copied ? " is-done" : ""}" data-act="copy" data-text="${esc(r.session_id)}" data-copy-key="id:${esc(r.session_id)}" aria-label="复制录制编号 ${esc(r.session_id)}" title="${copied ? "已复制" : "复制完整编号"}" data-k="cp-${esc(r.session_id)}">${icon(copied ? "check" : "copy", "ico--sm")}</button></div>
+      <button type="button" class="copy-btn${copied ? " is-done" : ""}" data-act="copy" data-text="${esc(r.session_id)}" data-copy-key="id:${esc(r.session_id)}" aria-label="复制录制编号 ${esc(r.session_id)}" title="${copied ? "已复制" : "复制完整编号"}" data-k="cp-${esc(r.session_id)}">${icon(copied ? "check" : "copy", "ico--sm")}</button></div>
     <div class="dp-l2"><span class="dp-ellip">${sub}</span>${tags}</div>
   </div>`;
 	}
@@ -1834,26 +1866,27 @@
 		"cleanup"
 	];
 	function storageItem(name, ico, s, offline) {
-		if (offline) return `<div class="dp-store is-offline" role="group" aria-label="${esc(name)}存储">${icon(ico)}<span class="dp-store__k">${esc(name)}</span>
-      <span class="dp-store__v">板端未连接</span>
-      <button type="button" class="btn btn--link btn--xs" data-act="diag" data-diag="robot_ssh" data-k="ov-diag">查看诊断</button></div>`;
-		return `<div class="dp-store${s.low ? " is-low" : ""}" role="group" aria-label="${esc(name)}存储" title="${esc(`${name}剩余 ${s.free_text} (${s.pct}%), 约可再录 ${s.segments} 段`)}">${icon(ico)}<span class="dp-store__k">${esc(name)}剩余</span>
-    <span class="dp-store__v tnum">${esc(s.free_text)}</span>
-    <span class="dp-store__bar" aria-hidden="true"><i style="width:${100 - s.pct}%"></i></span>
-    <span class="dp-store__sub tnum">${s.low ? "偏低 · " : ""}约 ${s.segments} 段</span></div>`;
+		if (offline) return `<div class="res is-idle" role="group" aria-label="${esc(name)}存储"><span class="res__ico">${icon(ico)}</span>
+      <span class="res__txt"><span class="res__k">${esc(name)}剩余</span><span class="res__v">板端未连接
+      <button type="button" class="btn btn--link btn--sm" data-act="diag" data-diag="robot_ssh" data-k="ov-diag">查看诊断</button></span></span></div>`;
+		return `<div class="res${s.low ? " is-warn" : ""}" role="group" aria-label="${esc(name)}存储" title="${esc(`${name}剩余 ${s.free_text} (${s.pct}%), 约可再录 ${s.segments} 段`)}"><span class="res__ico">${icon(ico)}</span>
+    <span class="res__txt"><span class="res__k">${esc(name)}剩余${s.low ? " · 偏低" : ""}</span>
+      <span class="res__v tnum"><b>${esc(s.free_text)}</b><span class="res__sub">约 ${s.segments} 段</span></span></span></div>`;
 	}
 	function renderOverview(v, ui) {
 		const p = ui.params;
 		const low = v.storage.local.low || v.storage.robot.low;
 		const chips = SUBS.map((k) => {
 			const on = p.tab === "pending" && p.subfilter === k;
-			const hint = k === "cleanup" && low;
+			const hint = k === "cleanup" && low && !on;
+			const n = v.counts[k];
 			const title = on ? "再次点击取消筛选" : hint ? "存储空间偏低, 建议清理. 点击筛选出可清理的录制: 已归档且仍有副本, 或不合格且已记录原因" : `只看${SUB_LABELS[k]}`;
-			return `<button type="button" class="dp-count${on ? " is-on" : ""}${hint ? " is-hint" : ""}" aria-pressed="${on}" data-act="subfilter" data-sub="${k}" data-k="ov-${k}" title="${esc(title)}">
-      <span>${SUB_LABELS[k]}</span>${countBadge(v.counts[k])}</button>`;
+			return `<button type="button" class="sb-pill${on ? " is-primary" : hint ? " is-warn" : ""}" aria-pressed="${on}" data-act="subfilter" data-sub="${k}" data-k="ov-${k}" title="${esc(title)}">
+      <span class="k">${SUB_LABELS[k]}</span>${countBadge(n, !n ? "" : hint ? "warn" : "primary")}</button>`;
 		}).join("");
-		const gate = v.recording_gate.active ? `<button type="button" class="dp-gate" data-act="goto-capture" data-k="ov-gate" title="录制期间不回传与清理, 避免占用链路和磁盘. 点击回到采集页"><span class="dp-gate__dot" aria-hidden="true"></span>${v.recording_gate.state === "saving" ? "保存中" : "采集中"} · 暂不可回传与清理</button>` : "";
-		return `<div class="dp-ov__counts" role="group" aria-label="待办分项 (合计 ${v.counts.total}), 点击筛选">${chips}</div>
+		const gate = v.recording_gate.active ? `<button type="button" class="sb-pill is-busy" data-act="goto-capture" data-k="ov-gate" title="录制期间不回传与清理, 避免占用链路和磁盘. 点击回到采集页"><span class="sb-dot" aria-hidden="true"></span>${v.recording_gate.state === "saving" ? "保存中" : "采集中"} · 暂不可回传与清理</button>` : "";
+		return `<h2 class="bar-title">待办</h2>
+    <div class="dp-ov__counts" role="group" aria-label="待办分项 (合计 ${v.counts.total}), 点击筛选">${chips}</div>
     ${gate}
     <span class="dp-ov__spacer" aria-hidden="true"></span>
     <div class="dp-ov__store">
@@ -1877,10 +1910,10 @@
 		return `<div class="dp-notice is-${failed ? "warn" : "ok"}" role="status">
     ${icon(failed ? "alert" : "okCircle")}
     <span class="dp-notice__text"><b>${esc(head)}</b>${n.skipped.length ? `<span class="muted">, 跳过 ${n.skipped.length} 段</span>` : ""}${n.kind === "cleanup" && failed ? `<span class="dp-notice__warn">已删除项无法回滚, 请刷新列表核对</span>` : ""}</span>
-    ${extra.length ? `<button type="button" class="btn btn--link btn--xs" aria-expanded="${open}" data-act="notice-toggle" data-notice="${esc(n.id)}" data-k="nt-${esc(n.id)}">${open ? "收起" : "展开"}明细</button>` : ""}
-    ${n.kind === "transfer" && failed ? `<button type="button" class="btn btn--secondary btn--xs" data-act="retry-failed" data-notice="${esc(n.id)}" data-k="nt-retry-${esc(n.id)}">重试失败项</button>` : ""}
-    <button type="button" class="icon-btn icon-btn--sm" aria-label="关闭汇总" data-act="notice-dismiss" data-notice="${esc(n.id)}" data-k="nt-x-${esc(n.id)}">${icon("close", "ico--sm")}</button>
-    ${open ? `<ul class="dp-notice__list">${extra.map((f) => `<li><span class="tag${f.kind === "失败" ? " tag--err" : ""}">${f.kind}</span><button type="button" class="btn btn--link btn--xs tnum" data-act="open" data-id="${esc(f.sessionId)}">${esc(f.sessionId)}</button><span>${esc(f.reason)}${f.next ? `. ${esc(f.next)}` : ""}</span></li>`).join("")}</ul>` : ""}
+    ${extra.length ? `<button type="button" class="btn btn--link btn--sm" aria-expanded="${open}" data-act="notice-toggle" data-notice="${esc(n.id)}" data-k="nt-${esc(n.id)}">${open ? "收起" : "展开"}明细</button>` : ""}
+    ${n.kind === "transfer" && failed ? `<button type="button" class="btn btn--secondary btn--sm" data-act="retry-failed" data-notice="${esc(n.id)}" data-k="nt-retry-${esc(n.id)}">重试失败项</button>` : ""}
+    <button type="button" class="copy-btn" aria-label="关闭汇总" data-act="notice-dismiss" data-notice="${esc(n.id)}" data-k="nt-x-${esc(n.id)}">${icon("close", "ico--sm")}</button>
+    ${open ? `<ul class="dp-notice__list">${extra.map((f) => `<li><span class="tag${f.kind === "失败" ? " tag--err" : ""}">${f.kind}</span><button type="button" class="btn btn--link btn--sm tnum" data-act="open" data-id="${esc(f.sessionId)}">${esc(f.sessionId)}</button><span>${esc(f.reason)}${f.next ? `. ${esc(f.next)}` : ""}</span></li>`).join("")}</ul>` : ""}
   </div>`;
 	}
 	function renderToolbar(v, ui) {
@@ -1891,29 +1924,52 @@
 			["abnormal", "异常"]
 		].map(([id, label]) => {
 			const on = p.tab === id;
-			return `<button type="button" class="dp-tab${on ? " is-on" : ""}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-act="tab" data-tab="${id}" data-k="tab-${id}">${label}${countBadge(v.tab_counts[id], "dp-num--tab")}</button>`;
+			return `<button type="button" class="dp-tab${on ? " is-on" : ""}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-act="tab" data-tab="${id}" data-k="tab-${id}">${label}${countBadge(v.tab_counts[id])}</button>`;
 		}).join("");
 		const batchOpts = [
-			["", "批次: 全部"],
-			...v.batches.map((b) => [b.id, `${b.name} · ${b.task}${b.trial ? " (体验)" : ""}`]),
-			["__none__", "无记录单 (历史/命令行数据)"]
+			[
+				"",
+				"全部批次",
+				""
+			],
+			...v.batches.map((b) => [
+				b.id,
+				b.name,
+				`${b.task}${b.trial ? " · 体验" : ""}`
+			]),
+			[
+				"__none__",
+				"无记录单",
+				"历史 / 命令行数据"
+			]
 		];
+		const curBatch = batchOpts.find(([id]) => id === p.batch) || batchOpts[0];
+		const batchOpen = ui.menu === "tb-batch";
+		const batchItems = batchOpts.map(([id, name, sub]) => {
+			const on = id === curBatch[0];
+			return `<button type="button" class="ios-menu__item" role="menuitemradio" aria-checked="${on}" tabindex="-1" data-act="batch-pick" data-batch="${esc(id)}" data-k="tb-batch-${esc(id || "all")}">
+      <span class="ios-menu__check">${on ? icon("check") : ""}</span><span class="ios-menu__txt"><b>${esc(name)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span></button>`;
+		}).join("");
+		const batchMenu = `<div class="menu ios-pop dp-batch">
+      <button type="button" class="ios-pop__btn dp-batch__btn" aria-haspopup="menu" aria-expanded="${batchOpen}" data-act="menu" data-menu="tb-batch" data-k="tb-batch" title="批次筛选">
+        <span class="dp-batch__k">批次</span><span class="ios-pop__v">${esc(curBatch[1])}</span>${icon("chevrons", "ios-pop__ico")}</button>
+      ${batchOpen ? `<div class="menu__pop ios-menu" role="menu" aria-label="批次筛选">${batchItems}</div>` : ""}
+    </div>`;
 		const locs = [
 			["all", "全部"],
 			["local", "仅本机"],
 			["remote", "仅板端"]
 		].map(([id, label]) => {
 			const on = p.location === id;
-			return `<button type="button" class="dp-seg__opt${on ? " is-on" : ""}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-act="location" data-loc="${id}" data-k="loc-${id}">${label}</button>`;
+			return `<button type="button" class="ios-seg__opt" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-act="location" data-loc="${id}" data-k="loc-${id}">${label}</button>`;
 		}).join("");
 		const sel = ui.selection.size;
 		const notices = v.notices.filter((n) => n.jobId !== ui.dialog?.jobId);
 		return `<div class="dp-tb__row">
       <div class="dp-tabs" role="tablist" aria-label="数据范围">${tabs}</div>
       <span class="dp-tb__sep" aria-hidden="true"></span>
-      <label class="dp-select"><span class="sr-only">批次筛选</span>
-        <select class="input input--sm" data-act="batch" data-k="tb-batch">${batchOpts.map(([id, l]) => `<option value="${esc(id)}"${attr(p.batch === id, "selected")}>${esc(l)}</option>`).join("")}</select></label>
-      <div class="dp-seg" role="radiogroup" aria-label="位置">${locs}</div>
+      ${batchMenu}
+      <div class="ios-seg ios-seg--sm dp-loc" role="radiogroup" aria-label="位置">${locs}</div>
       <label class="dp-search">${icon("search", "ico--sm")}<span class="sr-only">搜索</span>
         <input type="search" class="input input--sm" placeholder="搜索编号 / 任务 / 批次 / 穿戴者 / 备注" value="${esc(p.q)}" data-act="search" data-k="tb-search" aria-keyshortcuts="/">
         <kbd aria-hidden="true">/</kbd></label>
@@ -1933,6 +1989,9 @@
     ${notices.length ? `<div class="dp-notices">${notices.map((n) => noticeBar(n, ui)).join("")}</div>` : ""}`;
 	}
 	// view/qc.js
+	var qcSec = (id, ico, title, aside, body) => `<section class="qc-sec sec" aria-labelledby="qc-${id}">
+  <div class="sec__head"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span><div class="sec__hd"><h3 class="sec__title" id="qc-${id}">${title}</h3></div>${aside ? `<div class="sec__aside">${aside}</div>` : ""}</div>
+  <div class="qc-sec__body">${body}</div></section>`;
 	var backBtn = (k = "qc-back") => `<button type="button" class="btn btn--secondary btn--sm" data-act="qc-back" data-k="${k}">${icon("back", "ico--sm")}返回数据列表</button>`;
 	function renderQcTop(q) {
 		return `${backBtn()}
@@ -1944,7 +2003,7 @@
 			q.ego_applicable ? "含 EGO" : "纯关节"
 		].filter(Boolean).join(" · "))}</span>
     <span class="spacer"></span>
-    <span class="tag tag--primary qc-top__bound">${icon("lock", "ico--sm")}离线回放 · 不向机器人发送指令</span>`;
+    <span class="tag tag--primary">${icon("lock", "ico--sm")}离线回放 · 不向机器人发送指令</span>`;
 	}
 	/** 录制不存在 (已清理或编号有误): [顶栏, 回放区]. */
 	function renderQcMissing(id) {
@@ -1957,12 +2016,12 @@
       <span class="qc-chk__ico" aria-hidden="true">${i.pass == null ? spin : icon(i.pass ? "check" : "close", "ico--sm")}</span>
       <span><b>${esc(i.label)}</b><span class="qc-chk__d">${esc(i.detail)}</span></span><span class="sr-only">${i.pass == null ? "生成中" : i.pass ? "通过" : "未通过"}</span></li>`).join("");
 		const unacked = l1.warnings.filter((w) => !w.acked).length;
-		return `<section class="qc-sec" aria-labelledby="qc-l1"><div class="qc-sec__head"><h3 id="qc-l1">L1 完整性</h3>${st}</div><ul class="qc-chk">${items}</ul>${l1.warnings.length ? `<div class="qc-warns"><h4>回放报告告警 ${l1.warnings.length} 条${unacked ? ` · <span class="tone-warn">${unacked} 条待确认</span>` : " · 已全部确认"}</h4>
+		return qcSec("l1", "shield", "L1 完整性", st, `<ul class="qc-chk">${items}</ul>${l1.warnings.length ? `<div class="qc-warns"><h4>回放报告告警 ${l1.warnings.length} 条${unacked ? ` · <span class="tone-warn">${unacked} 条待确认</span>` : " · 已全部确认"}</h4>
       <ul>${l1.warnings.map((w) => `<li><span class="qc-warns__t">${esc(w.zh)}
-          <button type="button" class="btn btn--link btn--xs" aria-expanded="${!!ui.qc.open[`en-${w.key}`]}" data-act="qc-open" data-key="en-${esc(w.key)}" data-k="en-${esc(w.key)}">原文</button>
+          <button type="button" class="btn btn--link btn--sm" aria-expanded="${!!ui.qc.open[`en-${w.key}`]}" data-act="qc-open" data-key="en-${esc(w.key)}" data-k="en-${esc(w.key)}">原文</button>
           ${ui.qc.open[`en-${w.key}`] ? `<code class="dp-warns__en">${esc(w.en)}</code>` : ""}</span>
-        <label class="qc-ack"><input type="checkbox" data-act="qc-ack" data-key="${esc(w.key)}" data-k="ack-${esc(w.key)}"${attr(w.acked, "checked")}><span>已确认无影响</span></label></li>`).join("")}</ul>
-      <p class="help">报告告警不含时刻, 不提供定位. 缓存重建后需重新确认.</p></div>` : ""}</section>`;
+        <label class="qc-ack"><input type="checkbox" class="dp-check" data-act="qc-ack" data-key="${esc(w.key)}" data-k="ack-${esc(w.key)}"${attr(w.acked, "checked")}><span>已确认无影响</span></label></li>`).join("")}</ul>
+      <p class="help">报告告警不含时刻, 不提供定位. 缓存重建后需重新确认.</p></div>` : ""}`);
 	}
 	var L2_COLS = [
 		"话题",
@@ -2009,30 +2068,26 @@
     ${q.l2.videos.length ? `<p class="qc-videos">${icon("film", "ico--sm")}双目视频: ${q.l2.videos.map((v) => `${esc(v.label)} <b class="tnum">${v.frames}</b> 帧 / <span class="tnum">${v.duration}</span> s`).join("; ")}</p>` : ""}
     <p class="help">只展示数值与报告告警, 不做合格 / 不合格判定 (阈值由数据使用方决定). "质量为 0"的时段请在回放视图 Quality 页签目检.</p>
     ${q.l2.hasEgo ? `<p class="help">机器人时钟与 EGO 时钟未自动跨设备同步, 请勿据此评判跨设备同步精度.</p>` : ""}` : `<p class="help">回放报告生成后显示.</p>`;
-		return `<section class="qc-sec" aria-labelledby="qc-l2"><div class="qc-sec__head"><h3 id="qc-l2">L2 信号质量</h3>
-    <button type="button" class="btn btn--link btn--xs" aria-expanded="${open}" data-act="qc-open" data-key="l2" data-k="qc-l2-toggle">${open ? "收起" : `查看各路数值 (${rows.length} 路)`} ${icon(open ? "chevron" : "chevronRight", "ico--sm")}</button></div>${open ? table : ""}</section>`;
+		return qcSec("l2", "activity", "L2 信号质量", `<button type="button" class="btn btn--link btn--sm" aria-expanded="${open}" data-act="qc-open" data-key="l2" data-k="qc-l2-toggle">${open ? "收起" : `查看各路数值 (${rows.length} 路)`} ${icon(open ? "chevron" : "chevronRight", "ico--sm")}</button>`, open ? table : "");
 	}
 	function l3Section(q) {
 		const done = q.l3.filter((i) => i.checked).length;
-		return `<section class="qc-sec" aria-labelledby="qc-l3"><div class="qc-sec__head"><h3 id="qc-l3">L3 内容目检</h3><span class="muted tnum">${done} / ${q.l3.length}</span>
-      <span class="spacer"></span><button type="button" class="btn btn--secondary btn--xs" data-act="qc-l3-all" data-k="qc-l3-all"${attr(done === q.l3.length, "disabled")}>全部正常</button></div>
-    <div class="qc-l3">${q.l3.map((i) => `<label class="dp-check-row"><input type="checkbox" data-act="qc-l3" data-key="${i.key}" data-k="l3-${i.key}"${attr(i.checked, "checked")}><span>${esc(i.label)}</span></label>`).join("")}</div></section>`;
+		return qcSec("l3", "film", "L3 内容目检", `<span class="muted tnum">${done} / ${q.l3.length}</span><button type="button" class="btn btn--secondary btn--sm" data-act="qc-l3-all" data-k="qc-l3-all"${attr(done === q.l3.length, "disabled")}>全部正常</button>`, `<div class="qc-l3">${q.l3.map((i) => `<label class="check"><input type="checkbox" data-act="qc-l3" data-key="${i.key}" data-k="l3-${i.key}"${attr(i.checked, "checked")}><span>${esc(i.label)}</span></label>`).join("")}</div>`);
 	}
 	function l4Section(q, ui) {
 		const l4 = q.l4;
 		const marks = l4.marks.length ? `<ul class="qc-marks">${l4.marks.map((m) => `<li><button type="button" class="dp-mark dp-mark--btn tnum${ui.qc.highlight === m.elapsed_s ? " is-hl" : ""}" data-act="qc-mark" data-t="${m.elapsed_s}" data-at="${esc(m.at)}" data-k="mk-${m.elapsed_s}" title="定位到该时刻">${icon("flag", "ico--sm")}${esc(m.at)}</button><span>${esc(m.tag)}</span></li>`).join("")}</ul>` : `<span class="muted">无</span>`;
-		return `<section class="qc-sec" aria-labelledby="qc-l4"><div class="qc-sec__head"><h3 id="qc-l4">L4 任务结果</h3><span class="muted">来自采集页段验收 (只读)</span></div>
+		return qcSec("l4", "flag", "L4 任务结果", `<span class="help">来自采集页段验收 (只读)</span>`, `
     <dl class="dp-kv">
       <dt>采集结论</dt><dd>${outcomeTag(l4.outcome, l4.field_redo)}</dd>
       <dt>穿戴者</dt><dd>${esc(l4.wearer || "—")}</dd>
       <dt>现场备注</dt><dd>${l4.note ? esc(l4.note) : `<span class="muted">无</span>`}</dd>
       <dt>异常标记</dt><dd>${marks}${ui.qc.seekHint ? `<p class="help" role="status">${esc(ui.qc.seekHint)}</p>` : ""}</dd>
-    </dl></section>`;
+    </dl>`);
 	}
 	function historySection(q) {
 		if (!q.history.length) return "";
-		return `<section class="qc-sec" aria-labelledby="qc-hist"><div class="qc-sec__head"><h3 id="qc-hist">历史质检记录</h3><span class="muted">只追加, 不覆盖</span></div>
-    <ol class="dp-revs">${q.history.map((h) => `<li><b>#${h.revision}</b> ${tag(h.text, h.tone)} <span class="tnum muted">${esc(h.time)}</span> · 质检人 ${esc(h.operator)}${h.ranges.length ? ` · ${esc(h.ranges.join(", "))}` : ""}${h.reason ? ` · ${esc(h.reason)}` : ""}</li>`).join("")}</ol></section>`;
+		return qcSec("hist", "history", "历史质检记录", `<span class="help">只追加, 不覆盖</span>`, `<ol class="dp-revs">${q.history.map((h) => `<li><b>#${h.revision}</b> ${tag(h.text, h.tone)} <span class="tnum muted">${esc(h.time)}</span> · 质检人 ${esc(h.operator)}${h.ranges.length ? ` · ${esc(h.ranges.join(", "))}` : ""}${h.reason ? ` · ${esc(h.reason)}` : ""}</li>`).join("")}</ol>`);
 	}
 	function renderPanelBody(q, ui) {
 		return `${l1Section(q, ui)}${l2Section(q, ui)}${l3Section(q)}${l4Section(q, ui)}${historySection(q)}`;
@@ -2041,21 +2096,21 @@
 	/** 保存后的下一步: 合格 → 标记已归档; 不合格 → 安排重采; 均可返回列表检查下一段. */
 	function savedBar(q, saved) {
 		const label = q.conclusions.find((c) => c.id === saved.conclusion).label;
-		const archive = saved.conclusion === "passed" && !q.archived ? `<button type="button" class="btn btn--primary btn--xs" data-act="action" data-action="archive" data-id="${esc(q.session_id)}" data-k="qc-archive">标记已归档</button>` : "";
+		const archive = saved.conclusion === "passed" && !q.archived ? `<button type="button" class="btn btn--primary btn--sm" data-act="action" data-action="archive" data-id="${esc(q.session_id)}" data-k="qc-archive">标记已归档</button>` : "";
 		const redo = saved.conclusion === "rejected" ? actionBtn(q.redo_action, {
 			id: q.session_id,
 			cls: "btn--primary",
-			size: "btn--xs",
+			size: "btn--sm",
 			k: "qc-redo"
 		}) : "";
 		return `<div class="qc-saved" role="status">${icon("okCircle", "ico--sm")}<span>已保存第 ${saved.revision} 次质检记录 · ${esc(label)}</span>
     <span class="qc-saved__acts">${archive}${redo}
-      <button type="button" class="btn btn--secondary btn--xs" data-act="qc-next" data-k="qc-next">返回列表检查下一段</button></span></div>`;
+      <button type="button" class="btn btn--secondary btn--sm" data-act="qc-next" data-k="qc-next">返回列表检查下一段</button></span></div>`;
 	}
 	function conclusionRadios(q, f) {
-		return q.conclusions.map(({ id, label }) => `<label class="dp-radio qc-concl${f.conclusion === id ? " is-on" : ""}">
+		return q.conclusions.map(({ id, label }) => `<label class="ios-seg__opt"${q.suggested === id ? " title=\"建议结论: L1 不通过 → 不合格; 通过但有告警 → 有条件可用; 否则合格\"" : ""}>
       <input type="radio" name="qc-concl" value="${id}" data-act="qc-input" data-field="conclusion" data-k="qc-c-${id}"${attr(f.conclusion === id, "checked")}>
-      <span>${label}</span>${q.suggested === id ? `<span class="tag tag--primary qc-sugg" title="L1 不通过 → 不合格; 通过但有告警 → 有条件可用; 否则合格">建议</span>` : ""}</label>`).join("");
+      <span>${label}</span>${q.suggested === id ? `<span class="qc-sugg">建议</span>` : ""}</label>`).join("");
 	}
 	function renderPanelFoot(q, ui) {
 		const f = ui.qc.form;
@@ -2063,21 +2118,22 @@
 		const busy = ui.busy.has("qc_save");
 		const needReason = f.conclusion && f.conclusion !== "passed";
 		const noOperator = !f.operator.trim();
-		const ranges = f.conclusion === "conditional" ? `<label class="dp-field"><span>问题时间段</span>
-      <input class="input input--sm tnum" placeholder="如 00:12-00:18, 多段用逗号分隔" data-act="qc-input" data-field="ranges" value="${esc(f.ranges)}" data-k="qc-ranges" autocomplete="off">${fieldError(e.ranges)}</label>` : "";
+		const ranges = f.conclusion === "conditional" ? `<label class="ios-row"><span class="ios-row__k">时间段<span class="req">*</span></span>
+      <input class="ios-input tnum" placeholder="如 00:12-00:18, 多段用逗号分隔" data-act="qc-input" data-field="ranges" value="${esc(f.ranges)}" data-k="qc-ranges" autocomplete="off"></label>` : "";
 		return `${ui.qc.saved ? savedBar(q, ui.qc.saved) : ""}<form class="dp-form qc-form" data-act="qc-form" novalidate>
-    <fieldset class="dp-field"><legend>结论${q.suggested ? ` <span class="muted">· 建议: ${esc(q.suggested_text)}</span>` : ""}</legend>
-      <div class="qc-concls" role="radiogroup">${conclusionRadios(q, f)}</div>
-      ${fieldError(e.conclusion)}
-      ${q.l4.failed_hint && f.conclusion !== "rejected" ? `<p class="help tone-warn">${esc(q.l4.failed_hint)}</p>` : ""}</fieldset>
-    ${ranges}
-    <label class="dp-field"><span>原因${needReason ? "" : ` <span class="muted">(可选)</span>`}</span>
-      <textarea class="input" rows="2" placeholder="${needReason ? "必填: 写明不可用或需注意的原因" : "可选"}" data-act="qc-input" data-field="reason" data-k="qc-reason">${esc(f.reason)}</textarea>${fieldError(e.reason)}</label>
-    <div class="qc-form__row">
-      <label class="dp-field qc-op"><span>质检人</span><input class="input input--sm" placeholder="填写姓名" data-act="qc-input" data-field="operator" value="${esc(f.operator)}" data-k="qc-operator" autocomplete="off"></label>
-      <button type="submit" class="btn btn--primary${busy ? " is-busy" : ""}" data-k="qc-save"${attr(busy || noOperator, "disabled")} title="${noOperator ? "请先填写质检人" : ""}">${busy ? spin : ""}保存质检结论</button>
+    <p class="ios-list__head" id="qc-concl-k">结论${q.suggested ? ` · 建议: ${esc(q.suggested_text)}` : ""}</p>
+    <div class="ios-seg qc-concls" role="radiogroup" aria-labelledby="qc-concl-k">${conclusionRadios(q, f)}</div>
+    ${fieldError(e.conclusion)}
+    ${q.l4.failed_hint && f.conclusion !== "rejected" ? `<p class="help tone-warn">${esc(q.l4.failed_hint)}</p>` : ""}
+    <div class="ios-group">
+      ${ranges}
+      <label class="ios-row ios-row--top"><span class="ios-row__k">原因${needReason ? `<span class="req">*</span>` : ""}</span>
+        <textarea class="ios-input" rows="2" placeholder="${needReason ? "必填: 写明不可用或需注意的原因" : "可选"}" data-act="qc-input" data-field="reason" data-k="qc-reason">${esc(f.reason)}</textarea></label>
+      <label class="ios-row"><span class="ios-row__k">质检人<span class="req">*</span></span><input class="ios-input" placeholder="填写姓名" data-act="qc-input" data-field="operator" value="${esc(f.operator)}" data-k="qc-operator" autocomplete="off"></label>
     </div>
+    ${fieldError(e.ranges)}${fieldError(e.reason)}
     ${noOperator ? `<p class="help">请填写质检人后保存 (系统无账号体系, 默认填入上次输入).</p>` : fieldError(e.operator)}
+    <button type="submit" class="btn btn--primary btn--block qc-save${busy ? " is-busy" : ""}" data-k="qc-save"${attr(busy || noOperator, "disabled")} title="${noOperator ? "请先填写质检人" : ""}">${busy ? spin : ""}保存质检结论</button>
     ${fieldError(e.form, true)}
   </form>`;
 	}
@@ -2101,7 +2157,7 @@
 			case "building": {
 				const pct = Math.round((r.progress || 0) * 100);
 				return stage(`${spin}<p><b>${esc(r.stageText)}</b></p>
-        <span class="dp-job__bar qc-stage__bar"><i style="width:${pct}%"></i></span>
+        <span class="bar qc-stage__bar"><i style="width:${pct}%"></i></span>
         <p class="help">本机尚无该段的离线回放缓存, 已自动生成 (replay_recording.sh --save-only). 完成后自动加载查看器; 离开工作区不会中断生成.</p>
         ${btn("action", "qc-cancel-build", "取消生成", "btn--secondary", ` data-action="cancel_job" data-id="${esc(q.session_id)}"`)}`);
 			}
@@ -2168,7 +2224,7 @@
     ${plot(v, qs, dur, cursor)}
     ${video}
     <div class="rr__time">
-      <button type="button" class="icon-btn icon-btn--dark" data-act="qc-play" aria-label="${qs.playing ? "暂停" : "播放"}" data-k="rr-play">${icon(qs.playing ? "pause" : "play", "ico--sm")}</button>
+      <button type="button" class="head-btn head-btn--dark" data-act="qc-play" aria-label="${qs.playing ? "暂停" : "播放"}" data-k="rr-play">${icon(qs.playing ? "pause" : "play", "ico--sm")}</button>
       <div class="rr__track">
         <input type="range" min="0" max="${dur.toFixed(1)}" step="0.1" value="${cursor.toFixed(1)}" data-act="qc-seek" aria-label="时间轴" data-k="rr-seek">
         ${ticks}
@@ -2314,6 +2370,12 @@
 			const dlg = renderDialog(ui.dialog, backend);
 			const wasOpen = !!el.overlay.firstElementChild;
 			patch(el.overlay, dlg);
+			const backdrop = dlg && !wasOpen ? el.overlay.querySelector(".modal-backdrop") : null;
+			if (backdrop) {
+				backdrop.classList.add("modal--enter");
+				backdrop.offsetWidth;
+				backdrop.classList.remove("modal--enter");
+			}
 			el.app.inert = !!dlg;
 			syncModalState();
 			if (dlg && !wasOpen) ctl.focusDialog();

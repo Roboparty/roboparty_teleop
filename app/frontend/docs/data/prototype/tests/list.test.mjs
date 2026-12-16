@@ -16,6 +16,7 @@ function preview(t, hash = '#/data') {
   window.structuredClone = structuredClone;
   window.ResizeObserver = class { observe() {} };
   window.CSS = { escape: s => s };
+  window.Element.prototype.scrollIntoView = () => {};
   window.eval(read('../../../side-nav/prototype/side-nav.js'));
   window.eval(read('../data.bundle.js'));
   return { doc: window.document, $: s => window.document.querySelector(s) };
@@ -55,4 +56,42 @@ test('progress cells: a fully archived recording is four plain done cells, the h
   assert.deepEqual(segs, Array(4).fill('dp-cell-seg is-done'));
   assert.deepEqual([...$('#dp-head .dp-cells--head').children].map(e => e.textContent), ['保存', '回传', '质检', '归档']);
   assert.equal($('[data-act="suggest-cleanup"]'), null);
+});
+
+test('batch filter is an iOS pop-up menu: opens on the current item, picks with a click and returns focus', t => {
+  const { doc, $ } = preview(t, '#/data?tab=all');
+  const btn = $('[data-k="tb-batch"]');
+  assert.equal(btn.getAttribute('aria-haspopup'), 'menu');
+  assert.equal($('select'), null);
+  btn.click();
+  const items = [...doc.querySelectorAll('.ios-menu [role="menuitemradio"]')];
+  assert.ok(items.length > 2);
+  assert.equal(doc.activeElement.getAttribute('aria-checked'), 'true');
+  const pick = items[1];
+  const id = pick.dataset.batch;
+  pick.click();
+  assert.equal($('.ios-menu'), null);
+  assert.match(doc.defaultView.location.hash, new RegExp(`batch=${id}`));
+  assert.equal(doc.activeElement.dataset.k, 'tb-batch');
+});
+
+test('location filter is a segmented control and arrow keys move the selection', t => {
+  const { doc, $ } = preview(t);
+  const cur = $('.dp-loc [aria-checked="true"]');
+  assert.equal(cur.dataset.loc, 'all');
+  cur.focus();
+  cur.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  assert.equal($('.dp-loc [aria-checked="true"]').dataset.loc, 'local');
+  assert.equal(doc.activeElement.dataset.k, 'loc-local');
+});
+
+test('dialogs and the drawer use the capture title-bar close button and keep one full-width primary action', t => {
+  const { $ } = preview(t, '#/data?tab=all');
+  $('#dp-rows [data-action="cleanup"]').closest('.dp-row').click();
+  assert.ok($('[data-k="dr-close"]').classList.contains('head-btn'));
+  $('#dp-drawer [data-action="cleanup"]').click();
+  assert.ok($('[data-k="dlg-close"]').classList.contains('head-btn'));
+  const foot = [...$('.modal__foot').children];
+  assert.equal(foot.length, 1);
+  assert.ok(foot[0].classList.contains('btn--block'));
 });

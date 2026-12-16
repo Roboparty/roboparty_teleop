@@ -108,6 +108,13 @@ export function mountData(backend, { initialRoute } = {}) {
     const dlg = renderDialog(ui.dialog, backend);
     const wasOpen = !!el.overlay.firstElementChild;
     patch(el.overlay, dlg);
+    // 打开时的展开过渡 (同采集页): 先加 modal--enter (透明 + 缩小), 强制回流后移除, 由 CSS transition 过渡到常态.
+    const backdrop = dlg && !wasOpen ? el.overlay.querySelector(".modal-backdrop") : null;
+    if (backdrop) {
+      backdrop.classList.add("modal--enter");
+      void backdrop.offsetWidth;
+      backdrop.classList.remove("modal--enter");
+    }
     el.app.inert = !!dlg;
     syncModalState();
     if (dlg && !wasOpen) ctl.focusDialog();

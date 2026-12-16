@@ -17,7 +17,7 @@ export function moreMenu(actions, { id, menuKey, open, label = "更多操作", t
   const items = actions.map((a) => `<button type="button" class="menu__item" role="menuitem" tabindex="-1" data-act="action" data-action="${esc(a.id)}" data-id="${esc(id)}"${itemExtra}${attr(!a.enabled, "aria-disabled", "true")}${attr(a.diagnostic_target && !a.enabled, "data-diag", a.diagnostic_target)} data-k="${esc(menuKey)}-${esc(a.id)}">
       <b>${esc(a.label)}</b>${!a.enabled && a.disabled_reason ? `<span>${esc(a.disabled_reason)}</span>` : ""}</button>`).join("");
   return `<div class="menu">
-    <button type="button" class="${text ? "btn btn--secondary btn--sm" : "icon-btn icon-btn--more"}" aria-haspopup="menu" aria-expanded="${open}" aria-label="${esc(label)}" title="${esc(label)}" data-act="menu" data-menu="${esc(menuKey)}" data-k="${esc(menuKey)}">${text ? `${esc(text)} ${icon("chevron", "ico--sm")}` : icon("more")}</button>
+    <button type="button" class="${text ? "btn btn--secondary btn--sm" : "head-btn"}" aria-haspopup="menu" aria-expanded="${open}" aria-label="${esc(label)}" title="${esc(label)}" data-act="menu" data-menu="${esc(menuKey)}" data-k="${esc(menuKey)}">${text ? `${esc(text)} ${icon("chevron", "ico--sm")}` : icon("more")}</button>
     ${open ? `<div class="menu__pop" role="menu" aria-label="${esc(label)}">${items}</div>` : ""}
   </div>`;
 }
@@ -42,7 +42,7 @@ export function inlineJob(job, id, k) {
   const cancel = job.cancellable ? `<button type="button" class="btn btn--secondary btn--sm" data-act="action" data-action="${job.kind === "transfer" ? "cancel_transfer" : "cancel_job"}" data-id="${esc(id)}" data-k="${esc(k)}-cancel">取消</button>` : "";
   return `<div class="dp-job${job.state === "waiting" ? " is-waiting" : ""}" role="status" aria-label="${esc(job.stageText)}">
     <div class="dp-job__main">
-      <span class="dp-job__bar${pct == null ? " is-indeterminate" : ""}"><i style="width:${pct ?? 100}%"></i></span>
+      <span class="bar dp-job__bar${pct == null ? " is-indeterminate" : ""}"><i style="width:${pct ?? 100}%"></i></span>
       <span class="dp-job__text tnum">${esc(job.kind === "replay_build" ? `生成回放 ${pct ?? 0}%` : job.stageText)}</span>
     </div>${cancel}</div>`;
 }

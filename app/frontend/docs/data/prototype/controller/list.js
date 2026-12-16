@@ -92,6 +92,11 @@ export function createList({ backend, ui, render, navigate, qcHash, getView, run
     },
     tab: (el) => setParams({ tab: el.dataset.tab, subfilter: el.dataset.tab === "pending" ? ui.params.subfilter : null }),
     location: (el) => setParams({ location: el.dataset.loc }),
+    "batch-pick": (el) => {
+      ui.menu = null;
+      setParams({ batch: el.dataset.batch });
+      document.querySelector('[data-k="tb-batch"]')?.focus();
+    },
     "clear-filters": () => setParams({ subfilter: null, batch: "", q: "", location: "all" }),
     refresh,
     export: exportCsv,
@@ -109,7 +114,7 @@ export function createList({ backend, ui, render, navigate, qcHash, getView, run
       searchTimer = setTimeout(() => setParams({ q: t.value }), 200);
     },
   };
-  const changes = { batch: (t) => setParams({ batch: t.value }) };
+  const changes = {};
 
   return { actions, inputs, changes };
 }

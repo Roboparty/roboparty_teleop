@@ -30,17 +30,17 @@ export function createKeyboard({ ui, el, render, getView, closeMenu, drawer, dia
   /** 菜单项: ↑/↓ 循环, Home / End 首尾. */
   function moveMenu(ev, pop) {
     ev.preventDefault();
-    const items = $$("[role='menuitem']", pop);
+    const items = $$("[role^='menuitem']", pop);
     const i = items.indexOf(ev.target);
     const k = ev.key;
     const next = k === "Home" ? 0 : k === "End" ? items.length - 1 : (i + (k === "ArrowDown" ? 1 : -1) + items.length) % items.length;
     items[next]?.focus();
   }
 
-  /** 标签页与位置胶囊: ←/→ 切换并保持焦点. */
+  /** 标签页与位置分段控件: ←/→ 切换并保持焦点. */
   function moveSegment(ev, t, role) {
     ev.preventDefault();
-    const group = $$(role === "tab" ? ".dp-tab" : ".dp-seg__opt", t.parentElement);
+    const group = $$(role === "tab" ? ".dp-tab" : ".ios-seg__opt", t.parentElement);
     const next = group[(group.indexOf(t) + (ev.key === "ArrowRight" ? 1 : -1) + group.length) % group.length];
     next.click();
     $(`[data-k="${CSS.escape(next.dataset.k)}"]`)?.focus();
@@ -70,7 +70,7 @@ export function createKeyboard({ ui, el, render, getView, closeMenu, drawer, dia
       return null;
     }
     const role = t.getAttribute?.("role");
-    if ((role === "tab" || (role === "radio" && t.closest(".dp-seg"))) && ["ArrowLeft", "ArrowRight"].includes(ev.key)) return moveSegment(ev, t, role);
+    if ((role === "tab" || (role === "radio" && t.closest(".dp-loc"))) && ["ArrowLeft", "ArrowRight"].includes(ev.key)) return moveSegment(ev, t, role);
     if (t.classList?.contains("dp-row") && !t.classList.contains("dp-row--derived")) {
       if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); return moveRow(ev.key === "ArrowDown" ? 1 : -1); }
       if (ev.key === "Enter") {

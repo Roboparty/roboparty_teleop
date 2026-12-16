@@ -21,7 +21,7 @@ function idCell(r, ui) {
   const sub = r.batch_name ? `${esc(r.task_name || "—")} · ${esc(r.batch_name)}` : esc(r.task_name || "—");
   return `<div class="dp-c dp-c--id" role="cell">
     <div class="dp-l1"><span class="dp-id tnum" title="${esc(r.session_id)}">${esc(shortId(r.session_id))}</span>
-      <button type="button" class="icon-btn icon-btn--xs${copied ? " is-done" : ""}" data-act="copy" data-text="${esc(r.session_id)}" data-copy-key="id:${esc(r.session_id)}" aria-label="复制录制编号 ${esc(r.session_id)}" title="${copied ? "已复制" : "复制完整编号"}" data-k="cp-${esc(r.session_id)}">${icon(copied ? "check" : "copy", "ico--sm")}</button></div>
+      <button type="button" class="copy-btn${copied ? " is-done" : ""}" data-act="copy" data-text="${esc(r.session_id)}" data-copy-key="id:${esc(r.session_id)}" aria-label="复制录制编号 ${esc(r.session_id)}" title="${copied ? "已复制" : "复制完整编号"}" data-k="cp-${esc(r.session_id)}">${icon(copied ? "check" : "copy", "ico--sm")}</button></div>
     <div class="dp-l2"><span class="dp-ellip">${sub}</span>${tags}</div>
   </div>`;
 }

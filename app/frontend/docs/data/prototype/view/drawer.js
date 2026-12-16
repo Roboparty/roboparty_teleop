@@ -5,14 +5,19 @@ import { actionBtn, compactTable, inlineJob, moreMenu, outcomeTag, primaryBtn } 
 import { attr, closeBtn, esc, icon, tag } from "./dom.js";
 
 
-const sec = (id, title, body, { extra = "", cls = "" } = {}) => `<section class="dp-sec ${cls}" id="dp-sec-${id}" aria-labelledby="dp-sec-${id}-t">
-  <div class="dp-sec__head"><h3 class="dp-sec__title" id="dp-sec-${id}-t">${title}</h3>${extra}</div>${body}</section>`;
+// 分区: 采集页分区标题 (.sec) — 图标块 + 小标题 (14 px / 600) + 一句说明 (12 px), 右侧放分区内操作; 内容不缩进.
+const SEC_ICON = { forensic: "alert", timeline: "history", machine: "shield", sheet: "clipboard", derived: "layers", paths: "folder" };
+const sec = (id, title, body, { extra = "", sub = "", cls = "" } = {}) => `<section class="dp-sec sec${cls ? ` ${cls}` : ""}" id="dp-sec-${id}" aria-labelledby="dp-sec-${id}-t">
+  <div class="sec__head"><span class="sec__ico" aria-hidden="true">${icon(SEC_ICON[id])}</span>
+    <div class="sec__hd"><h3 class="sec__title" id="dp-sec-${id}-t">${title}</h3>${sub ? `<p class="sec__sub">${sub}</p>` : ""}</div>
+    ${extra ? `<div class="sec__aside">${extra}</div>` : ""}</div>
+  ${body ? `<div class="dp-sec__body">${body}</div>` : ""}</section>`;
 const kv = (pairs) => `<dl class="dp-kv">${pairs.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
 const copyBtn = (text, key, ui, label = "复制") => {
   const done = ui.copied === key;
-  return `<button type="button" class="btn btn--secondary btn--xs${done ? " is-done" : ""}" data-act="copy" data-text="${esc(text)}" data-copy-key="${esc(key)}" data-k="${esc(key)}" aria-label="${esc(`${label} ${text}`)}">${done ? `${icon("check", "ico--sm")}已复制` : label}</button>`;
+  return `<button type="button" class="btn btn--secondary btn--sm${done ? " is-done" : ""}" data-act="copy" data-text="${esc(text)}" data-copy-key="${esc(key)}" data-k="${esc(key)}" aria-label="${esc(`${label} ${text}`)}">${done ? `${icon("check", "ico--sm")}已复制` : label}</button>`;
 };
-const toggle = (key, open, label, ui) => `<button type="button" class="btn btn--link btn--xs" aria-expanded="${open}" data-act="dr-toggle" data-key="${esc(key)}" data-k="dt-${esc(key)}">${esc(label)} ${icon(open ? "chevron" : "chevronRight", "ico--sm")}</button>`;
+const toggle = (key, open, label, ui) => `<button type="button" class="btn btn--link btn--sm" aria-expanded="${open}" data-act="dr-toggle" data-key="${esc(key)}" data-k="dt-${esc(key)}">${esc(label)} ${icon(open ? "chevron" : "chevronRight", "ico--sm")}</button>`;
 
 function head(d, ui) {
   const id = d.session_id;
@@ -36,25 +41,25 @@ function head(d, ui) {
 function timeline(d, ui) {
   const openKey = ui.drawer.open.tl;
   const nodes = d.timeline.map((s, i) => {
-    const mark = s.state === "done" ? icon("check", "ico--sm") : s.state === "error" ? "!" : s.state === "current" ? "<i></i>" : "";
+    const mark = s.state === "done" ? icon("check") : s.state === "error" ? "!" : String(i + 1);
     const open = openKey === s.key;
     return `<li class="dp-tl__node is-${s.state}">
       <button type="button" class="dp-tl__btn" aria-expanded="${open}" data-act="dr-toggle" data-key="tl" data-value="${s.key}" data-k="tl-${s.key}" title="${s.history.length ? "查看该阶段的修订与事件记录" : "暂无记录"}">
         <span class="dp-tl__dot" aria-hidden="true">${mark}</span>
-        <span class="dp-tl__title">${i + 1}. ${esc(s.title)}</span>
+        <span class="dp-tl__title">${esc(s.title)}</span>
         <span class="dp-tl__meta tnum">${esc([s.time, s.person].filter(Boolean).join(" · ") || "—")}</span>
         <span class="dp-tl__sum">${esc(s.summary)}</span>
       </button></li>`;
   }).join("");
   const cur = d.timeline.find((s) => s.key === openKey);
   const hist = cur ? `<div class="dp-tl__hist"><h4>${esc(cur.title)} · 修订与事件记录</h4>${cur.history.length ? `<ol>${cur.history.map((h) => `<li><span class="tnum muted">${esc(h.time)}</span>${esc(h.text)}</li>`).join("")}</ol>` : `<p class="help">暂无记录.</p>`}</div>` : "";
-  return sec("timeline", "生命周期时间线", `<ol class="dp-tl">${nodes}</ol>${hist}`, { extra: `<span class="help">点击阶段查看修订与事件</span>` });
+  return sec("timeline", "生命周期时间线", `<ol class="dp-tl">${nodes}</ol>${hist}`, { sub: "点击阶段查看修订与事件" });
 }
 
 function forensic(d) {
   const g = d.forensic;
   if (!g) return "";
-  return sec("forensic", `${icon("alert", "ico--sm")}异常原因与取证指引`, `
+  return sec("forensic", "异常原因与取证指引", `
     <div class="dp-forensic">
       <p class="dp-forensic__title">${esc(g.title)}</p>
       <p>${esc(g.note)}</p>
@@ -65,7 +70,7 @@ function forensic(d) {
       ])}
       <h4>取证指引</h4>
       <ol class="dp-steps">${g.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
-    </div>`, { cls: "dp-sec--alert" });
+    </div>`, { cls: "is-alert" });
 }
 
 function machine(d, ui) {
@@ -77,7 +82,7 @@ function machine(d, ui) {
     ["缺失话题", `${m.missing_topics.length} / ${m.expected}`, m.missing_topics.length ? m.missing_topics.join(", ") : `${m.expected} 路话题均有消息`, m.missing_topics.length ? "err" : "ok"],
     ["队列丢弃", `${m.queue_dropped} 次`, "写入队列溢出次数", m.queue_dropped ? "err" : "neutral"],
     ["传输校验", d.transfer_info ? d.transfer_info.status_text : d.local_state === "present" ? "未经系统校验" : "未回传", d.transfer_info ? `来源 ${d.transfer_info.source_host}` : "—", d.local_verified ? "ok" : d.local_state === "present" ? "warn" : "neutral"],
-  ].map(([k, v, sub, tone]) => `<div class="dp-tile tone-${tone}"><span class="dp-tile__k">${esc(k)}</span><b class="tnum">${esc(v)}</b><span class="dp-tile__sub" title="${esc(sub)}">${esc(sub)}</span></div>`).join("");
+  ].map(([k, v, sub, tone]) => `<div class="dp-tile is-${tone}"><span class="dp-tile__k">${esc(k)}</span><b class="tnum">${esc(v)}</b><span class="dp-tile__sub" title="${esc(sub)}">${esc(sub)}</span></div>`).join("");
   const egoText = m.ego_enabled ? `启用 · ${esc(m.ego.name)} ${esc(m.ego.serial)} · ${m.ego.width}×${m.ego.height} ${esc(m.ego.codec)} ${m.ego.fps} fps · IMU ${m.ego.imu_rate} Hz` : "未启用";
   const counts = compactTable(["话题", { label: "消息数", num: true }],
     m.topic_counts.map((t) => [`<code>${esc(t.topic)}</code>${t.missing ? ` ${tag("缺失", "err")}` : ""}`, t.count.toLocaleString("en-US")]),
@@ -128,13 +133,13 @@ function sheet(d, ui) {
   const marks = s.marks.length ? `<ul class="dp-marks">${s.marks.map((m) => `<li><span class="dp-mark tnum">${esc(m.at)}</span>${esc(m.tag)}</li>`).join("")}</ul>` : `<span class="muted">无</span>`;
   const body = form ? `<form class="dp-form" data-act="sheet-form" novalidate>
       <p class="help">${s.mode === "fill" ? "补填后该段不再计入待补记." : "修订不覆盖原记录, 每次保存追加一个新版本."}</p>
-      <fieldset class="dp-field"><legend>采集结论</legend>
-        <div class="dp-radios" role="radiogroup">${OUTCOMES.map((o) => `<label class="dp-radio"><input type="radio" name="sh-outcome" value="${o}" data-act="sheet-input" data-field="outcome" data-k="sh-o-${o}"${attr(form.outcome === o, "checked")}><span>${o}</span></label>`).join("")}</div>
-        ${errs.outcome ? `<p class="field-error">${esc(errs.outcome)}</p>` : ""}</fieldset>
-      <label class="dp-field"><span>穿戴者</span><input class="input input--sm" data-act="sheet-input" data-field="wearer" value="${esc(form.wearer)}" data-k="sh-wearer" autocomplete="off">
-        ${errs.wearer ? `<p class="field-error">${esc(errs.wearer)}</p>` : ""}</label>
-      <label class="dp-field"><span>现场备注 <span class="muted">(可选)</span></span><textarea class="input" rows="2" data-act="sheet-input" data-field="note" data-k="sh-note">${esc(form.note)}</textarea></label>
-      ${errs.form ? `<p class="field-error">${esc(errs.form)}</p>` : ""}
+      <div class="ios-group">
+        <div class="ios-row" role="radiogroup" aria-labelledby="sh-outcome-k"><span class="ios-row__k" id="sh-outcome-k">采集结论<span class="req">*</span></span>
+          <div class="ios-seg">${OUTCOMES.map((o) => `<label class="ios-seg__opt"><input type="radio" name="sh-outcome" value="${o}" data-act="sheet-input" data-field="outcome" data-k="sh-o-${o}"${attr(form.outcome === o, "checked")}><span>${o}</span></label>`).join("")}</div></div>
+        <label class="ios-row"><span class="ios-row__k">穿戴者<span class="req">*</span></span><input class="ios-input" data-act="sheet-input" data-field="wearer" value="${esc(form.wearer)}" placeholder="填写姓名" data-k="sh-wearer" autocomplete="off"></label>
+        <label class="ios-row ios-row--top"><span class="ios-row__k">现场备注</span><textarea class="ios-input" rows="2" placeholder="可选" data-act="sheet-input" data-field="note" data-k="sh-note">${esc(form.note)}</textarea></label>
+      </div>
+      ${["outcome", "wearer", "form"].map((k) => (errs[k] ? `<p class="field-error">${esc(errs[k])}</p>` : "")).join("")}
       <div class="dp-form__foot"><button type="submit" class="btn btn--primary btn--sm${busy ? " is-busy" : ""}" data-k="sh-save"${attr(busy, "disabled")}>${s.mode === "fill" ? "保存记录单" : "保存修订"}</button>
         <button type="button" class="btn btn--link btn--sm" data-act="sheet-cancel" data-k="sh-cancel">取消</button></div>
     </form>` : "";
@@ -152,7 +157,7 @@ function sheet(d, ui) {
       ["异常标记", marks],
     ])}
     ${body}
-    <div class="dp-sec__foot">${hist}</div>`, { extra: btn });
+    <div class="dp-sec__foot">${hist}</div>`, s.mode ? { extra: btn } : { sub: esc(s.blocked_reason) });
 }
 
 function derived(d, ui) {
@@ -164,7 +169,7 @@ function derived(d, ui) {
       ${compactTable(["关节 (smoothing_report.json)", { label: "步长 RMS 原始 (rad)", num: true }, { label: "平滑 (rad)", num: true }, { label: "最大改变量 (rad)", num: true }],
         x.joints.map((j) => [`<code>${esc(j.joint)}</code>`, j.raw_rms_step_rad.toFixed(4), j.smooth_rms_step_rad.toFixed(4), j.max_change_rad.toFixed(4)]))}
     </div>`).join("");
-  return sec("derived", "后处理派生", items, { extra: `<span class="help">平滑同时抑制快速动作, 请对比后再决定是否采用</span>` });
+  return sec("derived", "后处理派生", items, { sub: "平滑同时抑制快速动作, 请对比后再决定是否采用" });
 }
 
 function paths(d, ui) {

@@ -18,12 +18,14 @@ function archiveDialog(d) {
     title: "标记已归档",
     body: `<p class="modal__text">录制 <span class="dp-code">${esc(d.id)}</span>${d.legacy ? " (旧格式, 不要求质检)" : ""}</p>
       <form class="dp-form" data-act="dialog-form" novalidate>
-        <label class="dp-check-row"><input type="checkbox" data-act="dlg-input" data-field="confirmed" data-k="ar-confirm"${attr(d.confirmed, "checked")}${attr(!d.confirmed, "data-autofocus")}>
+        <label class="check"><input type="checkbox" data-act="dlg-input" data-field="confirmed" data-k="ar-confirm"${attr(d.confirmed, "checked")}${attr(!d.confirmed, "data-autofocus")}>
           <span>我已将该数据留存到团队存储 <span class="muted">(系统仅记录归档状态, 不会拷贝或上传文件)</span></span></label>
         ${fieldError(e.confirmed)}
-        <label class="dp-field"><span>归档人</span><input class="input" data-act="dlg-input" data-field="operator" value="${esc(d.operator)}" placeholder="填写姓名" autocomplete="off" data-k="ar-operator">${fieldError(e.operator)}</label>
-        <label class="dp-field"><span>存放位置 / 备注 <span class="muted">(可选)</span></span><input class="input" data-act="dlg-input" data-field="location" value="${esc(d.location)}" placeholder="如 NAS 路径, 硬盘编号" autocomplete="off" data-k="ar-location"></label>
-        ${fieldError(e.form)}
+        <div class="ios-group">
+          <label class="ios-row"><span class="ios-row__k">归档人<span class="req">*</span></span><input class="ios-input" data-act="dlg-input" data-field="operator" value="${esc(d.operator)}" placeholder="填写姓名" autocomplete="off" data-k="ar-operator"></label>
+          <label class="ios-row"><span class="ios-row__k">存放位置</span><input class="ios-input" data-act="dlg-input" data-field="location" value="${esc(d.location)}" placeholder="可选, 如 NAS 路径, 硬盘编号" autocomplete="off" data-k="ar-location"></label>
+        </div>
+        ${fieldError(e.operator)}${fieldError(e.form)}
       </form>`,
     foot: `<button type="button" class="btn btn--primary btn--block${busyAttr(d.busy)} data-act="dialog-ok" data-k="dlg-ok">${d.busy ? spin : ""}确认标记已归档</button>`,
   });
@@ -36,9 +38,12 @@ function smoothDialog(d) {
     title: "生成平滑版本 (上半身)",
     body: `<p class="modal__text">原录制 <span class="dp-code">${esc(d.id)}</span></p>
       <div class="dp-note" id="dlg-note">${icon("info")}<p>离线处理, 使用未来样本, 不能用于实时控制; 原始数据不变; 平滑会同时抑制快速动作, 请对比后再决定是否采用. 处理后的 <code>/joint_states</code> 和 <code>/action</code> 仍描述原始执行, 不是机器人对平滑目标的响应.</p></div>
-      <form class="dp-form dp-form--row" data-act="dialog-form" novalidate>
-        <label class="dp-field"><span>sigma_ms</span><input class="input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="sigma" value="${esc(d.sigma)}" data-k="sm-sigma" data-autofocus>${fieldError(e.sigma)}</label>
-        <label class="dp-field"><span>gap_ms</span><input class="input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="gap" value="${esc(d.gap)}" data-k="sm-gap">${fieldError(e.gap)}</label>
+      <form class="dp-form" data-act="dialog-form" novalidate>
+        <div class="ios-group">
+          <label class="ios-row"><span class="ios-row__k">sigma</span><input class="ios-input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="sigma" value="${esc(d.sigma)}" data-k="sm-sigma" data-autofocus><span class="ios-unit">ms</span></label>
+          <label class="ios-row"><span class="ios-row__k">gap</span><input class="ios-input tnum" type="number" min="1" step="1" inputmode="numeric" data-act="dlg-input" data-field="gap" value="${esc(d.gap)}" data-k="sm-gap"><span class="ios-unit">ms</span></label>
+        </div>
+        ${fieldError(e.sigma)}${fieldError(e.gap)}
       </form>
       <p class="help">输出到 <code>processed/${esc(d.id)}_upper_gaussian${sigma > 0 ? sigma : "…"}ms</code>, 只平滑腰部与双臂的跟踪参考. 完成后在原录制下方以派生子行展示.</p>
       ${fieldError(e.form)}`,
@@ -54,7 +59,7 @@ function scopeStep(d) {
     const off = !s.available;
     const on = d.scope === s.id;
     return `<label class="dp-scope${on ? " is-on" : ""}${off ? " is-off" : ""}">
-      <input type="radio" name="cl-scope" value="${s.id}" data-act="dlg-input" data-field="scope" data-k="cl-scope-${s.id}"${attr(on, "checked")}${attr(off, "disabled")}${attr(on, "data-autofocus")}>
+      <input type="radio" class="dp-radio" name="cl-scope" value="${s.id}" data-act="dlg-input" data-field="scope" data-k="cl-scope-${s.id}"${attr(on, "checked")}${attr(off, "disabled")}${attr(on, "data-autofocus")}>
       <span class="dp-scope__main"><b>${esc(s.label)}</b><span>${esc(s.desc)}</span></span>
       <span class="dp-scope__n tnum${off ? " muted" : ""}" title="${esc(s.reason || "")}">${off ? esc(s.reason || "不适用") : `可执行 ${s.available} / ${s.total} 段`}</span></label>`;
   }).join("");
@@ -82,7 +87,7 @@ function confirmStep(d, now) {
     if (!r.requires_ack) return `<div class="dp-risk is-fixed">${icon("lock", "ico--sm")}<span><b>${esc(r.message)}</b></span></div>`;
     const on = d.ack.includes(r.code);
     return `<label class="dp-risk is-${r.level}">
-      <input type="checkbox" data-act="dlg-ack" data-code="${r.code}" data-k="cl-ack-${r.code}"${attr(on, "checked")}>
+      <input type="checkbox" class="dp-check" data-act="dlg-ack" data-code="${r.code}" data-k="cl-ack-${r.code}"${attr(on, "checked")}>
       <span><b>${esc(r.ack)}</b><span>${esc(r.message)}: ${esc(r.session_ids.map(shortId).join(", "))}</span></span></label>`;
   }).join("");
   const blocked = p.blocked.length ? `<div class="dp-blocked"><h4>${icon("info", "ico--sm")}以下 ${p.blocked.length} 项不满足条件, 已自动排除</h4>
@@ -94,11 +99,12 @@ function confirmStep(d, now) {
         <div><span>预计释放</span><b class="tnum">${esc(p.total_text)}</b></div>
         <div><span>计划有效期</span><b class="tnum${left < 60 ? " tone-err" : ""}">${left ? `至 ${esc(fmtClock(p.expires_at))}` : "已过期"}</b></div>
       </div>
-      <button type="button" class="btn btn--link btn--xs" aria-expanded="${showItems}" data-act="dlg-toggle-items" data-k="cl-items">${showItems ? "收起" : "展开"}核对每段录制编号与完整路径 ${icon(showItems ? "chevron" : "chevronRight", "ico--sm")}</button>
+      <button type="button" class="btn btn--link btn--sm" aria-expanded="${showItems}" data-act="dlg-toggle-items" data-k="cl-items">${showItems ? "收起" : "展开"}核对每段录制编号与完整路径 ${icon(showItems ? "chevron" : "chevronRight", "ico--sm")}</button>
       ${showItems ? `<ol class="dp-plan__items">${items}</ol>` : ""}
       ${blocked}
       <div class="dp-risks" role="group" aria-label="风险确认">${risks}</div>
-      <label class="dp-field"><span>输入 <b>删除</b> 以确认</span><input class="input" data-act="dlg-input" data-field="confirmText" value="${esc(d.confirmText)}" autocomplete="off" spellcheck="false" data-k="cl-text" placeholder="删除"></label>
+      <p class="ios-list__head">输入"删除"两字以确认</p>
+      <div class="ios-group"><label class="ios-row"><span class="ios-row__k">确认</span><input class="ios-input" data-act="dlg-input" data-field="confirmText" value="${esc(d.confirmText)}" autocomplete="off" spellcheck="false" data-k="cl-text" placeholder="删除"></label></div>
       ${fieldError(d.error)}` : `${blocked}<p class="modal__text">没有可执行的清理项, 磁盘不会改动.</p>${fieldError(d.error)}`;
   const hint = !p.items.length ? "" : !allAck ? "请逐项勾选风险确认" : !textOk ? "请输入\"删除\"" : "";
   return modal({

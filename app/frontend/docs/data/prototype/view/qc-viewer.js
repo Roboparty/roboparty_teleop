@@ -17,7 +17,7 @@ function stagePage(q, openError) {
     case "building": {
       const pct = Math.round((r.progress || 0) * 100);
       return stage(`${spin}<p><b>${esc(r.stageText)}</b></p>
-        <span class="dp-job__bar qc-stage__bar"><i style="width:${pct}%"></i></span>
+        <span class="bar qc-stage__bar"><i style="width:${pct}%"></i></span>
         <p class="help">本机尚无该段的离线回放缓存, 已自动生成 (replay_recording.sh --save-only). 完成后自动加载查看器; 离开工作区不会中断生成.</p>
         ${btn("action", "qc-cancel-build", "取消生成", "btn--secondary", ` data-action="cancel_job" data-id="${esc(q.session_id)}"`)}`);
     }
@@ -90,7 +90,7 @@ function viewerMock(q, qs) {
     ${plot(v, qs, dur, cursor)}
     ${video}
     <div class="rr__time">
-      <button type="button" class="icon-btn icon-btn--dark" data-act="qc-play" aria-label="${qs.playing ? "暂停" : "播放"}" data-k="rr-play">${icon(qs.playing ? "pause" : "play", "ico--sm")}</button>
+      <button type="button" class="head-btn head-btn--dark" data-act="qc-play" aria-label="${qs.playing ? "暂停" : "播放"}" data-k="rr-play">${icon(qs.playing ? "pause" : "play", "ico--sm")}</button>
       <div class="rr__track">
         <input type="range" min="0" max="${dur.toFixed(1)}" step="0.1" value="${cursor.toFixed(1)}" data-act="qc-seek" aria-label="时间轴" data-k="rr-seek">
         ${ticks}
