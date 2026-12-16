@@ -1,35 +1,15 @@
 /* 响应式 (设计 §7.3): 各断点下页面区域之间的布局关系. 最后引入, 覆盖前面各文件的默认布局. */
 
-@media (min-width: 1440px) {
-  :root { --dp-drawer-w: 560px; }
-}
 @media (max-width: 1439px) {
   :root { --qc-panel-w: 420px; --dp-cols: 36px minmax(176px, 1.2fr) minmax(206px, 1.4fr) minmax(140px, 1fr) 112px minmax(112px, 0.8fr) 200px; }
   .dp-search { width: 240px; }
 }
+/* 小于 1280 时收窄列并隐藏位置列。 */
 @media (max-width: 1279px) {
+  :root { --dp-cols: 28px minmax(0, 1.2fr) minmax(0, 1.3fr) 104px 100px 156px; }
   .dp-hide-md, .dp-hide-md + span::before { display: none; }
   .dp-search { width: 200px; }
-}
-/* 中等宽度分栏时将元数据放到次行，操作区保持固定可用宽度。 */
-@media (min-width: 1280px) and (max-width: 1599px) {
-  .dp.has-drawer .dp-row { grid-template-columns: 28px minmax(0, 1fr) 104px 148px; grid-template-areas: "sel id prog act" ". meta meta meta"; row-gap: 4px; }
-  .dp.has-drawer .dp-c--sel { grid-area: sel; }
-  .dp.has-drawer .dp-c--id { grid-area: id; }
-  .dp.has-drawer .dp-c--meta { grid-area: meta; }
-  .dp.has-drawer .dp-c--prog { grid-area: prog; }
-  .dp.has-drawer .dp-c--act { grid-area: act; }
-  .dp.has-drawer .dp-c--act > .btn { min-width: 0; }
-  .dp.has-drawer .dp-thead { display: none; }
-}
-/* 小于 1280 时详情使用覆盖式抽屉。 */
-@media (max-width: 1279px) {
-  :root { --dp-drawer-w: 440px; --dp-cols: 28px minmax(0, 1.2fr) minmax(0, 1.3fr) 104px 100px 156px; }
-  .dp.has-drawer:not(.is-qc) { grid-template-columns: minmax(0, 1fr); }
   .dp-c--loc { display: none; }
-  .dp.has-drawer .dp-row { grid-template-columns: var(--dp-cols); }
-  .dp.has-drawer .dp-c--concl { display: block; }
-  .dp-drawer { position: fixed; z-index: 30; top: var(--rp-header-height); right: 0; bottom: 0; height: auto; border-radius: var(--dp-radius-lg) 0 0 var(--dp-radius-lg); box-shadow: -16px 0 40px -16px rgba(15, 23, 42, 0.35); }
   .dp-ov__store { padding-left: 0; border-left: 0; }
 }
 /* ≤ 1100 时质检工作区上下堆叠。 */
@@ -48,18 +28,18 @@
   .dp-list { flex: none; min-height: 0; overflow: visible; }
   .dp-tbody { overflow: visible; }
   .dp-thead { display: none; }
-  .dp-row, .dp.has-drawer .dp-row { grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "sel id prog" ". meta meta" ". concl concl" ". act act"; row-gap: 6px; padding: 12px; }
+  .dp-row { grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "sel id prog" ". meta meta" ". concl concl" ". act act"; row-gap: 6px; padding: 12px; }
   .dp-c--sel { grid-area: sel; align-self: start; padding-top: 2px; }
   .dp-c--id { grid-area: id; }
   .dp-c--meta { grid-area: meta; }
   .dp-c--prog { grid-area: prog; text-align: right; }
-  .dp-c--concl, .dp.has-drawer .dp-c--concl { grid-area: concl; display: flex; align-items: center; gap: 8px; }
+  .dp-c--concl { grid-area: concl; display: flex; align-items: center; gap: 8px; }
   .dp-c--concl .dp-l2 { margin: 0; }
   .dp-c--act { grid-area: act; justify-content: flex-start; }
   .dp-c--act > .btn, .dp-job { max-width: none; }
   .dp-row--derived { grid-template-areas: "sel id id" ". meta meta" ". act act"; }
   .dp-row--derived :is(.dp-c--loc, .dp-c--prog, .dp-c--concl) { display: none !important; }
-  .dp-drawer { left: 0; width: 100%; border-radius: 0; }
+  .dp-drawer { left: 0; width: 100%; border-width: 0; border-radius: 0; box-shadow: none; }
   .dp-dr__back { display: inline-flex; }
   .dp-dr__bar { flex-wrap: wrap; }
   .dp-dr__title { flex-basis: 100%; order: 2; font-size: 16px; }

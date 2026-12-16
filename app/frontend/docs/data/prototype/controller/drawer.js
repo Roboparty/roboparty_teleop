@@ -27,7 +27,7 @@ export function createDrawer({ backend, ui, el, render, run, toast }) {
     render();
     if (section) requestAnimationFrame(() => document.getElementById(`dp-sec-${section}`)?.scrollIntoView({ block: "start" }));
     else if (!same && body()) body().scrollTop = 0;
-    if (sheet && !el.drawer.hasAttribute("aria-modal")) requestAnimationFrame(() => $('[data-k="sh-wearer"]', el.drawer)?.focus({ preventScroll: true }));
+    if (sheet) requestAnimationFrame(() => $('[data-k="sh-wearer"]', el.drawer)?.focus({ preventScroll: true }));
   }
 
   function close() {

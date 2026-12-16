@@ -1,4 +1,4 @@
-// 键盘 (设计 §7.2): Esc 逐层关闭, 弹窗 / 窄屏抽屉焦点陷阱, 菜单与标签方向键, "/" 聚焦搜索, 列表 ↑/↓ 与 Enter.
+// 键盘 (设计 §7.2): Esc 逐层关闭, 弹窗 / 详情抽屉焦点陷阱, 菜单与标签方向键, "/" 聚焦搜索, 列表 ↑/↓ 与 Enter.
 import { $, $$ } from "../view/dom.js";
 import { FOCUSABLE, isTyping } from "./browser.js";
 

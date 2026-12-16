@@ -566,7 +566,7 @@
 			render();
 			if (section) requestAnimationFrame(() => document.getElementById(`dp-sec-${section}`)?.scrollIntoView({ block: "start" }));
 			else if (!same && body()) body().scrollTop = 0;
-			if (sheet && !el.drawer.hasAttribute("aria-modal")) requestAnimationFrame(() => $("[data-k=\"sh-wearer\"]", el.drawer)?.focus({ preventScroll: true }));
+			if (sheet) requestAnimationFrame(() => $("[data-k=\"sh-wearer\"]", el.drawer)?.focus({ preventScroll: true }));
 		}
 		function close() {
 			const id = ui.drawer?.id;
@@ -2206,6 +2206,7 @@
 			empty: $("#dp-empty"),
 			legend: $("#dp-legend"),
 			drawer: $("#dp-drawer"),
+			scrim: $("#dp-scrim"),
 			qc: $("#qc"),
 			qcTop: $("#qc-top"),
 			qcViewer: $("#qc-viewer"),
@@ -2216,7 +2217,6 @@
 			app: $(".app")
 		};
 		let view = null;
-		const narrow = matchMedia("(max-width: 760px)");
 		const drawerBackground = [
 			$(".app-header"),
 			$("#side-nav"),
@@ -2224,9 +2224,9 @@
 		];
 		const demo = $("#demo");
 		function syncModalState() {
-			const modal = narrow.matches && !el.drawer.hidden;
+			const modal = !el.drawer.hidden;
+			el.scrim.hidden = !modal;
 			if (modal !== el.drawer.hasAttribute("aria-modal")) {
-				el.drawer.setAttribute("role", modal ? "dialog" : "complementary");
 				if (modal) el.drawer.setAttribute("aria-modal", "true");
 				else el.drawer.removeAttribute("aria-modal");
 				for (const region of drawerBackground) region.inert = modal;
@@ -2235,7 +2235,6 @@
 			document.documentElement.classList.toggle("is-modal-open", modal || el.app.inert);
 			if (modal && !el.app.inert && !el.drawer.contains(document.activeElement)) $("[data-k=\"dr-close\"]", el.drawer)?.focus({ preventScroll: true });
 		}
-		narrow.addEventListener("change", syncModalState);
 		const syncHead = () => {
 			el.head.scrollLeft = el.rows.scrollLeft;
 		};
@@ -2277,7 +2276,6 @@
 			patch(el.empty, v.rows.length ? "" : emptyHtml(v, ui, filtered));
 			patch(el.legend, v.rows.length ? LEGEND : "");
 			const d = ui.drawer ? backend.detail(ui.drawer.id) : null;
-			el.page.classList.toggle("has-drawer", !!ui.drawer);
 			if (ui.drawer) patch(el.drawer, renderDrawer(d, ui));
 			syncTable();
 		}

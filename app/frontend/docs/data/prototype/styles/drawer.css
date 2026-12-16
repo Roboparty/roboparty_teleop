@@ -1,11 +1,13 @@
 /* 详情抽屉 (设计 §4): 时间线, 完整性, 记录单, 派生与路径. */
 
-.dp-drawer { display: flex; flex-direction: column; overflow: hidden; width: var(--dp-drawer-w); animation: dp-slide 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-@keyframes dp-slide { from { transform: translateX(24px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .dp-drawer { animation: none; } }
-.dp.has-drawer:not(.is-qc) { grid-template-columns: minmax(0, 1fr) var(--dp-drawer-w); }
-.dp.has-drawer .dp-row { grid-template-columns: var(--dp-cols-compact); }
-.dp.has-drawer :is(.dp-c--loc, .dp-c--concl) { display: none; }
+/* 抽屉是模态侧滑层: 从右侧滑入, 盖在整页 (顶栏, 侧边导航, 列表) 之上, 不改变列表布局.
+   背景遮罩与采集页原型的弹窗 (.modal-backdrop) 同一套外观: 深石板色压暗 + 轻微虚化; 点击遮罩收起详情. */
+.dp-scrim { position: fixed; inset: 0; z-index: 30; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); animation: dp-fade 180ms ease; }
+.dp-drawer { position: fixed; z-index: 31; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; width: min(var(--dp-drawer-w), calc(100vw - 48px)); border-width: 0 0 0 1px; border-radius: var(--dp-radius-lg) 0 0 var(--dp-radius-lg); box-shadow: -24px 0 64px -16px rgba(2, 6, 23, 0.45); animation: dp-slide 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.dp-scrim[hidden], .dp-drawer[hidden] { display: none; }
+@keyframes dp-slide { from { transform: translateX(100%); } }
+@keyframes dp-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dp-scrim, .dp-drawer { animation: none; } }
 .dp-dr__head { flex: none; padding: 14px 16px 12px 20px; border-bottom: 1px solid var(--dp-line); background: var(--rp-surface); }
 .dp-dr__bar { display: flex; align-items: center; gap: 8px; }
 .dp-dr__back { display: none; }

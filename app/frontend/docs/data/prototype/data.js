@@ -14,20 +14,20 @@ export function mountData(backend, { initialRoute } = {}) {
   const ui = createUi();
   const el = {
     shell: $("#app-header-status"), page: $("#data"), main: $("#dp-main"), ov: $("#dp-ov"), tb: $("#dp-tb"),
-    head: $("#dp-head"), rows: $("#dp-rows"), empty: $("#dp-empty"), legend: $("#dp-legend"), drawer: $("#dp-drawer"),
+    head: $("#dp-head"), rows: $("#dp-rows"), empty: $("#dp-empty"), legend: $("#dp-legend"), drawer: $("#dp-drawer"), scrim: $("#dp-scrim"),
     qc: $("#qc"), qcTop: $("#qc-top"), qcViewer: $("#qc-viewer"), qcBody: $("#qc-body"), qcFoot: $("#qc-foot"),
     overlay: $("#dp-overlay"), toast: $("#dp-toast"), app: $(".app"),
   };
   let view = null;
-  const narrow = matchMedia("(max-width: 760px)");
   const drawerBackground = [$(".app-header"), $("#side-nav"), el.main];
   const demo = $("#demo");
 
+  // 详情抽屉在所有宽度下都是模态侧滑层: 背景 (顶栏, 导航, 列表) 置灰并 inert, Tab 在抽屉内循环.
   // 抽屉在 .app 内, 只隔离它的背景; 独立确认框在 .app 外, 打开时接管焦点.
   function syncModalState() {
-    const modal = narrow.matches && !el.drawer.hidden;
+    const modal = !el.drawer.hidden;
+    el.scrim.hidden = !modal;
     if (modal !== el.drawer.hasAttribute("aria-modal")) {
-      el.drawer.setAttribute("role", modal ? "dialog" : "complementary");
       if (modal) el.drawer.setAttribute("aria-modal", "true");
       else el.drawer.removeAttribute("aria-modal");
       for (const region of drawerBackground) region.inert = modal;
@@ -38,10 +38,9 @@ export function mountData(backend, { initialRoute } = {}) {
       $('[data-k="dr-close"]', el.drawer)?.focus({ preventScroll: true });
     }
   }
-  narrow.addEventListener("change", syncModalState);
 
   // 表头铺满整行且不滚动: 横向随行区同步, 右侧补上行区纵向滚动条的宽度以保持列对齐.
-  // 列表每次渲染后与行区尺寸变化 (窗口, 抽屉) 时同步.
+  // 列表每次渲染后与行区尺寸变化 (窗口) 时同步.
   const syncHead = () => { el.head.scrollLeft = el.rows.scrollLeft; };
   const syncTable = () => {
     el.head.style.setProperty("--dp-sbw", `${el.rows.offsetWidth - el.rows.clientWidth}px`);
@@ -80,7 +79,6 @@ export function mountData(backend, { initialRoute } = {}) {
     patch(el.legend, v.rows.length ? LEGEND : "");
 
     const d = ui.drawer ? backend.detail(ui.drawer.id) : null;
-    el.page.classList.toggle("has-drawer", !!ui.drawer);
     if (ui.drawer) patch(el.drawer, renderDrawer(d, ui));
     syncTable();
   }

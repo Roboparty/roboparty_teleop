@@ -8,19 +8,10 @@ const require = createRequire(new URL('../../../../web/package.json', import.met
 const { JSDOM } = require('jsdom');
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-function preview(t, width) {
+function preview(t) {
   const { window } = new JSDOM(read('../index.html'), { url: 'http://localhost/#/data', runScripts: 'outside-only' });
   t.after(() => window.close());
-  const media = new window.EventTarget();
-  const resize = w => {
-    media.matches = w <= 760;
-    media.dispatchEvent(new window.Event('change'));
-  };
-  resize(width);
-  window.matchMedia = query => {
-    assert.equal(query, '(max-width: 760px)');
-    return media;
-  };
+  window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: false });
   window.structuredClone = structuredClone;
   window.ResizeObserver = class { observe() {} };
   window.CSS = { escape: s => s }; // 测试使用的 data-k 无需转义
@@ -29,36 +20,37 @@ function preview(t, width) {
   const doc = window.document;
   const $ = selector => doc.querySelector(selector);
   const key = key => doc.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-  return { doc, $, key, resize, drawer: $('#dp-drawer') };
+  return { doc, $, key, drawer: $('#dp-drawer') };
 }
 
-test('open drawer switches between nonblocking and modal at 760 px without losing the row', t => {
-  const { doc, $, key, resize, drawer } = preview(t, 761);
+test('detail drawer is a modal sheet over a dimmed page and closes from the backdrop', t => {
+  const { doc, $, key, drawer } = preview(t);
   const row = $('#dp-rows .dp-row');
   row.focus();
   key('Enter');
-  const check = modal => {
-    assert.equal(drawer.hidden, false);
-    assert.equal(drawer.getAttribute('role'), modal ? 'dialog' : 'complementary');
-    assert.equal(drawer.getAttribute('aria-modal'), modal ? 'true' : null);
-    assert.equal(doc.getElementById(drawer.getAttribute('aria-labelledby')).textContent, row.dataset.id);
-    for (const region of ['.app-header', '#side-nav', '#dp-main']) assert.equal(Boolean($(region).inert), modal);
-    assert.equal($('#demo').hidden, modal);
-    assert.equal(doc.documentElement.classList.contains('is-modal-open'), modal);
+  const check = open => {
+    assert.equal(drawer.hidden, !open);
+    assert.equal($('#dp-scrim').hidden, !open);
+    assert.equal(drawer.getAttribute('role'), 'dialog');
+    assert.equal(drawer.getAttribute('aria-modal'), open ? 'true' : null);
+    for (const region of ['.app-header', '#side-nav', '#dp-main']) assert.equal(Boolean($(region).inert), open);
+    assert.equal($('#demo').hidden, open);
+    assert.equal(doc.documentElement.classList.contains('is-modal-open'), open);
   };
-  check(false);
-  resize(760);
   check(true);
+  assert.equal(doc.getElementById(drawer.getAttribute('aria-labelledby')).textContent, row.dataset.id);
+  assert.equal(doc.activeElement.dataset.k, 'dr-close');
   key('/');
   assert.equal(doc.activeElement.dataset.k, 'dr-close');
-  resize(761);
+  $('#dp-scrim').click();
   check(false);
+  assert.equal(doc.activeElement.dataset.id, row.dataset.id);
   key('/');
   assert.equal(doc.activeElement.dataset.k, 'tb-search');
 });
 
-test('closing a nested confirmation keeps the narrow drawer modal until it closes', t => {
-  const { doc, $, key, drawer } = preview(t, 390);
+test('closing a nested confirmation keeps the drawer modal until it closes', t => {
+  const { doc, $, key, drawer } = preview(t);
   const row = $('#dp-rows [data-action="cleanup"]').closest('.dp-row');
   row.click();
   assert.equal(doc.activeElement.dataset.k, 'dr-close');

@@ -34,11 +34,10 @@
   --dp-line: #e5eaf1;
   --dp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
   --dp-ring: 0 0 0 3px rgba(10, 60, 150, 0.12);
-  --dp-drawer-w: 520px;
+  --dp-drawer-w: 560px;
   --dp-row-h: 64px;
   --dp-row-derived-h: 44px;
   --dp-cols: 36px minmax(188px, 1.25fr) minmax(226px, 1.45fr) minmax(150px, 1fr) 118px minmax(118px, 0.8fr) 216px;
-  --dp-cols-compact: 28px minmax(0, 1fr) minmax(0, 1.1fr) 104px 176px;
   --qc-panel-w: 460px;
 }
 
