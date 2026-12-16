@@ -1,0 +1,288 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TaskDetailView, TaskListView } from "@src/shared/api/generated/ws-stream";
+import { useAppStore } from "@src/shared/store/appStore";
+import {
+  makeBaseSnapshot,
+  makeTaskCard,
+  makeTaskDetail,
+  makeTaskList,
+  makeTasksSummary,
+} from "@tests/support/fixtures";
+import { setupAppStore } from "@tests/support/store";
+
+const http = vi.hoisted(() => ({
+  fetchMyTasks: vi.fn(),
+  fetchTaskDetail: vi.fn(),
+  requestTaskSync: vi.fn(),
+  retryTaskReport: vi.fn(),
+}));
+vi.mock("@src/shared/api/http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@src/shared/api/http")>()),
+  ...http,
+}));
+
+const { TasksPage } = await import("@src/features/tasks/TasksPage");
+
+const store = setupAppStore();
+
+const pick = makeTaskCard("pick", { title: "抓取水杯放入托盘", code: "pick_cup", flags: [{ id: "high", label: "高优先", tone: "priority" }] });
+const fold = makeTaskCard("fold", { title: "折叠毛巾", code: "fold_towel", search_text: "折叠毛巾 fold_towel 王组长" });
+const done = makeTaskCard("done", {
+  title: "堆叠积木",
+  code: "stack_blocks",
+  tab: "done",
+  status: { id: "completed", label: "已采完" },
+  progress: { platform: 30, pending: 0, rejected: 0, current: 0, settled: 30, done: 30, remaining: 0 },
+  target: 30,
+});
+let list: TaskListView;
+let details: Record<string, TaskDetailView>;
+
+function Probe() {
+  const { pathname } = useLocation();
+  return <output data-testid="path">{pathname}</output>;
+}
+
+function renderPage(path = "/tasks") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/tasks" element={<TasksPage />} />
+        <Route path="/tasks/:taskId" element={<TasksPage />} />
+        <Route path="*" element={<p>其他页面</p>} />
+      </Routes>
+      <Probe />
+    </MemoryRouter>,
+  );
+}
+
+const path = () => screen.getByTestId("path").textContent;
+const detailTitle = () => screen.getByRole("heading", { level: 2, name: /任务详情|抓取|折叠|堆叠/ });
+
+beforeEach(() => {
+  list = makeTaskList([pick, fold, done]);
+  details = {
+    pick: makeTaskDetail(pick),
+    fold: makeTaskDetail(fold),
+    done: makeTaskDetail(done, {
+      primary: { label: "已采完", action: null, enabled: false, reason: "该任务已采满 30 段.", secondary: null },
+    }),
+  };
+  http.fetchMyTasks.mockImplementation(async () => ({ kind: "ok", data: list }));
+  http.fetchTaskDetail.mockImplementation(async (id: string) =>
+    details[id] ? { kind: "ok", data: details[id] } : { kind: "error", status: 404, detail: { code: "TASK_NOT_FOUND", object: "任务", problem: "x", next_step: "" } },
+  );
+  http.requestTaskSync.mockResolvedValue({ kind: "ok", data: { state: "syncing", rev: 1 } });
+  http.retryTaskReport.mockResolvedValue({ kind: "ok", data: { report_id: "r1", state: "pending", rev: 1 } });
+});
+
+describe("TasksPage", () => {
+  it("renders the backend list and the first task's detail, and keeps the URL on it", async () => {
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 })).toBeInTheDocument();
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.getAttribute("data-task-id"))).toEqual(["pick", "fold"]);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(within(options[0]).getByText("高优先")).toBeInTheDocument();
+    await waitFor(() => expect(path()).toBe("/tasks/pick"));
+    expect(screen.getByRole("radio", { name: /待采集/ })).toHaveTextContent("2");
+    expect(screen.getByRole("button", { name: "去采集" })).toBeEnabled();
+    // Summary bar counts and sync text come straight from the snapshot.
+    expect(screen.getByRole("button", { name: /今明截止/ })).toHaveTextContent("1");
+    expect(screen.getByText("已同步 12:03")).toBeInTheDocument();
+  });
+
+  it("selects a task for the draft batch and goes to capture", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "去采集" }));
+    await waitFor(() => expect(screen.getByText("其他页面")).toBeInTheDocument());
+    expect(store.sendCommand).toHaveBeenCalledWith("task_select", { taskId: "pick", from: "tasks" });
+    expect(path()).toBe("/capture");
+  });
+
+  it("shows a rejected selection next to the button and stays", async () => {
+    store.sendCommand.mockResolvedValueOnce({ ok: false, error: "本批次已绑定任务, 不可更换." });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "去采集" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("本批次已绑定任务, 不可更换.");
+    await waitFor(() => expect(path()).toBe("/tasks/pick"));
+  });
+
+  it("renders a disabled primary with the backend reason and secondary entry", async () => {
+    details.pick = makeTaskDetail(pick, {
+      primary: {
+        label: "去采集", action: "select", enabled: false,
+        reason: "当前批次 B 正在采集 fold_towel. 结束该批次后才能换任务.",
+        secondary: { label: "回到采集", action: "goto_capture" },
+      },
+    });
+    renderPage();
+    const primary = await screen.findByRole("button", { name: "去采集" });
+    expect(primary).toBeDisabled();
+    expect(screen.getByText("当前批次 B 正在采集 fold_towel. 结束该批次后才能换任务.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "回到采集" }));
+    expect(path()).toBe("/capture");
+  });
+
+  it("filters by search text, follows the URL, and clears selection when nothing matches", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
+      fireEvent.change(screen.getByPlaceholderText("搜索任务名, 代号, 分配人"), { target: { value: "折叠" } });
+      await act(async () => vi.advanceTimersByTime(250));
+      await waitFor(() => expect(path()).toBe("/tasks/fold"));
+      expect(screen.getAllByRole("option")).toHaveLength(1);
+      expect(await screen.findByRole("heading", { name: "折叠毛巾", level: 2 })).toBeInTheDocument();
+
+      fireEvent.change(screen.getByPlaceholderText("搜索任务名, 代号, 分配人"), { target: { value: "不存在" } });
+      await act(async () => vi.advanceTimersByTime(250));
+      await waitFor(() => expect(path()).toBe("/tasks"));
+      expect(screen.getByText('没有匹配 "不存在" 的任务')).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "去采集" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "清除搜索" }));
+      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens a task link outside the current tab under 全部", async () => {
+    renderPage("/tasks/done");
+    expect(await screen.findByRole("heading", { name: "堆叠积木", level: 2 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("radio", { name: /全部/ })).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByRole("button", { name: "已采完" })).toBeDisabled();
+    expect(path()).toBe("/tasks/done");
+  });
+
+  it("falls back from an unknown task link to the default selection", async () => {
+    renderPage("/tasks/nope");
+    await waitFor(() => expect(path()).toBe("/tasks/pick"));
+  });
+
+  it("moves the selection with arrow keys and keeps focus on the card", async () => {
+    renderPage();
+    await waitFor(() => expect(path()).toBe("/tasks/pick"));
+    const first = screen.getAllByRole("option")[0];
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    await waitFor(() => expect(path()).toBe("/tasks/fold"));
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(screen.getAllByRole("option")[1], { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("heading", { name: "折叠毛巾", level: 2 })).toHaveFocus());
+  });
+
+  it("refetches list and detail after tasks.rev moves", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
+    const before = http.fetchMyTasks.mock.calls.length;
+    list = makeTaskList([makeTaskCard("pick", { ...pick, title: "抓取水杯 (已更新)" }), fold, done]);
+    details.pick = makeTaskDetail(list.items[0]);
+    const snap = makeBaseSnapshot();
+    act(() => useAppStore.setState({ snapshot: { ...snap, tasks: makeTasksSummary({ rev: 2 }) } }));
+    expect(await screen.findByRole("heading", { name: "抓取水杯 (已更新)", level: 2 })).toBeInTheDocument();
+    expect(http.fetchMyTasks.mock.calls.length).toBe(before + 1);
+  });
+
+  it("jumps from a summary count to the first matching task", async () => {
+    const soon = makeTaskCard("fold", { ...fold, flags: [{ id: "due_soon", label: "今明截止", tone: "warn-soft" }] });
+    list = makeTaskList([pick, soon, done]);
+    renderPage();
+    await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
+    fireEvent.click(screen.getByRole("button", { name: /今明截止/ }));
+    await waitFor(() => expect(path()).toBe("/tasks/fold"));
+  });
+
+  it("asks for a sync and re-sends a rejected report", async () => {
+    details.pick = makeTaskDetail(pick, {
+      batches: [{
+        batch_id: "b1", name: "20261214-上午", current: false, live: false, started_at: "12-14 09:20", wearer: "李明", valid: 4,
+        report: { state: "rejected", label: "平台拒收", tone: "err", title: "任务平台拒收.", report_id: "r1" },
+        retry_enabled: true, data_href: "/data?batch=20261214-%E4%B8%8A%E5%8D%88",
+      }],
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "同步" }));
+    expect(http.requestTaskSync).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole("button", { name: "重新上报" }));
+    await waitFor(() => expect(http.retryTaskReport).toHaveBeenCalledWith("r1"));
+    expect(screen.getByRole("link", { name: "在数据页查看" })).toHaveAttribute("href", "/data?batch=20261214-%E4%B8%8A%E5%8D%88");
+  });
+
+  it("labels the bound draft batch row as 草稿, not as sending", async () => {
+    details.pick = makeTaskDetail(pick, {
+      batches: [{
+        batch_id: "b2", name: "20261216-上午", current: true, live: false, started_at: "未开始", wearer: "张三", valid: 0,
+        report: { state: "draft", label: "草稿", tone: "neutral", title: null, report_id: null },
+        retry_enabled: false, data_href: null,
+      }],
+    });
+    renderPage();
+    const row = (await screen.findByText("20261216-上午")).closest("tr")!;
+    expect(row).toHaveTextContent("草稿");
+    expect(row).not.toHaveTextContent("上报中…");
+  });
+
+  it("offers a trial run when nothing is waiting", async () => {
+    list = makeTaskList([done]);
+    renderPage();
+    expect(await screen.findByText("暂无待采集任务")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "体验一段" }));
+    await waitFor(() => expect(store.sendCommand).toHaveBeenCalledWith("trial_select", {}));
+    await waitFor(() => expect(path()).toBe("/capture"));
+  });
+
+  it("shows the signed-out placeholder", async () => {
+    const snap = makeBaseSnapshot();
+    useAppStore.setState({
+      snapshot: {
+        ...snap,
+        tasks: makeTasksSummary({
+          account: { state: "signed_out", account: null, station_id: "s", mock: true },
+          sync: { state: "signed_out", text: "未登录", tone: "muted", title: "未登录.", last_success_at: null },
+        }),
+      },
+    });
+    list = makeTaskList([]);
+    renderPage();
+    expect(await screen.findByText("未登录, 无法获取分配给你的任务")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "登录" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "同步" })).not.toBeInTheDocument();
+  });
+
+  it("disables the primary while the backend is unreachable", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
+    act(() => useAppStore.setState({ connection: "reconnecting" }));
+    expect(screen.getByRole("button", { name: "去采集" })).toBeDisabled();
+    expect(screen.getByText("后端连接中断, 正在重连…")).toBeInTheDocument();
+  });
+
+  it("opens the detail as a drawer on narrow screens and closes it with Escape", async () => {
+    const mql = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn(() => mql) as unknown as typeof window.matchMedia;
+    try {
+      renderPage();
+      const cards = await screen.findAllByRole("option");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      fireEvent.click(cards[1]);
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("heading", { name: "折叠毛巾" })).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getAllByRole("option")[1]).toHaveFocus());
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it("does not render a detail title before the list loads", () => {
+    http.fetchMyTasks.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(detailTitle()).toHaveTextContent("任务详情");
+    expect(screen.getByLabelText("正在获取任务…")).toHaveAttribute("aria-busy", "true");
+  });
+});

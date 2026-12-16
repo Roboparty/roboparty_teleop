@@ -11,6 +11,7 @@ from ..contracts import ActivityLogEntryView, AppSnapshot, OperatorView
 from ..readiness import ReadinessService
 from ..robotlink import BaseRobotLinkService, RecordingStatusFact
 from ..store.database import AppStore
+from ..tasks import TaskService
 from ..teleop import BasePicoPcServiceManager, BaseStandbyPreviewService, BaseTeleopService
 from .alerts import collect_alerts
 from .batch import BatchController
@@ -46,6 +47,7 @@ class CaptureWorkflowEngine:
         robot: BaseRobotLinkService,
         pico_service: BasePicoPcServiceManager,
         standby_preview: BaseStandbyPreviewService,
+        tasks: TaskService,
         on_change: Callable[[], None],
         get_rev: Callable[[], int],
     ) -> None:
@@ -56,6 +58,8 @@ class CaptureWorkflowEngine:
         self.robot = robot
         self.pico_service = pico_service
         self.standby_preview = standby_preview
+        self.tasks = tasks
+        tasks.bind_engine(self)
         self._on_change = on_change
         self._get_rev = get_rev
 

@@ -15,6 +15,8 @@ class TaskOptionView(BaseModel):
     name: str
     done: int
     target: int
+    title: str = ""
+    source: Literal["local", "platform"] = "platform"
 
 
 class BatchView(BaseModel):
@@ -33,6 +35,7 @@ class BatchView(BaseModel):
     total: int = 0
     task_done: int | None = None
     task_target: int | None = None
+    task_title: str | None = None
     task_options: list[TaskOptionView] = Field(default_factory=list)
     task_editable: bool = False
     task_lock: str = ""
@@ -66,10 +69,14 @@ class PrecheckView(BaseModel):
     old: OldBatchNoticeView | None = None
     task_id: str
     task: str
+    task_title: str = ""
     task_done: int
     task_target: int
     target: int | None = None
     meta: BatchMetaView = Field(default_factory=BatchMetaView)
+    meta_locked: list[Literal["instruction", "scene", "hands", "max_sec"]] = Field(default_factory=list)
+    task_device: str | None = None
+    device_block: str | None = None
     wearer: str
     wearers: list[str]
     calib_word: str
@@ -175,6 +182,14 @@ class WizardStep1View(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class WizardTaskProgressView(BaseModel):
+    added: int
+    done: int
+    target: int
+    offline: bool = False
+    text: str
+
+
 class WizardSummaryView(BaseModel):
     batch: str
     task: str | None = None
@@ -186,6 +201,7 @@ class WizardSummaryView(BaseModel):
     deferred: int = 0
     redo: int = 0
     upload: int = 0
+    task_progress: WizardTaskProgressView | None = None
 
 
 class WizardView(BaseModel):

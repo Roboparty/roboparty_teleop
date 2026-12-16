@@ -9,9 +9,10 @@ from typing import Any
 
 from .schema import DEFAULT_DEMO_TASKS
 from .sqlite import SQLiteEngine, Statement, utc_now_iso
+from .tasks import TaskStoreMixin, batch_upsert_statement
 
 
-class AppStore:
+class AppStore(TaskStoreMixin):
     """Thread-safe SQLite (WAL) store for business metadata, settings, and acks."""
 
     def __init__(self, db_path: Path, *, seed_demo_tasks: bool = False) -> None:
@@ -52,24 +53,31 @@ class AppStore:
             now = utc_now_iso()
             statements: list[Statement] = [
                 (
-                    "INSERT OR IGNORE INTO tasks (id, name, target, base_done, active, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-                    (task["id"], task["name"], int(task["target"]), int(task.get("base_done", 0)), now),
+                    "INSERT OR IGNORE INTO tasks (id, name, title, target, base_done, platform_done, active, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                    (
+                        task["id"], task["name"], task["name"], int(task["target"]),
+                        int(task.get("base_done", 0)), int(task.get("base_done", 0)), now,
+                    ),
                 )
                 for task in tasks
             ]
             self._db.execute_writes(statements)
 
     def upsert_task(self, task_id: str, name: str, target: int, base_done: int = 0) -> None:
+        """Create or update a legacy local task (`source='local'`); platform tasks only arrive via B11 sync."""
         self._db.execute_write(
             """
-            INSERT INTO tasks (id, name, target, base_done, active, created_at)
-            VALUES (?, ?, ?, ?, 1, ?)
-            ON CONFLICT(id) DO UPDATE SET name=excluded.name, target=excluded.target, active=1
+            INSERT INTO tasks (id, name, title, target, base_done, platform_done, active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name, title=excluded.name, target=excluded.target, active=1
+            WHERE tasks.source = 'local'
             """,
-            (task_id, name, int(target), int(base_done), utc_now_iso()),
+            (task_id, name, name, int(target), int(base_done), int(base_done), utc_now_iso()),
         )
 
     def list_tasks(self) -> list[dict[str, Any]]:
+        """Legacy local-task listing with the pre-v3 formula (base_done + closed valid segments)."""
         rows = self._db.fetchall(
             """
             SELECT t.id, t.name, t.target, t.base_done,
@@ -78,7 +86,7 @@ class AppStore:
             FROM tasks t
             LEFT JOIN batches b ON b.task_id = t.id AND b.trial = 0
             LEFT JOIN segments s ON s.batch_id = b.id
-            WHERE t.active = 1
+            WHERE t.active = 1 AND t.source = 'local'
             GROUP BY t.id
             ORDER BY t.created_at ASC, t.id ASC
             """
@@ -96,37 +104,8 @@ class AppStore:
     # -- batches ----------------------------------------------------------------
 
     def save_batch(self, batch: dict[str, Any]) -> None:
-        self._db.execute_write(
-            """
-            INSERT INTO batches (id, name, task_id, task_name, trial, device, target_count, wearer, meta_json, state, started_at, ended_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                name=excluded.name,
-                task_id=excluded.task_id,
-                task_name=excluded.task_name,
-                trial=excluded.trial,
-                device=excluded.device,
-                target_count=excluded.target_count,
-                wearer=excluded.wearer,
-                meta_json=excluded.meta_json,
-                state=excluded.state,
-                ended_at=excluded.ended_at
-            """,
-            (
-                batch["id"],
-                batch["name"],
-                batch.get("task_id"),
-                batch.get("task"),
-                1 if batch.get("trial") else 0,
-                batch.get("device"),
-                batch.get("target"),
-                batch.get("wearer", ""),
-                json.dumps(batch.get("meta") or {}, ensure_ascii=False),
-                batch["state"],
-                batch.get("started_at") or utc_now_iso(),
-                batch.get("ended_at"),
-            ),
-        )
+        sql, params = batch_upsert_statement(batch)
+        self._db.execute_write(sql, params)
 
     def get_active_batch(self) -> dict[str, Any] | None:
         with self._db.lock:

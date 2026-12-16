@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./capture.css";
 import { useAppStore } from "../../shared/store/appStore";
 import { ActivityLog } from "./ActivityLog";
@@ -28,6 +29,7 @@ export function CapturePage(): React.ReactElement {
   const sendCommand = useAppStore((s) => s.sendCommand);
   const logLocalNote = useAppStore((s) => s.logLocalNote);
 
+  const navigate = useNavigate();
   const sideRef = useRef<HTMLDivElement | null>(null);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [precheckEntered, setPrecheckEntered] = useState(false);
@@ -123,7 +125,11 @@ export function CapturePage(): React.ReactElement {
             />
           )}
           {view.kind === "precheck" && (
-            <PrecheckCard precheck={view.precheck} onStartBatch={(payload) => run("batch_start", payload)} />
+            <PrecheckCard
+              precheck={view.precheck}
+              onStartBatch={(payload) => run("batch_start", payload)}
+              onViewTask={(id) => navigate(`/tasks/${encodeURIComponent(id)}`)}
+            />
           )}
           {view.kind === "beats" && <BeatsCard capture={capture} onCommand={run} onOpenChangeWearer={() => setDialog("wearer")} />}
         </div>

@@ -143,6 +143,58 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
             ON segment_events(session_id);
         """,
     ),
+    (
+        3,
+        # B11 tasks: platform task mirror + report outbox (backend/docs/tasks.md §9).
+        # Legacy rows stay `source='local'`; `base_done` is kept (dropping a column rebuilds the table).
+        """
+        ALTER TABLE tasks ADD COLUMN source TEXT NOT NULL DEFAULT 'local';
+        ALTER TABLE tasks ADD COLUMN platform_task_id TEXT;
+        ALTER TABLE tasks ADD COLUMN remote_revision INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE tasks ADD COLUMN account_id TEXT;
+        ALTER TABLE tasks ADD COLUMN assigned INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE tasks ADD COLUMN title TEXT;
+        ALTER TABLE tasks ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+        ALTER TABLE tasks ADD COLUMN platform_done INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'normal';
+        ALTER TABLE tasks ADD COLUMN due_date TEXT;
+        ALTER TABLE tasks ADD COLUMN requirements_json TEXT NOT NULL DEFAULT '{}';
+        ALTER TABLE tasks ADD COLUMN instruction TEXT NOT NULL DEFAULT '';
+        ALTER TABLE tasks ADD COLUMN references_json TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT '';
+        ALTER TABLE tasks ADD COLUMN assigned_by TEXT;
+        ALTER TABLE tasks ADD COLUMN assigned_at TEXT;
+        ALTER TABLE tasks ADD COLUMN completed_at TEXT;
+        ALTER TABLE tasks ADD COLUMN remote_updated_at TEXT;
+        ALTER TABLE tasks ADD COLUMN synced_at TEXT;
+
+        UPDATE tasks SET platform_done = base_done, title = name WHERE source = 'local';
+
+        CREATE TABLE IF NOT EXISTS task_reports (
+            report_id       TEXT PRIMARY KEY,
+            kind            TEXT NOT NULL DEFAULT 'batch',
+            task_id         TEXT NOT NULL,
+            batch_id        TEXT NOT NULL,
+            account_id      TEXT NOT NULL,
+            valid_count     INTEGER NOT NULL,
+            payload_json    TEXT NOT NULL,
+            state           TEXT NOT NULL,
+            attempts        INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at TEXT,
+            last_error      TEXT,
+            reject_code     TEXT,
+            created_at      TEXT NOT NULL,
+            acked_at        TEXT,
+            FOREIGN KEY (batch_id) REFERENCES batches(id)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_task_reports_batch ON task_reports(batch_id, kind);
+        CREATE INDEX IF NOT EXISTS idx_task_reports_state ON task_reports(state, next_attempt_at);
+        CREATE INDEX IF NOT EXISTS idx_tasks_account ON tasks(account_id, assigned, status);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_platform_identity
+            ON tasks(account_id, platform_task_id) WHERE source = 'platform';
+        """,
+    ),
 )
 
 DEFAULT_DEMO_TASKS: tuple[dict[str, Any], ...] = (

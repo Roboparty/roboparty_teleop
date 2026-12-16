@@ -18,6 +18,7 @@ from .capture import (
     WizardView,
 )
 from .status import ActivityLogEntryView, PreviewView, StatusbarView, TelemetryChannelView
+from .tasks import TasksSummaryView
 
 
 class OperatorView(BaseModel):
@@ -64,3 +65,4 @@ class AppSnapshot(BaseModel):
     mock_mode: bool
     operator: OperatorView
     capture: CaptureStateView
+    tasks: TasksSummaryView

@@ -5,6 +5,10 @@ import type {
   ConfirmRequiredResponse,
   ErrorDetail,
   OperatorView,
+  TaskDetailView,
+  TaskListView,
+  TaskReportRetryView,
+  TaskSyncResultView,
 } from "./generated/ws-stream";
 
 export const API_BASE = "/api/v1";
@@ -85,8 +89,13 @@ interface HttpReply {
 }
 
 /** Resolves to null on network failure; HTTP error statuses are returned, not thrown. */
-async function send(path: string, method: "GET" | "POST", payload?: unknown): Promise<HttpReply | null> {
-  const headers: Record<string, string> = { [CLIENT_ID_HEADER]: getClientId() };
+async function send(
+  path: string,
+  method: "GET" | "POST",
+  payload?: unknown,
+  extraHeaders: Record<string, string> = {},
+): Promise<HttpReply | null> {
+  const headers: Record<string, string> = { [CLIENT_ID_HEADER]: getClientId(), ...extraHeaders };
   if (payload !== undefined) headers["Content-Type"] = "application/json";
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -129,4 +138,26 @@ export async function postCommand(
   const confirm = reply?.status === 409 ? (reply.body as ConfirmRequiredResponse | null) : null;
   if (confirm?.code === "confirm_required") return { kind: "confirm", prompt: confirm.confirm };
   return toResult(reply);
+}
+
+// -- B11 tasks (backend/docs/tasks.md §7.1) ----------------------------------------
+
+export async function fetchMyTasks(): Promise<ApiResult<TaskListView>> {
+  return toResult(await send("/tasks/mine", "GET"));
+}
+
+export async function fetchTaskDetail(taskId: string): Promise<ApiResult<TaskDetailView>> {
+  return toResult(await send(`/tasks/${encodeURIComponent(taskId)}`, "GET"));
+}
+
+export async function requestTaskSync(): Promise<ApiResult<TaskSyncResultView>> {
+  return toResult(await send("/tasks/sync", "POST"));
+}
+
+export async function retryTaskReport(reportId: string): Promise<ApiResult<TaskReportRetryView>> {
+  return toResult(
+    await send(`/tasks/reports/${encodeURIComponent(reportId)}/retry`, "POST", undefined, {
+      "X-RP-Command-Id": randomId("cmd"),
+    }),
+  );
 }

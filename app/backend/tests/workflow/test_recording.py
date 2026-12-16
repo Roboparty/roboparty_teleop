@@ -17,7 +17,7 @@ from rp_app.teleop.service import TeleopCommandResult
 from rp_app.workflow.engine import WorkflowError
 from support.api import Api
 from support.robot import foreign_recording, publish_status, recording
-from support.runtime import check
+from support.runtime import check, task_id
 
 
 def _owned_record_start(engine, request_id: str = "owned", source: str = "gamepad") -> None:
@@ -169,7 +169,8 @@ async def test_batch_start_rechecks_board_after_disk_refresh(
 ) -> None:
     engine = runtime.workflow
     runtime.teleop.device = "pnlink"
-    await engine.execute_command("task_select", {"taskId": "t_pick_cup"})
+    await runtime.tasks.sync.run_once()
+    await engine.execute_command("task_select", {"taskId": task_id(runtime, "pick_cup")})
     refresh_started = asyncio.Event()
     resume = asyncio.Event()
     refresh_disk = runtime.robot.refresh_disk

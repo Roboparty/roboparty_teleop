@@ -72,6 +72,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Me */
+        get: operations["get_me_api_v1_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List My Tasks */
+        get: operations["list_my_tasks_api_v1_tasks_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Tasks */
+        post: operations["sync_tasks_api_v1_tasks_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/reports/{report_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Task Report */
+        post: operations["retry_task_report_api_v1_tasks_reports__report_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Task */
+        get: operations["get_task_api_v1_tasks__task_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks": {
         parameters: {
             query?: never;
@@ -79,11 +164,48 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Tasks */
+        /**
+         * List Tasks
+         * @description Legacy shape kept for compatibility: selectable tasks as `{id, name, target, done}`.
+         */
         get: operations["list_tasks_api_v1_tasks_get"];
         put?: never;
         /** Upsert Task */
         post: operations["upsert_task_api_v1_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auth Not Available */
+        post: operations["auth_not_available_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auth Not Available */
+        post: operations["auth_not_available_api_v1_auth_login_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -111,6 +233,34 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountInfoView */
+        AccountInfoView: {
+            /** Account Id */
+            account_id: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Role
+             * @default operator
+             */
+            role: string;
+        };
+        /** AccountView */
+        AccountView: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "signed_in" | "signed_out" | "expired";
+            account: components["schemas"]["AccountInfoView"] | null;
+            /** Station Id */
+            station_id: string;
+            /**
+             * Mock
+             * @default false
+             */
+            mock: boolean;
+        };
         /** ActionSpec */
         ActionSpec: {
             /**
@@ -172,6 +322,7 @@ export interface components {
             mock_mode: boolean;
             operator: components["schemas"]["OperatorView"];
             capture: components["schemas"]["CaptureStateView"];
+            tasks: components["schemas"]["TasksSummaryView"];
         };
         /** AuxDeviceView */
         AuxDeviceView: {
@@ -262,6 +413,8 @@ export interface components {
             task_done?: number | null;
             /** Task Target */
             task_target?: number | null;
+            /** Task Title */
+            task_title?: string | null;
             /** Task Options */
             task_options?: components["schemas"]["TaskOptionView"][];
             /**
@@ -853,6 +1006,11 @@ export interface components {
             task_id: string;
             /** Task */
             task: string;
+            /**
+             * Task Title
+             * @default
+             */
+            task_title: string;
             /** Task Done */
             task_done: number;
             /** Task Target */
@@ -860,6 +1018,12 @@ export interface components {
             /** Target */
             target?: number | null;
             meta?: components["schemas"]["BatchMetaView"];
+            /** Meta Locked */
+            meta_locked?: ("instruction" | "scene" | "hands" | "max_sec")[];
+            /** Task Device */
+            task_device?: string | null;
+            /** Device Block */
+            device_block?: string | null;
             /** Wearer */
             wearer: string;
             /** Wearers */
@@ -1112,6 +1276,128 @@ export interface components {
              */
             todo: number;
         };
+        /** SyncView */
+        SyncView: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "syncing" | "offline" | "error" | "stale" | "signed_out" | "expired";
+            /** Text */
+            text: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "ok" | "warn" | "err" | "muted";
+            /** Title */
+            title: string;
+            /** Last Success At */
+            last_success_at: string | null;
+        };
+        /** TaskBatchRowView */
+        TaskBatchRowView: {
+            /** Batch Id */
+            batch_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Current
+             * @default false
+             */
+            current: boolean;
+            /**
+             * Live
+             * @default false
+             */
+            live: boolean;
+            /** Started At */
+            started_at: string;
+            /**
+             * Wearer
+             * @default
+             */
+            wearer: string;
+            /**
+             * Valid
+             * @default 0
+             */
+            valid: number;
+            report: components["schemas"]["TaskReportView"];
+            /**
+             * Retry Enabled
+             * @default false
+             */
+            retry_enabled: boolean;
+            /** Data Href */
+            data_href: string | null;
+        };
+        /** TaskCardView */
+        TaskCardView: {
+            /** Id */
+            id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "local" | "platform";
+            /** Code */
+            code: string;
+            /** Title */
+            title: string;
+            /** Target */
+            target: number;
+            /**
+             * Assigned By
+             * @default
+             */
+            assigned_by: string;
+            progress: components["schemas"]["TaskProgressView"];
+            status: components["schemas"]["TaskStatusView"];
+            due: components["schemas"]["TaskDueView"] | null;
+            /** Flags */
+            flags: components["schemas"]["TaskFlagView"][];
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "todo" | "done" | "none";
+            /**
+             * Current
+             * @default false
+             */
+            current: boolean;
+            /** Search Text */
+            search_text: string;
+        };
+        /** TaskCountsView */
+        TaskCountsView: {
+            /**
+             * Todo
+             * @default 0
+             */
+            todo: number;
+            /**
+             * Due Soon
+             * @default 0
+             */
+            due_soon: number;
+            /**
+             * Overdue
+             * @default 0
+             */
+            overdue: number;
+            /**
+             * Pending Reports
+             * @default 0
+             */
+            pending_reports: number;
+            /**
+             * Report Issue
+             * @default false
+             */
+            report_issue: boolean;
+        };
         /** TaskCreateRequest */
         TaskCreateRequest: {
             /** Id */
@@ -1126,6 +1412,130 @@ export interface components {
              */
             base_done: number;
         };
+        /** TaskDetailView */
+        TaskDetailView: {
+            /** Id */
+            id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "local" | "platform";
+            /** Code */
+            code: string;
+            /** Title */
+            title: string;
+            /** Target */
+            target: number;
+            /**
+             * Assigned By
+             * @default
+             */
+            assigned_by: string;
+            progress: components["schemas"]["TaskProgressView"];
+            status: components["schemas"]["TaskStatusView"];
+            due: components["schemas"]["TaskDueView"] | null;
+            /** Flags */
+            flags: components["schemas"]["TaskFlagView"][];
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "todo" | "done" | "none";
+            /**
+             * Current
+             * @default false
+             */
+            current: boolean;
+            /** Search Text */
+            search_text: string;
+            /**
+             * Assigned At
+             * @default
+             */
+            assigned_at: string;
+            priority: components["schemas"]["TaskPriorityView"];
+            /** Requirements */
+            requirements: components["schemas"]["TaskRequirementView"][];
+            /**
+             * Instruction
+             * @default
+             */
+            instruction: string;
+            /** References */
+            references: components["schemas"]["TaskReferenceView"][];
+            /**
+             * References Offline
+             * @default false
+             */
+            references_offline: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Batches */
+            batches: components["schemas"]["TaskBatchRowView"][];
+            primary: components["schemas"]["TaskPrimaryView"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            progress_labels: components["schemas"]["TaskProgressLabelsView"];
+            /**
+             * Progress Help
+             * @default
+             */
+            progress_help: string;
+        };
+        /** TaskDueView */
+        TaskDueView: {
+            /** Date */
+            date: string;
+            /** Short */
+            short: string;
+            /** Long */
+            long: string;
+            /**
+             * Overdue
+             * @default false
+             */
+            overdue: boolean;
+            /**
+             * Overdue Days
+             * @default 0
+             */
+            overdue_days: number;
+            /**
+             * Soon
+             * @default false
+             */
+            soon: boolean;
+        };
+        /** TaskFlagView */
+        TaskFlagView: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "brand" | "neutral" | "ok" | "warn" | "warn-soft" | "priority";
+        };
+        /** TaskListView */
+        TaskListView: {
+            /** Items */
+            items: components["schemas"]["TaskCardView"][];
+            order: components["schemas"]["TaskOrderView"];
+            counts: components["schemas"]["TaskTabCountsView"];
+            sync: components["schemas"]["SyncView"];
+            account: components["schemas"]["AccountView"];
+            /** Rev */
+            rev: number;
+        };
         /** TaskOptionView */
         TaskOptionView: {
             /** Id */
@@ -1136,6 +1546,207 @@ export interface components {
             done: number;
             /** Target */
             target: number;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Source
+             * @default platform
+             * @enum {string}
+             */
+            source: "local" | "platform";
+        };
+        /**
+         * TaskOrderView
+         * @description Card ids per tab in display order (tasks.md §2.3 sort keys, applied by the backend).
+         */
+        TaskOrderView: {
+            /** Todo */
+            todo: string[];
+            /** Done */
+            done: string[];
+            /** All */
+            all: string[];
+        };
+        /** TaskPrimaryView */
+        TaskPrimaryView: {
+            /** Label */
+            label: string;
+            /** Action */
+            action: ("select" | "goto_capture") | null;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Reason */
+            reason: string | null;
+            secondary: components["schemas"]["TaskSecondaryActionView"] | null;
+        };
+        /** TaskPriorityView */
+        TaskPriorityView: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "high" | "normal" | "low";
+            /** Label */
+            label: string;
+        };
+        /** TaskProgressLabelsView */
+        TaskProgressLabelsView: {
+            /** Platform */
+            platform: string;
+            /** Pending */
+            pending: string;
+        };
+        /** TaskProgressView */
+        TaskProgressView: {
+            /** Platform */
+            platform: number;
+            /** Pending */
+            pending: number;
+            /** Rejected */
+            rejected: number;
+            /** Current */
+            current: number;
+            /** Settled */
+            settled: number;
+            /** Done */
+            done: number;
+            /** Remaining */
+            remaining: number;
+        };
+        /** TaskReferenceView */
+        TaskReferenceView: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /** Host */
+            host: string;
+        };
+        /** TaskReportRetryView */
+        TaskReportRetryView: {
+            /** Report Id */
+            report_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "current" | "draft" | "pending" | "sending" | "failed" | "acked" | "rejected" | "local" | "none";
+            /** Rev */
+            rev: number;
+        };
+        /** TaskReportView */
+        TaskReportView: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "current" | "draft" | "pending" | "sending" | "failed" | "acked" | "rejected" | "local" | "none";
+            /** Label */
+            label: string;
+            /**
+             * Tone
+             * @default neutral
+             * @enum {string}
+             */
+            tone: "neutral" | "ok" | "warn" | "err";
+            /** Title */
+            title: string | null;
+            /** Report Id */
+            report_id: string | null;
+        };
+        /** TaskRequirementView */
+        TaskRequirementView: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "device" | "hands" | "max_sec" | "scene" | "due" | "priority";
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+            /** Value Id */
+            value_id: string | null;
+            /** Tone */
+            tone: "warn" | null;
+            /** Extra */
+            extra: string | null;
+        };
+        /** TaskSecondaryActionView */
+        TaskSecondaryActionView: {
+            /** Label */
+            label: string;
+            /**
+             * Action
+             * @default goto_capture
+             * @constant
+             */
+            action: "goto_capture";
+        };
+        /** TaskStatusView */
+        TaskStatusView: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "not_started" | "in_progress" | "paused" | "completed" | "cancelled";
+            /** Label */
+            label: string;
+        };
+        /** TaskSyncResultView */
+        TaskSyncResultView: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "syncing" | "offline" | "error" | "stale" | "signed_out" | "expired";
+            /** Rev */
+            rev: number;
+        };
+        /** TaskTabCountsView */
+        TaskTabCountsView: {
+            /**
+             * Todo
+             * @default 0
+             */
+            todo: number;
+            /**
+             * Done
+             * @default 0
+             */
+            done: number;
+            /**
+             * All
+             * @default 0
+             */
+            all: number;
+        };
+        /** TasksSummaryView */
+        TasksSummaryView: {
+            account: components["schemas"]["AccountView"];
+            sync: components["schemas"]["SyncView"];
+            counts: components["schemas"]["TaskCountsView"];
+            /** Current Task Id */
+            current_task_id: string | null;
+            /**
+             * Home
+             * @default tasks
+             * @enum {string}
+             */
+            home: "capture" | "tasks";
+            /**
+             * Rev
+             * @default 0
+             */
+            rev: number;
         };
         /** TelemetryChannelView */
         TelemetryChannelView: {
@@ -1227,6 +1838,23 @@ export interface components {
              * @default 0
              */
             upload: number;
+            task_progress?: components["schemas"]["WizardTaskProgressView"] | null;
+        };
+        /** WizardTaskProgressView */
+        WizardTaskProgressView: {
+            /** Added */
+            added: number;
+            /** Done */
+            done: number;
+            /** Target */
+            target: number;
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
+            /** Text */
+            text: string;
         };
         /** WizardView */
         WizardView: {
@@ -1376,6 +2004,169 @@ export interface operations {
             };
         };
     };
+    get_me_api_v1_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+        };
+    };
+    list_my_tasks_api_v1_tasks_mine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskListView"];
+                };
+            };
+        };
+    };
+    sync_tasks_api_v1_tasks_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSyncResultView"];
+                };
+            };
+        };
+    };
+    retry_task_report_api_v1_tasks_reports__report_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-RP-Command-Id"?: string | null;
+                "X-RP-Client-Id"?: string | null;
+            };
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskReportRetryView"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_task_api_v1_tasks__task_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-RP-Client-Id"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskDetailView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_tasks_api_v1_tasks_get: {
         parameters: {
             query?: never;
@@ -1419,13 +2210,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1440,6 +2238,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    auth_not_available_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    auth_not_available_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

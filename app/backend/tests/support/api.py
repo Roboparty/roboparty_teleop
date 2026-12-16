@@ -69,6 +69,11 @@ class Api:
         token = self.confirm_prompt(cmd, args)["token"]
         return self.ok(cmd, args, confirm_token=token)
 
+    def task_id(self, code: str) -> str:
+        """Local id of the task with recording code ``code`` as listed on the task page."""
+        items = self.client.get("/api/v1/tasks/mine", headers=self.headers()).json()["items"]
+        return next(item["id"] for item in items if item["code"] == code)
+
     def state(self) -> dict[str, Any]:
         return self.client.get("/api/v1/state").json()
 

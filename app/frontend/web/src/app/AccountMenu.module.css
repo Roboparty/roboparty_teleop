@@ -1,0 +1,114 @@
+/* Header account pill and menu (tasks/design.md §8.1): same height as the other header pills. */
+
+.wrap {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 12px 0 4px;
+  border: 1px solid #e2e8f0;
+  border-radius: 15px;
+  background: var(--rp-subtle-bg);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pill:hover {
+  background: #f1f5f9;
+  border-color: var(--rp-divider);
+}
+
+.out {
+  padding: 0 12px;
+  color: var(--rp-text-secondary);
+  cursor: default;
+}
+
+.out:hover {
+  background: var(--rp-subtle-bg);
+  border-color: #e2e8f0;
+}
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--rp-selected-bg);
+  color: var(--rp-primary);
+  font-weight: 600;
+}
+
+.mock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--rp-selected-bg);
+  border: 1px solid var(--rp-brand-200);
+  color: var(--rp-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.menu {
+  min-width: 240px;
+}
+
+.info {
+  padding: 8px 10px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--rp-line);
+}
+
+.info b {
+  display: block;
+  font-weight: 600;
+}
+
+.info span {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text-secondary);
+}
+
+.info span span {
+  display: inline;
+}
+
+.static {
+  cursor: default;
+}
+
+.static:hover {
+  background: transparent;
+}
+
+@media (max-width: 760px) {
+  .name,
+  .mock {
+    display: none;
+  }
+
+  .pill {
+    padding: 0 4px;
+  }
+}

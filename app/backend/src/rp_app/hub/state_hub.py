@@ -15,6 +15,7 @@ from ..contracts import (
     StateTopic,
     StreamEventMessage,
     StreamSnapshotMessage,
+    TasksDeltaMessage,
 )
 
 
@@ -34,6 +35,7 @@ class StateHub:
         self._dirty = False
         self._flusher_task: asyncio.Task[None] | None = None
         self._last_snapshot: AppSnapshot | None = None
+        self._tasks_rev_sent: int | None = None
 
     @property
     def rev(self) -> int:
@@ -54,29 +56,41 @@ class StateHub:
         self._last_snapshot = snap
         return snap
 
+    def _send(self, msg: dict[str, Any]) -> None:
+        self._history.append(msg)
+        self._broadcast(msg)
+
     def mark_dirty(self) -> None:
         self._dirty = True
 
     def publish_state_change(self, topic: StateTopic = "capture") -> AppSnapshot:
-        """Advance rev immediately and broadcast a delta to all live WS subscribers."""
+        """Advance rev immediately and broadcast a delta to all live WS subscribers.
+
+        The task summary rides along: whenever its own `rev` moved, a `tasks` delta follows with
+        the next stream rev, so replay after a reconnect never skips it.
+        """
         self._rev += 1
         self._dirty = False
         snap = self.snapshot()
-        delta = (
-            CaptureDeltaMessage(topic="capture", rev=self._rev, data=snap.capture)
-            if topic == "capture"
-            else OperatorDeltaMessage(topic="operator", rev=self._rev, data=snap.operator)
-        )
-        msg = delta.model_dump(by_alias=True)
-        self._history.append(msg)
-        self._broadcast(msg)
+        if topic == "tasks":
+            delta: Any = TasksDeltaMessage(topic="tasks", rev=self._rev, data=snap.tasks)
+            self._tasks_rev_sent = snap.tasks.rev
+        elif topic == "capture":
+            delta = CaptureDeltaMessage(topic="capture", rev=self._rev, data=snap.capture)
+        else:
+            delta = OperatorDeltaMessage(topic="operator", rev=self._rev, data=snap.operator)
+        self._send(delta.model_dump(by_alias=True))
+        if topic != "tasks" and snap.tasks.rev != self._tasks_rev_sent:
+            self._tasks_rev_sent = snap.tasks.rev
+            self._rev += 1
+            snap = snap.model_copy(update={"rev": self._rev})
+            self._last_snapshot = snap
+            self._send(TasksDeltaMessage(topic="tasks", rev=self._rev, data=snap.tasks).model_dump(by_alias=True))
         return snap
 
     def publish_event(self, event: str, data: dict[str, Any]) -> None:
         self._rev += 1
-        msg = StreamEventMessage(event=event, rev=self._rev, data=data).model_dump(by_alias=True)
-        self._history.append(msg)
-        self._broadcast(msg)
+        self._send(StreamEventMessage(event=event, rev=self._rev, data=data).model_dump(by_alias=True))
 
     def start(self) -> None:
         if self._flusher_task is None or self._flusher_task.done():
@@ -173,6 +187,12 @@ class StateHub:
             self._operator_id = next((cid for cid in self._subscribers if cid != client_id), None)
             self.publish_state_change("operator")
         return self.operator_view()
+
+    def is_operator_view(self, client_id: str | None) -> bool:
+        """Read-only check for view models: never auto-assigns the lease like `is_operator` does."""
+        if not client_id:
+            return False
+        return self._operator_id is None or self._operator_id == client_id
 
     def is_operator(self, client_id: str | None) -> bool:
         if not client_id:

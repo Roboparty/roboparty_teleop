@@ -48,6 +48,7 @@ class ReadinessFacts:
     has_review: bool
     restore_keys: list[KeyHint]
     pico_service: PicoServiceView | None = None
+    signed_in: bool = True
 
 
 # id -> (name, default method); the checklist number follows this order.
@@ -101,14 +102,29 @@ def _task(facts: ReadinessFacts) -> ChecklistItemView:
         return _item(
             "task",
             True,
-            summary=f"{task['name']} · 累计 {task['done']} / {task['target']} 段" if task else str(b.get("task") or ""),
+            summary=(
+                f"{task['title']} ({task['code']}) · 累计 {task['done']} / {task['target']} 段"
+                if task
+                else str(b.get("task") or "")
+            ),
             hint="开始本批次前可在任务栏改选; 开始后本批次与该任务绑定, 不可更换." if draft else "本批次已绑定该任务, 不可更换.",
+            actions=[ActionSpec(act="nav", target=f"/tasks/{b['task_id']}", label="查看任务要求")] if task else [],
+        )
+    if not facts.signed_in:
+        return _item(
+            "task",
+            False,
+            hint="未登录, 无法获取任务. 可以先体验一段.",
+            actions=[ActionSpec(act="cmd", cmd="trial_select", label="体验一段 (不绑定任务)")],
         )
     return _item(
         "task",
         False,
         hint="请在上方任务栏为本批次选择任务; 只想体验一遍采集流程时, 可不绑定任务, 只录一段.",
-        actions=[ActionSpec(act="cmd", cmd="trial_select", label="体验一段 (不绑定任务)")],
+        actions=[
+            ActionSpec(act="nav", target="/tasks", label="查看我的任务"),
+            ActionSpec(act="cmd", cmd="trial_select", label="体验一段 (不绑定任务)"),
+        ],
     )
 
 

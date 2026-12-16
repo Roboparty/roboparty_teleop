@@ -6,7 +6,7 @@ import asyncio
 
 from rp_app.gateway import AppRuntime
 from rp_app.robotlink import RecordingStatusFact
-from support.runtime import log_texts
+from support.runtime import log_texts, task_id
 from support.waiting import eventually
 
 
@@ -14,7 +14,7 @@ async def test_open_review_and_restore_log_closure(started_runtime: AppRuntime) 
     """Entering review while following logs trial/restore reminders, and restore completion logs standby closure."""
     rt = started_runtime
     engine = rt.workflow
-    await engine.execute_command("task_select", {"taskId": "t_pick_cup"})
+    await engine.execute_command("task_select", {"taskId": task_id(rt, "pick_cup")})
     await engine.execute_command("select_robot_mode", {"mode": "board"})
     await engine.execute_command("set_check", {"field": "robotReady", "value": True})
     await engine.execute_command("select_device", {"device": "pnlink"})

@@ -2,9 +2,10 @@ import React, { useEffect } from "react";
 import { Outlet } from "react-router-dom";
 import brandLogoBlue from "@assets/logo/logo矢量_蓝色.svg";
 import { useAppStore } from "../shared/store/appStore";
+import { AccountMenu } from "./AccountMenu";
 import { CommandConfirmDialog } from "./CommandConfirmDialog";
 import { HeaderStatus } from "./HeaderStatus";
-import { HOME_SECTION, SectionLink, useCurrentSection } from "./sections";
+import { SectionLink, useCurrentSection, useHomeSection } from "./sections";
 import { SideNav } from "./SideNav";
 import styles from "./AppShell.module.css";
 
@@ -14,6 +15,7 @@ const APP_NAME = "RoboParty 遥操作";
 export function AppShell(): React.ReactElement {
   const connect = useAppStore((s) => s.connect);
   const section = useCurrentSection();
+  const home = useHomeSection();
 
   useEffect(() => connect(), [connect]);
 
@@ -24,10 +26,13 @@ export function AppShell(): React.ReactElement {
   return (
     <div className={styles.app}>
       <header className={styles.header}>
-        <SectionLink section={HOME_SECTION} className={styles.brandLink} aria-label={`RoboParty, 返回${HOME_SECTION.label}`}>
+        <SectionLink section={home} className={styles.brandLink} aria-label={`RoboParty, 返回${home.label}`}>
           <img className={styles.brandLogo} src={brandLogoBlue} alt="" />
         </SectionLink>
-        <HeaderStatus />
+        <div className={styles.headerEnd}>
+          <HeaderStatus />
+          <AccountMenu />
+        </div>
       </header>
 
       <div className={styles.row}>

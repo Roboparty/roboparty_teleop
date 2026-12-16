@@ -6,7 +6,7 @@ import asyncio
 
 from rp_app.gateway import AppRuntime
 from rp_app.robotlink import RecordingStatusFact
-from support.runtime import check
+from support.runtime import check, task_id
 from support.waiting import eventually
 
 STALE = {"health": "waiting/stale", "reason": "publication permitted", "arm": "requires-A"}
@@ -60,7 +60,7 @@ async def test_hardware_controls_stay_locked_until_ready_and_batch_open(started_
     def mode() -> str:
         return rt.hub.snapshot().capture.mode
 
-    await engine.execute_command("task_select", {"taskId": "t_pick_cup"})
+    await engine.execute_command("task_select", {"taskId": task_id(rt, "fold_towel")})
     await engine.execute_command("select_robot_mode", {"mode": "board"})
     await engine.execute_command("set_check", {"field": "robotReady", "value": True})
     await engine.execute_command("select_device", {"device": "pico"})

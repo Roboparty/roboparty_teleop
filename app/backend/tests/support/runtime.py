@@ -23,3 +23,8 @@ def check(capture: Any, check_id: str) -> Any:
 
 def log_texts(runtime: AppRuntime) -> list[str]:
     return [entry.text for entry in runtime.hub.snapshot().capture.log]
+
+
+def task_id(runtime: AppRuntime, code: str) -> str:
+    """Local id of the mirrored task with recording code ``code`` (platform tasks get UUID ids)."""
+    return next(card.id for card in runtime.tasks.list_view().items if card.code == code)

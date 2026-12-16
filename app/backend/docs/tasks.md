@@ -3,7 +3,7 @@
 [← 返回 Part V 后端总览](../../docs/05-backend.md) \| [任务页前端设计](../../frontend/docs/tasks/design.md) \| [采集模块后端设计](./capture.md) \| [数据模块后端开发文档](./data.md) \| [Part III 业务流程](../../docs/03-workflow.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
 - **定位**: 任务模块后端的权威设计与开发文档, 与 [任务页前端设计](../../frontend/docs/tasks/design.md) 一一对应.
-- **当前状态**: **设计待审阅** (尚未开始编码; 前端交互原型见 `app/frontend/docs/tasks/prototype/`). 审阅定稿后按 [§12 分期实施](#12-分期实施模拟模式与测试计划) 落地至 `app/backend/src/rp_app/`.
+- **当前状态**: **T1 / T2 已实现** (`rp_app/platform/`, `rp_app/tasks/`, Migration v3, `/api/v1/me` 与 `/api/v1/tasks/*`, B6 绑定与关闭入队), 测试见 `app/backend/tests/tasks/` 等 ([§12.3](#123-测试矩阵-appbackendteststasks)). T3 (接入真实平台, 登录) 待平台上线. 前端交互原型见 `app/frontend/docs/tasks/prototype/`.
 - **边界**: 本文覆盖 **B11 任务与身份** (领域层: 当前账号, 任务镜像, 进度推导, 视图模型, 进度上报队列), **任务平台适配器** (适配层: 上游账号与任务平台客户端, 本期为模拟实现), 以及在已有 **B1 / B2 / B6 / B10** 上的扩展 (路由, 快照, 采集编排守卫, Migration v3).
 - **核心约束**:
   1. **平台是任务定义的权威, 本机是段数据的权威**. 本机只缓存任务 (只读镜像), 不改任务; 平台只接收本机上报的批次结果, 不改本机的段.

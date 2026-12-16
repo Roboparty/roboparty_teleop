@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from .common import ErrorDetail
 from .commands import CommandReceipt, CommandRequest, ConfirmRequiredResponse
 from .snapshot import AppSnapshot, CaptureStateView, OperatorView
+from .tasks import (
+    AccountView,
+    TaskDetailView,
+    TaskListView,
+    TaskReportRetryView,
+    TasksSummaryView,
+    TaskSyncResultView,
+)
 
 
 class _Envelope(BaseModel):
@@ -38,8 +46,17 @@ class OperatorDeltaMessage(_Envelope):
     data: OperatorView
 
 
-StreamDeltaMessage = Annotated[CaptureDeltaMessage | OperatorDeltaMessage, Field(discriminator="topic")]
-StateTopic = Literal["capture", "operator"]
+class TasksDeltaMessage(_Envelope):
+    type: Literal["delta"] = "delta"
+    topic: Literal["tasks"]
+    rev: int
+    data: TasksSummaryView
+
+
+StreamDeltaMessage = Annotated[
+    CaptureDeltaMessage | OperatorDeltaMessage | TasksDeltaMessage, Field(discriminator="topic")
+]
+StateTopic = Literal["capture", "operator", "tasks"]
 
 
 class StreamEventMessage(_Envelope):
@@ -61,3 +78,8 @@ class StreamSchemaBundle(BaseModel):
     command_receipt: CommandReceipt
     confirm_required: ConfirmRequiredResponse
     error_detail: ErrorDetail
+    account: AccountView
+    task_list: TaskListView
+    task_detail: TaskDetailView
+    task_sync_result: TaskSyncResultView
+    task_report_retry: TaskReportRetryView

@@ -25,7 +25,7 @@ def test_migration_v1_to_v2_is_idempotent(tmp_path: Path) -> None:
         )
         conn.commit()
 
-    # Opening twice must be idempotent and keep versions {1, 2} with all v2 indexes present.
+    # Opening twice must be idempotent and keep versions {1, 2, 3} with all v2 indexes present.
     for _ in range(2):
         store = AppStore(db_path, seed_demo_tasks=False)
         try:
@@ -36,7 +36,7 @@ def test_migration_v1_to_v2_is_idempotent(tmp_path: Path) -> None:
     with closing(sqlite3.connect(str(db_path))) as check:
         versions = {row[0] for row in check.execute("SELECT version FROM schema_migrations")}
         indexes = {row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert versions == {1, 2}
+    assert versions == {1, 2, 3}
     assert {
         "idx_segments_batch_seq",
         "idx_acceptances_session_rev",

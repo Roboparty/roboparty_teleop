@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 import sqlite3
 import threading
-from typing import Any
+from typing import Any, Literal
 
 from .schema import apply_migrations
 
@@ -18,6 +18,7 @@ from .schema import apply_migrations
 logger = logging.getLogger(__name__)
 
 Statement = tuple[str, tuple[Any, ...]]
+WriteStatus = Literal["committed", "buffered", "rejected"]
 
 
 def utc_now_iso() -> str:
@@ -100,9 +101,13 @@ class SQLiteEngine:
 
     def execute_writes(self, statements: Sequence[Statement]) -> bool:
         """Execute one or more SQL statements atomically; buffer in strict FIFO order on failure."""
+        return self.execute_writes_status(statements) == "committed"
+
+    def execute_writes_status(self, statements: Sequence[Statement]) -> WriteStatus:
+        """Like `execute_writes`, but report whether the group committed, was buffered, or was dropped."""
         batch = tuple((sql, tuple(params)) for sql, params in statements)
         if not batch:
-            return True
+            return "committed"
 
         with self._lock:
             if self._pending_writes:
@@ -110,8 +115,7 @@ class SQLiteEngine:
                 if self._pending_writes:
                     # Keep strict FIFO ordering and never clear write_degraded while older writes remain buffered.
                     self.write_degraded = True
-                    self._enqueue(BufferedWrite(statements=batch))
-                    return False
+                    return "buffered" if self._enqueue(BufferedWrite(statements=batch)) else "rejected"
 
             try:
                 self._run_transaction(batch)
@@ -119,7 +123,7 @@ class SQLiteEngine:
                     logger.info("SQLite writes recovered")
                 self.write_degraded = False
                 self.last_write_error = ""
-                return True
+                return "committed"
             except sqlite3.Error as exc:
                 self._rollback_quietly()
                 was_degraded = self.write_degraded
@@ -127,8 +131,7 @@ class SQLiteEngine:
                 self.last_write_error = str(exc)
                 if not was_degraded:
                     logger.warning("SQLite write failed; entering degraded buffer mode: %s", exc)
-                self._enqueue(BufferedWrite(statements=batch))
-                return False
+                return "buffered" if self._enqueue(BufferedWrite(statements=batch)) else "rejected"
 
     def flush_buffered_writes(self) -> int:
         """Replay buffered writes in strict FIFO order; stop at the first failure."""

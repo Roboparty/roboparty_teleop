@@ -4,7 +4,7 @@
 
 本文是任务模块 (`/tasks` 任务页) 的完整前端交互与界面设计. 视觉规范沿用 [DESIGN.md](../../DESIGN.md), 全局组件与跨页规则见 [Part IV 4.1 - 4.3](../../../docs/04-frontend.md), 批次与任务的业务语义以 [Part III 3.4](../../../docs/03-workflow.md#34-多次数据采集流程) 和 [采集页设计 §4.2](../capture/design.md#42-批次条) 为准, 页面外壳 (顶部栏, 侧栏) 见 [side-nav/design.md](../side-nav/design.md), 对应的后端模块, 上游平台契约与进度口径见 [任务模块后端开发文档](../../../backend/docs/tasks.md).
 
-> **当前状态**: 设计待审阅, 尚未进入生产编码. 交互原型位于 [`prototype/`](./prototype/) (直接用浏览器打开 `prototype/index.html`, 见 [§12](#12-交互原型)). 生产代码规划落点为 `app/frontend/web/src/features/tasks/`.
+> **当前状态**: 已在生产代码实现, 位于 `app/frontend/web/src/features/tasks/` (外壳改动在 `src/app/`, 采集页衔接见 §7.2). 登录 / 退出 / 切换账号仍为占位 (§8.2). 交互原型位于 [`prototype/`](./prototype/) (直接用浏览器打开 `prototype/index.html`, 见 [§12](#12-交互原型)).
 
 ---
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from rp_app.contracts import CaptureDeltaMessage, OperatorDeltaMessage, StreamMessage
+from rp_app.contracts import CaptureDeltaMessage, OperatorDeltaMessage, StreamMessage, TasksDeltaMessage
 from rp_app.export_schemas import export_all
 from rp_app.gateway import AppRuntime
 
@@ -29,6 +29,7 @@ def test_schema_export_writes_openapi_and_stream_schema(tmp_path: Path) -> None:
     for model, topic, view in (
         ("CaptureDeltaMessage", "capture", "CaptureStateView"),
         ("OperatorDeltaMessage", "operator", "OperatorView"),
+        ("TasksDeltaMessage", "tasks", "TasksSummaryView"),
     ):
         delta = definitions[model]
         assert {"topic", "data"}.issubset(delta["required"]), model
@@ -45,7 +46,14 @@ async def test_state_deltas_carry_the_view_model_of_their_topic(runtime: AppRunt
     runtime.hub.publish_state_change("operator")
 
     adapter = TypeAdapter(StreamMessage)
-    capture, operator = (adapter.validate_python(queue.get_nowait()) for _ in range(2))
-    assert isinstance(capture, CaptureDeltaMessage)
-    assert isinstance(operator, OperatorDeltaMessage)
-    assert operator.data.holder_id == "schema-client"
+    messages = []
+    while not queue.empty():
+        messages.append(adapter.validate_python(queue.get_nowait()))
+    capture = [m for m in messages if isinstance(m, CaptureDeltaMessage)]
+    operator = [m for m in messages if isinstance(m, OperatorDeltaMessage)]
+    assert len(capture) == 1 and len(operator) == 1
+    assert operator[0].data.holder_id == "schema-client"
+    # The task summary rides along once (its rev moved), not on every state change.
+    tasks = [m for m in messages if isinstance(m, TasksDeltaMessage)]
+    assert len(tasks) == 1
+    assert [m.rev for m in messages] == sorted(m.rev for m in messages)

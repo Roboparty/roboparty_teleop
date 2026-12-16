@@ -124,10 +124,13 @@ export type Deferred = number;
 export type Total = number;
 export type TaskDone = number | null;
 export type TaskTarget = number | null;
+export type TaskTitle = string | null;
 export type Id2 = string;
 export type Name4 = string;
 export type Done1 = number;
 export type Target1 = number;
+export type Title1 = string;
+export type Source = "local" | "platform";
 export type TaskOptions = TaskOptionView[];
 export type TaskEditable = boolean;
 export type TaskLock = string;
@@ -142,6 +145,7 @@ export type Name5 = string;
 export type Pending = number;
 export type TaskId1 = string;
 export type Task1 = string;
+export type TaskTitle1 = string;
 export type TaskDone1 = number;
 export type TaskTarget1 = number;
 export type Target2 = number | null;
@@ -150,6 +154,9 @@ export type Scene = string;
 export type Hands = "left" | "right" | "both";
 export type MaxSec = number | null;
 export type Note = string;
+export type MetaLocked = ("instruction" | "scene" | "hands" | "max_sec")[];
+export type TaskDevice = string | null;
+export type DeviceBlock = string | null;
 export type Wearer1 = string;
 export type Wearers = string[];
 export type CalibWord = string;
@@ -199,7 +206,7 @@ export type ElapsedS1 = number;
 export type Note2 = string;
 export type Marks = MarkEntryView[];
 export type Opened = boolean;
-export type Title1 = string;
+export type Title2 = string;
 export type Reason2 = string;
 export type Advice = string;
 export type Pending1 = ("accept" | "defer" | "redo") | null;
@@ -269,40 +276,162 @@ export type Interrupted = number;
 export type Deferred1 = number;
 export type Redo1 = number;
 export type Upload = number;
+export type Added = number;
+export type Done2 = number;
+export type Target3 = number;
+export type Offline = boolean;
+export type Text5 = string;
 export type Wearers1 = string[];
 export type LastWearer = string;
 export type ShortcutsEnabled = boolean;
-export type Message6 = StreamSnapshotMessage | (CaptureDeltaMessage | OperatorDeltaMessage) | StreamEventMessage;
-export type Type = "snapshot";
+export type State8 = "signed_in" | "signed_out" | "expired";
+export type AccountId = string;
+export type DisplayName = string;
+export type Role = string;
+export type StationId = string;
+export type Mock = boolean;
+export type State9 = "ok" | "syncing" | "offline" | "error" | "stale" | "signed_out" | "expired";
+export type Text6 = string;
+export type Tone3 = "ok" | "warn" | "err" | "muted";
+export type Title3 = string;
+export type LastSuccessAt = string | null;
+export type Todo1 = number;
+export type DueSoon = number;
+export type Overdue = number;
+export type PendingReports = number;
+export type ReportIssue = boolean;
+export type CurrentTaskId = string | null;
+export type Home = "capture" | "tasks";
 export type Rev1 = number;
+export type Message6 =
+  StreamSnapshotMessage | (CaptureDeltaMessage | OperatorDeltaMessage | TasksDeltaMessage) | StreamEventMessage;
+export type Type = "snapshot";
+export type Rev2 = number;
 export type Type1 = "delta";
 export type Topic = "capture";
-export type Rev2 = number;
+export type Rev3 = number;
 export type Type2 = "delta";
 export type Topic1 = "operator";
-export type Rev3 = number;
-export type Type3 = "event";
-export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
 export type Rev4 = number;
+export type Type3 = "delta";
+export type Topic2 = "tasks";
+export type Rev5 = number;
+export type Type4 = "event";
+export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
+export type Rev6 = number;
 export type CommandId = string | null;
 export type ConfirmToken = string | null;
 export type Who1 = string | null;
 export type CommandId1 = string;
 export type Command = string;
 export type Status3 = "accepted" | "confirmed" | "failed" | "unknown";
-export type Rev5 = number;
+export type Rev7 = number;
 export type Code = string;
 export type Object1 = string;
 export type Problem = string;
 export type NextStep = string;
 export type Code1 = "confirm_required";
 export type Code2 = string;
-export type Title2 = string;
-export type Text5 = string;
+export type Title4 = string;
+export type Text7 = string;
 export type ConfirmLabel = string;
 export type Token = string;
-export type Rev6 = number;
+export type Rev8 = number;
 export type ResolveCmd = string | null;
+export type Id4 = string;
+export type Source1 = "local" | "platform";
+export type Code3 = string;
+export type Title5 = string;
+export type Target4 = number;
+export type AssignedBy = string;
+export type Platform = number;
+export type Pending2 = number;
+export type Rejected = number;
+export type Current = number;
+export type Settled = number;
+export type Done3 = number;
+export type Remaining = number;
+export type Id5 = "not_started" | "in_progress" | "paused" | "completed" | "cancelled";
+export type Label8 = string;
+export type Date = string;
+export type Short = string;
+export type Long = string;
+export type Overdue1 = boolean;
+export type OverdueDays = number;
+export type Soon = boolean;
+export type Id6 = string;
+export type Label9 = string;
+export type Tone4 = "brand" | "neutral" | "ok" | "warn" | "warn-soft" | "priority";
+export type Flags = TaskFlagView[];
+export type Tab = "todo" | "done" | "none";
+export type Current1 = boolean;
+export type SearchText = string;
+export type Items = TaskCardView[];
+export type Todo2 = string[];
+export type Done4 = string[];
+export type All = string[];
+export type Todo3 = number;
+export type Done5 = number;
+export type All1 = number;
+export type Rev9 = number;
+export type Id7 = string;
+export type Source2 = "local" | "platform";
+export type Code4 = string;
+export type Title6 = string;
+export type Target5 = number;
+export type AssignedBy1 = string;
+export type Flags1 = TaskFlagView[];
+export type Tab1 = "todo" | "done" | "none";
+export type Current2 = boolean;
+export type SearchText1 = string;
+export type AssignedAt = string;
+export type Id8 = "high" | "normal" | "low";
+export type Label10 = string;
+export type Key1 = "device" | "hands" | "max_sec" | "scene" | "due" | "priority";
+export type Label11 = string;
+export type Value2 = string;
+export type ValueId = string | null;
+export type Tone5 = "warn" | null;
+export type Extra = string | null;
+export type Requirements = TaskRequirementView[];
+export type Instruction1 = string;
+export type Kind = string;
+export type Name8 = string;
+export type Url1 = string;
+export type Host = string;
+export type References = TaskReferenceView[];
+export type ReferencesOffline = boolean;
+export type Note3 = string;
+export type BatchId = string;
+export type Name9 = string;
+export type Current3 = boolean;
+export type Live = boolean;
+export type StartedAt = string;
+export type Wearer3 = string;
+export type Valid = number;
+export type State10 = "current" | "draft" | "pending" | "sending" | "failed" | "acked" | "rejected" | "local" | "none";
+export type Label12 = string;
+export type Tone6 = "neutral" | "ok" | "warn" | "err";
+export type Title7 = string | null;
+export type ReportId = string | null;
+export type RetryEnabled = boolean;
+export type DataHref = string | null;
+export type Batches = TaskBatchRowView[];
+export type Label13 = string;
+export type Action3 = ("select" | "goto_capture") | null;
+export type Enabled3 = boolean;
+export type Reason4 = string | null;
+export type Label14 = string;
+export type Action4 = "goto_capture";
+export type Stale1 = boolean;
+export type Platform1 = string;
+export type Pending3 = string;
+export type ProgressHelp = string;
+export type State11 = "ok" | "syncing" | "offline" | "error" | "stale" | "signed_out" | "expired";
+export type Rev10 = number;
+export type ReportId1 = string;
+export type State12 = "current" | "draft" | "pending" | "sending" | "failed" | "acked" | "rejected" | "local" | "none";
+export type Rev11 = number;
 
 /**
  * Root envelope exported as JSON Schema for frontend TypeScript generation.
@@ -314,6 +443,11 @@ export interface StreamSchemaBundle {
   command_receipt: CommandReceipt;
   confirm_required: ConfirmRequiredResponse;
   error_detail: ErrorDetail;
+  account: AccountView;
+  task_list: TaskListView;
+  task_detail: TaskDetailView;
+  task_sync_result: TaskSyncResultView;
+  task_report_retry: TaskReportRetryView;
   [k: string]: unknown;
 }
 export interface AppSnapshot {
@@ -322,6 +456,7 @@ export interface AppSnapshot {
   mock_mode: MockMode;
   operator: OperatorView;
   capture: CaptureStateView;
+  tasks: TasksSummaryView;
   [k: string]: unknown;
 }
 export interface OperatorView {
@@ -524,6 +659,7 @@ export interface BatchView {
   total?: Total;
   task_done?: TaskDone;
   task_target?: TaskTarget;
+  task_title?: TaskTitle;
   task_options?: TaskOptions;
   task_editable?: TaskEditable;
   task_lock?: TaskLock;
@@ -535,6 +671,8 @@ export interface TaskOptionView {
   name: Name4;
   done: Done1;
   target: Target1;
+  title?: Title1;
+  source?: Source;
   [k: string]: unknown;
 }
 export interface PrecheckView {
@@ -542,10 +680,14 @@ export interface PrecheckView {
   old?: OldBatchNoticeView | null;
   task_id: TaskId1;
   task: Task1;
+  task_title?: TaskTitle1;
   task_done: TaskDone1;
   task_target: TaskTarget1;
   target?: Target2;
   meta?: BatchMetaView;
+  meta_locked?: MetaLocked;
+  task_device?: TaskDevice;
+  device_block?: DeviceBlock;
   wearer: Wearer1;
   wearers: Wearers;
   calib_word: CalibWord;
@@ -645,7 +787,7 @@ export interface MarkEntryView {
   [k: string]: unknown;
 }
 export interface ReviewErrorView {
-  title: Title1;
+  title: Title2;
   reason: Reason2;
   advice: Advice;
   [k: string]: unknown;
@@ -756,32 +898,86 @@ export interface WizardSummaryView {
   deferred?: Deferred1;
   redo?: Redo1;
   upload?: Upload;
+  task_progress?: WizardTaskProgressView | null;
+  [k: string]: unknown;
+}
+export interface WizardTaskProgressView {
+  added: Added;
+  done: Done2;
+  target: Target3;
+  offline?: Offline;
+  text: Text5;
+  [k: string]: unknown;
+}
+export interface TasksSummaryView {
+  account: AccountView;
+  sync: SyncView;
+  counts: TaskCountsView;
+  current_task_id: CurrentTaskId;
+  home: Home;
+  rev: Rev1;
+  [k: string]: unknown;
+}
+export interface AccountView {
+  state: State8;
+  account: AccountInfoView | null;
+  station_id: StationId;
+  mock: Mock;
+  [k: string]: unknown;
+}
+export interface AccountInfoView {
+  account_id: AccountId;
+  display_name: DisplayName;
+  role: Role;
+  [k: string]: unknown;
+}
+export interface SyncView {
+  state: State9;
+  text: Text6;
+  tone: Tone3;
+  title: Title3;
+  last_success_at: LastSuccessAt;
+  [k: string]: unknown;
+}
+export interface TaskCountsView {
+  todo: Todo1;
+  due_soon: DueSoon;
+  overdue: Overdue;
+  pending_reports: PendingReports;
+  report_issue: ReportIssue;
   [k: string]: unknown;
 }
 export interface StreamSnapshotMessage {
   type: Type;
-  rev: Rev1;
+  rev: Rev2;
   data: AppSnapshot;
   [k: string]: unknown;
 }
 export interface CaptureDeltaMessage {
   type: Type1;
   topic: Topic;
-  rev: Rev2;
+  rev: Rev3;
   data: CaptureStateView;
   [k: string]: unknown;
 }
 export interface OperatorDeltaMessage {
   type: Type2;
   topic: Topic1;
-  rev: Rev3;
+  rev: Rev4;
   data: OperatorView;
   [k: string]: unknown;
 }
-export interface StreamEventMessage {
+export interface TasksDeltaMessage {
   type: Type3;
+  topic: Topic2;
+  rev: Rev5;
+  data: TasksSummaryView;
+  [k: string]: unknown;
+}
+export interface StreamEventMessage {
+  type: Type4;
   event: Event;
-  rev: Rev4;
+  rev: Rev6;
   data: Data;
   [k: string]: unknown;
 }
@@ -802,7 +998,7 @@ export interface CommandReceipt {
   command_id: CommandId1;
   command: Command;
   status: Status3;
-  rev: Rev5;
+  rev: Rev7;
   data?: Data1;
   error?: ErrorDetail | null;
   [k: string]: unknown;
@@ -824,11 +1020,180 @@ export interface ConfirmRequiredResponse {
 }
 export interface ConfirmPrompt {
   code: Code2;
-  title: Title2;
-  text: Text5;
+  title: Title4;
+  text: Text7;
   confirm_label?: ConfirmLabel;
   token: Token;
-  rev: Rev6;
+  rev: Rev8;
   resolve_cmd?: ResolveCmd;
+  [k: string]: unknown;
+}
+export interface TaskListView {
+  items: Items;
+  order: TaskOrderView;
+  counts: TaskTabCountsView;
+  sync: SyncView;
+  account: AccountView;
+  rev: Rev9;
+  [k: string]: unknown;
+}
+export interface TaskCardView {
+  id: Id4;
+  source: Source1;
+  code: Code3;
+  title: Title5;
+  target: Target4;
+  assigned_by: AssignedBy;
+  progress: TaskProgressView;
+  status: TaskStatusView;
+  due: TaskDueView | null;
+  flags: Flags;
+  tab: Tab;
+  current: Current1;
+  search_text: SearchText;
+  [k: string]: unknown;
+}
+export interface TaskProgressView {
+  platform: Platform;
+  pending: Pending2;
+  rejected: Rejected;
+  current: Current;
+  settled: Settled;
+  done: Done3;
+  remaining: Remaining;
+  [k: string]: unknown;
+}
+export interface TaskStatusView {
+  id: Id5;
+  label: Label8;
+  [k: string]: unknown;
+}
+export interface TaskDueView {
+  date: Date;
+  short: Short;
+  long: Long;
+  overdue: Overdue1;
+  overdue_days: OverdueDays;
+  soon: Soon;
+  [k: string]: unknown;
+}
+export interface TaskFlagView {
+  id: Id6;
+  label: Label9;
+  tone: Tone4;
+  [k: string]: unknown;
+}
+/**
+ * Card ids per tab in display order (tasks.md §2.3 sort keys, applied by the backend).
+ */
+export interface TaskOrderView {
+  todo: Todo2;
+  done: Done4;
+  all: All;
+  [k: string]: unknown;
+}
+export interface TaskTabCountsView {
+  todo: Todo3;
+  done: Done5;
+  all: All1;
+  [k: string]: unknown;
+}
+export interface TaskDetailView {
+  id: Id7;
+  source: Source2;
+  code: Code4;
+  title: Title6;
+  target: Target5;
+  assigned_by: AssignedBy1;
+  progress: TaskProgressView;
+  status: TaskStatusView;
+  due: TaskDueView | null;
+  flags: Flags1;
+  tab: Tab1;
+  current: Current2;
+  search_text: SearchText1;
+  assigned_at: AssignedAt;
+  priority: TaskPriorityView;
+  requirements: Requirements;
+  instruction: Instruction1;
+  references: References;
+  references_offline: ReferencesOffline;
+  note: Note3;
+  batches: Batches;
+  primary: TaskPrimaryView;
+  stale: Stale1;
+  progress_labels: TaskProgressLabelsView;
+  progress_help: ProgressHelp;
+  [k: string]: unknown;
+}
+export interface TaskPriorityView {
+  id: Id8;
+  label: Label10;
+  [k: string]: unknown;
+}
+export interface TaskRequirementView {
+  key: Key1;
+  label: Label11;
+  value: Value2;
+  value_id: ValueId;
+  tone: Tone5;
+  extra: Extra;
+  [k: string]: unknown;
+}
+export interface TaskReferenceView {
+  kind: Kind;
+  name: Name8;
+  url: Url1;
+  host: Host;
+  [k: string]: unknown;
+}
+export interface TaskBatchRowView {
+  batch_id: BatchId;
+  name: Name9;
+  current: Current3;
+  live: Live;
+  started_at: StartedAt;
+  wearer: Wearer3;
+  valid: Valid;
+  report: TaskReportView;
+  retry_enabled: RetryEnabled;
+  data_href: DataHref;
+  [k: string]: unknown;
+}
+export interface TaskReportView {
+  state: State10;
+  label: Label12;
+  tone: Tone6;
+  title: Title7;
+  report_id: ReportId;
+  [k: string]: unknown;
+}
+export interface TaskPrimaryView {
+  label: Label13;
+  action: Action3;
+  enabled: Enabled3;
+  reason: Reason4;
+  secondary: TaskSecondaryActionView | null;
+  [k: string]: unknown;
+}
+export interface TaskSecondaryActionView {
+  label: Label14;
+  action: Action4;
+  [k: string]: unknown;
+}
+export interface TaskProgressLabelsView {
+  platform: Platform1;
+  pending: Pending3;
+  [k: string]: unknown;
+}
+export interface TaskSyncResultView {
+  state: State11;
+  rev: Rev10;
+  [k: string]: unknown;
+}
+export interface TaskReportRetryView {
+  report_id: ReportId1;
+  state: State12;
+  rev: Rev11;
   [k: string]: unknown;
 }

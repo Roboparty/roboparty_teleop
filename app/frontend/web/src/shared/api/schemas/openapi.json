@@ -145,9 +145,230 @@
         }
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "summary": "Get Me",
+        "operationId": "get_me_api_v1_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/mine": {
+      "get": {
+        "summary": "List My Tasks",
+        "operationId": "list_my_tasks_api_v1_tasks_mine_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskListView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/sync": {
+      "post": {
+        "summary": "Sync Tasks",
+        "operationId": "sync_tasks_api_v1_tasks_sync_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSyncResultView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/reports/{report_id}/retry": {
+      "post": {
+        "summary": "Retry Task Report",
+        "operationId": "retry_task_report_api_v1_tasks_reports__report_id__retry_post",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "X-RP-Command-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Command-Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReportRetryView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}": {
+      "get": {
+        "summary": "Get Task",
+        "operationId": "get_task_api_v1_tasks__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDetailView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tasks": {
       "get": {
         "summary": "List Tasks",
+        "description": "Legacy shape kept for compatibility: selectable tasks as `{id, name, target, done}`.",
         "operationId": "list_tasks_api_v1_tasks_get",
         "responses": {
           "200": {
@@ -203,11 +424,7 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Upsert Task Api V1 Tasks Post"
-                }
+                "schema": {}
               }
             }
           },
@@ -221,12 +438,58 @@
             },
             "description": "Forbidden"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "Auth Not Available",
+        "operationId": "auth_not_available_api_v1_auth_logout_post",
+        "responses": {
+          "501": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "Auth Not Available",
+        "operationId": "auth_not_available_api_v1_auth_login_post",
+        "responses": {
+          "501": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
@@ -330,6 +593,70 @@
   },
   "components": {
     "schemas": {
+      "AccountInfoView": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "default": "operator"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "display_name",
+          "role"
+        ],
+        "title": "AccountInfoView"
+      },
+      "AccountView": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "signed_in",
+              "signed_out",
+              "expired"
+            ],
+            "title": "State"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountInfoView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "station_id": {
+            "type": "string",
+            "title": "Station Id"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "account",
+          "station_id",
+          "mock"
+        ],
+        "title": "AccountView"
+      },
       "ActionSpec": {
         "properties": {
           "act": {
@@ -477,6 +804,9 @@
           },
           "capture": {
             "$ref": "#/components/schemas/CaptureStateView"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/TasksSummaryView"
           }
         },
         "type": "object",
@@ -485,7 +815,8 @@
           "server_time_ms",
           "mock_mode",
           "operator",
-          "capture"
+          "capture",
+          "tasks"
         ],
         "title": "AppSnapshot"
       },
@@ -662,6 +993,17 @@
               }
             ],
             "title": "Task Target"
+          },
+          "task_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Title"
           },
           "task_options": {
             "items": {
@@ -2224,6 +2566,11 @@
             "type": "string",
             "title": "Task"
           },
+          "task_title": {
+            "type": "string",
+            "title": "Task Title",
+            "default": ""
+          },
           "task_done": {
             "type": "integer",
             "title": "Task Done"
@@ -2245,6 +2592,41 @@
           },
           "meta": {
             "$ref": "#/components/schemas/BatchMetaView"
+          },
+          "meta_locked": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "instruction",
+                "scene",
+                "hands",
+                "max_sec"
+              ]
+            },
+            "type": "array",
+            "title": "Meta Locked"
+          },
+          "task_device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Device"
+          },
+          "device_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Block"
           },
           "wearer": {
             "type": "string",
@@ -2825,6 +3207,259 @@
         ],
         "title": "StatusbarView"
       },
+      "SyncView": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "syncing",
+              "offline",
+              "error",
+              "stale",
+              "signed_out",
+              "expired"
+            ],
+            "title": "State"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "err",
+              "muted"
+            ],
+            "title": "Tone"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "text",
+          "tone",
+          "title",
+          "last_success_at"
+        ],
+        "title": "SyncView"
+      },
+      "TaskBatchRowView": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current",
+            "default": false
+          },
+          "live": {
+            "type": "boolean",
+            "title": "Live",
+            "default": false
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "wearer": {
+            "type": "string",
+            "title": "Wearer",
+            "default": ""
+          },
+          "valid": {
+            "type": "integer",
+            "title": "Valid",
+            "default": 0
+          },
+          "report": {
+            "$ref": "#/components/schemas/TaskReportView"
+          },
+          "retry_enabled": {
+            "type": "boolean",
+            "title": "Retry Enabled",
+            "default": false
+          },
+          "data_href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Href"
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "name",
+          "current",
+          "live",
+          "started_at",
+          "wearer",
+          "valid",
+          "report",
+          "retry_enabled",
+          "data_href"
+        ],
+        "title": "TaskBatchRowView"
+      },
+      "TaskCardView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "local",
+              "platform"
+            ],
+            "title": "Source"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "target": {
+            "type": "integer",
+            "title": "Target"
+          },
+          "assigned_by": {
+            "type": "string",
+            "title": "Assigned By",
+            "default": ""
+          },
+          "progress": {
+            "$ref": "#/components/schemas/TaskProgressView"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatusView"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/TaskFlagView"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "tab": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "done",
+              "none"
+            ],
+            "title": "Tab"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current",
+            "default": false
+          },
+          "search_text": {
+            "type": "string",
+            "title": "Search Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "code",
+          "title",
+          "target",
+          "assigned_by",
+          "progress",
+          "status",
+          "due",
+          "flags",
+          "tab",
+          "current",
+          "search_text"
+        ],
+        "title": "TaskCardView"
+      },
+      "TaskCountsView": {
+        "properties": {
+          "todo": {
+            "type": "integer",
+            "title": "Todo",
+            "default": 0
+          },
+          "due_soon": {
+            "type": "integer",
+            "title": "Due Soon",
+            "default": 0
+          },
+          "overdue": {
+            "type": "integer",
+            "title": "Overdue",
+            "default": 0
+          },
+          "pending_reports": {
+            "type": "integer",
+            "title": "Pending Reports",
+            "default": 0
+          },
+          "report_issue": {
+            "type": "boolean",
+            "title": "Report Issue",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "todo",
+          "due_soon",
+          "overdue",
+          "pending_reports",
+          "report_issue"
+        ],
+        "title": "TaskCountsView"
+      },
       "TaskCreateRequest": {
         "properties": {
           "id": {
@@ -2853,6 +3488,278 @@
         ],
         "title": "TaskCreateRequest"
       },
+      "TaskDetailView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "local",
+              "platform"
+            ],
+            "title": "Source"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "target": {
+            "type": "integer",
+            "title": "Target"
+          },
+          "assigned_by": {
+            "type": "string",
+            "title": "Assigned By",
+            "default": ""
+          },
+          "progress": {
+            "$ref": "#/components/schemas/TaskProgressView"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatusView"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/TaskFlagView"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "tab": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "done",
+              "none"
+            ],
+            "title": "Tab"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current",
+            "default": false
+          },
+          "search_text": {
+            "type": "string",
+            "title": "Search Text"
+          },
+          "assigned_at": {
+            "type": "string",
+            "title": "Assigned At",
+            "default": ""
+          },
+          "priority": {
+            "$ref": "#/components/schemas/TaskPriorityView"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRequirementView"
+            },
+            "type": "array",
+            "title": "Requirements"
+          },
+          "instruction": {
+            "type": "string",
+            "title": "Instruction",
+            "default": ""
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/TaskReferenceView"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "references_offline": {
+            "type": "boolean",
+            "title": "References Offline",
+            "default": false
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/TaskBatchRowView"
+            },
+            "type": "array",
+            "title": "Batches"
+          },
+          "primary": {
+            "$ref": "#/components/schemas/TaskPrimaryView"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          },
+          "progress_labels": {
+            "$ref": "#/components/schemas/TaskProgressLabelsView"
+          },
+          "progress_help": {
+            "type": "string",
+            "title": "Progress Help",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "code",
+          "title",
+          "target",
+          "assigned_by",
+          "progress",
+          "status",
+          "due",
+          "flags",
+          "tab",
+          "current",
+          "search_text",
+          "assigned_at",
+          "priority",
+          "requirements",
+          "instruction",
+          "references",
+          "references_offline",
+          "note",
+          "batches",
+          "primary",
+          "stale",
+          "progress_labels",
+          "progress_help"
+        ],
+        "title": "TaskDetailView"
+      },
+      "TaskDueView": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "short": {
+            "type": "string",
+            "title": "Short"
+          },
+          "long": {
+            "type": "string",
+            "title": "Long"
+          },
+          "overdue": {
+            "type": "boolean",
+            "title": "Overdue",
+            "default": false
+          },
+          "overdue_days": {
+            "type": "integer",
+            "title": "Overdue Days",
+            "default": 0
+          },
+          "soon": {
+            "type": "boolean",
+            "title": "Soon",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "short",
+          "long",
+          "overdue",
+          "overdue_days",
+          "soon"
+        ],
+        "title": "TaskDueView"
+      },
+      "TaskFlagView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "brand",
+              "neutral",
+              "ok",
+              "warn",
+              "warn-soft",
+              "priority"
+            ],
+            "title": "Tone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "tone"
+        ],
+        "title": "TaskFlagView"
+      },
+      "TaskListView": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "order": {
+            "$ref": "#/components/schemas/TaskOrderView"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TaskTabCountsView"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/SyncView"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AccountView"
+          },
+          "rev": {
+            "type": "integer",
+            "title": "Rev"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "order",
+          "counts",
+          "sync",
+          "account",
+          "rev"
+        ],
+        "title": "TaskListView"
+      },
       "TaskOptionView": {
         "properties": {
           "id": {
@@ -2870,6 +3777,20 @@
           "target": {
             "type": "integer",
             "title": "Target"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "local",
+              "platform"
+            ],
+            "title": "Source",
+            "default": "platform"
           }
         },
         "type": "object",
@@ -2880,6 +3801,522 @@
           "target"
         ],
         "title": "TaskOptionView"
+      },
+      "TaskOrderView": {
+        "properties": {
+          "todo": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Todo"
+          },
+          "done": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Done"
+          },
+          "all": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "All"
+          }
+        },
+        "type": "object",
+        "required": [
+          "todo",
+          "done",
+          "all"
+        ],
+        "title": "TaskOrderView",
+        "description": "Card ids per tab in display order (tasks.md §2.3 sort keys, applied by the backend)."
+      },
+      "TaskPrimaryView": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "select",
+                  "goto_capture"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "secondary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSecondaryActionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "action",
+          "enabled",
+          "reason",
+          "secondary"
+        ],
+        "title": "TaskPrimaryView"
+      },
+      "TaskPriorityView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ],
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "TaskPriorityView"
+      },
+      "TaskProgressLabelsView": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "pending": {
+            "type": "string",
+            "title": "Pending"
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform",
+          "pending"
+        ],
+        "title": "TaskProgressLabelsView"
+      },
+      "TaskProgressView": {
+        "properties": {
+          "platform": {
+            "type": "integer",
+            "title": "Platform"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
+          },
+          "rejected": {
+            "type": "integer",
+            "title": "Rejected"
+          },
+          "current": {
+            "type": "integer",
+            "title": "Current"
+          },
+          "settled": {
+            "type": "integer",
+            "title": "Settled"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "remaining": {
+            "type": "integer",
+            "title": "Remaining"
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform",
+          "pending",
+          "rejected",
+          "current",
+          "settled",
+          "done",
+          "remaining"
+        ],
+        "title": "TaskProgressView"
+      },
+      "TaskReferenceView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "url",
+          "host"
+        ],
+        "title": "TaskReferenceView"
+      },
+      "TaskReportRetryView": {
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "title": "Report Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "current",
+              "draft",
+              "pending",
+              "sending",
+              "failed",
+              "acked",
+              "rejected",
+              "local",
+              "none"
+            ],
+            "title": "State"
+          },
+          "rev": {
+            "type": "integer",
+            "title": "Rev"
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "state",
+          "rev"
+        ],
+        "title": "TaskReportRetryView"
+      },
+      "TaskReportView": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "current",
+              "draft",
+              "pending",
+              "sending",
+              "failed",
+              "acked",
+              "rejected",
+              "local",
+              "none"
+            ],
+            "title": "State"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "ok",
+              "warn",
+              "err"
+            ],
+            "title": "Tone",
+            "default": "neutral"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "label",
+          "tone",
+          "title",
+          "report_id"
+        ],
+        "title": "TaskReportView"
+      },
+      "TaskRequirementView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "device",
+              "hands",
+              "max_sec",
+              "scene",
+              "due",
+              "priority"
+            ],
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "value_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Id"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "warn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
+          },
+          "extra": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "value",
+          "value_id",
+          "tone",
+          "extra"
+        ],
+        "title": "TaskRequirementView"
+      },
+      "TaskSecondaryActionView": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "action": {
+            "type": "string",
+            "const": "goto_capture",
+            "title": "Action",
+            "default": "goto_capture"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "action"
+        ],
+        "title": "TaskSecondaryActionView"
+      },
+      "TaskStatusView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "in_progress",
+              "paused",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "TaskStatusView"
+      },
+      "TaskSyncResultView": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "syncing",
+              "offline",
+              "error",
+              "stale",
+              "signed_out",
+              "expired"
+            ],
+            "title": "State"
+          },
+          "rev": {
+            "type": "integer",
+            "title": "Rev"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "rev"
+        ],
+        "title": "TaskSyncResultView"
+      },
+      "TaskTabCountsView": {
+        "properties": {
+          "todo": {
+            "type": "integer",
+            "title": "Todo",
+            "default": 0
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done",
+            "default": 0
+          },
+          "all": {
+            "type": "integer",
+            "title": "All",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "todo",
+          "done",
+          "all"
+        ],
+        "title": "TaskTabCountsView"
+      },
+      "TasksSummaryView": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountView"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/SyncView"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TaskCountsView"
+          },
+          "current_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Task Id"
+          },
+          "home": {
+            "type": "string",
+            "enum": [
+              "capture",
+              "tasks"
+            ],
+            "title": "Home",
+            "default": "tasks"
+          },
+          "rev": {
+            "type": "integer",
+            "title": "Rev",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "sync",
+          "counts",
+          "current_task_id",
+          "home",
+          "rev"
+        ],
+        "title": "TasksSummaryView"
       },
       "TelemetryChannelView": {
         "properties": {
@@ -3055,6 +4492,16 @@
             "type": "integer",
             "title": "Upload",
             "default": 0
+          },
+          "task_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WizardTaskProgressView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3062,6 +4509,39 @@
           "batch"
         ],
         "title": "WizardSummaryView"
+      },
+      "WizardTaskProgressView": {
+        "properties": {
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "target": {
+            "type": "integer",
+            "title": "Target"
+          },
+          "offline": {
+            "type": "boolean",
+            "title": "Offline",
+            "default": false
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added",
+          "done",
+          "target",
+          "text"
+        ],
+        "title": "WizardTaskProgressView"
       },
       "WizardView": {
         "properties": {

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import socket
 from typing import Any
 
 
@@ -65,6 +66,25 @@ class AppConfig:
     telemetry_stale_s: float = 2.0
     per_seg_gb: float = DEFAULT_PER_SEG_GB
     pico_pc_server_ip: str = ""
+    # B11 tasks & identity (backend/docs/tasks.md §1.3)
+    task_source: str = "mock"
+    platform_url: str = ""
+    platform_fixture: Path | None = None
+    platform_mock_offline: bool = False
+    station_id: str = ""
+    account_id_override: str = ""
+    account_name_override: str = ""
+    tasks_sync_interval_s: float = 300.0
+    tasks_sync_min_gap_s: float = 10.0
+    tasks_stale_after_s: float = 86400.0
+    tasks_due_soon_days: int = 1
+    tasks_startup_sync_wait_s: float = 3.0
+    report_retry_backoff_s: tuple[float, ...] = (30.0, 60.0, 120.0, 300.0, 900.0)
+    platform_timeout_s: float = 10.0
+
+    @property
+    def platform_fixture_path(self) -> Path:
+        return self.platform_fixture or (self.data_dir / "platform" / "fixture.json")
 
 
 def _env_flag(name: str) -> bool:
@@ -142,4 +162,11 @@ def load_config(
         pico_service_dir=Path(os.environ.get("RP_PICO_SERVICE_DIR", AppConfig.pico_service_dir)).expanduser(),
         pico_pc_server_ip=os.environ.get("RP_PICO_PC_SERVER_IP", AppConfig.pico_pc_server_ip).strip(),
         robot=_robot_config(transfer),
+        task_source=(os.environ.get("RP_TASK_SOURCE", AppConfig.task_source).strip().lower() or AppConfig.task_source),
+        platform_url=os.environ.get("RP_PLATFORM_URL", "").strip(),
+        platform_fixture=Path(os.environ["RP_PLATFORM_FIXTURE"]).expanduser() if os.environ.get("RP_PLATFORM_FIXTURE") else None,
+        platform_mock_offline=_env_flag("RP_PLATFORM_MOCK_OFFLINE"),
+        station_id=os.environ.get("RP_STATION_ID", "").strip() or socket.gethostname() or "station",
+        account_id_override=os.environ.get("RP_APP_ACCOUNT_ID", "").strip(),
+        account_name_override=os.environ.get("RP_APP_ACCOUNT_NAME", "").strip(),
     )

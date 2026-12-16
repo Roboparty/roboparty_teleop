@@ -28,7 +28,6 @@ from ..contracts import (
     SegmentActiveView,
     StatusPillView,
     StatusbarView,
-    TaskOptionView,
     TelemetryChannelView,
     WizardStep1View,
     WizardSummaryView,
@@ -68,14 +67,12 @@ class SnapshotBuilder:
         mode = self._page_mode(all_pass)
         first_fail = next((c for c in checks if not c.pass_), None)
 
-        tasks = self._engine.store.list_tasks()
-        task_map = {t["id"]: t for t in tasks}
         b = batch_st.batch
         segs = b.get("segments", [])
         done = batch_st.done_count()
         redo = sum(1 for s in segs if s.get("status") == "redo")
         deferred = sum(1 for s in segs if s.get("status") == "deferred")
-        t_obj = task_map.get(b["task_id"]) if b.get("task_id") else None
+        t_obj = self._engine.tasks.task_info(b.get("task_id")) if b.get("task_id") else None
 
         disk = disk_summary(self._engine)
         now_epoch_ms = int(time.time() * 1000)
@@ -90,7 +87,7 @@ class SnapshotBuilder:
             focus_preview=(mode == "not_ready" and first_fail is not None and first_fail.id == "preview"),
             device=self._engine.teleop.device,  # type: ignore[arg-type]
             robot_mode=ops.robot_mode,  # type: ignore[arg-type]
-            batch=self._build_batch_view(tasks, t_obj, done, redo, deferred),
+            batch=self._build_batch_view(t_obj, done, redo, deferred),
             precheck=self._build_precheck_view(t_obj, disk),
             batch_applying=batch_st.applying,
             disk_alert=self._build_disk_alert(disk),
@@ -149,6 +146,7 @@ class SnapshotBuilder:
             mock_mode=self._engine.config.mock_mode,
             operator=operator,
             capture=capture,
+            tasks=self._engine.tasks.summary_view(mode=mode, operator_holder=operator.holder_id),
         )
 
     # ── Focused section builders ──────────────────────────────────────────
@@ -172,7 +170,6 @@ class SnapshotBuilder:
 
     def _build_batch_view(
         self,
-        tasks: list[dict[str, Any]],
         t_obj: dict[str, Any] | None,
         done: int,
         redo: int,
@@ -199,15 +196,8 @@ class SnapshotBuilder:
             total=sum(1 for s in segs if s.get("origin") != "external"),
             task_done=min(t_obj["target"], t_obj["done"] + done) if t_obj else None,
             task_target=t_obj["target"] if t_obj else None,
-            task_options=(
-                [
-                    TaskOptionView(id=t["id"], name=t["name"], done=t["done"], target=t["target"])
-                    for t in tasks
-                    if t["done"] < t["target"]
-                ]
-                if draft
-                else []
-            ),
+            task_title=(t_obj["title"] if t_obj else (b.get("meta") or {}).get("task_title")),
+            task_options=self._engine.tasks.capture_options() if draft else [],
             task_editable=draft and not batch_st.applying,
             task_lock=(
                 ("正在开始体验" if b.get("trial") else "正在开始本批次")
@@ -232,6 +222,7 @@ class SnapshotBuilder:
             old=OldBatchNoticeView(**batch_st.old_batch) if batch_st.old_batch else None,
             task_id=t_obj["id"],
             task=t_obj["name"],
+            task_title=t_obj["title"],
             task_done=t_obj["done"],
             task_target=t_obj["target"],
             target=b.get("target"),
@@ -242,6 +233,9 @@ class SnapshotBuilder:
                 max_sec=meta_raw.get("max_sec"),
                 note=str(meta_raw.get("note") or ""),
             ),
+            meta_locked=[k for k in (meta_raw.get("meta_locked") or []) if k in ("instruction", "scene", "hands", "max_sec")],
+            task_device=(t_obj.get("requirements") or {}).get("device"),
+            device_block=self._engine.tasks.device_block(t_obj, self._engine.teleop.device),
             wearer=batch_st.last_wearer,
             wearers=list(batch_st.wearers),
             calib_word="在头显内校准" if self._engine.teleop.device == "pico" else "标定",
@@ -430,6 +424,7 @@ class SnapshotBuilder:
                 deferred=deferred,
                 redo=redo,
                 upload=sum(1 for s in segs if s.get("result") == "saved"),
+                task_progress=self._engine.tasks.wizard_progress(b),
             ),
         )
 

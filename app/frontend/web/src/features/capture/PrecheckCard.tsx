@@ -96,12 +96,29 @@ function WearerSelect({
   );
 }
 
+/** A field the bound task prescribes: shown read-only with "来自任务" (tasks/design.md §7.2). */
+function LockedRow({ label, value }: { label: string; value: string }): React.ReactElement {
+  return (
+    <div className="ios-row pc-locked">
+      <span className="ios-row__k">{label}</span>
+      <span className="ios-row__v" title={value}>
+        {value || "—"}
+      </span>
+      <span className="ios-hint pc-from">来自任务</span>
+    </div>
+  );
+}
+
+const HANDS_LABEL: Record<Hands, string> = { left: "左手", right: "右手", both: "双手" };
+
 export function PrecheckCard({
   precheck,
   onStartBatch,
+  onViewTask,
 }: {
   precheck: PrecheckView;
   onStartBatch: (payload: BatchStartPayload) => void;
+  onViewTask?: (taskId: string) => void;
 }): React.ReactElement {
   const inputRefs = {
     target: useRef<HTMLInputElement | null>(null),
@@ -125,6 +142,9 @@ export function PrecheckCard({
   };
 
   const applying = Boolean(precheck.applying);
+  const locked = new Set(precheck.meta_locked ?? []);
+  const taskMeta = precheck.meta;
+  const deviceBlock = precheck.device_block ?? null;
   const { disk, old } = precheck;
   const rewear = Boolean(draft.wearer && draft.wearer !== precheck.wearer);
 
@@ -138,7 +158,12 @@ export function PrecheckCard({
       inputRefs[firstInvalid].current?.focus();
       return;
     }
-    const { target, wearer, instruction, scene, hands, maxSec, note } = draft;
+    const { target, wearer, note } = draft;
+    // Task-prescribed fields are sent as the task gives them; the backend enforces this too.
+    const instruction = locked.has("instruction") ? taskMeta?.instruction || "" : draft.instruction;
+    const scene = locked.has("scene") ? taskMeta?.scene || "" : draft.scene;
+    const hands = locked.has("hands") ? taskMeta?.hands || "both" : draft.hands;
+    const maxSec = locked.has("max_sec") ? optionalNumber(taskMeta?.max_sec) : draft.maxSec;
     onStartBatch({ target, wearer, meta: { instruction, scene, hands, maxSec, note } });
   };
 
@@ -195,19 +220,31 @@ export function PrecheckCard({
           <div className="ios-group">
             <div className="ios-row">
               <span className="ios-row__k">任务</span>
-              <span className="ios-row__v">{precheck.task}</span>
-              <span className="ios-hint" title="选择任务的入口在上方任务栏; 开始本批次后不可更换">
-                累计 {precheck.task_done} / {precheck.task_target} 段 · 在任务栏改选
+              <span className="ios-row__v" title={`${precheck.task_title || precheck.task} (${precheck.task})`}>
+                {precheck.task_title || precheck.task}
+                {precheck.task_title && precheck.task_title !== precheck.task && <span className="muted"> · {precheck.task}</span>}
               </span>
+              <span className="ios-hint" title="选择任务的入口在上方任务栏; 开始本批次后不可更换">
+                累计 {precheck.task_done} / {precheck.task_target} 段
+              </span>
+              {onViewTask && (
+                <button type="button" className="btn btn--link" onClick={() => onViewTask(precheck.task_id)}>
+                  查看任务要求
+                </button>
+              )}
             </div>
-            <TextRow
-              id="pc-instr"
-              label="任务指令"
-              value={draft.instruction}
-              placeholder="一句话描述动作, 如: 把杯子放进托盘"
-              disabled={applying}
-              onChange={(v) => setField("instruction", v)}
-            />
+            {locked.has("instruction") ? (
+              <LockedRow label="任务指令" value={taskMeta?.instruction || ""} />
+            ) : (
+              <TextRow
+                id="pc-instr"
+                label="任务指令"
+                value={draft.instruction}
+                placeholder="一句话描述动作, 如: 把杯子放进托盘"
+                disabled={applying}
+                onChange={(v) => setField("instruction", v)}
+              />
+            )}
             <NumberRow
               id="pc-target"
               label="计划段数"
@@ -249,14 +286,21 @@ export function PrecheckCard({
 
           <div className="pc-extra">
             <div className="ios-group">
-              <TextRow
-                id="pc-scene"
-                label="场景"
-                value={draft.scene}
-                placeholder="如 实验室 A · 桌面"
-                disabled={applying}
-                onChange={(v) => setField("scene", v)}
-              />
+              {locked.has("scene") ? (
+                <LockedRow label="场景" value={taskMeta?.scene || ""} />
+              ) : (
+                <TextRow
+                  id="pc-scene"
+                  label="场景"
+                  value={draft.scene}
+                  placeholder="如 实验室 A · 桌面"
+                  disabled={applying}
+                  onChange={(v) => setField("scene", v)}
+                />
+              )}
+              {locked.has("hands") ? (
+                <LockedRow label="操作手" value={HANDS_LABEL[taskMeta?.hands || "both"]} />
+              ) : (
               <div className="ios-row">
                 <span className="ios-row__k" id="pc-hands-k">
                   操作手
@@ -278,16 +322,21 @@ export function PrecheckCard({
                   ))}
                 </div>
               </div>
-              <NumberRow
-                id="pc-maxsec"
-                label="单段上限"
-                unit="秒"
-                value={draft.maxSec}
-                error={errors.maxSec}
-                inputRef={inputRefs.maxSec}
-                disabled={applying}
-                onChange={setNumber("maxSec")}
-              />
+              )}
+              {locked.has("max_sec") ? (
+                <LockedRow label="单段上限" value={taskMeta?.max_sec ? `${taskMeta.max_sec} 秒` : "不限"} />
+              ) : (
+                <NumberRow
+                  id="pc-maxsec"
+                  label="单段上限"
+                  unit="秒"
+                  value={draft.maxSec}
+                  error={errors.maxSec}
+                  inputRef={inputRefs.maxSec}
+                  disabled={applying}
+                  onChange={setNumber("maxSec")}
+                />
+              )}
               <TextRow
                 id="pc-note"
                 label="备注"
@@ -302,10 +351,19 @@ export function PrecheckCard({
       </div>
 
       <footer className="panel__foot">
+        {deviceBlock && (
+          <p className="reason" id="pc-start-reason">
+            <Icon name="info" className="ico--sm" />
+            <span>{deviceBlock}</span>
+          </p>
+        )}
         <Button
           variant="primary"
           size="xl"
           busy={applying}
+          disabled={Boolean(deviceBlock)}
+          title={deviceBlock ?? undefined}
+          aria-describedby={deviceBlock ? "pc-start-reason" : undefined}
           lead={<Icon name="play" className="ico--fill" />}
           onClick={submit}
         >

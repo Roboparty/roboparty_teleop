@@ -33,7 +33,7 @@ describe("application command confirmation", () => {
   it.each(["/settings", "/data"])("is available on %s and restores focus after Escape", async (path) => {
     const user = userEvent.setup();
     renderRoute(path);
-    const opener = screen.getByRole("link", { name: "RoboParty, 返回采集" });
+    const opener = screen.getByRole("link", { name: "RoboParty, 返回任务" });
     opener.focus();
     act(() => useAppStore.setState({ confirmDialog: makeConfirmation() }));
     expect(screen.getByRole("alertdialog", { name: "停止板端服务" })).toBeVisible();

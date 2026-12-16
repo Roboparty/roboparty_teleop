@@ -8,12 +8,13 @@ import re
 from typing import Annotated, Any
 import uuid
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from .. import __version__
 from ..config import AppConfig, load_config
 from ..contracts import (
+    AccountView,
     AppSnapshot,
     CommandReceipt,
     CommandRequest,
@@ -21,7 +22,12 @@ from ..contracts import (
     ErrorDetail,
     OperatorView,
     TaskCreateRequest,
+    TaskDetailView,
+    TaskListView,
+    TaskReportRetryView,
+    TaskSyncResultView,
 )
+from ..workflow import WorkflowError
 from .access import (
     AccessDenied,
     ClientId,
@@ -86,17 +92,78 @@ def create_app(
     async def release_operator(client_id: ClientId) -> OperatorView:
         return rt.hub.release_operator(client_id)
 
-    # -- Tasks ------------------------------------------------------------------
+    # -- Account & tasks (B11, backend/docs/tasks.md §7.1) -------------------------
+
+    def _error(status: int, code: str, obj: str, problem: str, next_step: str) -> JSONResponse:
+        return JSONResponse(
+            status_code=status,
+            content=ErrorDetail(code=code, object=obj, problem=problem, next_step=next_step).model_dump(),
+        )
+
+    not_found = {404: {"model": ErrorDetail}}
+
+    @app.get("/api/v1/me", response_model=AccountView)
+    async def get_me() -> AccountView:
+        return rt.tasks.session.view()
+
+    @app.get("/api/v1/tasks/mine", response_model=TaskListView)
+    async def list_my_tasks() -> TaskListView:
+        return rt.tasks.list_view()
+
+    @app.post("/api/v1/tasks/sync", response_model=TaskSyncResultView)
+    async def sync_tasks() -> TaskSyncResultView:
+        # Read-only windows may sync too: it only refreshes the mirror, never business data.
+        return rt.tasks.request_sync()
+
+    @app.post(
+        "/api/v1/tasks/reports/{report_id}/retry",
+        response_model=TaskReportRetryView,
+        responses={**not_operator, **not_found, 409: {"model": ErrorDetail}},
+    )
+    async def retry_task_report(
+        report_id: str,
+        _operator: str = require_operator,
+        x_rp_command_id: Annotated[str | None, Header(alias="X-RP-Command-Id")] = None,
+    ):
+        try:
+            result = await rt.tasks.retry_report(report_id, (x_rp_command_id or "").strip() or None)
+        except WorkflowError as exc:
+            return JSONResponse(status_code=exc.status_code, content=exc.detail.model_dump())
+        rt.hub.publish_state_change("tasks")
+        return result
+
+    @app.get("/api/v1/tasks/{task_id}", response_model=TaskDetailView, responses=not_found)
+    async def get_task(task_id: str, client_id: ClientId):
+        detail = rt.tasks.detail_view(task_id, is_operator=rt.hub.is_operator_view(client_id))
+        if detail is None:
+            return _error(404, "TASK_NOT_FOUND", "任务", "该任务不存在或不属于当前账号.", "请回到任务列表重新选择.")
+        return detail
 
     @app.get("/api/v1/tasks")
     async def list_tasks() -> list[dict[str, Any]]:
-        return rt.store.list_tasks()
+        """Legacy shape kept for compatibility: selectable tasks as `{id, name, target, done}`."""
+        return [
+            {"id": o.id, "name": o.name, "target": o.target, "done": o.done}
+            for o in rt.tasks.capture_options()
+        ]
 
-    @app.post("/api/v1/tasks", responses=not_operator)
-    async def upsert_task(payload: TaskCreateRequest, _operator: str = require_operator) -> dict[str, Any]:
-        rt.store.upsert_task(payload.id, payload.name, payload.target, payload.base_done)
+    @app.post("/api/v1/tasks", responses={**not_operator, 409: {"model": ErrorDetail}})
+    async def upsert_task(payload: TaskCreateRequest, _operator: str = require_operator):
+        upsert = getattr(rt.platform, "upsert_fixture_task", None)
+        if not callable(upsert):
+            return _error(
+                409, "TASKS_MANAGED_BY_PLATFORM", "任务", "任务由任务平台统一分配, 本机不能新增.",
+                "请联系采集负责人在任务平台分配任务.",
+            )
+        upsert(payload.id, payload.name, payload.target, payload.base_done)
+        await rt.tasks.sync.start_now()
         rt.hub.publish_state_change("capture")
         return {"ok": True, "id": payload.id}
+
+    @app.post("/api/v1/auth/login", status_code=501, responses={501: {"model": ErrorDetail}})
+    @app.post("/api/v1/auth/logout", status_code=501, responses={501: {"model": ErrorDetail}})
+    async def auth_not_available():
+        return _error(501, "NOT_AVAILABLE", "账号", "账号平台尚未接入.", "当前使用模拟账号, 无需登录.")
 
     # -- Commands ---------------------------------------------------------------
 

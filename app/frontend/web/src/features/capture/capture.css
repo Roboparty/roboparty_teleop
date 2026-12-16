@@ -124,6 +124,14 @@ button.sb-pill--nav:hover { background: var(--rp-nav-hover-bg); border-color: tr
 .bb-task-opt__txt { display: grid; gap: 2px; min-width: 0; }
 .bb-task-opt__txt b { font-weight: 600; }
 .bb-task-opt__txt span { font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.bb-task-opt__tag { margin-left: 6px; height: 18px; padding: 0 6px; vertical-align: 1px; }
+.bb-task-opt--link .bb-task-opt__txt b { color: var(--rp-primary); font-weight: 400; }
+.ios-menu__sep { height: 1px; background: var(--rp-line); }
+.ios-menu__sep + .ios-menu__item::before { display: none; }
+.wz-task-progress { margin-top: 10px; }
+.wz-task-progress.is-warn { color: var(--rp-warn); }
+.pc-locked .ios-row__v { color: var(--rp-text); }
+.pc-from { color: var(--rp-primary); }
 .bb-task-empty { margin: 0; padding: 12px 16px; max-width: 260px; font-size: 13px; line-height: 20px; color: var(--rp-text-secondary); white-space: normal; }
 .bb-task__v { padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; cursor: default; }
 .bb-task__v:focus-visible { outline: none; border-radius: 4px; box-shadow: var(--rp-ring); }

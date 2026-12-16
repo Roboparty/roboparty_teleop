@@ -175,7 +175,7 @@ def build_readiness_facts(
     ops = st.device_ops
     teleop = engine.teleop
     task_id = st.batch.batch.get("task_id") if st.batch.batch else None
-    task = next((t for t in engine.store.list_tasks() if t["id"] == task_id), None) if task_id else None
+    task = engine.tasks.task_info(task_id) if task_id else None
     dev_state = (
         "none"
         if not teleop.device
@@ -213,6 +213,7 @@ def build_readiness_facts(
         has_review=rec.review is not None,
         restore_keys=keys_for(engine, "restore"),
         pico_service=build_pico_service_view(engine),
+        signed_in=engine.tasks.session.state != "signed_out",
     )
 
 

@@ -9,6 +9,10 @@ import type {
   PrecheckView,
   PreviewView,
   ReviewView,
+  TaskCardView,
+  TaskDetailView,
+  TaskListView,
+  TasksSummaryView,
   WizardView,
 } from "@src/shared/api/generated/ws-stream";
 
@@ -188,6 +192,7 @@ export function makeBaseSnapshot(): AppSnapshot {
       last_wearer: "张三",
       shortcuts_enabled: true,
     },
+    tasks: makeTasksSummary(),
   };
 }
 
@@ -335,5 +340,85 @@ export function makeReview(): ReviewView {
     counts_final: true,
     marks: [{ tag: "抖动", at: "00:01", elapsed_s: 1 }],
     error: null,
+  };
+}
+
+// -- B11 task views -------------------------------------------------------------
+
+export function makeTasksSummary(patch: Partial<TasksSummaryView> = {}): TasksSummaryView {
+  return {
+    account: {
+      state: "signed_in",
+      account: { account_id: "op_zhangxiao", display_name: "张晓", role: "operator" },
+      station_id: "station-01",
+      mock: true,
+    },
+    sync: { state: "ok", text: "已同步 12:03", tone: "ok", title: "上次同步 12-14 12:03.", last_success_at: null },
+    counts: { todo: 2, due_soon: 1, overdue: 0, pending_reports: 0, report_issue: false },
+    current_task_id: null,
+    home: "tasks",
+    rev: 1,
+    ...patch,
+  };
+}
+
+export function makeTaskCard(id: string, patch: Partial<TaskCardView> = {}): TaskCardView {
+  return {
+    id,
+    source: "platform",
+    code: id,
+    title: `任务 ${id}`,
+    target: 60,
+    assigned_by: "王组长",
+    progress: { platform: 20, pending: 4, rejected: 0, current: 0, settled: 24, done: 24, remaining: 36 },
+    status: { id: "in_progress", label: "进行中" },
+    due: null,
+    flags: [],
+    tab: "todo",
+    current: false,
+    search_text: `任务 ${id} ${id} 王组长`.toLowerCase(),
+    ...patch,
+  };
+}
+
+export function makeTaskList(cards: TaskCardView[], patch: Partial<TaskListView> = {}): TaskListView {
+  const todo = cards.filter((c) => c.tab === "todo").map((c) => c.id);
+  const done = cards.filter((c) => c.tab === "done").map((c) => c.id);
+  const all = [...todo, ...done, ...cards.filter((c) => c.tab === "none").map((c) => c.id)];
+  const summary = makeTasksSummary();
+  return {
+    items: cards,
+    order: { todo, done, all },
+    counts: { todo: todo.length, done: done.length, all: all.length },
+    sync: summary.sync,
+    account: summary.account,
+    rev: 1,
+    ...patch,
+  };
+}
+
+export function makeTaskDetail(card: TaskCardView, patch: Partial<TaskDetailView> = {}): TaskDetailView {
+  return {
+    ...card,
+    assigned_at: "12-08 10:12",
+    priority: { id: "normal", label: "中" },
+    requirements: [
+      { key: "device", label: "输入设备", value: "PN-Link", value_id: "pnlink", tone: null, extra: null },
+      { key: "hands", label: "操作手", value: "右手", value_id: "right", tone: null, extra: null },
+      { key: "max_sec", label: "单段上限", value: "60 秒", value_id: null, tone: null, extra: null },
+      { key: "scene", label: "场景", value: "桌面", value_id: null, tone: null, extra: null },
+      { key: "due", label: "截止日期", value: "—", value_id: null, tone: null, extra: null },
+      { key: "priority", label: "优先级", value: "中", value_id: "normal", tone: null, extra: null },
+    ],
+    instruction: "1. 抓起水杯.\n2. 放入托盘.",
+    references: [],
+    references_offline: false,
+    note: "",
+    batches: [],
+    primary: { label: "去采集", action: "select", enabled: true, reason: null, secondary: null },
+    stale: false,
+    progress_labels: { platform: "平台已结算", pending: "本机待上报" },
+    progress_help: "平台已结算包含其他采集电脑上报的段; 当前批次在批次结束后计入.",
+    ...patch,
   };
 }

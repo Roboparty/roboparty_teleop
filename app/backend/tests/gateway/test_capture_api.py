@@ -19,7 +19,7 @@ def test_full_capture_lifecycle_with_web_enable_and_review_restore_notice(client
         assert hello["data"]["capture"]["mode"] == "not_ready"
 
     # 1. Select task.
-    api.ok("task_select", {"taskId": "t_pick_cup"})
+    api.ok("task_select", {"taskId": api.task_id("pick_cup")})
 
     # 2. Robot enable via web mode: step-by-step Triggers do NOT auto-pass item #3.
     api.ok("select_robot_mode", {"mode": "web"})
@@ -100,7 +100,7 @@ def test_full_capture_lifecycle_with_web_enable_and_review_restore_notice(client
     st = api.capture()
     assert st["batch"]["state"] == "draft"
     assert st["batch"]["task"] is None
-    pick_opt = next(o for o in st["batch"]["task_options"] if o["id"] == "t_pick_cup")
+    pick_opt = next(o for o in st["batch"]["task_options"] if o["name"] == "pick_cup")
     assert pick_opt["done"] == 25
 
 

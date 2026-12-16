@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from ..config import RESTORE_NOTE
+from ..store.sqlite import utc_now_iso
 from .models import (
     ConfirmRequiredError,
     PendingReview,
@@ -19,6 +20,9 @@ from .queries import wizard_step1
 if TYPE_CHECKING:
     from .engine import CaptureWorkflowEngine
 
+# Batch metadata a task may prescribe (read-only in the precheck while bound to the task).
+TASK_META_KEYS = ("instruction", "scene", "hands", "max_sec")
+
 
 class BatchController:
     """Owns batch persistence, task/trial binding, segment review, and end-of-batch wizard."""
@@ -28,8 +32,10 @@ class BatchController:
 
     # ── Persistence & recovery helpers ────────────────────────────────────
 
-    def load_or_create_batch(self) -> dict[str, Any]:
-        active = self._engine.store.get_active_batch()
+    def load_or_create_batch(self, *, fresh: bool = False) -> dict[str, Any]:
+        """Resume the active batch, or start a new draft. `fresh` skips the lookup right after a close,
+        whose write may still sit in the degraded-write buffer."""
+        active = None if fresh else self._engine.store.get_active_batch()
         if active is not None:
             return active
         batch = {
@@ -108,25 +114,114 @@ class BatchController:
     async def cmd_task_select(self, args: dict[str, Any], who: str) -> dict[str, Any]:
         batch = self._engine.state.batch.batch
         task_id = str(args.get("taskId") or args.get("task_id") or "")
-        tasks = {t["id"]: t for t in self._engine.store.list_tasks()}
-        task = tasks.get(task_id)
-        if task is None:
-            raise WorkflowError("TASK_NOT_FOUND", "任务", "该任务不存在或已下线.", status_code=404)
-        if task["done"] >= task["target"]:
-            raise WorkflowError("TASK_COMPLETED", "任务", f"任务 {task['name']} 已采完.", status_code=409)
+        source = " (来自任务页)" if args.get("from") == "tasks" else ""
         if batch.get("task_id") == task_id and not batch.get("trial"):
             return {"task_id": task_id}
-        batch["task_id"] = task["id"]
-        batch["task"] = task["name"]
+        info = self._engine.tasks.check_selectable(task_id)
+        replaced = (
+            "取消体验" if batch.get("trial")
+            else f"替换原任务 {batch['task']}" if batch.get("task_id") and batch.get("task")
+            else ""
+        )
+        meta = dict(batch.get("meta") or {})
+        meta["target_is_default"] = True
+        batch["meta"] = meta
         batch["trial"] = False
-        batch["target"] = max(1, task["target"] - task["done"])
+        self.apply_task_to_draft(info)
         self._engine.store.save_batch(batch)
-        self._engine.append_log(who, f"为本批次选择任务 {task['name']}")
-        return {"task_id": task["id"], "task": task["name"]}
+        self._engine.append_log(
+            who, f"为本批次选择任务 {info['title']}{source}" + (f", {replaced}" if replaced else ""), "ok" if source else "info",
+        )
+        return {"task_id": info["id"], "task": info["code"]}
+
+    # ── Task binding helpers (backend/docs/tasks.md §5.2, §8.1) ───────────
+
+    def apply_task_to_draft(self, info: dict[str, Any]) -> bool:
+        """Bind / refresh the draft to the task's latest definition. Returns True when anything changed."""
+        b = self._engine.state.batch.batch
+        meta = dict(b.get("meta") or {})
+        before = (b.get("task_id"), b.get("task"), b.get("target"), dict(meta))
+        values, locked = self._engine.tasks.requirements_meta(info)
+        defaults = {"instruction": "", "scene": "", "hands": "both", "max_sec": None}
+        for key in TASK_META_KEYS:
+            if key in values:
+                meta[key] = values[key]
+            elif key in (meta.get("meta_locked") or []):
+                meta[key] = defaults[key]  # requirement withdrawn: unlock and clear the old value
+        meta["meta_locked"] = locked
+        meta["task_revision"] = info["revision"]
+        meta["task_title"] = info["title"]
+        meta["task_device"] = (info.get("requirements") or {}).get("device")
+        if meta.get("target_is_default", True):
+            meta["target_is_default"] = True
+            b["target"] = max(1, info["remaining_settled"])
+        b["task_id"] = info["id"]
+        b["task"] = info["code"]
+        b["meta"] = meta
+        return before != (b.get("task_id"), b.get("task"), b.get("target"), meta)
+
+    def unbind_task(self, reason: str) -> None:
+        """Drop a draft's task binding and everything the task prescribed; keep operator-entered fields."""
+        b = self._engine.state.batch.batch
+        meta = dict(b.get("meta") or {})
+        for key in meta.pop("meta_locked", []) or []:
+            meta.pop(key, None)
+        for key in ("task_revision", "task_title", "task_device", "target_is_default"):
+            meta.pop(key, None)
+        b.update(task_id=None, task=None, trial=False, target=None, meta=meta)
+        self._engine.store.save_batch(b)
+        self._engine.append_log("系统", reason, "warn")
+
+    def reconcile_bound_task(self) -> None:
+        """React to a mirror change of the bound task (§5.2): refresh / unbind drafts, log for started batches."""
+        b = self._engine.state.batch.batch
+        if not b or b.get("trial") or not b.get("task_id"):
+            return
+        tasks = self._engine.tasks
+        info = tasks.task_info(b["task_id"])
+        title = (info or {}).get("title") or (b.get("meta") or {}).get("task_title") or b.get("task") or "该任务"
+        if b["state"] == "draft":
+            problem = tasks.selection_problem(b["task_id"])
+            if problem is not None:
+                if info is None or not info["assigned"]:
+                    what = "已撤回"
+                else:
+                    what = {"TASK_PAUSED": "已暂停", "TASK_CANCELLED": "已取消", "TASK_COMPLETED": "已采完"}.get(problem[0], "不可选")
+                self.unbind_task(f"任务 {title} {what}, 已从草稿批次移除. 请重新选择任务.")
+                self._engine.readiness.invalidate("previewOk")
+                return
+            old_code = b.get("task")
+            old_rev = (b.get("meta") or {}).get("task_revision")
+            assert info is not None
+            if self.apply_task_to_draft(info):
+                self._engine.store.save_batch(b)
+                if old_rev != info["revision"]:
+                    code_note = f", 录制代号 {old_code} → {info['code']}" if old_code != info["code"] else ""
+                    self._engine.append_log("系统", f"任务 {title} 的要求已更新{code_note}, 草稿批次已按最新要求预填.")
+            return
+        meta = b.get("meta") or {}
+        seen = meta.get("task_revision_seen", meta.get("task_revision"))
+        if info is None:
+            return
+        if info["revision"] != seen:
+            meta["task_revision_seen"] = info["revision"]
+            self._engine.store.save_batch(b)
+            if info["status"] in ("paused", "cancelled") or not info["assigned"]:
+                self._engine.append_log(
+                    "系统", f"任务 {title} 已在任务平台{info['status_label'][1:] if info['assigned'] else '撤回'}. 本批次可以采完, 之后不能再选这个任务.", "warn",
+                )
+            else:
+                self._engine.append_log("系统", f"任务 {title} 的要求已更新, 本批次继续按开始时的要求采集.", "warn")
 
     async def cmd_trial_select(self, _args: dict[str, Any], who: str) -> dict[str, Any]:
         batch = self._engine.state.batch.batch
         name = trial_task_name()
+        meta = dict(batch.get("meta") or {})
+        for key in meta.pop("meta_locked", []) or []:
+            meta.pop(key, None)
+        for key in ("task_revision", "task_title", "task_device", "target_is_default"):
+            meta.pop(key, None)
+        batch["meta"] = meta
         batch["task_id"] = None
         batch["task"] = name
         batch["trial"] = True
@@ -149,8 +244,20 @@ class BatchController:
         st = self._engine.state
         batch_st = st.batch
         b = batch_st.batch
+        task_rev: int | None = None
+        task_info: dict[str, Any] | None = None
+        if b.get("task_id") and not b.get("trial"):
+            # Final check inside the orchestration step (§5.2 #3): ownership, status, remaining, latest draft.
+            task_info = self._engine.tasks.check_selectable(b["task_id"])
+            if self.apply_task_to_draft(task_info):
+                self._engine.store.save_batch(b)
+            blocked = self._engine.tasks.device_block(task_info, self._engine.teleop.device)
+            if blocked:
+                raise WorkflowError("TASK_DEVICE_MISMATCH", "输入设备", blocked, status_code=409)
+            task_rev = task_info["revision"]
         target = b.get("target")
-        batch_meta = b["meta"]
+        batch_meta = dict(b["meta"])
+        target_is_default = batch_meta.get("target_is_default", False)
         if "target" in args and not b.get("trial"):
             raw = str(args.get("target") or "").strip()
             if raw == "":
@@ -160,19 +267,28 @@ class BatchController:
                 target = val if val > 0 else None
             else:
                 raise WorkflowError("INVALID_TARGET", "计划段数", "计划段数需为不小于 0 的整数, 留空为不限.")
+            if target != b.get("target"):
+                target_is_default = False
 
         meta = args.get("meta")
         if isinstance(meta, dict):
             max_raw = str(meta.get("maxSec", meta.get("max_sec", "")) or "").strip()
             if max_raw and not max_raw.isdigit():
                 raise WorkflowError("INVALID_MAX_SEC", "单段上限", "单段上限需为不小于 0 的整数秒, 留空为不限.")
-            batch_meta = {
+            batch_meta.update({
                 "instruction": str(meta.get("instruction") or "").strip(),
                 "scene": str(meta.get("scene") or "").strip(),
                 "hands": meta.get("hands") if meta.get("hands") in ("left", "right", "both") else "both",
                 "max_sec": int(max_raw) if max_raw and int(max_raw) > 0 else None,
                 "note": str(meta.get("note") or "").strip(),
-            }
+            })
+        # Fields the task prescribes are read-only: the task's value always wins over the form.
+        for key in batch_meta.get("meta_locked") or []:
+            batch_meta[key] = b["meta"].get(key)
+        if task_info is not None:
+            batch_meta["target_is_default"] = target_is_default
+            batch_meta["task_requirements"] = dict(task_info.get("requirements") or {})
+            batch_meta["task_revision_seen"] = task_rev
 
         device = self._engine.teleop.device
         restart = bool(device and b.get("task") != st.teleop.last_task)
@@ -208,6 +324,18 @@ class BatchController:
             batch_st.applying = None
             self._engine.notify_change()
 
+        if task_rev is not None:
+            latest = self._engine.tasks.task_info(b.get("task_id"))
+            if (
+                latest is None
+                or latest["revision"] != task_rev
+                or (b.get("meta") or {}).get("task_revision") != task_rev
+                or self._engine.tasks.selection_problem(b.get("task_id")) is not None
+            ):
+                raise WorkflowError(
+                    "TASK_CHANGED", "任务", "任务要求已更新, 请重新检查后开始本批次.",
+                    "批次保持草稿状态.", status_code=409,
+                )
         b.update(state="open", target=target, meta=batch_meta)
         self._engine.capture.evaluate_disk_low()
         self._engine.store.save_batch(b)
@@ -369,10 +497,16 @@ class BatchController:
         finished = bool(batch_st.wizard.get("exited"))
         old_id = batch_st.batch["id"]
         if finished:
-            batch_st.batch["state"] = "closed"
-            batch_st.batch["ended_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            self._engine.store.save_batch(batch_st.batch)
-            self._engine.store.save_wizard(old_id, None)
+            closed = {**batch_st.batch, "state": "closed", "ended_at": utc_now_iso()}
+            report = self._engine.tasks.prepare_batch_report(closed)
+            status = self._engine.store.close_batch_with_report(closed, report)
+            if status == "rejected":
+                raise WorkflowError(
+                    "DB_WRITE_FAILED", "本机数据库", "批次结束未能写入本机数据库 (写缓冲已满).",
+                    "批次与向导保持原状, 请检查磁盘后重试.", status_code=503,
+                )
+            batch_st.batch = closed
+            self._engine.tasks.on_batch_closed(status)
             self._engine.append_log(
                 who,
                 f"结束体验 {batch_st.batch['name']}" if batch_st.batch.get("trial") else f"结束批次 {batch_st.batch['name']}",
@@ -385,7 +519,7 @@ class BatchController:
             self._engine.teleop.device = None
             st.teleop.last_task = None
             batch_st.wizard = None
-            batch_st.batch = self.load_or_create_batch()
+            batch_st.batch = self.load_or_create_batch(fresh=True)
         else:
             self._engine.store.save_wizard(old_id, None)
             batch_st.wizard = None

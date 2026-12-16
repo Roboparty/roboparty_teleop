@@ -1,5 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { BatchView } from "../../shared/api/generated/ws-stream";
 import { Button } from "../../shared/components/Button";
 import { Icon } from "../../shared/components/Icon";
@@ -43,6 +44,7 @@ export function Batchbar({
   onNote: (text: string, level?: "info" | "warn") => void;
 }): React.ReactElement {
   const [nameDraft, setNameDraft] = useState(batch?.name ?? "");
+  const navigate = useNavigate();
 
   useEffect(() => {
     setNameDraft(batch?.name ?? "");
@@ -72,6 +74,9 @@ export function Batchbar({
     }
   };
 
+  // Tasks show their human title with the recording code (tasks/design.md §7.2).
+  const taskLabel = batch.trial ? batch.task : batch.task_title ? `${batch.task_title} · ${batch.task}` : batch.task;
+
   const timePart = (reviewSegId.match(/^\d{8}_(\d{6}_)/) || ["", ""])[1];
   const tailPart = reviewSegId ? reviewSegId.slice(-8) : "";
 
@@ -97,7 +102,7 @@ export function Batchbar({
                         : "选择本批次的任务"
                   }
                 >
-                  <span className="ios-pop__v">{batch.task || "选择任务"}</span>
+                  <span className="ios-pop__v">{taskLabel || "选择任务"}</span>
                   <Icon name="chevronsUpDown" className="ios-pop__ico" />
                 </button>
               </DropdownMenu.Trigger>
@@ -115,16 +120,26 @@ export function Batchbar({
                         {o.id === batch.task_id ? <Icon name="check" /> : null}
                       </span>
                       <span className="bb-task-opt__txt">
-                        <b>{o.name}</b>
+                        <b>
+                          {o.title || o.name}
+                          {o.source === "local" && <span className="tag bb-task-opt__tag">本地任务</span>}
+                        </b>
                         <span>
-                          累计 {o.done} / {o.target} 段 · 剩余 {o.target - o.done} 段
+                          {o.name} · 累计 {o.done} / {o.target} 段 · 剩余 {Math.max(0, o.target - o.done)} 段
                         </span>
                       </span>
                     </DropdownMenu.Item>
                   ))
                 ) : (
-                  <p className="bb-task-empty">暂无可选任务 (未下发或已全部采完). 可在准备清单第 1 步体验一段.</p>
+                  <p className="bb-task-empty">暂无可选任务 (未分配或已全部采完). 可在准备清单第 1 步体验一段.</p>
                 )}
+                <DropdownMenu.Separator className="ios-menu__sep" />
+                <DropdownMenu.Item className="ios-menu__item bb-task-opt bb-task-opt--link" onSelect={() => navigate("/tasks")}>
+                  <span className="ios-menu__check" aria-hidden="true" />
+                  <span className="bb-task-opt__txt">
+                    <b>查看我的任务</b>
+                  </span>
+                </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
@@ -133,12 +148,16 @@ export function Batchbar({
             <button
               type="button"
               className="bb-v bb-task__v"
-              aria-label={`任务: ${batch.task} (只读)`}
+              aria-label={`任务: ${taskLabel} (只读${batch.task_id ? ", 点击查看任务要求" : ""})`}
               aria-describedby="bb-task-lock"
-              title={`${batch.task} · ${batch.task_lock || "不可更换"}`}
-              onClick={() => onNote(`任务不可更换: ${batch.task_lock || "不可更换"}`)}
+              title={`${taskLabel} · ${batch.task_lock || "不可更换"}${batch.task_id ? " · 点击查看任务要求" : ""}`}
+              onClick={() =>
+                batch.task_id
+                  ? navigate(`/tasks/${encodeURIComponent(batch.task_id)}`)
+                  : onNote(`任务不可更换: ${batch.task_lock || "不可更换"}`)
+              }
             >
-              {batch.task}
+              {taskLabel}
             </button>
             <span className="bb-lock" title={batch.task_lock || "不可更换"}>
               <Icon name="lock" className="ico--sm" />

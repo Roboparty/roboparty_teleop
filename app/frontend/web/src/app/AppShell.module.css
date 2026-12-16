@@ -33,6 +33,15 @@
   width: auto;
 }
 
+.headerEnd {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  min-width: 0;
+  margin-left: auto;
+}
+
 .row {
   display: flex;
   align-items: flex-start;

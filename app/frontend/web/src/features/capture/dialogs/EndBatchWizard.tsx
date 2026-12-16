@@ -252,6 +252,9 @@ export function EndBatchWizard({
           ) : (
             <p className="help">完成前面各步后显示.</p>
           )}
+          {s5.unlocked && sm.task_progress && (
+            <p className={`help wz-task-progress${sm.task_progress.offline ? " is-warn" : ""}`}>{sm.task_progress.text}</p>
+          )}
         </WizardStep>
       </ol>
     </Modal>
