@@ -33,6 +33,7 @@
   .dp-c--id { grid-area: id; }
   .dp-c--meta { grid-area: meta; }
   .dp-c--prog { grid-area: prog; text-align: right; }
+  .dp-cells { width: 80px; }
   .dp-c--concl { grid-area: concl; display: flex; align-items: center; gap: 8px; }
   .dp-c--concl .dp-l2 { margin: 0; }
   .dp-c--act { grid-area: act; justify-content: flex-start; }

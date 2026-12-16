@@ -104,3 +104,10 @@ export const tag = (text, tone = "neutral", extra = "") => `<span class="tag${to
 
 /** 右上角关闭叉号. */
 export const closeBtn = (act, label = "关闭", k = "close") => `<button type="button" class="icon-btn" aria-label="${esc(label)}" title="${esc(label)} (Esc)" ${act} data-k="${esc(k)}">${icon("close")}</button>`;
+
+/** 定宽计数徽标: 超过 99 显示 "99+", 完整数值放在 title 与读屏文字里. 宽度固定, 数字位数变化不挪动相邻控件. */
+export function countBadge(n, cls = "") {
+  const text = n > 99 ? "99+" : String(n);
+  if (n <= 99) return `<span class="dp-num tnum${cls ? ` ${cls}` : ""}">${text}</span>`;
+  return `<span class="dp-num tnum${cls ? ` ${cls}` : ""}" title="${n}"><span aria-hidden="true">${text}</span><span class="sr-only">${n}</span></span>`;
+}

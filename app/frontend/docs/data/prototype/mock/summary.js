@@ -60,7 +60,7 @@ export function summarize(f, ctx) {
     archived: x.archived,
     stage,
     stage_pill: stagePill(x, stage),
-    progress_cells: progressCells(x, stage),
+    progress_cells: progressCells(x),
     flags: [x.sheet?.status === "redo" && "field_redo", x.statusUnknown && "status_unknown"].filter(Boolean),
     next_action: primary,
     actions: secondary,

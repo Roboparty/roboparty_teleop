@@ -1,6 +1,6 @@
 // 区域 3 数据列表 (设计 §3.3): 一行一段, 只放关键元数据; 派生平滑版本作为缩进子行.
 import { fmtBytes, fmtDur, fmtShort, fmtStart, shortId } from "../mock/format.js";
-import { actionBtn, inlineJob, moreMenu, primaryBtn, progressCells } from "./common.js";
+import { actionBtn, inlineJob, moreMenu, primaryBtn, progressCells, progressHead } from "./common.js";
 import { attr, esc, icon, tag } from "./dom.js";
 
 const HEAD = `<div class="dp-row dp-row--head" role="row">
@@ -8,7 +8,7 @@ const HEAD = `<div class="dp-row dp-row--head" role="row">
   <div class="dp-c" role="columnheader">录制编号 / 任务与批次</div>
   <div class="dp-c dp-c--meta" role="columnheader">关键元数据</div>
   <div class="dp-c dp-c--loc" role="columnheader">位置与校验</div>
-  <div class="dp-c dp-c--prog" role="columnheader">进度</div>
+  <div class="dp-c dp-c--prog" role="columnheader">${progressHead()}</div>
   <div class="dp-c dp-c--concl" role="columnheader">采集 / 质检结论</div>
   <div class="dp-c dp-c--act" role="columnheader">下一步操作</div>
 </div>`;
@@ -110,14 +110,15 @@ export function emptyHtml(v, ui, filtered) {
     ${filtered ? `<button type="button" class="btn btn--secondary" data-act="clear-filters" data-k="empty-clear">清除筛选</button>` : ""}</div>`;
 }
 
+// 图例只解释颜色; 四格对应哪一步由列表头逐格标注.
+const swatch = (cls, text) => `<span class="dp-legend__i"><i class="dp-cell-seg ${cls}"></i>${text}</span>`;
 export const LEGEND = `<div class="dp-legend" aria-hidden="true">
-  <span>进度四格</span>
-  <span class="dp-legend__i"><i class="is-done"></i>已保存</span>
-  <span class="dp-legend__i"><i class="is-done"></i>已回传</span>
-  <span class="dp-legend__i"><i class="is-done tone-ok"></i>已质检</span>
-  <span class="dp-legend__i"><i class="is-done"></i>已归档</span>
-  <span class="dp-legend__i"><i class="is-active"></i>进行中</span>
-  <span class="dp-legend__i"><i class="is-error"></i>异常 / 不合格</span>
+  <span class="dp-legend__k">进度四格 (保存 → 回传 → 质检 → 归档) 颜色:</span>
+  ${swatch("is-done", "已完成")}
+  ${swatch("is-active", "进行中")}
+  ${swatch("is-done tone-warn", "完成但需留意 (未校验 / 有条件可用 / 回传中断)")}
+  ${swatch("is-error", "异常 / 不合格")}
+  ${swatch("is-pending", "未开始")}
   <span class="dp-legend__sep"></span>
   <span>深蓝主按钮始终代表该行的下一步: 回传 → 回放质检 → 标记已归档 → 清理…</span>
 </div>`;

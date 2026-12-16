@@ -232,6 +232,12 @@
 	var tag = (text, tone = "neutral", extra = "") => `<span class="tag${tone && tone !== "neutral" ? ` tag--${tone}` : ""}"${extra}>${esc(text)}</span>`;
 	/** 右上角关闭叉号. */
 	var closeBtn = (act, label = "关闭", k = "close") => `<button type="button" class="icon-btn" aria-label="${esc(label)}" title="${esc(label)} (Esc)" ${act} data-k="${esc(k)}">${icon("close")}</button>`;
+	/** 定宽计数徽标: 超过 99 显示 "99+", 完整数值放在 title 与读屏文字里. 宽度固定, 数字位数变化不挪动相邻控件. */
+	function countBadge(n, cls = "") {
+		const text = n > 99 ? "99+" : String(n);
+		if (n <= 99) return `<span class="dp-num tnum${cls ? ` ${cls}` : ""}">${text}</span>`;
+		return `<span class="dp-num tnum${cls ? ` ${cls}` : ""}" title="${n}"><span aria-hidden="true">${text}</span><span class="sr-only">${n}</span></span>`;
+	}
 	// controller/browser.js
 	var FOCUSABLE = ":is(button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]):not([tabindex=\"-1\"])";
 	var isTyping = (t) => t instanceof HTMLElement && (t.isContentEditable || [
@@ -821,10 +827,6 @@
 						subfilter: ui.params.tab === "pending" && ui.params.subfilter === sub ? null : sub
 					});
 				},
-				"suggest-cleanup": () => setParams({
-					tab: "pending",
-					subfilter: "cleanup"
-				}),
 				tab: (el) => setParams({
 					tab: el.dataset.tab,
 					subfilter: el.dataset.tab === "pending" ? ui.params.subfilter : null
@@ -1418,20 +1420,23 @@
     ${open ? `<div class="menu__pop" role="menu" aria-label="${esc(label)}">${items}</div>` : ""}
   </div>`;
 	}
-	var CELL_NAMES = [
-		"已保存",
-		"已回传",
-		"已质检",
-		"已归档"
+	/** 四格依次对应的步骤. 位置表示步骤 (列表头逐格标注), 颜色只表示该步的状态. */
+	var CELL_STEPS = [
+		"保存",
+		"回传",
+		"质检",
+		"归档"
 	];
-	/** 进度四格: 已保存 → 已回传 → 已质检 → 已归档. 每格附可读的状态文字 (屏幕阅读器与悬停). */
-	function progressCells$1(cells, { withLabels = false } = {}) {
-		const desc = cells.map((c, i) => `${CELL_NAMES[i]}: ${c.label}`).join("; ");
-		return `<span class="dp-cells" role="img" aria-label="${esc(desc)}" title="${esc(desc)}">${cells.map((c, i) => {
+	/** 进度四格: 保存 → 回传 → 质检 → 归档. 每格附可读的状态文字 (屏幕阅读器与悬停). */
+	function progressCells$1(cells) {
+		const desc = cells.map((c, i) => `${CELL_STEPS[i]}: ${c.label}`).join("; ");
+		return `<span class="dp-cells" role="img" aria-label="${esc(desc)}" title="${esc(desc)}">${cells.map((c) => {
 			const w = c.state === "active" && c.progress != null ? ` style="--p:${Math.round(c.progress * 100)}%"` : "";
-			return `<span class="dp-cell-seg is-${c.state}${c.tone ? ` tone-${c.tone}` : ""}"${w}>${withLabels ? `<em>${CELL_NAMES[i]}</em>` : ""}</span>`;
+			return `<span class="dp-cell-seg is-${c.state}${c.tone ? ` tone-${c.tone}` : ""}"${w}></span>`;
 		}).join("")}</span>`;
 	}
+	/** 列表头的进度列: 四个步骤名与下方四格逐格对齐. */
+	var progressHead = () => `<span class="sr-only">进度: ${CELL_STEPS.join(", ")}</span><span class="dp-cells dp-cells--head" aria-hidden="true">${CELL_STEPS.map((n) => `<em>${n}</em>`).join("")}</span>`;
 	/** 行内任务进度: 进度条 + 阶段文字 + 取消. 替换主按钮位. */
 	function inlineJob(job, id, k) {
 		const pct = job.progress != null && job.state === "running" ? Math.round(job.progress * 100) : null;
@@ -1702,7 +1707,7 @@
   <div class="dp-c" role="columnheader">录制编号 / 任务与批次</div>
   <div class="dp-c dp-c--meta" role="columnheader">关键元数据</div>
   <div class="dp-c dp-c--loc" role="columnheader">位置与校验</div>
-  <div class="dp-c dp-c--prog" role="columnheader">进度</div>
+  <div class="dp-c dp-c--prog" role="columnheader">${progressHead()}</div>
   <div class="dp-c dp-c--concl" role="columnheader">采集 / 质检结论</div>
   <div class="dp-c dp-c--act" role="columnheader">下一步操作</div>
 </div>`;
@@ -1810,14 +1815,14 @@
     <p class="help">${ui.params.tab === "abnormal" ? "当前没有异常录制." : "调整标签页, 批次, 位置或关键字后重试."}</p>
     ${filtered ? `<button type="button" class="btn btn--secondary" data-act="clear-filters" data-k="empty-clear">清除筛选</button>` : ""}</div>`;
 	}
+	var swatch = (cls, text) => `<span class="dp-legend__i"><i class="dp-cell-seg ${cls}"></i>${text}</span>`;
 	var LEGEND = `<div class="dp-legend" aria-hidden="true">
-  <span>进度四格</span>
-  <span class="dp-legend__i"><i class="is-done"></i>已保存</span>
-  <span class="dp-legend__i"><i class="is-done"></i>已回传</span>
-  <span class="dp-legend__i"><i class="is-done tone-ok"></i>已质检</span>
-  <span class="dp-legend__i"><i class="is-done"></i>已归档</span>
-  <span class="dp-legend__i"><i class="is-active"></i>进行中</span>
-  <span class="dp-legend__i"><i class="is-error"></i>异常 / 不合格</span>
+  <span class="dp-legend__k">进度四格 (保存 → 回传 → 质检 → 归档) 颜色:</span>
+  ${swatch("is-done", "已完成")}
+  ${swatch("is-active", "进行中")}
+  ${swatch("is-done tone-warn", "完成但需留意 (未校验 / 有条件可用 / 回传中断)")}
+  ${swatch("is-error", "异常 / 不合格")}
+  ${swatch("is-pending", "未开始")}
   <span class="dp-legend__sep"></span>
   <span>深蓝主按钮始终代表该行的下一步: 回传 → 回放质检 → 标记已归档 → 清理…</span>
 </div>`;
@@ -1839,20 +1844,21 @@
 	}
 	function renderOverview(v, ui) {
 		const p = ui.params;
+		const low = v.storage.local.low || v.storage.robot.low;
 		const chips = SUBS.map((k) => {
 			const on = p.tab === "pending" && p.subfilter === k;
-			return `<button type="button" class="dp-count${on ? " is-on" : ""}" aria-pressed="${on}" data-act="subfilter" data-sub="${k}" data-k="ov-${k}" title="${esc(on ? "再次点击取消筛选" : `只看${SUB_LABELS[k]}`)}">
-      <span>${SUB_LABELS[k]}</span><b class="tnum">${v.counts[k]}</b></button>`;
+			const hint = k === "cleanup" && low;
+			const title = on ? "再次点击取消筛选" : hint ? "存储空间偏低, 建议清理. 点击筛选出可清理的录制: 已归档且仍有副本, 或不合格且已记录原因" : `只看${SUB_LABELS[k]}`;
+			return `<button type="button" class="dp-count${on ? " is-on" : ""}${hint ? " is-hint" : ""}" aria-pressed="${on}" data-act="subfilter" data-sub="${k}" data-k="ov-${k}" title="${esc(title)}">
+      <span>${SUB_LABELS[k]}</span>${countBadge(v.counts[k])}</button>`;
 		}).join("");
-		const low = v.storage.local.low || v.storage.robot.low;
 		const gate = v.recording_gate.active ? `<button type="button" class="dp-gate" data-act="goto-capture" data-k="ov-gate" title="录制期间不回传与清理, 避免占用链路和磁盘. 点击回到采集页"><span class="dp-gate__dot" aria-hidden="true"></span>${v.recording_gate.state === "saving" ? "保存中" : "采集中"} · 暂不可回传与清理</button>` : "";
-		return `<div class="dp-ov__counts" role="group" aria-label="待办分项 (合计 ${v.counts.total})">${chips}</div>
+		return `<div class="dp-ov__counts" role="group" aria-label="待办分项 (合计 ${v.counts.total}), 点击筛选">${chips}</div>
     ${gate}
     <span class="dp-ov__spacer" aria-hidden="true"></span>
     <div class="dp-ov__store">
       ${storageItem("本机", "laptop", v.storage.local, false)}
       ${storageItem("板端", "robot", v.storage.robot, !v.robot_online)}
-      ${low ? `<button type="button" class="btn btn--warn-soft btn--sm" data-act="suggest-cleanup" data-k="ov-suggest" title="筛选出可清理的录制: 已归档且仍有副本, 或不合格且已记录原因">清理建议 <span class="tnum">(${v.counts.cleanup})</span></button>` : ""}
     </div>`;
 	}
 	function noticeBar(n, ui) {
@@ -1885,7 +1891,7 @@
 			["abnormal", "异常"]
 		].map(([id, label]) => {
 			const on = p.tab === id;
-			return `<button type="button" class="dp-tab${on ? " is-on" : ""}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-act="tab" data-tab="${id}" data-k="tab-${id}">${label} <span class="tnum">(${v.tab_counts[id]})</span></button>`;
+			return `<button type="button" class="dp-tab${on ? " is-on" : ""}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-act="tab" data-tab="${id}" data-k="tab-${id}">${label}${countBadge(v.tab_counts[id], "dp-num--tab")}</button>`;
 		}).join("");
 		const batchOpts = [
 			["", "批次: 全部"],
@@ -1901,10 +1907,9 @@
 			return `<button type="button" class="dp-seg__opt${on ? " is-on" : ""}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-act="location" data-loc="${id}" data-k="loc-${id}">${label}</button>`;
 		}).join("");
 		const sel = ui.selection.size;
-		const subChip = p.tab === "pending" && p.subfilter ? `<button type="button" class="dp-chip" data-act="subfilter" data-sub="${p.subfilter}" data-k="tb-sub" title="取消子筛选">仅${SUB_LABELS[p.subfilter]} ${icon("close", "ico--sm")}</button>` : "";
 		const notices = v.notices.filter((n) => n.jobId !== ui.dialog?.jobId);
 		return `<div class="dp-tb__row">
-      <div class="dp-tabs" role="tablist" aria-label="数据范围">${tabs}</div>${subChip}
+      <div class="dp-tabs" role="tablist" aria-label="数据范围">${tabs}</div>
       <span class="dp-tb__sep" aria-hidden="true"></span>
       <label class="dp-select"><span class="sr-only">批次筛选</span>
         <select class="input input--sm" data-act="batch" data-k="tb-batch">${batchOpts.map(([id, l]) => `<option value="${esc(id)}"${attr(p.batch === id, "selected")}>${esc(l)}</option>`).join("")}</select></label>
@@ -1917,10 +1922,10 @@
       <button type="button" class="btn btn--secondary btn--sm" data-act="export" data-k="tb-export" title="下载当前筛选范围的记录单 (CSV, Excel 可直接打开)">${icon("download", "ico--sm")}导出 CSV</button>
     </div>
     <div class="dp-tb__row dp-tb__bulk" role="group" aria-label="批量操作">
-      <span class="dp-bulk__count${sel ? " is-on" : ""}">${sel ? `已选 <b class="tnum">${sel}</b> 项` : "未选择"}</span>
+      <span class="dp-bulk__count${sel ? " is-on" : ""}">${sel ? `已选 ${countBadge(sel)} 项` : "未选择"}</span>
       <button type="button" class="btn btn--secondary btn--sm" data-act="select-transfer" data-k="bk-all" title="仅勾选当前列表中待回传且允许回传的行">全选待回传</button>
-      <button type="button" class="btn btn--primary btn--sm" data-act="bulk-transfer" data-k="bk-transfer"${attr(!sel, "disabled")}>回传选中${sel ? ` (${sel})` : ""}</button>
-      <button type="button" class="btn btn--secondary btn--sm" data-act="bulk-cleanup" data-k="bk-cleanup"${attr(!sel, "disabled")}>清理…${sel ? ` (${sel})` : ""}</button>
+      <button type="button" class="btn btn--primary btn--sm" data-act="bulk-transfer" data-k="bk-transfer"${attr(!sel, "disabled")}>回传选中</button>
+      <button type="button" class="btn btn--secondary btn--sm" data-act="bulk-cleanup" data-k="bk-cleanup"${attr(!sel, "disabled")}>清理…</button>
       ${sel ? `<button type="button" class="btn btn--link btn--sm" data-act="select-none" data-k="bk-none">取消选择</button>` : ""}
       <span class="dp-tb__spacer" aria-hidden="true"></span>
       <span class="help">批量勾选严格不预选 · 逐段独立执行</span>
@@ -3705,8 +3710,9 @@
 			};
 		}
 	}
-	/** 进度四格 [已保存, 已回传, 已质检, 已归档]: pending | active | done | error (+ 色调 / 短标). */
-	function progressCells(x, stage) {
+	/** 进度四格 [保存, 回传, 质检, 归档]: pending | active | done | error (+ 短标).
+	*  色调只在"完成但需留意"时下发 warn (本机未校验, 有条件可用, 回传中断); 其余由状态决定颜色. */
+	function progressCells(x) {
 		const cell = (state, label, extra = {}) => ({
 			state,
 			label,
@@ -3716,14 +3722,11 @@
 		const saved = x.inProgress ? cell("active", x.eff === "saving" ? "保存中" : "录制中") : x.unreadable ? cell("error", "元数据损坏") : x.eff === "incomplete" ? cell("error", "不完整") : x.eff === "unfinalized" ? cell("error", "未收尾") : x.cacheOnly ? cell("pending", "无原始数据") : cell("done", x.legacy ? "旧格式" : "已保存");
 		const transferred = x.localState === "present" ? cell("done", x.localVerified ? "下载时已校验" : "本机存在 · 未校验", x.localVerified ? {} : { tone: "warn" }) : job ? cell("active", job.stage, { progress: job.progress }) : x.partial ? cell("error", x.eff === "saved" ? "回传中断" : "未完成下载", { tone: "warn" }) : x.cacheOnly ? cell("error", "孤立缓存", { tone: "warn" }) : !x.hasCopy && (x.archived || x.qcLatest) ? cell("done", "已回传") : cell("pending", "未回传");
 		const c = x.qcLatest?.conclusion;
-		const qc = c ? cell(c === "rejected" ? "error" : "done", qcText(c), { tone: qcTone(c) }) : x.legacy ? cell("pending", "不适用") : cell("pending", "未质检");
-		const arch = x.archived ? cell("done", "已归档") : cell("pending", "未归档");
-		if (stage === "archived" || stage === "gone") arch.tone = "ok";
 		return [
 			saved,
 			transferred,
-			qc,
-			arch
+			c ? cell(c === "rejected" ? "error" : "done", qcText(c), c === "conditional" ? { tone: "warn" } : {}) : x.legacy ? cell("pending", "不适用") : cell("pending", "未质检"),
+			x.archived ? cell("done", "已归档") : cell("pending", "未归档")
 		];
 	}
 	var EFF_TEXT = {
@@ -4367,7 +4370,7 @@
 			archived: x.archived,
 			stage,
 			stage_pill: stagePill(x, stage),
-			progress_cells: progressCells(x, stage),
+			progress_cells: progressCells(x),
 			flags: [x.sheet?.status === "redo" && "field_redo", x.statusUnknown && "status_unknown"].filter(Boolean),
 			next_action: primary,
 			actions: secondary,

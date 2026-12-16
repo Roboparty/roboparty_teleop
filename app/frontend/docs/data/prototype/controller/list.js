@@ -90,7 +90,6 @@ export function createList({ backend, ui, render, navigate, qcHash, getView, run
       const off = ui.params.tab === "pending" && ui.params.subfilter === sub;
       setParams({ tab: "pending", subfilter: off ? null : sub });
     },
-    "suggest-cleanup": () => setParams({ tab: "pending", subfilter: "cleanup" }),
     tab: (el) => setParams({ tab: el.dataset.tab, subfilter: el.dataset.tab === "pending" ? ui.params.subfilter : null }),
     location: (el) => setParams({ location: el.dataset.loc }),
     "clear-filters": () => setParams({ subfilter: null, batch: "", q: "", location: "all" }),

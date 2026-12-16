@@ -38,8 +38,9 @@ export function stagePill(x, stage) {
   }
 }
 
-/** 进度四格 [已保存, 已回传, 已质检, 已归档]: pending | active | done | error (+ 色调 / 短标). */
-export function progressCells(x, stage) {
+/** 进度四格 [保存, 回传, 质检, 归档]: pending | active | done | error (+ 短标).
+ *  色调只在"完成但需留意"时下发 warn (本机未校验, 有条件可用, 回传中断); 其余由状态决定颜色. */
+export function progressCells(x) {
   const cell = (state, label, extra = {}) => ({ state, label, ...extra });
   const job = x.transferJob?.item;
   const saved = x.inProgress ? cell("active", x.eff === "saving" ? "保存中" : "录制中")
@@ -54,10 +55,9 @@ export function progressCells(x, stage) {
         : x.cacheOnly ? cell("error", "孤立缓存", { tone: "warn" })
           : !x.hasCopy && (x.archived || x.qcLatest) ? cell("done", "已回传") : cell("pending", "未回传");
   const c = x.qcLatest?.conclusion;
-  const qc = c ? cell(c === "rejected" ? "error" : "done", qcText(c), { tone: qcTone(c) })
+  const qc = c ? cell(c === "rejected" ? "error" : "done", qcText(c), c === "conditional" ? { tone: "warn" } : {})
     : x.legacy ? cell("pending", "不适用") : cell("pending", "未质检");
   const arch = x.archived ? cell("done", "已归档") : cell("pending", "未归档");
-  if (stage === "archived" || stage === "gone") arch.tone = "ok";
   return [saved, transferred, qc, arch];
 }
 

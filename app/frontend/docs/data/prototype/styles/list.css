@@ -9,10 +9,19 @@
 /* ---------- 1. 概览条 ---------- */
 .dp-ov { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-height: 56px; padding: 10px 16px; }
 .dp-ov__counts { display: flex; flex-wrap: wrap; gap: 8px; }
-.dp-count { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid var(--rp-divider); border-radius: 17px; background: var(--rp-surface); font: inherit; color: var(--rp-text); cursor: pointer; }
-.dp-count b { font-size: 16px; font-weight: 600; }
+.dp-count { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 14px; border: 1px solid var(--rp-divider); border-radius: 17px; background: var(--rp-surface); font: inherit; color: var(--rp-text); cursor: pointer; }
 .dp-count:hover { background: var(--rp-nav-hover-bg); }
 .dp-count.is-on { background: var(--rp-selected-bg); border-color: var(--rp-primary); color: var(--rp-primary); }
+/* 存储偏低时"可清理"转为警告色 (代替单独的"清理建议"按钮). */
+.dp-count.is-hint:not(.is-on) { border-color: var(--rp-warn-line); background: var(--rp-warn-bg); color: var(--rp-warn); }
+
+/* 定宽计数徽标: 宽度按 "99+" 固定, 数字增减不挪动相邻控件 (超过 99 显示 99+). */
+.dp-num { display: inline-block; flex: none; box-sizing: border-box; width: 34px; height: 22px; border-radius: 11px; background: var(--rp-subtle-bg); color: var(--rp-text); font-size: 13px; line-height: 22px; font-weight: 600; text-align: center; }
+.dp-count .dp-num { width: 38px; font-size: 15px; }
+.dp-count.is-on .dp-num { background: var(--rp-primary); color: #fff; }
+.dp-count.is-hint:not(.is-on) .dp-num { background: #fff; color: var(--rp-warn); }
+.dp-num--tab { width: 30px; height: 20px; margin-left: 6px; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--rp-text-secondary); }
+.dp-tab.is-on .dp-num--tab { background: var(--rp-selected-bg); color: var(--rp-primary); }
 .dp-gate { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border: 1px solid var(--rp-brand-200); border-radius: 15px; background: var(--rp-selected-bg); color: var(--rp-primary); font: inherit; font-size: 12px; cursor: pointer; }
 .dp-gate__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dp-dot-err); animation: dp-pulse 1.4s ease-in-out infinite; }
 .dp-ov__spacer { flex: 1; }
@@ -35,12 +44,10 @@
 .dp-tb__sep { width: 1px; height: 24px; background: var(--dp-line); }
 .dp-tb__spacer { flex: 1; }
 .dp-tabs { display: flex; gap: 4px; align-self: stretch; }
-.dp-tab { position: relative; padding: 0 10px; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--rp-text-secondary); cursor: pointer; }
+.dp-tab { position: relative; display: inline-flex; align-items: center; padding: 0 10px; white-space: nowrap; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--rp-text-secondary); cursor: pointer; }
 .dp-tab:hover { color: var(--rp-text); }
 .dp-tab.is-on { color: var(--rp-primary); }
 .dp-tab.is-on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; border-radius: 2px 2px 0 0; background: var(--rp-primary); }
-.dp-tab span { font-weight: 400; }
-.dp-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 10px; border: 1px solid var(--rp-brand-200); border-radius: 13px; background: var(--rp-selected-bg); color: var(--rp-primary); font: inherit; font-size: 12px; cursor: pointer; }
 .dp-select select { width: 200px; }
 .dp-seg { display: inline-flex; padding: 2px; border: 1px solid var(--rp-divider); border-radius: var(--dp-radius-sm); background: var(--rp-subtle-bg); }
 .dp-seg__opt { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 13px; color: var(--rp-text-secondary); cursor: pointer; }
@@ -50,7 +57,8 @@
 .dp-search input { padding-left: 30px; padding-right: 30px; }
 .dp-search kbd { position: absolute; right: 8px; }
 .dp-search input:focus + kbd { display: none; }
-.dp-bulk__count { min-width: 64px; color: var(--rp-text-secondary); }
+/* 固定宽度 (按"已选 99+ 项"), 勾选数量变化时右侧批量按钮不移动. */
+.dp-bulk__count { display: inline-flex; align-items: center; gap: 4px; flex: none; width: 96px; color: var(--rp-text-secondary); }
 .dp-bulk__count.is-on { color: var(--rp-primary); }
 .dp-notices { display: flex; flex-direction: column; gap: 6px; padding: 0 0 10px; }
 .dp-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px 8px 12px; border-radius: var(--dp-radius-sm); border: 1px solid var(--dp-line); background: var(--rp-subtle-bg); font-size: 13px; }
@@ -91,7 +99,7 @@
 .dp-dots { gap: 0; }
 .dp-dots > span + span::before { content: "·"; margin: 0 5px; color: var(--rp-text-secondary); }
 .dp-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.dp-id { font-weight: 600; font-size: 15px; }
+.dp-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 15px; }
 .dp-row.is-active .dp-id { color: var(--rp-primary); }
 .dp-c--meta .dp-l1 { color: var(--rp-text); }
 .dp-c--loc .dp-l1 { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
@@ -100,15 +108,17 @@
 .dp-act__none { flex: 1; text-align: center; }
 
 /* 进度四格 */
+/* 位置表示步骤 (保存 → 回传 → 质检 → 归档, 列表头逐格标注), 颜色只表示状态:
+   绿 = 已完成, 蓝 = 进行中, 橙 = 完成但需留意, 红 = 异常 / 不合格, 灰 = 未开始. 蓝色不表示"完成", 与"深蓝主按钮 = 下一步"不冲突. */
 .dp-cells { display: inline-grid; grid-template-columns: repeat(4, 1fr); gap: 4px; width: 100px; }
 .dp-cell-seg { position: relative; height: 8px; border-radius: 4px; background: var(--dp-dot-idle); overflow: hidden; }
-.dp-cell-seg.is-done { background: var(--rp-primary); }
-.dp-cell-seg.is-done.tone-ok { background: var(--dp-dot-ok); }
-.dp-cell-seg.is-done.tone-warn, .dp-cell-seg.is-error.tone-warn { background: var(--dp-dot-warn); }
-.dp-cell-seg.is-error { background: var(--dp-dot-err); }
+.dp-cell-seg.is-done { background: var(--dp-dot-ok); }
+.dp-cell-seg.tone-warn { background: var(--dp-dot-warn); }
+.dp-cell-seg.is-error:not(.tone-warn) { background: var(--dp-dot-err); }
 .dp-cell-seg.is-active { background: var(--rp-brand-100); }
 .dp-cell-seg.is-active::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--p, 100%); background: var(--rp-brand-400); border-radius: inherit; animation: dp-pulse 1.6s ease-in-out infinite; }
-.dp-cell-seg em { position: absolute; left: 0; top: 10px; font-style: normal; font-size: 11px; white-space: nowrap; color: var(--rp-text-secondary); }
+.dp-cells--head { vertical-align: middle; }
+.dp-cells--head em { font-style: normal; font-size: 11px; line-height: 16px; font-weight: 400; text-align: center; white-space: nowrap; letter-spacing: -0.02em; }
 
 /* 行内任务进度: 替换主按钮位 */
 .dp-job { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; max-width: 168px; }
@@ -132,10 +142,8 @@
 .dp-empty h3 { margin: 4px 0 0; font-size: 18px; line-height: 26px; color: var(--rp-text); }
 .dp-empty .btn { margin-top: 8px; }
 .dp-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px; border-top: 1px solid var(--dp-line); font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.dp-legend__k { color: var(--rp-text); }
 .dp-legend__i { display: inline-flex; align-items: center; gap: 6px; }
-.dp-legend__i i { display: inline-block; width: 18px; height: 6px; border-radius: 3px; background: var(--dp-dot-idle); }
-.dp-legend__i i.is-done { background: var(--rp-primary); }
-.dp-legend__i i.tone-ok { background: var(--dp-dot-ok); }
-.dp-legend__i i.is-active { background: var(--rp-brand-400); }
-.dp-legend__i i.is-error { background: var(--dp-dot-err); }
+.dp-legend__i .dp-cell-seg { display: inline-block; width: 18px; height: 8px; }
+.dp-legend__i .dp-cell-seg.is-active::after { animation: none; }
 .dp-legend__sep { flex: 1; }

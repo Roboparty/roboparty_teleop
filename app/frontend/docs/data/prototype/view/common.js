@@ -22,15 +22,19 @@ export function moreMenu(actions, { id, menuKey, open, label = "更多操作", t
   </div>`;
 }
 
-const CELL_NAMES = ["已保存", "已回传", "已质检", "已归档"];
-/** 进度四格: 已保存 → 已回传 → 已质检 → 已归档. 每格附可读的状态文字 (屏幕阅读器与悬停). */
-export function progressCells(cells, { withLabels = false } = {}) {
-  const desc = cells.map((c, i) => `${CELL_NAMES[i]}: ${c.label}`).join("; ");
-  return `<span class="dp-cells" role="img" aria-label="${esc(desc)}" title="${esc(desc)}">${cells.map((c, i) => {
+/** 四格依次对应的步骤. 位置表示步骤 (列表头逐格标注), 颜色只表示该步的状态. */
+export const CELL_STEPS = ["保存", "回传", "质检", "归档"];
+/** 进度四格: 保存 → 回传 → 质检 → 归档. 每格附可读的状态文字 (屏幕阅读器与悬停). */
+export function progressCells(cells) {
+  const desc = cells.map((c, i) => `${CELL_STEPS[i]}: ${c.label}`).join("; ");
+  return `<span class="dp-cells" role="img" aria-label="${esc(desc)}" title="${esc(desc)}">${cells.map((c) => {
     const w = c.state === "active" && c.progress != null ? ` style="--p:${Math.round(c.progress * 100)}%"` : "";
-    return `<span class="dp-cell-seg is-${c.state}${c.tone ? ` tone-${c.tone}` : ""}"${w}>${withLabels ? `<em>${CELL_NAMES[i]}</em>` : ""}</span>`;
+    return `<span class="dp-cell-seg is-${c.state}${c.tone ? ` tone-${c.tone}` : ""}"${w}></span>`;
   }).join("")}</span>`;
 }
+
+/** 列表头的进度列: 四个步骤名与下方四格逐格对齐. */
+export const progressHead = () => `<span class="sr-only">进度: ${CELL_STEPS.join(", ")}</span><span class="dp-cells dp-cells--head" aria-hidden="true">${CELL_STEPS.map((n) => `<em>${n}</em>`).join("")}</span>`;
 
 /** 行内任务进度: 进度条 + 阶段文字 + 取消. 替换主按钮位. */
 export function inlineJob(job, id, k) {
