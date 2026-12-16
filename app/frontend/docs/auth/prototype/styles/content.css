@@ -1,0 +1,74 @@
+/* 页面内容示意与「最近操作」 (对齐 capture.css 布局栏 16 px 圆角 + --rp-line 描边) */
+.page { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.card, .cp-log {
+  box-sizing: border-box;
+  min-width: 0;
+  background: var(--rp-surface);
+  border: 1px solid var(--rp-line);
+  border-radius: var(--rp-radius-lg);
+  box-shadow: var(--rp-shadow);
+}
+.card { padding: 16px 20px; }
+.card__head { display: flex; align-items: center; gap: 8px; min-height: 30px; margin-bottom: 6px; }
+.card__title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--rp-text); }
+.card__desc { margin: 0 0 16px; color: var(--rp-text-secondary); }
+
+/* 最近操作 (直接沿用 capture.css .cp-log) */
+.cp-log { overflow: hidden; }
+.lg-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 12px 20px; border-bottom: 1px solid var(--rp-line); }
+.lg-title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--rp-text); }
+.lg-sum { display: inline-flex; align-items: center; gap: 12px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.lg-sum__n { display: inline-flex; align-items: center; gap: 6px; }
+.lg-sum__n::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.lg-sum__n--warn { color: var(--rp-warn); }
+.lg-sum__n--error { color: var(--rp-err); }
+.lg-filter { display: flex; gap: 8px; margin-left: auto; }
+.lg-list {
+  --lg-fade: 18px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-height: 108px;
+  max-height: 108px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y proximity;
+  font-size: 14px;
+  line-height: 22px;
+}
+.lg-list.is-more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--lg-fade)), rgba(0, 0, 0, 0.35)); mask-image: linear-gradient(to bottom, #000 calc(100% - var(--lg-fade)), rgba(0, 0, 0, 0.35)); }
+.lg-list.is-scrolled { -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), #000 12px); mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), #000 12px); }
+.lg-list.is-more.is-scrolled { -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), #000 12px, #000 calc(100% - var(--lg-fade)), rgba(0, 0, 0, 0.35)); mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), #000 12px, #000 calc(100% - var(--lg-fade)), rgba(0, 0, 0, 0.35)); }
+.lg-list:focus-visible { outline: 2px solid var(--rp-primary); outline-offset: -2px; }
+.lg-row {
+  scroll-snap-align: start;
+  display: grid;
+  grid-template-columns: 72px 44px 72px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 16px;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 20px 6px 17px;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--rp-nav-hover-bg);
+}
+.lg-row:last-child { border-bottom: 0; }
+.lg-t { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; color: var(--rp-text-secondary); }
+.lg-lv { font-size: 12px; font-weight: 400; color: var(--rp-text-secondary); }
+.lg-who { font-size: 12px; color: var(--rp-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-text { color: var(--rp-text); overflow-wrap: anywhere; }
+.lg-row--ok .lg-lv { color: var(--rp-ok); }
+.lg-row--warn { border-left-color: var(--rp-dot-warn); background: var(--rp-warn-bg); }
+.lg-row--warn .lg-lv { color: var(--rp-warn); }
+.lg-row--error { border-left-color: var(--rp-dot-err); background: var(--rp-err-bg); }
+.lg-row--error .lg-lv, .lg-row--error .lg-text { color: var(--rp-err); }
+.lg-empty { padding: 20px; text-align: center; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+
+@media (max-width: 760px) {
+  .card { padding: 16px; }
+  .lg-head { padding: 12px 16px; }
+  .lg-filter { margin-left: 0; }
+  .lg-row { grid-template-columns: 64px 36px minmax(0, 1fr); padding: 6px 16px 6px 13px; gap: 0 10px; }
+  .lg-who, .lg-text { grid-column: 3; } /* 窄屏不隐藏来源: 放在正文上方 (capture/design.md §6.2) */
+  .lg-who { font-size: 12px; line-height: 18px; }
+}

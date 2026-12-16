@@ -1,0 +1,10 @@
+/* 登录原型样式入口. 视觉规范来自 app/frontend/DESIGN.md, 组件语言对齐 app/frontend/docs/capture/prototype/capture.css.
+   外壳变量与侧边导航栏样式由 side-nav/prototype/side-nav.css 提供, 需先于本文件引入.
+   演示面板样式 styles/demo.css 不属于设计, 由 index.html 单独引入. */
+@import url("./styles/tokens.css");
+@import url("./styles/base.css");
+@import url("./styles/controls.css");
+@import url("./styles/login-page.css");
+@import url("./styles/shell.css");
+@import url("./styles/content.css");
+@import url("./styles/modal.css");
