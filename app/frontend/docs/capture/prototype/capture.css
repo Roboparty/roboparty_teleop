@@ -35,6 +35,12 @@
   --cp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
   --cp-shadow-raised: 0 0 0 3px rgba(10, 60, 150, 0.1), 0 8px 20px -8px rgba(10, 60, 150, 0.28);
   --cp-ring: 0 0 0 3px rgba(10, 60, 150, 0.12);
+  /* 悬停规则: 悬停只能在当前状态上再加深一档, 不能削弱选中 / 状态色. 中性项悬停为浅灰 (--rp-nav-hover-bg);
+     选中 / 进行中 (浅蓝底) 悬停为更深一档的浅蓝 + 品牌蓝描边; 绿 / 橙 / 红状态悬停为同色更深一档的浅底与描边. */
+  --cp-selected-hover: #d9e6f7;
+  --cp-ok-hover: #dcfce7;
+  --cp-warn-hover: #fef3c7;
+  --cp-err-hover: #fee2e2;
 }
 
 /* ===================== 外壳: 与 side-nav/prototype/styles/demo.css 的演示页外壳相同 ===================== */
@@ -127,12 +133,18 @@ kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; b
 /* 状态胶囊: 键为次文字, 值为正文色; 状态由圆点与胶囊底色表达, 文字一律 400 不加粗. 中性状态用灰点而不是黑点. */
 .sb-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; box-sizing: border-box; height: 30px; padding: 0 12px 0 10px; border: 1px solid #e2e8f0; border-radius: 15px; background: var(--rp-subtle-bg); color: var(--rp-text); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; transition: background-color 120ms ease, border-color 120ms ease; }
 button.sb-pill { cursor: pointer; }
-button.sb-pill:hover { border-color: var(--rp-divider); background: #f1f5f9; }
+/* 中性胶囊悬停转浅灰; 带状态的胶囊 (如总就绪) 悬停保持本色并加深一档, 不会因悬停变回中性 (状态规则见下).
+   排除写在 :where() 里, 不增加优先级, 入口胶囊 (.sb-pill--nav) 的悬停规则仍按顺序生效. */
+button.sb-pill:where(:not(.is-ok, .is-warn, .is-err, .is-primary, .is-busy)):hover { border-color: var(--rp-divider); background: #f1f5f9; }
 .sb-pill .k { color: var(--rp-text-secondary); }
 .sb-pill.is-ok { background: var(--rp-ok-bg); border-color: var(--rp-ok-line); color: var(--rp-ok); }
 .sb-pill.is-warn { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
 .sb-pill.is-err { background: var(--rp-err-bg); border-color: var(--rp-err-line); color: var(--rp-err); }
 .sb-pill.is-primary, .sb-pill.is-busy { background: var(--rp-selected-bg); border-color: var(--rp-brand-200); color: var(--rp-primary); }
+button.sb-pill.is-ok:hover { background: var(--cp-ok-hover); border-color: #86efac; }
+button.sb-pill.is-warn:hover { background: var(--cp-warn-hover); border-color: #fcd34d; }
+button.sb-pill.is-err:hover { background: var(--cp-err-hover); border-color: #fca5a5; }
+button.sb-pill.is-primary:hover, button.sb-pill.is-busy:hover { background: var(--cp-selected-hover); border-color: var(--rp-primary); }
 .sb-pill.is-ok .k, .sb-pill.is-warn .k, .sb-pill.is-err .k, .sb-pill.is-primary .k, .sb-pill.is-busy .k { color: inherit; opacity: 0.8; }
 .sb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cp-dot-idle); flex: none; }
 .is-ok > .sb-dot { background: var(--cp-dot-ok); box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16); }
@@ -559,6 +571,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; background: #f1f5f9; font: inherit; font-size: 12px; line-height: 18px; font-weight: 400; color: var(--rp-text-secondary); white-space: nowrap; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
 .chip:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
 .chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--rp-selected-bg); border-color: var(--rp-brand-200); color: var(--rp-primary); }
+.chip[aria-pressed="true"]:hover, .chip[aria-checked="true"]:hover { background: var(--cp-selected-hover); border-color: var(--rp-primary); }
 
 /* 准备清单与复查弹窗共用的步骤基础样式. 主页面的布局和状态文字在下方单独定义. */
 .cl { --cl-gap: 6px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--cl-gap); }
@@ -656,7 +669,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 /* 左栏固定 480 px, 两张设备卡并排放不下说明文字: 纵向排列, 占满内容宽度. */
 .dev-list { align-self: stretch; display: grid; gap: 8px; margin: 2px 0 0; }
 .dev { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-width: 0; min-height: 64px; padding: 10px 14px 10px 10px; border: 1px solid var(--cp-line); border-radius: var(--cp-radius-md); background: var(--rp-surface); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); font: inherit; text-align: left; color: var(--rp-text); cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease; }
-.dev:hover:not([disabled]) { border-color: var(--rp-divider); box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.16); }
+.dev:hover:not([disabled]):not([aria-checked="true"]) { border-color: var(--rp-divider); box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.16); }
 .dev__ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; background: #f1f5f9; color: var(--rp-text-secondary); transition: background-color 120ms ease, color 120ms ease; }
 .dev__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dev__name { font-size: 14px; line-height: 22px; font-weight: 600; }
@@ -671,6 +684,7 @@ html.is-pf-open, html.is-modal-open { overflow: hidden; }
 .dev__sub--warn .dev__dot { background: var(--cp-dot-warn); }
 .dev__radio { flex: none; position: relative; width: 18px; height: 18px; box-sizing: border-box; border: 1.5px solid var(--rp-divider); border-radius: 50%; background: var(--rp-surface); transition: border-color 120ms ease; }
 .dev[aria-checked="true"] { border-color: var(--rp-primary); background: #f5f8fd; box-shadow: 0 0 0 1px var(--rp-primary), 0 6px 16px -10px rgba(10, 60, 150, 0.5); }
+.dev[aria-checked="true"]:hover:not([disabled]) { background: #edf3fc; }
 .dev[aria-checked="true"] .dev__ico { background: var(--rp-primary); color: #fff; }
 .dev[aria-checked="true"] .dev__name { color: var(--rp-primary); }
 .dev[aria-checked="true"] .dev__radio { border: 5px solid var(--rp-primary); }
