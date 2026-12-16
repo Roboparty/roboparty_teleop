@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 import logging
+import os
+import secrets
 from typing import Any
 
+from ..auth import AuthService, BuiltinAccountProvider
 from ..config import AppConfig
 from ..hub.state_hub import StateHub
 from ..readiness import ReadinessService
@@ -37,7 +40,21 @@ class AppRuntime:
         self.config = config
         self.store = AppStore(config.data_dir / "app.db", seed_demo_tasks=config.mock_mode)
         self.readiness = ReadinessService(self.store, ack_ttl_s=config.ack_ttl_s)
-        self.hub = StateHub(lambda rev, operator: self.workflow.build_snapshot(rev, operator))
+        self.auth = AuthService(
+            self.store,
+            BuiltinAccountProvider(config.admin_password),
+            ttl_s=config.auth_session_ttl_s,
+            grace_s=config.auth_seat_grace_s,
+        )
+        self.hub = StateHub(
+            lambda rev, operator: self.workflow.build_snapshot(rev, operator),
+            is_eligible=self.auth.is_client_eligible,
+            describe_client=self.auth.client_owner,
+        )
+        self.auth.bind_live_channel(self.hub)
+        self.admin_token = config.admin_token or secrets.token_urlsafe(32)
+        self.admin_token_path = config.data_dir / "admin.token"
+        self._admin_token_written = False
         self._pico_monitor: asyncio.Task[None] | None = None
         self._standby_preview_task: asyncio.Task[None] | None = None
 
@@ -88,6 +105,8 @@ class AppRuntime:
     # -- Lifecycle --------------------------------------------------------------
 
     async def start(self) -> None:
+        self.auth.start()
+        self._write_admin_token()
         self.hub.start()
         await self.robot.start()
         await self.robot.refresh_disk()
@@ -110,6 +129,8 @@ class AppRuntime:
         self._standby_preview_task = None
         await self.commands.drain()
         self.workflow.shutdown_timers()
+        self.auth.stop()
+        self._remove_admin_token()
         # Unwinds in reverse: every step runs even if an earlier one raises.
         async with AsyncExitStack() as teardown:
             teardown.callback(self.store.close)
@@ -117,6 +138,30 @@ class AppRuntime:
             teardown.push_async_callback(self.robot.stop)
             teardown.push_async_callback(self.teleop.shutdown)
             teardown.push_async_callback(self.standby_preview.stop)
+
+    # -- Local admin token (auth.md §5.2) ---------------------------------------
+
+    def _write_admin_token(self) -> None:
+        """Write the admin token for the `rp-app auth` CLI; owner-only (0600), removed again on stop."""
+        path = self.admin_token_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            os.write(fd, self.admin_token.encode("utf-8"))
+        finally:
+            os.close(fd)
+        self._admin_token_written = True
+
+    def _remove_admin_token(self) -> None:
+        if not self._admin_token_written:
+            return
+        self._admin_token_written = False
+        try:
+            if self.admin_token_path.read_text(encoding="utf-8") == self.admin_token:
+                self.admin_token_path.unlink()
+        except OSError:
+            pass
 
     async def _monitor_pico_service(self) -> None:
         while True:

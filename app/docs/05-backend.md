@@ -573,20 +573,23 @@ flowchart TB
 ```text
 app/backend/
   docs/
+    auth.md          登录与会话后端设计 (以生产代码为准)
     capture.md       采集模块后端详细设计 (以生产代码为准)
     data.md          数据模块后端开发文档 (设计待审阅)
   src/rp_app/
     config.py        运行时路径、环境变量与阈值配置
     contracts/      Pydantic v2 REST/WS 与视图模型契约 (按视图树分模块, 包级统一导出)
     export_schemas.py 导出 OpenAPI 与 WS JSON Schema
-    main.py          CLI 入口 (rp-app)
+    main.py          CLI 入口 (rp-app; `rp-app auth ...` 见 auth_cli.py)
+    auth_cli.py      `rp-app auth sessions|kick`: 经本机管理通道查看 / 踢出登录会话
+    auth/            B1  [已实现] 登录会话, 账号占用 (单处操作, 离线宽限), 到期与服务端踢出 (见 auth.md)
     gateway/         B1  [已实现采集侧] REST, WebSocket, 操作端租约, /preview 反代, dist 托管 (数据路由与 /replay 反代见 data.md)
     hub/             B2  [已实现] StateHub 状态中枢 (data_summary/jobs 扩展见 data.md)
     teleop/          B3  [已实现] 档位 A 遥操桥, 日志解析, 遥测, 待机 3D 预览, PICO PC Service
     robotlink/       B4  [已实现采集侧] 独立 ROS 探针, SSH 板端启停, 白名单 Trigger, df (数据侧 SSH 清单见 data.md)
     readiness/       B5  [已实现采集侧] 7 项就绪评估与人工确认 (设置页诊断修复待补)
     workflow/        B6  [已实现] 批次, 段状态机, 节拍步骤, 守卫与确认令牌, 标定与结束向导
-    store/           B10 [已实现采集侧] SQLite WAL (v1 11 表) + 写缓冲, 不可变覆盖层 (v2 5 表与 CSV 导出见 data.md)
+    store/           B10 [已实现采集侧] SQLite WAL (v1 11 表) + 写缓冲, 不可变覆盖层 (v2 5 表与 CSV 导出见 data.md), 登录会话与账号占用 (v3 `auth_sessions` / `auth_seats`, 见 auth.md)
     library/         B7  [设计待审阅, 见 data.md] 录制数据适配器, 合并, 阶段, 动作可用性与时间线
     qc/              B8  [设计待审阅, 见 data.md] L1–L4 清单, 结论校验, Rerun 回放查看器托管
     jobs/            B9  [设计待审阅, 见 data.md] 队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)

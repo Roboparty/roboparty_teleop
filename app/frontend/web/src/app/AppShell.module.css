@@ -18,6 +18,16 @@
   border-bottom: 1px solid var(--rp-divider-soft);
 }
 
+/* Global statuses, then the account entry pinned to the far right. */
+.headerEnd {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
 .brandLink {
   flex: none;
   display: flex;
@@ -31,6 +41,36 @@
   flex: none;
   height: 40px;
   width: auto;
+}
+
+/* Narrow: statuses that need room (connection, read-only) move to a row of their own below the
+   logo and the account entry; the header grows instead of hiding them (auth/design.md §10). */
+@media (max-width: 760px) {
+  .header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 0 16px;
+  }
+
+  .header:has([data-wide-status]) {
+    height: auto;
+    min-height: var(--rp-header-height);
+    padding-block: 8px;
+  }
+
+  .header:has([data-wide-status]) .headerEnd {
+    display: contents;
+  }
+
+  .header:has([data-wide-status]) .headerEnd > :last-child {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .header:has([data-wide-status]) [data-wide-status] {
+    order: 2;
+    flex-basis: 100%;
+  }
 }
 
 .row {

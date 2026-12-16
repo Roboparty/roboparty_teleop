@@ -130,6 +130,26 @@ class SQLiteEngine:
                 self._enqueue(BufferedWrite(statements=batch))
                 return False
 
+    def try_writes(self, statements: Sequence[Statement]) -> bool:
+        """Execute statements atomically without buffering; return False (and change nothing) on failure.
+
+        For writes whose caller must not proceed unless they are durable (e.g. issuing a login session).
+        Older buffered writes are replayed first so FIFO order is kept; if they cannot be, this fails too.
+        """
+        batch = tuple((sql, tuple(params)) for sql, params in statements)
+        with self._lock:
+            if self._pending_writes:
+                self.flush_buffered_writes()
+                if self._pending_writes:
+                    return False
+            try:
+                self._run_transaction(batch)
+                return True
+            except sqlite3.Error as exc:
+                self._rollback_quietly()
+                logger.warning("SQLite strict write failed: %s", exc)
+                return False
+
     def flush_buffered_writes(self) -> int:
         """Replay buffered writes in strict FIFO order; stop at the first failure."""
         flushed = 0

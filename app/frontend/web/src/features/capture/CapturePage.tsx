@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./capture.css";
-import { useAppStore } from "../../shared/store/appStore";
+import { useAuthStore } from "../auth/authStore";
+import { mergeActivityLog, useAppStore } from "../../shared/store/appStore";
 import { ActivityLog } from "./ActivityLog";
 import { Batchbar } from "./Batchbar";
 import { BeatsCard } from "./BeatsCard";
@@ -27,11 +28,16 @@ export function CapturePage(): React.ReactElement {
   const confirmPending = useAppStore((s) => s.confirmDialog !== null);
   const sendCommand = useAppStore((s) => s.sendCommand);
   const logLocalNote = useAppStore((s) => s.logLocalNote);
+  const pageLog = useAppStore((s) => s.pageLog);
+  // Watching only: the account is operated elsewhere, so shortcuts stay off (auth/design.md §6.2).
+  const watchOnly = useAuthStore((s) => s.session?.mode === "watch");
 
   const sideRef = useRef<HTMLDivElement | null>(null);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [precheckEntered, setPrecheckEntered] = useState(false);
   const accordion = useChecklistAccordion(capture?.checks ?? []);
+  const backendLog = capture?.log;
+  const logRows = useMemo(() => mergeActivityLog(backendLog ?? [], pageLog), [backendLog, pageLog]);
   const capturing = capture ? isCapturing(capture) : false;
   const fullscreen = useScopedFullscreen(sideRef, capturing);
 
@@ -45,7 +51,7 @@ export function CapturePage(): React.ReactElement {
 
   useCaptureShortcuts({
     capture,
-    suspended: dialog !== null || confirmPending,
+    suspended: dialog !== null || confirmPending || watchOnly,
     onCommand: (cmd) => void send(cmd, {}, "操作员 (键盘)"),
     onWarn: (text) => void logLocalNote(text, "warn"),
   });
@@ -141,7 +147,7 @@ export function CapturePage(): React.ReactElement {
         </div>
       </div>
 
-      <ActivityLog entries={capture.log} />
+      <ActivityLog entries={logRows} />
 
       <PreviewModal
         open={dialog === "preview"}

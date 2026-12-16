@@ -56,7 +56,7 @@ describe("app sections", () => {
     ["/capture", "采集"], ["/data", "数据"], ["/settings", "设置"],
   ])("resolves %s to the %s section for title and nav", (path, label) => {
     renderAt(path);
-    expect(document.title).toBe(`${label} · RoboParty 遥操作`);
+    expect(document.title).toBe(`${label} · RoboParty 数采平台`);
     const nav = screen.getByRole("navigation", { name: "主导航" });
     expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent(label);
   });
@@ -65,7 +65,7 @@ describe("app sections", () => {
     "redirects %s to home", (path) => {
       renderAt(path);
       expect(location()).toBe("/capture");
-      expect(document.title).toBe("采集 · RoboParty 遥操作");
+      expect(document.title).toBe("采集 · RoboParty 数采平台");
       expect(screen.getByRole("link", { name: "采集" })).toHaveAttribute("aria-current", "page");
     },
   );
@@ -110,11 +110,11 @@ describe("app sections", () => {
     fireEvent.click(screen.getByRole("link", { name: "设置" }));
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(location()).toBe("/data");
-    expect(document.title).toBe("数据 · RoboParty 遥操作");
+    expect(document.title).toBe("数据 · RoboParty 数采平台");
     expect(screen.getByRole("link", { name: "数据" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByRole("button", { name: "forward" }));
     expect(location()).toBe("/settings");
-    expect(document.title).toBe("设置 · RoboParty 遥操作");
+    expect(document.title).toBe("设置 · RoboParty 数采平台");
     expect(screen.getByRole("link", { name: "设置" })).toHaveAttribute("aria-current", "page");
   });
 

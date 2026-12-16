@@ -3,7 +3,7 @@
 [← 返回 Part V 后端总览](../../docs/05-backend.md) \| [登录前端设计](../../frontend/docs/auth/design.md) \| [采集模块后端设计](./capture.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
 - **定位**: RoboParty 数采平台的账号登录, 登录会话, "同一账号只能在一处操作" 与服务端踢出会话的后端开发文档. 界面与交互以 [auth/design.md](../../frontend/docs/auth/design.md) 为准, 原型见 [auth/README.md](../../frontend/docs/auth/README.md).
-- **状态**: 设计稿, 生产代码尚未实现. 现有代码的事实 (接入网关, 操作端租约, 存储迁移) 以 `app/backend/src/rp_app/` 为准, 本文只描述需要新增和修改的部分.
+- **状态**: 已实现. 后端位于 `app/backend/src/rp_app/auth/` (及 `auth_cli.py`), 前端位于 `app/frontend/web/src/features/auth/`. 代码事实以 `app/backend/src/rp_app/` 为准.
 - **边界**: 账号的创建, 停用, 改密由外部账号管理平台负责 (尚未开发). 本系统只做客户端登录: 校验账号密码, 签发本机会话, 约束同一账号的操作位置. 本期内置唯一账号 `admin` / `admin`.
 
 ---
@@ -87,7 +87,8 @@ stateDiagram-v2
 | `gateway/app.py` | 新增 `/api/v1/auth/*` 与仅本机管理路由 `/api/v1/admin/auth/*`; `/api/v1/stream`, `/preview` 接入会话校验 |
 | `gateway/runtime.py` | `AppRuntime` 装配 `AuthService`, 签发本机管理令牌文件, 把资格回调交给 `StateHub` |
 | `hub/state_hub.py` | 租约自动分配与 `claim_operator` 只考虑**有资格**的客户端; 支持按会话定向推送与定向关闭 |
-| `main.py` | 扩展 CLI 子命令 `auth sessions` / `auth kick`, 经本机管理通道调用运行中的后端 |
+| `main.py` | CLI 入口: 无子命令时启动后端 (原有行为不变); `auth` 子命令交给 `auth_cli.py` |
+| `auth_cli.py` | `rp-app auth sessions` / `rp-app auth kick`: 读取 `<data_dir>/admin.token`, 经本机管理通道调用**运行中的**后端 (不直接读写数据库, 保证踢出的实时效果), 渲染表格与错误 |
 | `config.py` | 新增配置项, 见第 9 节 |
 
 ### 3.1 账号提供方
@@ -123,7 +124,7 @@ class BuiltinAccountProvider:
 | 项 | 规则 |
 | --- | --- |
 | 令牌 | `secrets.token_urlsafe(32)`, 只在 `Set-Cookie` 中出现一次. 库中只存 `sha256(token)` |
-| Cookie | `rp_session=<token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=<剩余秒数>`. 不设 `Domain`; 本机 HTTP 访问不设 `Secure`, 配置 HTTPS 时加上 |
+| Cookie | `rp_session=<token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=<剩余秒数>`. 不设 `Domain`; 本机 HTTP 访问不设 `Secure`, 配置 HTTPS 时加上. `Max-Age` 与会话剩余时间一致, 到期后浏览器不再发送该 Cookie (见 4.4 关于 `AUTH_SESSION_EXPIRED` 的说明) |
 | 会话标识 | 另生成公开的 `session_id` (`ses_` + 12 位随机), 用于 `SessionView`, `OperatorView`, 管理命令与日志. 不能用来认证 |
 | 一处 = 一个浏览器 | 同一浏览器的标签页共享 Cookie, 即同一会话. 隐身窗口, 不同浏览器是不同会话 |
 
@@ -199,7 +200,7 @@ class BuiltinAccountProvider:
 | --- | --- | --- | --- |
 | 401 | `AUTH_INVALID_CREDENTIALS` | 账号 / 账号或密码错误. / 请检查后重试. | 登录失败. 不区分账号不存在与密码错误 |
 | 401 | `AUTH_REQUIRED` | 登录 / 尚未登录或登录已失效. / 请重新登录. | 无 Cookie, 令牌未知, 已退出 |
-| 401 | `AUTH_SESSION_EXPIRED` | 登录 / 登录已过期. / 请重新登录. | 会话到期 (库中仍有记录且 `expires_at` 已过) |
+| 401 | `AUTH_SESSION_EXPIRED` | 登录 / 登录已过期. / 请重新登录. | 请求仍携带已到期会话的令牌 (库中仍有记录且 `expires_at` 已过). 注意: 浏览器按 `Max-Age` 在到期时丢弃 Cookie, 所以到期后的普通请求通常得到的是 `AUTH_REQUIRED`; 到期提示主要靠 WS `4401 AUTH_SESSION_EXPIRED`, 前端兜底规则见第 10 节 |
 | 401 | `AUTH_SESSION_KICKED` | 登录 / 当前登录已被服务端下线. / 请重新登录. | 会话被服务端主动踢出 (`revoked_reason="kicked"`) |
 | 403 | `ACCOUNT_WATCH_ONLY` | 操作端 / 当前页面为只读观看, 账号 admin 已在另一处操作. / 请等待对方退出后点击「在此处操作」. | `watch` 会话调用写接口或 `operator/claim` |
 | 403 | `NOT_OPERATOR` (已有) | 不变 | `active` 会话, 但本标签页未持有操作端租约 |
@@ -246,10 +247,26 @@ WebSocket 关闭码:
      - 按单个会话踢出: `{ "session_id": "ses_31d0c4e2aa17" }`
      - 按账号踢出当前占用者 (默认, `scope="seat"`): `{ "account": "admin", "scope": "seat" }`
      - 按账号踢出全部会话 (`scope="all"`): `{ "account": "admin", "scope": "all" }`
-3. **CLI 快捷命令** (`rp_app/main.py` 新增子命令, 读取 `<data_dir>/admin.token` 并调用 `http://127.0.0.1:<port>/api/v1/admin/auth/*`):
-   - `rp-app auth sessions` — 表格打印在线 / 宽限中会话及当前占用者
-   - `rp-app auth kick --account admin` — 踢出 `admin` 的当前占用会话 (默认 `--scope seat`, 可加 `--all` 踢出该账号全部会话)
-   - `rp-app auth kick --session ses_31d0c4e2aa17` — 踢出指定会话
+3. **CLI 快捷命令** (`rp_app/auth_cli.py`, 由 `rp_app/main.py` 的 `auth` 子命令进入; 读取 `<data_dir>/admin.token` 并调用 `http://127.0.0.1:<port>/api/v1/admin/auth/*`, 不经过 `HTTP(S)_PROXY`):
+   - `rp-app auth sessions` — 表格打印有效会话 (含宽限剩余时间) 及每个账号的占用情况
+   - `rp-app auth kick --account admin` — 踢出 `admin` 的当前占用会话 (默认 `--scope seat`; `--all` 等同 `--scope all`, 踢出该账号全部会话)
+   - `rp-app auth kick --session ses_31d0c4e2aa17` — 踢出指定会话 (`--session` 与 `--account` 二选一)
+   - 定位后端: `--port` / `--mock` / `--data-dir` 与启动后端时保持一致 (也可写在 `auth` 前, 如 `rp-app --mock auth sessions`; 同样读取 `RP_APP_PORT` / `RP_APP_MOCK` / `RP_APP_DATA_DIR`). `--mock` 只用于选中 mock 数据目录以找到令牌文件.
+   - 退出码: `0` 成功 (含 "没有可踢的会话"); `1` 后端拒绝 (如 `AUTH_SESSION_NOT_FOUND`, `ADMIN_LOCAL_ONLY`), 打印其 `problem` / `next_step`; `2` 本地问题 (找不到 / 读不了令牌文件, 连不上后端) 或参数错误.
+
+   ```text
+   $ rp-app --mock auth sessions
+   会话              账号   状态                       地址          浏览器            登录于       最近活动  到期
+   ses_31d0c4e2aa17  admin  操作中                     127.0.0.1     Chrome · Linux    12-16 10:57  在线      12-16 22:57
+   ses_8a02f1c4d9e3  admin  只读                       192.168.1.40  Edge · Windows    12-16 11:02  在线      12-16 23:02
+   占用: admin → ses_31d0c4e2aa17
+
+   $ rp-app --mock auth kick --account admin
+   已踢出 1 个会话: ses_31d0c4e2aa17
+   账号已空闲, 其他页面可点击「在此处操作」.
+   ```
+
+   占用者离线但仍在宽限内时状态列为 `操作 (离线, 宽限剩 4m12s)`; 账号空闲时最后一行为 `占用: admin → 空闲 (离线超时; ses_… 重连可自动恢复)` 等.
 4. **后续账号管理平台对接**: 平台通过同一 `AuthService.kick_session` / `kick_account` 能力实现远程强制下线, 无需更改核心会话与推送逻辑.
 
 > 审计日志: 每次服务端踢出均按 `操作者(local-admin), 目标 session_id/account, 原因, 释放结果` 记录服务端日志.
@@ -345,6 +362,7 @@ CREATE TABLE IF NOT EXISTS auth_seats (
 - 全站标题 (`index.html` 与路由 `document.title`) 统一为 **"RoboParty 数采平台"**.
 - 新增 `/login` 路由与路由守卫: 启动时 `GET /api/v1/auth/session`, `401` 则按错误码跳 `/login?reason=<expired|kicked|invalid>&next=<原路径>`.
 - `shared/api/http.ts`: 任意响应 `401` 时清理状态并按 `code` 跳登录页; `X-RP-Client-Id` 请求头保持不变.
+- 到期提示兜底: 会话到期后浏览器已丢弃 Cookie, REST 只会返回 `AUTH_REQUIRED`. 若此前已知的 `session.expires_at` 已过 (WS 断开或休眠后台标签页错过 `4401` 时), 前端按 `expired` 展示提示, 而不是 "尚未登录".
 - `shared/api/stream.ts`: 处理 `type: "session"` 消息写入 store; 关闭码 `4401` 时不重连, 按 `reason` (`AUTH_SESSION_EXPIRED` / `AUTH_SESSION_KICKED` / `AUTH_REQUIRED`) 跳登录页.
 - `HeaderStatus`: `session.mode === "watch"` 时显示 "只读观看 (本账号已在另一处登录)" 与「在此处操作」; 原有 "另一窗口持有操作权" + 「接管操作」只在 `active` 但未持租约时显示.
 - 账号菜单与退出登录; 「最近操作」中的账号记录由前端根据 `session` 消息的变化 (含 `release_reason`) 生成.
@@ -369,7 +387,7 @@ CREATE TABLE IF NOT EXISTS auth_seats (
 
 ## 13. 测试
 
-在 `tests/gateway/` 新增 `test_auth.py`, 并调整现有夹具: `tests/conftest.py` 的 `client` 默认先以 `admin` 登录, 另提供未登录的 `anon_client`; `tests/support/api.py` 的 `Api` 增加 `login()` / `logout()` / `occupy()` / `admin_kick()`. 宽限与到期使用可注入的时钟或把配置调到毫秒级.
+在 `tests/gateway/` 新增 `test_auth.py`, 在 `tests/` 新增 `test_auth_cli.py`, 并调整现有夹具: `tests/conftest.py` 的 `client` 默认先以 `admin` 登录, 另提供未登录的 `anon_client`; `tests/support/api.py` 的 `Api` 增加 `login()` / `logout()` / `session()` / `occupy()` / `admin_sessions()` / `admin_kick()`. 宽限与到期把配置调到秒级以下 (如 `auth_seat_grace_s=0.3`, `auth_session_ttl_s=1`).
 
 | 用例 | 期望 |
 | --- | --- |
@@ -385,7 +403,8 @@ CREATE TABLE IF NOT EXISTS auth_seats (
 | 占用者断线 > 宽限, 另一处 `occupy`, 原处重连 | 原处 `watch`; 原处标签页若持有租约, 已被移交或置空 |
 | 服务端踢出占用会话 (按 `session_id` 或 `account`) | 被踢会话 WS 以 `4401 AUTH_SESSION_KICKED` 关闭, 后续 REST 返回 `401 AUTH_SESSION_KICKED`; 租约立即移交/置空; 另一只读会话立即收到 `account_free=true`, `release_reason="kicked"`; 被踢者不会自动恢复占用 |
 | 服务端踢出鉴权 | 非本机 IP 或缺失 / 错误管理令牌调用 `/api/v1/admin/auth/*` 返回 `403 ADMIN_LOCAL_ONLY` |
-| 会话到期 | REST `401 AUTH_SESSION_EXPIRED`; 已建立的 WS 以 `4401 AUTH_SESSION_EXPIRED` 关闭; 占用释放; 录制不受影响 |
+| 会话到期 | 已建立的 WS 以 `4401 AUTH_SESSION_EXPIRED` 关闭; 占用释放 (`release_reason="expired"`); 浏览器 Cookie 已过期 → REST `401 AUTH_REQUIRED`, 仍携带旧令牌 → `401 AUTH_SESSION_EXPIRED`; 录制不受影响 |
+| `rp-app auth` CLI | `sessions` 列出占用者 / 只读会话与占用行; `kick --account` 踢出占用者并使其后续请求 `401 AUTH_SESSION_KICKED`; 未知会话, 错误令牌返回退出码 `1` 并打印后端文案; 缺令牌文件, 后端未运行返回 `2`; `--session` 与 `--account` 互斥 |
 | 同一浏览器两个标签页 | 同一会话; 租约在两者间按原规则「接管」 |
 | 后端重启 | 未到期会话仍有效; 占用者宽限内重连恢复占用 |
 | 退出登录 | `204`, Cookie 清除, 该会话全部 WS 以 `4401` 关闭, 再次退出仍 `204` |

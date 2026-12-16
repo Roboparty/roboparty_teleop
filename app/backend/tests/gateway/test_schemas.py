@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 from rp_app.contracts import CaptureDeltaMessage, OperatorDeltaMessage, StreamMessage
 from rp_app.export_schemas import export_all
 from rp_app.gateway import AppRuntime
+from support.runtime import authorize
 
 
 def test_schema_export_writes_openapi_and_stream_schema(tmp_path: Path) -> None:
@@ -37,6 +38,7 @@ def test_schema_export_writes_openapi_and_stream_schema(tmp_path: Path) -> None:
 
 
 async def test_state_deltas_carry_the_view_model_of_their_topic(runtime: AppRuntime) -> None:
+    await authorize(runtime, "schema-client")
     queue, _ = runtime.hub.subscribe("schema-client")
     while not queue.empty():
         queue.get_nowait()
@@ -49,3 +51,4 @@ async def test_state_deltas_carry_the_view_model_of_their_topic(runtime: AppRunt
     assert isinstance(capture, CaptureDeltaMessage)
     assert isinstance(operator, OperatorDeltaMessage)
     assert operator.data.holder_id == "schema-client"
+    assert operator.data.holder_account == "admin"

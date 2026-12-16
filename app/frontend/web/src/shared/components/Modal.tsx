@@ -15,6 +15,8 @@ export interface ModalProps {
   closeLabel?: string;
   focusCloseOnOpen?: boolean;
   restoreOpenerFocus?: boolean;
+  /** Element to focus on close instead of the opener, e.g. when a menu item that opened the dialog is gone. */
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
   role?: "dialog" | "alertdialog";
 }
 
@@ -36,6 +38,7 @@ export function Modal({
   closeLabel = "取消",
   focusCloseOnOpen = true,
   restoreOpenerFocus = false,
+  returnFocusRef,
   role = "dialog",
 }: ModalProps): React.ReactElement {
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -58,7 +61,7 @@ export function Modal({
               }
             }}
             onCloseAutoFocus={(ev) => {
-              const opener = openerRef.current;
+              const opener = returnFocusRef?.current ?? openerRef.current;
               openerRef.current = null;
               if (!opener?.isConnected || opener.matches(":disabled")) return;
               opener.focus({ preventScroll: true });

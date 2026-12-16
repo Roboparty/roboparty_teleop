@@ -10,6 +10,8 @@ export type ServerTimeMs = number;
 export type MockMode = boolean;
 export type HolderId = string | null;
 export type ConnectedClients = number;
+export type HolderAccount = string | null;
+export type HolderSessionId = string | null;
 export type Mode = "not_ready" | "ready" | "capturing" | "saving" | "review";
 export type Id = string;
 export type No = number;
@@ -272,7 +274,8 @@ export type Upload = number;
 export type Wearers1 = string[];
 export type LastWearer = string;
 export type ShortcutsEnabled = boolean;
-export type Message6 = StreamSnapshotMessage | (CaptureDeltaMessage | OperatorDeltaMessage) | StreamEventMessage;
+export type Message6 =
+  StreamSnapshotMessage | (CaptureDeltaMessage | OperatorDeltaMessage) | StreamEventMessage | SessionMessage;
 export type Type = "snapshot";
 export type Rev1 = number;
 export type Type1 = "delta";
@@ -284,6 +287,23 @@ export type Rev3 = number;
 export type Type3 = "event";
 export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
 export type Rev4 = number;
+export type Type4 = "session";
+export type SessionId2 = string;
+export type Account = string;
+export type DisplayName = string;
+export type CreatedAt = string;
+export type ExpiresAt = string;
+export type Mode1 = "active" | "watch";
+export type AccountFree = boolean;
+export type ReleaseReason = ("logout" | "expired" | "offline" | "kicked") | null;
+export type GraceS = number;
+export type SessionId3 = string;
+export type Ip = string;
+export type Agent = string;
+export type CreatedAt1 = string;
+export type Online = boolean;
+export type LastSeenAt = string;
+export type Others = PlaceView[];
 export type CommandId = string | null;
 export type ConfirmToken = string | null;
 export type Who1 = string | null;
@@ -314,6 +334,7 @@ export interface StreamSchemaBundle {
   command_receipt: CommandReceipt;
   confirm_required: ConfirmRequiredResponse;
   error_detail: ErrorDetail;
+  session: SessionView;
   [k: string]: unknown;
 }
 export interface AppSnapshot {
@@ -327,6 +348,8 @@ export interface AppSnapshot {
 export interface OperatorView {
   holder_id?: HolderId;
   connected_clients?: ConnectedClients;
+  holder_account?: HolderAccount;
+  holder_session_id?: HolderSessionId;
   [k: string]: unknown;
 }
 export interface CaptureStateView {
@@ -786,6 +809,43 @@ export interface StreamEventMessage {
   [k: string]: unknown;
 }
 export interface Data {
+  [k: string]: unknown;
+}
+/**
+ * Per-connection stream message; not part of the `rev` sequence or the replay history.
+ */
+export interface SessionMessage {
+  type: Type4;
+  data: SessionView;
+  [k: string]: unknown;
+}
+/**
+ * The caller's own login session; every field is derived by the backend (the frontend only renders).
+ */
+export interface SessionView {
+  session_id: SessionId2;
+  account: Account;
+  display_name: DisplayName;
+  created_at: CreatedAt;
+  expires_at: ExpiresAt;
+  mode: Mode1;
+  account_free: AccountFree;
+  release_reason?: ReleaseReason;
+  grace_s: GraceS;
+  occupied_by?: PlaceView | null;
+  others?: Others;
+  [k: string]: unknown;
+}
+/**
+ * Where another session of the same account is (shown in the "已在另一处登录" dialog and hints).
+ */
+export interface PlaceView {
+  session_id: SessionId3;
+  ip: Ip;
+  agent: Agent;
+  created_at: CreatedAt1;
+  online: Online;
+  last_seen_at: LastSeenAt;
   [k: string]: unknown;
 }
 export interface CommandRequest {

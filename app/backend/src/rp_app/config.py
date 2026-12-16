@@ -65,10 +65,28 @@ class AppConfig:
     telemetry_stale_s: float = 2.0
     per_seg_gb: float = DEFAULT_PER_SEG_GB
     pico_pc_server_ip: str = ""
+    auth_session_ttl_s: float = 12 * 3600.0
+    auth_seat_grace_s: float = 300.0
+    admin_password: str = "admin"
+    admin_token: str = ""
 
 
 def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").lower() in ("1", "true", "yes")
+
+
+def _env_non_negative(name: str, default: float) -> float:
+    """Read a non-negative number from the environment; reject anything else loudly at startup."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a non-negative number, got {raw!r}") from exc
+    if value < 0 or value != value:
+        raise ValueError(f"{name} must be a non-negative number, got {raw!r}")
+    return value
 
 
 def _read_transfer_defaults(teleop_dir: Path) -> dict[str, Any]:
@@ -142,4 +160,8 @@ def load_config(
         pico_service_dir=Path(os.environ.get("RP_PICO_SERVICE_DIR", AppConfig.pico_service_dir)).expanduser(),
         pico_pc_server_ip=os.environ.get("RP_PICO_PC_SERVER_IP", AppConfig.pico_pc_server_ip).strip(),
         robot=_robot_config(transfer),
+        auth_session_ttl_s=_env_non_negative("RP_APP_AUTH_SESSION_TTL_H", AppConfig.auth_session_ttl_s / 3600.0) * 3600.0,
+        auth_seat_grace_s=_env_non_negative("RP_APP_AUTH_SEAT_GRACE_S", AppConfig.auth_seat_grace_s),
+        admin_password=os.environ.get("RP_APP_ADMIN_PASSWORD", AppConfig.admin_password),
+        admin_token=os.environ.get("RP_APP_ADMIN_TOKEN", AppConfig.admin_token).strip(),
     )

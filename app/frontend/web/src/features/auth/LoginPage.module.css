@@ -1,0 +1,208 @@
+/* Login page (auth/design.md §4) and the "已在另一处登录" dialog title tag (§5). */
+
+.page {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  /* Card slightly above centre: top and bottom space 3 : 4, at least 24 px. */
+  grid-template-rows: minmax(24px, 3fr) auto minmax(24px, 4fr);
+  justify-items: center;
+  padding: 0 16px;
+  background: var(--rp-grid-bg);
+}
+
+.card {
+  grid-row: 2;
+  box-sizing: border-box;
+  width: min(400px, 100%);
+  padding: 36px 32px 28px;
+  background: var(--rp-surface);
+  border: 1px solid var(--rp-line);
+  border-radius: var(--rp-radius-lg);
+  box-shadow: var(--rp-shadow);
+}
+
+.head {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--rp-divider-soft);
+}
+
+.logo {
+  display: block;
+  height: 40px;
+  width: auto;
+}
+
+.title {
+  margin: 24px 0 0;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+  color: var(--rp-text);
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--rp-text-secondary);
+}
+
+/* Borderless one-line feedback (DESIGN.md §6.2). */
+.notice {
+  margin: 16px 0 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--rp-text-secondary);
+}
+
+.noticeWarn {
+  color: var(--rp-warn);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+}
+
+.label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text-secondary);
+}
+
+.control {
+  position: relative;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-control-border);
+  border-radius: var(--rp-radius-sm);
+  background: var(--rp-surface);
+  color: var(--rp-text);
+  font: inherit;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.input:focus,
+.input:focus-visible {
+  outline: none;
+  border-color: var(--rp-primary);
+  box-shadow: inset 0 0 0 1px var(--rp-primary), var(--rp-ring);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--rp-err);
+}
+
+.input[aria-invalid="true"]:focus {
+  box-shadow: inset 0 0 0 1px var(--rp-err), 0 0 0 3px rgba(153, 27, 27, 0.12);
+}
+
+.input[readonly] {
+  background: var(--rp-subtle-bg);
+  color: var(--rp-text-secondary);
+}
+
+.inputWithToggle {
+  padding-right: 44px;
+}
+
+.toggle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rp-text-secondary);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--rp-nav-hover-bg);
+  color: var(--rp-text);
+}
+
+.toggle:focus-visible {
+  outline-offset: 0;
+}
+
+.toggle :global(.ico) {
+  width: 18px;
+  height: 18px;
+}
+
+.help,
+.fieldError {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text-secondary);
+}
+
+.fieldError {
+  color: var(--rp-err);
+}
+
+.formError {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--rp-err);
+}
+
+.formError:empty {
+  display: none;
+}
+
+.submit {
+  width: 100%;
+  height: 40px;
+}
+
+.foot {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--rp-divider-soft);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-text-secondary);
+}
+
+.accountTag {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--rp-nav-hover-bg);
+  color: var(--rp-text-secondary);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+}
+
+@media (max-width: 760px) {
+  .card {
+    padding: 28px 24px 24px;
+  }
+}

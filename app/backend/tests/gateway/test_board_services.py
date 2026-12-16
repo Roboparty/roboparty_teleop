@@ -90,6 +90,7 @@ def test_api_board_service_receipt_preserves_outcome(
 
     with TestClient(app) as client:
         api = Api(client, "cli-board")
+        assert api.login().status_code == 200
         assert api.claim().status_code == 200
         token = api.confirm_prompt(operation)["token"] if action == "stop" else None
         receipt = api.ok(operation, command_id="same-id", confirm_token=token)
