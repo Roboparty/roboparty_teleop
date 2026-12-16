@@ -1,8 +1,7 @@
-// 与业务无关的浏览器能力: 剪贴板, 文件下载, 焦点查询与窄屏判断.
+// 与业务无关的浏览器能力: 剪贴板, 文件下载与焦点查询.
 
 export const FOCUSABLE = ':is(button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]):not([tabindex="-1"])';
 export const isTyping = (t) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
-export const isNarrow = () => matchMedia("(max-width: 760px)").matches;
 
 /** 复制文本; 剪贴板接口不可用 (file://, 非安全上下文) 时退回 execCommand. 返回是否成功. */
 export function copyText(text) {

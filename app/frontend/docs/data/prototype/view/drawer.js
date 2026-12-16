@@ -175,7 +175,7 @@ function paths(d, ui) {
 }
 
 export function renderDrawer(d, ui) {
-  if (!d) return `<div class="dp-dr__body"><p class="help">该录制已不存在 (可能已被清理). ${closeBtn('data-act="drawer-close"', "收起详情", "dr-close")}</p></div>`;
+  if (!d) return `<div class="dp-dr__body"><p class="help"><span id="dp-dr-title">该录制已不存在 (可能已被清理).</span> ${closeBtn('data-act="drawer-close"', "收起详情", "dr-close")}</p></div>`;
   return `${head(d, ui)}
     <div class="dp-dr__body" tabindex="-1">
       ${forensic(d)}${timeline(d, ui)}${machine(d, ui)}${sheet(d, ui)}${derived(d, ui)}${paths(d, ui)}

@@ -1,7 +1,6 @@
 // 详情抽屉 (设计 §4): 打开 / 收起 / 切换录制, 分节展开, 记录单补填与修订.
 import { hasErrors, validateSheet } from "../mock/validate.js";
 import { $ } from "../view/dom.js";
-import { isNarrow } from "./browser.js";
 import { fieldErrors } from "./runtime.js";
 
 export function createDrawer({ backend, ui, el, render, run, toast }) {
@@ -28,8 +27,7 @@ export function createDrawer({ backend, ui, el, render, run, toast }) {
     render();
     if (section) requestAnimationFrame(() => document.getElementById(`dp-sec-${section}`)?.scrollIntoView({ block: "start" }));
     else if (!same && body()) body().scrollTop = 0;
-    if (isNarrow()) $('[data-k="dr-close"]', el.drawer)?.focus();
-    else if (sheet) requestAnimationFrame(() => $('[data-k="sh-wearer"]', el.drawer)?.focus({ preventScroll: true }));
+    if (sheet && !el.drawer.hasAttribute("aria-modal")) requestAnimationFrame(() => $('[data-k="sh-wearer"]', el.drawer)?.focus({ preventScroll: true }));
   }
 
   function close() {

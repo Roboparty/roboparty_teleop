@@ -239,7 +239,6 @@
 		"TEXTAREA",
 		"SELECT"
 	].includes(t.tagName));
-	var isNarrow = () => matchMedia("(max-width: 760px)").matches;
 	/** 复制文本; 剪贴板接口不可用 (file://, 非安全上下文) 时退回 execCommand. 返回是否成功. */
 	function copyText(text) {
 		const fallback = () => {
@@ -567,8 +566,7 @@
 			render();
 			if (section) requestAnimationFrame(() => document.getElementById(`dp-sec-${section}`)?.scrollIntoView({ block: "start" }));
 			else if (!same && body()) body().scrollTop = 0;
-			if (isNarrow()) $("[data-k=\"dr-close\"]", el.drawer)?.focus();
-			else if (sheet) requestAnimationFrame(() => $("[data-k=\"sh-wearer\"]", el.drawer)?.focus({ preventScroll: true }));
+			if (sheet && !el.drawer.hasAttribute("aria-modal")) requestAnimationFrame(() => $("[data-k=\"sh-wearer\"]", el.drawer)?.focus({ preventScroll: true }));
 		}
 		function close() {
 			const id = ui.drawer?.id;
@@ -697,11 +695,8 @@
 			}
 			if (ev.key === "Tab") {
 				if (ui.dialog) return trapTab(ev, $("#dp-overlay .modal"));
-				if (ui.menu) {
-					ui.menu = null;
-					return render();
-				}
-				if (ui.drawer && isNarrow()) return trapTab(ev, el.drawer);
+				if (ui.menu) closeMenu({ restore: true });
+				if (el.drawer.hasAttribute("aria-modal")) return trapTab(ev, el.drawer);
 				return null;
 			}
 			const pop = t.closest?.(".menu__pop");
@@ -714,7 +709,8 @@
 			if (ui.dialog) return null;
 			if (ev.key === "/" && !isTyping(t) && ui.route.name === "list") {
 				ev.preventDefault();
-				return $("[data-k=\"tb-search\"]")?.focus();
+				if (!el.main.inert) $("[data-k=\"tb-search\"]")?.focus();
+				return null;
 			}
 			const role = t.getAttribute?.("role");
 			if ((role === "tab" || role === "radio" && t.closest(".dp-seg")) && ["ArrowLeft", "ArrowRight"].includes(ev.key)) return moveSegment(ev, t, role);
@@ -1694,7 +1690,7 @@
 		return sec("paths", "物理路径与存储", open ? `<ul class="dp-paths">${d.paths.map((p) => `<li><span class="dp-paths__k">${esc(p.label)}</span><code class="dp-paths__v" title="${esc(p.path)}">${esc(p.path)}</code><span class="tnum muted">${esc(p.bytes)}</span>${copyBtn(p.path, `path-${p.key}`, ui)}</li>`).join("") || `<li class="muted">本机与板端均无副本</li>`}</ul>` : "", { extra: toggle("paths", open, open ? "收起" : `展开 (${d.paths.length})`, ui) });
 	}
 	function renderDrawer(d, ui) {
-		if (!d) return `<div class="dp-dr__body"><p class="help">该录制已不存在 (可能已被清理). ${closeBtn("data-act=\"drawer-close\"", "收起详情", "dr-close")}</p></div>`;
+		if (!d) return `<div class="dp-dr__body"><p class="help"><span id="dp-dr-title">该录制已不存在 (可能已被清理).</span> ${closeBtn("data-act=\"drawer-close\"", "收起详情", "dr-close")}</p></div>`;
 		return `${head(d, ui)}
     <div class="dp-dr__body" tabindex="-1">
       ${forensic$1(d)}${timeline$1(d, ui)}${machine$1(d, ui)}${sheet(d, ui)}${derived(d, ui)}${paths$1(d, ui)}
@@ -2220,6 +2216,26 @@
 			app: $(".app")
 		};
 		let view = null;
+		const narrow = matchMedia("(max-width: 760px)");
+		const drawerBackground = [
+			$(".app-header"),
+			$("#side-nav"),
+			el.main
+		];
+		const demo = $("#demo");
+		function syncModalState() {
+			const modal = narrow.matches && !el.drawer.hidden;
+			if (modal !== el.drawer.hasAttribute("aria-modal")) {
+				el.drawer.setAttribute("role", modal ? "dialog" : "complementary");
+				if (modal) el.drawer.setAttribute("aria-modal", "true");
+				else el.drawer.removeAttribute("aria-modal");
+				for (const region of drawerBackground) region.inert = modal;
+				demo.hidden = modal;
+			}
+			document.documentElement.classList.toggle("is-modal-open", modal || el.app.inert);
+			if (modal && !el.app.inert && !el.drawer.contains(document.activeElement)) $("[data-k=\"dr-close\"]", el.drawer)?.focus({ preventScroll: true });
+		}
+		narrow.addEventListener("change", syncModalState);
 		const syncHead = () => {
 			el.head.scrollLeft = el.rows.scrollLeft;
 		};
@@ -2261,7 +2277,6 @@
 			patch(el.empty, v.rows.length ? "" : emptyHtml(v, ui, filtered));
 			patch(el.legend, v.rows.length ? LEGEND : "");
 			const d = ui.drawer ? backend.detail(ui.drawer.id) : null;
-			el.drawer.hidden = !ui.drawer;
 			el.page.classList.toggle("has-drawer", !!ui.drawer);
 			if (ui.drawer) patch(el.drawer, renderDrawer(d, ui));
 			syncTable();
@@ -2297,7 +2312,7 @@
 			const wasOpen = !!el.overlay.firstElementChild;
 			patch(el.overlay, dlg);
 			el.app.inert = !!dlg;
-			document.documentElement.classList.toggle("is-modal-open", !!dlg);
+			syncModalState();
 			if (dlg && !wasOpen) ctl.focusDialog();
 			patch(el.toast, toastHtml(ui.toast));
 		}

@@ -1,6 +1,6 @@
 // 键盘 (设计 §7.2): Esc 逐层关闭, 弹窗 / 窄屏抽屉焦点陷阱, 菜单与标签方向键, "/" 聚焦搜索, 列表 ↑/↓ 与 Enter.
 import { $, $$ } from "../view/dom.js";
-import { FOCUSABLE, isNarrow, isTyping } from "./browser.js";
+import { FOCUSABLE, isTyping } from "./browser.js";
 
 export function createKeyboard({ ui, el, render, getView, closeMenu, drawer, dialogs }) {
   function trapTab(ev, root) {
@@ -57,8 +57,8 @@ export function createKeyboard({ ui, el, render, getView, closeMenu, drawer, dia
     }
     if (ev.key === "Tab") {
       if (ui.dialog) return trapTab(ev, $("#dp-overlay .modal"));
-      if (ui.menu) { ui.menu = null; return render(); }
-      if (ui.drawer && isNarrow()) return trapTab(ev, el.drawer);
+      if (ui.menu) closeMenu({ restore: true });
+      if (el.drawer.hasAttribute("aria-modal")) return trapTab(ev, el.drawer);
       return null;
     }
     const pop = t.closest?.(".menu__pop");
@@ -66,7 +66,8 @@ export function createKeyboard({ ui, el, render, getView, closeMenu, drawer, dia
     if (ui.dialog) return null;
     if (ev.key === "/" && !isTyping(t) && ui.route.name === "list") {
       ev.preventDefault();
-      return $('[data-k="tb-search"]')?.focus();
+      if (!el.main.inert) $('[data-k="tb-search"]')?.focus();
+      return null;
     }
     const role = t.getAttribute?.("role");
     if ((role === "tab" || (role === "radio" && t.closest(".dp-seg"))) && ["ArrowLeft", "ArrowRight"].includes(ev.key)) return moveSegment(ev, t, role);

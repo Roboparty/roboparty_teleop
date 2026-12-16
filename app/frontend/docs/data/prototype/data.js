@@ -19,6 +19,27 @@ export function mountData(backend, { initialRoute } = {}) {
     overlay: $("#dp-overlay"), toast: $("#dp-toast"), app: $(".app"),
   };
   let view = null;
+  const narrow = matchMedia("(max-width: 760px)");
+  const drawerBackground = [$(".app-header"), $("#side-nav"), el.main];
+  const demo = $("#demo");
+
+  // 抽屉在 .app 内, 只隔离它的背景; 独立确认框在 .app 外, 打开时接管焦点.
+  function syncModalState() {
+    const modal = narrow.matches && !el.drawer.hidden;
+    if (modal !== el.drawer.hasAttribute("aria-modal")) {
+      el.drawer.setAttribute("role", modal ? "dialog" : "complementary");
+      if (modal) el.drawer.setAttribute("aria-modal", "true");
+      else el.drawer.removeAttribute("aria-modal");
+      for (const region of drawerBackground) region.inert = modal;
+      demo.hidden = modal;
+    }
+    document.documentElement.classList.toggle("is-modal-open", modal || el.app.inert);
+    if (modal && !el.app.inert && !el.drawer.contains(document.activeElement)) {
+      $('[data-k="dr-close"]', el.drawer)?.focus({ preventScroll: true });
+    }
+  }
+  narrow.addEventListener("change", syncModalState);
+
   // 表头铺满整行且不滚动: 横向随行区同步, 右侧补上行区纵向滚动条的宽度以保持列对齐.
   // 列表每次渲染后与行区尺寸变化 (窗口, 抽屉) 时同步.
   const syncHead = () => { el.head.scrollLeft = el.rows.scrollLeft; };
@@ -59,7 +80,6 @@ export function mountData(backend, { initialRoute } = {}) {
     patch(el.legend, v.rows.length ? LEGEND : "");
 
     const d = ui.drawer ? backend.detail(ui.drawer.id) : null;
-    el.drawer.hidden = !ui.drawer;
     el.page.classList.toggle("has-drawer", !!ui.drawer);
     if (ui.drawer) patch(el.drawer, renderDrawer(d, ui));
     syncTable();
@@ -91,7 +111,7 @@ export function mountData(backend, { initialRoute } = {}) {
     const wasOpen = !!el.overlay.firstElementChild;
     patch(el.overlay, dlg);
     el.app.inert = !!dlg;
-    document.documentElement.classList.toggle("is-modal-open", !!dlg);
+    syncModalState();
     if (dlg && !wasOpen) ctl.focusDialog();
     patch(el.toast, toastHtml(ui.toast));
   }
