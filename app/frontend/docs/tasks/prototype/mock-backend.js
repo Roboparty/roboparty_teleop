@@ -228,6 +228,8 @@
   const taskById = (id) => state.tasks.find((x) => x.id === id) || null;
   const batchesOf = (id) => state.batches.filter((b) => b.taskId === id);
   const PENDING = new Set(["pending", "sending", "failed"]);
+  // 概览计数和任务定位都按批次状态判断, 不依赖该批次有多少有效段.
+  const isUnresolved = (b) => PENDING.has(b.report.state) || b.report.state === "rejected";
   const isCurrent = (task) => state.batch.taskId === task.id && !state.batch.trial && state.batch.state !== "closed";
 
   function progress(task) {
@@ -261,7 +263,7 @@
   }
 
   // 标签优先级见 design.md §5.2, 本地任务保留来源标记.
-  function flagsOf(task, status, due, p, reportIssue) {
+  function flagsOf(task, status, due) {
     const f = [];
     if (isCurrent(task)) f.push({ id: "current", label: "当前批次", tone: "brand" });
     if (task.source === "local") f.push({ id: "local", label: "本地任务", tone: "neutral" });
@@ -270,15 +272,13 @@
     if (due && due.overdue) f.push({ id: "overdue", label: "已逾期", tone: "warn" });
     if (due && due.soon) f.push({ id: "due_soon", label: "今明截止", tone: "warn" });
     if (task.priority === "high") f.push({ id: "high", label: "高优先", tone: "neutral" });
-    if (task.source !== "local" && (p.pending > 0 || reportIssue)) f.push({ id: "report", label: reportIssue === "rejected" ? "平台拒收" : "待上报", tone: reportIssue ? "warn" : "neutral" });
+    const reports = batchesOf(task.id).filter(isUnresolved);
+    if (reports.length) {
+      const rejected = reports.some((b) => b.report.state === "rejected");
+      const warn = rejected || reports.some((b) => b.report.state === "failed");
+      f.push({ id: "report", label: rejected ? "平台拒收" : "待上报", tone: warn ? "warn" : "neutral" });
+    }
     return f;
-  }
-
-  function reportIssueOf(task) {
-    const states = batchesOf(task.id).map((b) => b.report.state);
-    if (states.includes("rejected")) return "rejected";
-    if (states.includes("failed")) return "failed";
-    return null;
   }
 
   // 主按钮 (design.md §6.4), 判定顺序自上而下.
@@ -306,10 +306,9 @@
     const p = progress(task);
     const status = displayStatus(task, p);
     const due = dueInfo(task, status);
-    const issue = reportIssueOf(task);
     return {
       id: task.id, source: task.source, code: task.code, title: task.title, target: task.target, assignedBy: task.assignedBy,
-      progress: p, status, due, flags: flagsOf(task, status, due, p, issue),
+      progress: p, status, due, flags: flagsOf(task, status, due),
       tab: TAB_OF(status), current: isCurrent(task),
       searchText: `${task.title} ${task.code} ${task.assignedBy}`.toLowerCase(),
       _sort: [isCurrent(task) ? 0 : 1, PRI[task.priority], task.due ? task.due.getTime() : Infinity, task.assignedAt.getTime()],
@@ -397,7 +396,7 @@
   function summary() {
     const l = list();
     const todo = l.tabs.todo;
-    const reportBatches = state.batches.filter((b) => b.report.state !== "acked" && b.report.state !== "local");
+    const reportBatches = state.batches.filter(isUnresolved);
     const s = state.sync;
     let sync;
     const cache = s.lastSuccess ? (staleHours() >= 24 ? mmddhhmm(s.lastSuccess) : hhmm(s.lastSuccess)) : "";
@@ -491,7 +490,7 @@
     captureLog(`草稿任务 ${task.title} 已更新, 录制代号 ${task.code}, 计划 ${b.targetCount} 段.`, "info");
   }
 
-  const unresolvedIds = (id) => batchesOf(id).filter((b) => b.report.state !== "acked" && b.report.state !== "local").map((b) => b.report.id);
+  const unresolvedIds = (id) => batchesOf(id).filter(isUnresolved).map((b) => b.report.id);
 
   function checkpointFor(id, ids) {
     const remote = platformTasks.get(id);

@@ -69,7 +69,36 @@
 
   let els;
   let onNavigate;
-  const narrow = () => matchMedia("(max-width: 1100px)").matches;
+  const drawerMedia = matchMedia("(max-width: 1100px)");
+  const narrow = () => drawerMedia.matches;
+
+  // 与采集页一样按区域更新. 同一任务刷新时保留阅读位置, 换任务时从头开始.
+  const rendered = new WeakMap();
+  function patch(root, html, context = "") {
+    const previous = rendered.get(root);
+    const same = previous?.context === context;
+    if (same && previous.html === html) return false;
+    const active = document.activeElement;
+    const hadFocus = active && root.contains(active);
+    const key = hadFocus && same && active.dataset.k;
+    const selection = key && active.id === "tk-search" ? [active.selectionStart, active.selectionEnd] : null;
+    const top = same && root.querySelector(".panel__body")?.scrollTop;
+    const left = same && root.querySelector(".tk-table-wrap")?.scrollLeft;
+    rendered.set(root, { html, context });
+    root.innerHTML = html;
+    const nextBody = top && root.querySelector(".panel__body");
+    if (nextBody) nextBody.scrollTop = top;
+    const nextTable = left && root.querySelector(".tk-table-wrap");
+    if (nextTable) nextTable.scrollLeft = left;
+    if (hadFocus) {
+      let next = key && root.querySelector(`[data-k="${CSS.escape(key)}"]:not(:disabled)`);
+      if (!next && root === els.detail) next = root.querySelector("#tk-detail-title");
+      if (!next && root === els.list) next = root.querySelector(".tk-item.is-selected") || root.querySelector("#tk-search");
+      next?.focus({ preventScroll: true });
+      if (selection && next?.id === "tk-search") next.setSelectionRange(...selection);
+    }
+    return true;
+  }
 
   // ---------------------------------------------------------------- 路由辅助
 
@@ -88,7 +117,7 @@
   function resolveSelection(items, all) {
     const fromRoute = routeTaskId();
     if (location.hash !== ui.route && fromRoute && all.some((c) => c.id === fromRoute)) {
-      ui.query = "";
+      cancelPendingSearch("");
       if (!all.find((c) => c.id === fromRoute && c.tab === ui.tab) && ui.tab !== "all") ui.tab = "all";
       ui.selected = fromRoute;
       return;
@@ -112,22 +141,22 @@
     const a = sum.account;
     if (!a) {
       parts.push(`<span class="tk-acct tk-acct--out">${icon("user", "ico--sm")}未登录</span>`);
-      els.account.innerHTML = parts.join("");
+      patch(els.account, parts.join(""));
       return;
     }
     if (a.mock) parts.push('<span class="mock-badge" title="账号平台尚未接入, 使用模拟账号">模拟账号</span>');
     const s = sum.sync;
     parts.push(`<div class="menu menu--down tk-acct-menu">
-      <button class="tk-acct" type="button" data-act="menu" aria-haspopup="menu" aria-expanded="${ui.menu}" title="${esc(a.name)}">
+      <button class="tk-acct" type="button" data-act="menu" data-k="account" aria-haspopup="menu" aria-expanded="${ui.menu}" title="${esc(a.name)}">
         <span class="tk-acct__avatar" aria-hidden="true">${esc(a.name.slice(0, 1))}</span><span class="tk-acct__name">${esc(a.name)}</span>
       </button>
       ${ui.menu ? `<div class="menu__pop" role="menu" aria-label="账号">
         <div class="menu__info" role="none"><b>${esc(a.name)}</b><span>账号 ID <span class="tnum">${esc(a.id)}</span></span><span>采集电脑 <span class="tnum">${esc(a.station)}</span></span></div>
         <div class="menu__item" role="none" aria-disabled="true"><b>任务同步</b><span>${esc(s.text)}</span></div>
-        <button class="menu__item" type="button" role="menuitem" aria-disabled="true" data-act="noop"><b>退出登录</b><span>账号平台尚未接入</span></button>
+        <button class="menu__item" type="button" role="menuitem" aria-disabled="true" data-act="noop" data-k="logout"><b>退出登录</b><span>账号平台尚未接入</span></button>
       </div>` : ""}
     </div>`);
-    els.account.innerHTML = parts.join("");
+    patch(els.account, parts.join(""));
   }
 
   // ---------------------------------------------------------------- 概览条 (与采集页批次条同一布局栏)
@@ -138,12 +167,12 @@
     const c = sum.counts;
     const s = sum.sync;
     if (!sum.account) {
-      els.summary.innerHTML = `<h1 class="bb-title">我的任务</h1><span class="bb-spacer"></span>
-        <span class="sb-pill"><span class="sb-dot" aria-hidden="true"></span><span class="v">未登录</span></span>`;
+      patch(els.summary, `<h1 class="bb-title">我的任务</h1><span class="bb-spacer"></span>
+        <span class="sb-pill"><span class="sb-dot" aria-hidden="true"></span><span class="v">未登录</span></span>`);
       return;
     }
     const item = (k, n, { flag = "", tab = "", warn = false, unit = "", title = "" } = {}) =>
-      `<button class="bb-item tk-count${warn ? " is-warn" : ""}" type="button" data-act="${tab ? "tab" : "jump"}" ${tab ? `data-tab="${tab}"` : `data-flag="${flag}"`}${title ? ` title="${esc(title)}"` : ""}>
+      `<button class="bb-item tk-count${warn ? " is-warn" : ""}" type="button" data-k="${tab || flag}" data-act="${tab ? "tab" : "jump"}" ${tab ? `data-tab="${tab}"` : `data-flag="${flag}"`}${title ? ` title="${esc(title)}"` : ""}>
         <span class="bb-k">${k}</span><span class="bb-v tnum">${n}</span>${unit ? `<span class="bb-k">${unit}</span>` : ""}</button>`;
     const items = [item("待采集", c.todo, { tab: "todo" })];
     if (c.dueSoon) items.push(item("今明截止", c.dueSoon, { flag: "due_soon", warn: true }));
@@ -151,14 +180,14 @@
     if (c.pendingBatches) items.push(item("待上报", c.pendingBatches, { flag: "report", unit: "批", warn: c.reportIssue,
       title: c.reportIssue ? "有批次上报失败或被平台拒收" : "批次结束后排队上报任务平台" }));
     const syncing = s.state === "syncing";
-    els.summary.innerHTML = `
+    patch(els.summary, `
       <h1 class="bb-title">我的任务</h1>
       ${items.join("")}
       <span class="bb-spacer"></span>
       <span class="tk-sync">
-        <span class="sb-pill ${syncing ? "is-busy" : SYNC_TONE[s.tone] || ""}" title="${esc(s.title)}"><span class="sb-dot" aria-hidden="true"></span><span class="v">${esc(s.text)}</span></span>
-        <button class="btn btn--secondary btn--sm${syncing ? " is-busy" : ""}" type="button" data-act="sync" ${syncing ? "disabled" : ""} title="立即从任务平台同步">${syncing ? spin : icon("refresh", "ico--sm")}同步</button>
-      </span>`;
+        <span class="sb-pill ${syncing ? "is-busy" : SYNC_TONE[s.tone] || ""}" ${syncing ? 'tabindex="-1" data-k="sync"' : ""} title="${esc(s.title)}"><span class="sb-dot" aria-hidden="true"></span><span class="v">${esc(s.text)}</span></span>
+        <button class="btn btn--secondary btn--sm${syncing ? " is-busy" : ""}" type="button" data-act="sync" ${syncing ? "disabled" : 'data-k="sync"'} title="立即从任务平台同步">${syncing ? spin : icon("refresh", "ico--sm")}同步</button>
+      </span>`);
   }
 
   // ---------------------------------------------------------------- 左栏: 任务列表
@@ -185,7 +214,7 @@
       : `<span class="tnum">${p.done} / ${c.target} 段</span> · 剩余 <span class="tnum">${p.remaining}</span>`;
     const muted = ["paused", "cancelled", "completed"].includes(c.status.id);
     return `<li class="tk-item${sel ? " is-selected" : ""}${c.current ? " is-current" : ""}${muted ? " is-muted" : ""}" role="option" id="opt-${esc(c.id)}"
-          aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-act="pick" data-id="${esc(c.id)}">
+          aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-act="pick" data-id="${esc(c.id)}" ${sel ? 'data-k="selected"' : ""}>
         <div class="tk-item__row"><span class="tk-item__title" title="${esc(c.title)}">${esc(c.title)}</span><span class="tk-item__tags">${c.flags.slice(0, 2).map(tagHtml).join("")}</span></div>
         <div class="tk-item__meta">${meta.join('<span aria-hidden="true">·</span>')}</div>
         <div class="tk-item__progress">${progressBar(c)}<span class="tk-item__nums">${nums}</span></div>
@@ -197,43 +226,43 @@
     return `<div class="tk-empty"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span><p class="tk-empty__title">${title}</p>${help ? `<p class="help">${help}</p>` : ""}${actions}</div>`;
   }
 
+  function trialButton(sum) {
+    const reason = !sum.operator ? "只读观看: 接管操作后可体验一段" : sum.batch.state !== "draft" ? "请先结束当前批次" : "";
+    const busy = ui.busy === "trial";
+    return `<button class="btn btn--secondary${busy ? " is-busy" : ""}" type="button" data-act="trial" data-k="trial" ${reason || ui.busy ? "disabled" : ""}${reason ? ` title="${reason}"` : ""}>${busy ? spin : ""}体验一段</button>`;
+  }
+
   function renderList(list, items, sum) {
     if (!sum.account) {
-      els.list.innerHTML = `${panelHero({ id: "tk-list-title", title: "任务列表" })}<div class="panel__body">${emptyHtml({
+      patch(els.list, `${panelHero({ id: "tk-list-title", title: "任务列表" })}<div class="panel__body">${emptyHtml({
         ico: "user", title: "未登录, 无法获取分配给你的任务",
         help: "登录由账号平台提供, 平台接入后在这里登录. 现场采集不依赖登录, 可以先体验一段.",
-        actions: `<button class="btn btn--primary" type="button" disabled title="账号平台尚未接入">登录</button>
-          <button class="btn btn--secondary${ui.busy === "trial" ? " is-busy" : ""}" type="button" data-act="trial" ${sum.operator && !ui.busy ? "" : "disabled"}>${ui.busy === "trial" ? spin : ""}体验一段</button>`,
-      })}</div>`;
+        actions: `<button class="btn btn--primary" type="button" disabled title="账号平台尚未接入">登录</button>${trialButton(sum)}`,
+      })}</div>`);
       return;
     }
-    const focusSearch = document.activeElement && document.activeElement.id === "tk-search";
-    const pos = focusSearch ? document.activeElement.selectionStart : null;
-    const chips = TABS.map((t) => `<button type="button" class="chip"${radioAttrs(ui.tab === t.id)} data-act="tab" data-tab="${t.id}">${t.label} <span class="tnum">${list.counts[t.id]}</span></button>`).join("");
+    const chips = TABS.map((t) => `<button type="button" class="chip"${radioAttrs(ui.tab === t.id)} data-act="tab" data-tab="${t.id}" data-k="tab-${t.id}">${t.label} <span class="tnum">${list.counts[t.id]}</span></button>`).join("");
     const q = ui.query.trim();
     let body;
     if (!items.length) {
       body = q
         ? emptyHtml({ ico: "search", title: `没有匹配 "${esc(q)}" 的任务`, actions: '<button class="btn btn--link" type="button" data-act="clear">清除搜索</button>' })
-        : emptyHtml({ ico: "inbox", title: ui.tab === "done" ? "还没有已完成的任务" : "暂无待采集任务", help: "新任务由采集负责人在任务平台分配, 同步后显示在这里." });
+        : emptyHtml({ ico: "inbox", title: ui.tab === "done" ? "还没有已完成的任务" : "暂无待采集任务", help: "新任务由采集负责人在任务平台分配, 同步后显示在这里.",
+          actions: narrow() && ui.tab === "todo" ? trialButton(sum) : "" });
     } else {
       body = `<ul class="tk-list" role="listbox" aria-label="任务" aria-activedescendant="opt-${esc(ui.selected || "")}">${items.map(itemHtml).join("")}</ul>`;
     }
-    els.list.innerHTML = `
+    const query = searchTimer ? (els.list.querySelector("#tk-search")?.value ?? ui.query) : ui.query;
+    const changed = patch(els.list, `
       <header class="panel-hero">
         <div class="panel-hero__row"><h2 class="card__title" id="tk-list-title">任务列表</h2><span class="spacer"></span>
           <div class="lg-filter" role="radiogroup" aria-label="筛选">${chips}</div></div>
         <label class="tk-search">${icon("search", "ico--sm")}<span class="sr-only">搜索任务</span>
-          <input class="input" id="tk-search" type="search" placeholder="搜索任务名, 代号, 分配人" value="${esc(ui.query)}" autocomplete="off"></label>
+          <input class="input" id="tk-search" data-k="search" type="search" placeholder="搜索任务名, 代号, 分配人" value="${esc(query)}" autocomplete="off"></label>
       </header>
-      <div class="panel__body">${body}</div>`;
-    if (focusSearch) {
-      const inp = els.list.querySelector("#tk-search");
-      inp.focus();
-      if (pos != null) inp.setSelectionRange(pos, pos);
-    }
+      <div class="panel__body">${body}</div>`);
     const selEl = els.list.querySelector(".tk-item.is-selected");
-    if (selEl) selEl.scrollIntoView({ block: "nearest" });
+    if (changed && selEl) selEl.scrollIntoView({ block: "nearest" });
   }
 
   // ---------------------------------------------------------------- 右栏: 任务详情
@@ -242,14 +271,12 @@
 
   function renderDetail(sum, items) {
     const d = ui.selected ? B().detail(ui.selected) : null;
-    els.detail.classList.toggle("is-open", ui.drawer);
-    document.body.classList.toggle("tk-drawer-open", ui.drawer && narrow());
     if (!sum.account || !d) {
-      const trial = sum.account && !items.length && !ui.query.trim() && ui.tab === "todo";
-      els.detail.innerHTML = `${panelHero({ id: "tk-detail-title", title: "任务详情" })}<div class="panel__body">${trial ? emptyHtml({
+      const trial = !narrow() && sum.account && !items.length && !ui.query.trim() && ui.tab === "todo";
+      patch(els.detail, `${panelHero({ id: "tk-detail-title", title: "任务详情", titleAttrs: ' tabindex="-1"' })}<div class="panel__body">${trial ? emptyHtml({
         ico: "clipboard", title: "暂无可采集的任务", help: "想熟悉流程, 可以先体验一段 (不绑定任务, 只录一段).",
-        actions: `<button class="btn btn--secondary${ui.busy === "trial" ? " is-busy" : ""}" type="button" data-act="trial" ${sum.operator && sum.batch.state === "draft" && !ui.busy ? "" : "disabled"}>${ui.busy === "trial" ? spin : ""}体验一段</button>`,
-      }) : emptyHtml({ ico: "clipboard", title: sum.account ? "选择左侧的任务查看详情" : "登录后显示任务详情" })}</div>`;
+        actions: trialButton(sum),
+      }) : emptyHtml({ ico: "clipboard", title: sum.account ? "选择左侧的任务查看详情" : "登录后显示任务详情" })}</div>`);
       return;
     }
     const p = d.progress;
@@ -262,11 +289,11 @@
     const statusTag = { label: d.status.label, tone: d.status.id === "completed" ? "ok" : "neutral" };
     const tags = [statusTag, ...d.flags.filter((f) => f.label !== d.status.label)].map(tagHtml).join("");
     const aside = [
-      pr.secondary ? `<button class="btn btn--secondary btn--sm" type="button" data-act="goto_capture">${esc(pr.secondary.label)}</button>` : "",
-      ui.drawer ? `<button class="btn btn--secondary btn--sm btn--icon" type="button" data-act="close" title="关闭 (Esc)" aria-label="关闭详情">${icon("close")}</button>` : "",
+      pr.secondary ? `<button class="btn btn--secondary btn--sm" type="button" data-act="goto_capture" data-k="capture">${esc(pr.secondary.label)}</button>` : "",
+      ui.drawer ? `<button class="btn btn--secondary btn--sm btn--icon" type="button" data-act="close" data-k="close" title="关闭 (Esc)" aria-label="关闭详情">${icon("close")}</button>` : "",
     ].join("");
     const sub = `<span class="tk-code">${esc(d.code)}</span>
-      <button class="tk-copy" type="button" data-act="copy" data-code="${esc(d.code)}" title="${ui.copied ? "已复制" : "复制录制代号"}" aria-label="复制录制代号">${icon(ui.copied ? "check" : "copy", "ico--sm")}</button>
+      <button class="tk-copy" type="button" data-act="copy" data-k="copy" data-code="${esc(d.code)}" title="${ui.copied ? "已复制" : "复制录制代号"}" aria-label="复制录制代号">${icon(ui.copied ? "check" : "copy", "ico--sm")}</button>
       <span aria-hidden="true">·</span><span>${esc(d.assignedBy)}分配</span><span aria-hidden="true">·</span><span class="tnum">${esc(d.assignedAt)}</span>
       ${d.stale ? '<span aria-hidden="true">·</span><span class="tk-warn-text">任务要求可能已在平台更新</span>' : ""}`;
 
@@ -292,7 +319,7 @@
 
     const refs = d.refs.length ? section({
       ico: "paperclip", title: "参考资料",
-      body: `<div class="ios-group">${d.refs.map((r) => `<a class="ios-row tk-ref${d.refsOffline ? " is-disabled" : ""}" href="#" data-act="ref" ${d.refsOffline ? 'aria-disabled="true" title="离线, 恢复网络后可打开"' : 'title="在新标签页打开 (原型无真实链接)"'}>
+      body: `<div class="ios-group">${d.refs.map((r) => `<a class="ios-row tk-ref${d.refsOffline ? " is-disabled" : ""}" href="#" data-act="ref" data-k="ref-${esc(r.name)}" ${d.refsOffline ? 'aria-disabled="true" title="离线, 恢复网络后可打开"' : 'title="在新标签页打开 (原型无真实链接)"'}>
           ${icon(r.kind === "video" ? "video" : r.kind === "image" ? "image" : "fileText")}<span class="tk-ref__name">${esc(r.name)}</span><span class="ios-hint">${esc(r.host)}</span></a>`).join("")}</div>`,
     }) : "";
 
@@ -310,22 +337,22 @@
             <td class="num tnum">${r.valid}${r.live ? ' <span class="help" style="display:inline">进行中</span>' : ""}</td>
             <td><span class="tk-report tk-report--${rp.tone}"${rp.title ? ` title="${esc(rp.title)}"` : ""}>${rb || rp.busy ? spin : REPORT_ICON[rp.tone] ? icon(REPORT_ICON[rp.tone], "ico--sm") : ""}${esc(rb ? "上报中…" : rp.label)}</span></td>
             <td class="tk-table__act">
-              ${r.retry ? `<button class="btn btn--link" type="button" data-act="retry" data-id="${esc(r.id)}" ${sum.operator && !ui.busy ? "" : "disabled"}${sum.operator ? "" : ' title="只读观看: 接管操作后可重新上报"'}>重新上报</button>` : ""}
-              ${r.current ? "" : `<a class="btn btn--link" href="#/data?batch=${encodeURIComponent(r.name)}">在数据页查看</a>`}
+              ${r.retry ? `<button class="btn btn--link" type="button" data-act="retry" data-id="${esc(r.id)}" data-k="retry-${esc(r.id)}" ${sum.operator && !ui.busy ? "" : "disabled"}${sum.operator ? "" : ' title="只读观看: 接管操作后可重新上报"'}>重新上报</button>` : ""}
+              ${r.current ? "" : `<a class="btn btn--link" data-k="batch-${esc(r.id)}" href="#/data?batch=${encodeURIComponent(r.name)}">在数据页查看</a>`}
             </td></tr>`;
         }).join("")}</tbody></table></div>` : '<p class="help">本机还没有采集过这个任务.</p>';
     const records = section({ ico: "history", title: "本机采集记录", body: rows });
 
     const LEAD = { "去采集": "next", "回到采集": "next", "已采完": "check" };
     const lead = icon(LEAD[pr.label] || "lock", "ico--lead");
-    els.detail.innerHTML = `
+    patch(els.detail, `
       ${panelHero({ id: "tk-detail-title", title: esc(d.title), titleAttrs: ' tabindex="-1"', tags, aside, sub })}
-      <div class="panel__body">${progress}${req}${instr}${refs}${note}${records}</div>
+      <div class="panel__body" tabindex="0" data-k="reading">${progress}${req}${instr}${refs}${note}${records}</div>
       <footer class="panel__foot">
         ${reason ? `<p class="reason${err && pr.enabled ? " is-err" : ""}" id="tk-primary-reason">${icon(err && pr.enabled ? "alert" : "info", "ico--sm")}<span>${esc(reason)}</span></p>` : ""}
         ${xlButton({ label: esc(pr.label), lead, busy, disabled: !pr.enabled || busy,
-          attrs: ` data-act="primary"${reason ? ` title="${esc(reason)}" aria-describedby="tk-primary-reason"` : ""}` })}
-      </footer>`;
+          attrs: ` data-act="primary" data-k="primary"${reason ? ` title="${esc(reason)}" aria-describedby="tk-primary-reason"` : ""}` })}
+      </footer>`, d.id);
   }
 
   // ---------------------------------------------------------------- 采集 / 数据 / 设置 占位页
@@ -371,16 +398,47 @@
     return "tasks";
   }
 
+  // 与采集页模态框一致: 背景不参与鼠标/键盘操作, 所有退出路径都解除限制.
+  function syncDrawer(open) {
+    ui.drawer = open;
+    els.detail.classList.toggle("is-open", open);
+    els.detail.inert = narrow() && !open;
+    document.body.classList.toggle("tk-drawer-open", open);
+    document.documentElement.classList.toggle("is-modal-open", open);
+    for (const el of els.background) el.inert = open;
+    if (open) {
+      els.detail.setAttribute("role", "dialog");
+      els.detail.setAttribute("aria-modal", "true");
+    } else {
+      els.detail.removeAttribute("role");
+      els.detail.removeAttribute("aria-modal");
+    }
+  }
+
+  function closeDrawer() {
+    ui.drawer = false;
+    render();
+  }
+
+  function trapTab(ev) {
+    const items = [...els.detail.querySelectorAll('button:enabled, a[href], [tabindex="0"]')];
+    const i = items.indexOf(document.activeElement);
+    if (i < 0 || (ev.shiftKey ? i === 0 : i === items.length - 1)) {
+      ev.preventDefault();
+      (ev.shiftKey ? items[items.length - 1] : items[0])?.focus();
+    }
+  }
+
   function render() {
     const page = currentPage();
     const sum = B().summary();
+    const wasOpen = els.detail.classList.contains("is-open");
     renderAccount(sum);
     const onTasks = page === "tasks";
     els.page.hidden = !onTasks;
     els.placeholder.hidden = onTasks;
     if (!onTasks) {
-      ui.drawer = false;
-      document.body.classList.remove("tk-drawer-open");
+      syncDrawer(false);
       renderPlaceholder(page, sum);
       return;
     }
@@ -389,9 +447,15 @@
     resolveSelection(items, list.tabs.all);
     items = visible(list);
     syncUrl();
+    syncDrawer(ui.drawer && narrow() && !!ui.selected);
     renderSummary(sum);
     renderList(list, items, sum);
     renderDetail(sum, items);
+    if (ui.drawer && !els.detail.contains(document.activeElement)) {
+      els.detail.querySelector("#tk-detail-title")?.focus({ preventScroll: true });
+    } else if (wasOpen && !ui.drawer) {
+      focusSelectedCard();
+    }
   }
 
   // ---------------------------------------------------------------- 交互
@@ -399,13 +463,14 @@
   function pick(id, opts) {
     if (ui.selected !== id) { ui.error = null; ui.copied = false; }
     ui.selected = id;
-    if (narrow() && opts && opts.open) ui.drawer = true;
+    if (narrow() && opts?.open) {
+      cancelPendingSearch();
+      ui.menu = false;
+      ui.drawer = true;
+    }
     syncUrl();
     render();
-    if (opts && opts.focusCard) {
-      const el = els.list.querySelector(`[data-id="${CSS.escape(id)}"]`);
-      if (el) el.focus();
-    }
+    if (opts?.focusCard) focusSelectedCard();
   }
 
   async function primary() {
@@ -434,9 +499,11 @@
   }
 
   function jumpTo(flag) {
-    ui.tab = "todo";
-    ui.query = "";
-    const hit = B().list().tabs.todo.find((c) => c.flags.some((f) => f.id === flag));
+    cancelPendingSearch("");
+    const { tabs } = B().list();
+    const scope = flag === "report" ? tabs.all : tabs.todo;
+    const hit = scope.find((c) => c.flags.some((f) => f.id === flag));
+    ui.tab = hit && hit.tab !== "todo" ? "all" : "todo";
     if (hit) pick(hit.id, { open: true });
     else render();
   }
@@ -450,8 +517,8 @@
   }
 
   function focusSelectedCard() {
-    const el = els.list.querySelector(".tk-item.is-selected");
-    if (el) el.focus();
+    const el = els.list.querySelector(".tk-item.is-selected") || els.list.querySelector("#tk-search");
+    el?.focus();
   }
 
   function onClick(ev) {
@@ -466,11 +533,11 @@
       case "tab": setTab(t.dataset.tab); break;
       case "jump": jumpTo(t.dataset.flag); break;
       case "sync": B().sync(); break;
-      case "clear": ui.query = ""; render(); break;
+      case "clear": cancelPendingSearch(""); render(); break;
       case "primary": primary(); break;
       case "goto_capture": onNavigate("capture"); break;
       case "trial": trial(); break;
-      case "close": ui.drawer = false; render(); focusSelectedCard(); break;
+      case "close": closeDrawer(); break;
       case "retry": {
         const id = t.dataset.id;
         ui.busy = id;
@@ -498,6 +565,11 @@
   }
 
   function onKeydown(ev) {
+    if (ui.drawer) {
+      if (ev.key === "Escape") { ev.preventDefault(); closeDrawer(); }
+      else if (ev.key === "Tab") trapTab(ev);
+      return; // 不让 / 和方向键操作遮罩后的搜索、列表.
+    }
     const target = ev.target instanceof Element ? ev.target : document.body;
     if (target.closest("#demo")) return;
     const inInput = target.matches("input, textarea, select");
@@ -508,8 +580,7 @@
     }
     if (ev.key === "Escape") {
       if (ui.menu) { ui.menu = false; render(); const a = els.account.querySelector(".tk-acct"); if (a) a.focus(); return; }
-      if (ui.drawer) { ui.drawer = false; render(); focusSelectedCard(); return; }
-      if (target.id === "tk-search" && ui.query) { ui.query = ""; render(); return; }
+      if (target.id === "tk-search" && (ui.query || searchTimer)) { ev.preventDefault(); cancelPendingSearch(""); render(); return; }
     }
     // 筛选片单选组: 方向键切换.
     if (target.matches('.lg-filter .chip') && (ev.key === "ArrowRight" || ev.key === "ArrowLeft")) {
@@ -530,9 +601,8 @@
       else if (ev.key === "End") next = items[items.length - 1];
       else if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
-        if (narrow()) { ui.drawer = true; render(); }
-        const h = document.getElementById("tk-detail-title");
-        if (h) h.focus();
+        if (narrow()) pick(ui.selected, { open: true });
+        else document.getElementById("tk-detail-title").focus();
         return;
       }
       if (next) { ev.preventDefault(); pick(next.id, { focusCard: true }); }
@@ -540,11 +610,20 @@
   }
 
   let searchTimer = null;
+  // 防抖期间输入框的实际值可能与上次渲染不同, 显式跳转不能被旧搜索覆盖.
+  function cancelPendingSearch(query = ui.query) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    ui.query = query;
+    const input = els.list.querySelector("#tk-search");
+    if (input && input.value !== query) input.value = query;
+  }
+
   function onInput(ev) {
     if (ev.target.id !== "tk-search") return;
     clearTimeout(searchTimer);
     const v = ev.target.value;
-    searchTimer = setTimeout(() => { ui.query = v; ui.selected = null; render(); }, 200);
+    searchTimer = setTimeout(() => { searchTimer = null; ui.query = v; ui.selected = null; render(); }, 200);
   }
 
   function mount(opts) {
@@ -554,20 +633,24 @@
       summary: document.getElementById("tk-summary"),
       list: document.getElementById("tk-list"),
       detail: document.getElementById("tk-detail"),
+      background: ["app-header", "side-nav", "tk-summary", "tk-list", "demo"].map((id) => document.getElementById(id)),
       placeholder: document.getElementById("placeholder"),
     };
     onNavigate = opts.onNavigate;
     document.addEventListener("click", onClick);
     document.addEventListener("keydown", onKeydown);
     document.addEventListener("input", onInput);
-    document.getElementById("tk-scrim").addEventListener("click", () => { ui.drawer = false; render(); });
-    addEventListener("resize", () => { if (!narrow() && ui.drawer) { ui.drawer = false; render(); } });
+    document.getElementById("tk-scrim").addEventListener("click", closeDrawer);
+    drawerMedia.addEventListener("change", render);
     B().subscribe(render);
     render();
     return {
       render,
       selected: () => ui.selected,
-      resetUi() { Object.assign(ui, { route: null, tab: "todo", query: "", selected: null, busy: null, error: null, drawer: false, menu: false }); },
+      resetUi() {
+        cancelPendingSearch("");
+        Object.assign(ui, { route: null, tab: "todo", selected: null, busy: null, error: null, drawer: false, menu: false, copied: false });
+      },
     };
   }
 

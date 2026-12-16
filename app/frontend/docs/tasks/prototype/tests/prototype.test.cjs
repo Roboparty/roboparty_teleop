@@ -9,6 +9,7 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
   const nodes = new Map();
   const handlers = new Map();
   const listeners = new Map();
+  const media = { matches: false, addEventListener(type, fn) { listeners.set(`media:${type}`, fn); } };
   let current = new URL(url);
   const location = {
     get hash() { return current.hash; },
@@ -17,15 +18,22 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
   };
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
-      innerHTML: '', hidden: false, dataset: {},
-      classList: { toggle() {}, remove() {} },
+      innerHTML: '', hidden: false, dataset: {}, attributes: new Map(),
+      classList: {
+        classes: new Set(),
+        toggle(name, value) { if (value) this.classes.add(name); else this.classes.delete(name); },
+        contains(name) { return this.classes.has(name); },
+      },
+      contains() { return false; },
+      setAttribute(name, value) { this.attributes.set(name, value); },
+      removeAttribute(name) { this.attributes.delete(name); },
       addEventListener(type, handler) { handlers.set(`${id}:${type}`, handler); },
       querySelector() { return null; },
     });
     return nodes.get(id);
   };
   const document = {
-    body: node('body'), activeElement: null,
+    body: node('body'), documentElement: node('html'), activeElement: null,
     getElementById: node,
     addEventListener(type, handler) { handlers.set(type, handler); },
   };
@@ -35,7 +43,7 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
     URLSearchParams, structuredClone, console, Date, Set, Map,
     setTimeout: (fn) => setTimeout(fn, 0), clearTimeout,
     innerWidth: 1280,
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => media,
     CSS: { escape: (value) => value },
     addEventListener(type, handler) { listeners.set(type, handler); },
     createBrand() {}, createSideNav() { return { setCurrent() {} }; },
@@ -43,7 +51,11 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
   context.window = context;
   const run = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
   run('mock-backend.js');
-  return { context, run, nodes, handlers, listeners, location, backend: context.TasksMock };
+  function click(act, data = {}) {
+    const target = { dataset: { act, ...data }, closest(selector) { return selector === '[data-act]' ? this : null; } };
+    handlers.get('click')({ target, preventDefault() {} });
+  }
+  return { context, run, nodes, handlers, listeners, location, media, click, backend: context.TasksMock };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 const detailHtml = (app) => app.nodes.get('tk-detail').innerHTML;
@@ -88,10 +100,114 @@ test('filter changes and task-state pushes choose from the visible result', () =
   const view = app.context.TasksView.mount({ onNavigate() {} });
   app.backend.demoEvent('complete_selected', view.selected());
   assert.notEqual(view.selected(), 't_pick_cup');
-  const target = { dataset: { act: 'tab', tab: 'done' }, closest(selector) { return selector === '[data-act]' ? this : null; } };
-  app.handlers.get('click')({ target });
+  app.click('tab', { tab: 'done' });
   assert.equal(app.backend.detail(view.selected()).tab, 'done');
   assert.equal(app.location.hash, `#/tasks/${view.selected()}`);
+});
+
+test('report shortcut finds rejected batches across task tabs and clears search', async () => {
+  for (const id of ['t_pick_cup', 't_hand_over', 't_press_button']) {
+    const app = load();
+    app.run('view.js');
+    const view = app.context.TasksView.mount({ onNavigate() {} });
+    app.backend.demoEvent('reject_report', id);
+    if (id === 't_pick_cup') app.backend.demoEvent('complete_selected', id);
+    app.handlers.get('input')({ target: { id: 'tk-search', value: '折叠' } });
+    await tick();
+    assert.equal(app.backend.summary().counts.pendingBatches, 1);
+    app.click('jump', { flag: 'report' });
+    assert.equal(view.selected(), id);
+    assert.equal(app.location.hash, `#/tasks/${id}`);
+    const tab = id === 't_press_button' ? 'todo' : 'all';
+    assert.match(app.nodes.get('tk-list').innerHTML, new RegExp(`aria-checked="true"[^>]*data-tab="${tab}"`));
+    assert.match(detailHtml(app), /重新上报/);
+  }
+});
+
+test('empty todo exposes one trial action across breakpoints, not for an empty search', async () => {
+  const app = load();
+  app.backend.reset('empty');
+  app.run('view.js');
+  let page;
+  app.context.TasksView.mount({ onNavigate(id) { page = id; } });
+  const list = app.nodes.get('tk-list');
+  const trial = /data-act="trial"/;
+  assert.match(detailHtml(app), trial);
+  assert.doesNotMatch(list.innerHTML, trial);
+  app.media.matches = true;
+  app.listeners.get('media:change')();
+  assert.match(list.innerHTML, trial);
+  assert.doesNotMatch(detailHtml(app), trial);
+  app.handlers.get('input')({ target: { id: 'tk-search', value: 'no-match' } });
+  await tick();
+  assert.doesNotMatch(list.innerHTML + detailHtml(app), trial);
+  app.click('clear');
+  app.backend.setOperator(false);
+  assert.match(list.innerHTML, /data-act="trial"[^>]*disabled/);
+  app.backend.setOperator(true);
+  app.click('trial');
+  assert.match(list.innerHTML, /data-act="trial"[^>]*disabled/);
+  await tick();
+  assert.equal(page, 'capture');
+  assert.equal(app.backend.summary().batch.trial, true);
+});
+
+test('same-task updates preserve reading position and focus; switching tasks resets both', () => {
+  const app = load();
+  app.run('view.js');
+  app.context.TasksView.mount({ onNavigate() {} });
+  const detail = app.nodes.get('tk-detail');
+  const doc = app.context.document;
+  // 模拟 innerHTML 替换时旧滚动容器和焦点失效. 实际布局与 Tab 顺序仍由浏览器验证.
+  function control(k) { return { dataset: { k }, focus() { doc.activeElement = this; } }; }
+  let body = { scrollTop: 162 }, copy = control('copy'), title = control();
+  detail.contains = (el) => el === copy || el === title;
+  detail.querySelector = (selector) => {
+    if (selector === '.panel__body') return body;
+    if (selector === '#tk-detail-title') return title;
+    if (selector.startsWith('[data-k="copy"]')) return copy;
+    return null;
+  };
+  Object.defineProperty(detail, 'innerHTML', { set() {
+    doc.activeElement = null;
+    body = { scrollTop: 0 }; copy = control('copy'); title = control();
+  } });
+  copy.focus();
+  const before = copy;
+  app.backend.demoEvent('target_selected', 't_pick_cup');
+  assert.notEqual(copy, before);
+  assert.equal(body.scrollTop, 162);
+  assert.equal(doc.activeElement, copy);
+  app.backend.demoEvent('complete_selected', 't_pick_cup');
+  assert.equal(body.scrollTop, 0);
+  assert.equal(doc.activeElement, title);
+});
+
+test('modal drawer isolates the background and releases it on close, resize and navigation', () => {
+  const app = load();
+  app.media.matches = true;
+  app.run('view.js');
+  const view = app.context.TasksView.mount({ onNavigate() {} });
+  const detail = app.nodes.get('tk-detail');
+  const check = (open) => {
+    assert.equal(detail.attributes.get('role'), open ? 'dialog' : undefined);
+    assert.equal(detail.attributes.get('aria-modal'), open ? 'true' : undefined);
+    assert.equal(app.nodes.get('html').classList.contains('is-modal-open'), open);
+    for (const id of ['app-header', 'side-nav', 'tk-summary', 'tk-list', 'demo']) assert.equal(app.nodes.get(id).inert, open);
+  };
+  check(false);
+  for (const exit of ['close', 'scrim', 'Escape', 'resize', 'navigate']) {
+    app.media.matches = true;
+    app.click('pick', { id: 't_pick_cup' });
+    check(true);
+    if (exit === 'close') app.click('close');
+    if (exit === 'scrim') app.handlers.get('tk-scrim:click')();
+    if (exit === 'Escape') app.handlers.get('keydown')({ key: 'Escape', preventDefault() {} });
+    if (exit === 'resize') { app.media.matches = false; app.listeners.get('media:change')(); }
+    if (exit === 'navigate') { app.location.hash = '#/capture'; view.render(); }
+    check(false);
+    assert.equal(detail.inert, app.media.matches);
+  }
 });
 
 test('scene and home resolve before initial mount, preserving explicit routes', () => {
