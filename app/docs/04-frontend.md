@@ -129,7 +129,7 @@ flowchart TB
 
 页面外壳由**顶部栏** (左侧品牌标识 + 右侧全局状态栏) 和**左侧导航栏**组成, 常驻所有页面. 侧栏只负责在任务, 采集, 数据, 设置四个页面之间导航, 不显示任何状态与徽标, 默认收起并在悬停 / 键盘聚焦时浮层展开 (不推开内容区), 且导航不受录制状态限制.
 
-完整布局, 尺寸, 展开与收起规则, 导航项图标/状态, 键盘与响应适配见 [侧边导航栏设计 (side-nav/design.md)](../frontend/docs/side-nav/design.md) (原型见 [side-nav/README.md](../frontend/docs/side-nav/README.md)).
+完整布局, 尺寸, 展开与收起规则, 导航项图标/状态, 键盘与响应适配见 [侧边导航栏设计 (side-nav/design.md)](../frontend/docs/side-nav/design.md).
 
 #### 全局状态栏
 
