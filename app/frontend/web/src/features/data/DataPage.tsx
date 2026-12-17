@@ -7,10 +7,9 @@ import { DialogHost, type DialogState } from "./Dialogs";
 import { DrawerView, type DrawerOpen } from "./Drawer";
 import { useListParams, useListView, useLive } from "./hooks";
 import { DerivedRowView, EmptyState, Legend, ListHead, Overview, RecordingRow, Toolbar } from "./ListParts";
+import { siblingsToInert, trapTab } from "../../shared/a11y/modalDrawer";
 import type { ActionHandler } from "./ui";
 import "./data.css";
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * The detail drawer is a modal side sheet at every width (design §4): the page behind it (header, side nav, list) is
@@ -21,14 +20,8 @@ function useModalDrawer(drawer: React.RefObject<HTMLElement | null>, open: boole
   useLayoutEffect(() => {
     const el = drawer.current;
     if (!open || !el) return;
-    const inerted: HTMLElement[] = [];
-    for (let node: HTMLElement | null = el; node && node.parentElement && node.parentElement !== document.body; node = node.parentElement) {
-      for (const sib of node.parentElement.children) {
-        if (sib === node || !(sib instanceof HTMLElement) || sib.inert || sib.querySelector(".toast-region") || sib.classList.contains("dp-scrim")) continue;
-        sib.inert = true;
-        inerted.push(sib);
-      }
-    }
+    const inerted = siblingsToInert(el).filter((sib) => !sib.classList.contains("dp-scrim"));
+    for (const sib of inerted) sib.inert = true;
     const root = document.documentElement;
     const overflow = root.style.overflow;
     root.style.overflow = "hidden";
@@ -37,21 +30,6 @@ function useModalDrawer(drawer: React.RefObject<HTMLElement | null>, open: boole
       root.style.overflow = overflow;
     };
   }, [drawer, open]);
-}
-
-function trapTab(ev: React.KeyboardEvent<HTMLElement>) {
-  if (ev.key !== "Tab") return;
-  const items = [...ev.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length || x === document.activeElement);
-  if (!items.length) return;
-  const first = items[0];
-  const last = items[items.length - 1];
-  if (ev.shiftKey && (document.activeElement === first || !ev.currentTarget.contains(document.activeElement))) {
-    ev.preventDefault();
-    last.focus();
-  } else if (!ev.shiftKey && document.activeElement === last) {
-    ev.preventDefault();
-    first.focus();
-  }
 }
 
 export const qcPath = (id: string) => `/data/${encodeURIComponent(id)}/qc`;

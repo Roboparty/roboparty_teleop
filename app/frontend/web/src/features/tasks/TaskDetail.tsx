@@ -114,7 +114,7 @@ export function TaskDetail({
             <span className="tk-prog__n tnum">
               已完成 <b>{p.done}</b> / {d.target} 段
             </span>
-            <TaskProgressBar card={d} large />
+            <TaskProgressBar card={d} />
           </div>
           <div className="res-group">
             <Metric icon="database" label={d.progress_labels.platform} tnum>
@@ -245,22 +245,26 @@ export function TaskDetail({
                           </span>
                         </td>
                         <td className="tk-table__act">
-                          {b.report.state === "rejected" && b.report.report_id && (
-                            <button
-                              type="button"
-                              className="btn btn--link"
-                              disabled={!b.retry_enabled || Boolean(actions.retryBusy)}
-                              title={actions.isOperator ? undefined : "只读观看: 接管操作后可重新上报"}
-                              onClick={() => actions.onRetry(b.report.report_id!)}
-                            >
-                              重新上报
-                            </button>
-                          )}
-                          {b.data_href && (
-                            <Link className="btn btn--link" to={b.data_href}>
-                              在数据页查看
-                            </Link>
-                          )}
+                          {/* Row actions like the data page: the action is a small secondary button, the jump a link.
+                              The backend enables retry for the operator only (retry_enabled). */}
+                          <span className="tk-table__acts">
+                            {b.report.state === "rejected" && b.report.report_id && (
+                              <Button
+                                size="sm"
+                                disabled={Boolean(actions.retryBusy)}
+                                unavailable={!b.retry_enabled}
+                                title={b.retry_enabled ? undefined : "只读观看: 接管操作后可重新上报"}
+                                onClick={() => actions.onRetry(b.report.report_id!)}
+                              >
+                                重新上报
+                              </Button>
+                            )}
+                            {b.data_href && (
+                              <Link className="btn btn--link" to={b.data_href}>
+                                在数据页查看
+                              </Link>
+                            )}
+                          </span>
                         </td>
                       </tr>
                     );
@@ -287,8 +291,9 @@ export function TaskDetail({
             <span>{reason}</span>
           </p>
         )}
-        {/* Like the capture flow footer: the primary label is always the action and is only disabled when blocked;
-            a secondary entry sits beside it (flow-actions--pair, secondary left, primary right). */}
+        {/* Like the capture flow footer: the primary label is always the action; when blocked it stays focusable
+            (aria-disabled) with the reason above it, and is disabled only while the command runs. A secondary entry
+            sits beside it (flow-actions--pair, secondary left, primary right). */}
         <div className={cx("flow-actions", pr.secondary && "flow-actions--pair")}>
           {pr.secondary && (
             <Button size="xl" onClick={actions.onSecondary}>
@@ -299,7 +304,7 @@ export function TaskDetail({
             variant="primary"
             size="xl"
             busy={actions.busy}
-            disabled={!enabled}
+            unavailable={!enabled}
             title={reason ?? undefined}
             aria-describedby={reason ? "tk-primary-reason" : undefined}
             lead={<Icon name="next" className="ico--lead" />}

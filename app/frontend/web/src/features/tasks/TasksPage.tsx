@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import "../capture/capture.css";
 import "./tasks.css";
+import { siblingsToInert, trapTab } from "../../shared/a11y/modalDrawer";
 import { requestTaskSync, retryTaskReport } from "../../shared/api/http";
 import { Button } from "../../shared/components/Button";
 import { cx } from "../../shared/lib/cx";
@@ -15,6 +16,24 @@ import { useTasksData } from "./useTasksData";
 
 export const SEARCH_DEBOUNCE_MS = 200;
 const DRAWER_QUERY = "(max-width: 1100px)";
+
+/** The drawer covers the whole window (tasks/design.md §11), so the header and side nav are inert behind it too;
+ *  the toast region stays live. */
+function useModalDrawer(drawer: React.RefObject<HTMLElement | null>, open: boolean): void {
+  useLayoutEffect(() => {
+    const el = drawer.current;
+    if (!open || !el) return;
+    const inerted = siblingsToInert(el).filter((sib) => !sib.classList.contains("tk-scrim"));
+    for (const sib of inerted) sib.inert = true;
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      for (const sib of inerted) sib.inert = false;
+      root.style.overflow = overflow;
+    };
+  }, [drawer, open]);
+}
 
 function isEditable(el: EventTarget | null): boolean {
   return el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -53,6 +72,7 @@ export function TasksPage(): React.ReactElement {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const listColRef = useRef<HTMLDivElement | null>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
   /** The path this page last wrote; any other path comes from outside and wins (design.md §5.1). */
   const syncedPath = useRef<string | null>(null);
 
@@ -122,6 +142,8 @@ export function TasksPage(): React.ReactElement {
     focusSelectedCard();
   }, [focusSelectedCard]);
 
+  useModalDrawer(detailRef, drawer);
+
   useEffect(() => {
     if (drawer) requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
   }, [drawer, selected]);
@@ -174,6 +196,13 @@ export function TasksPage(): React.ReactElement {
     },
     [filter, list, resetSearch],
   );
+
+  // Empty-result "清除筛选" (like the data page): clears search and status filter, keeps the tab.
+  const clearFilters = useCallback(() => {
+    setError(null);
+    setFilter(null);
+    resetSearch();
+  }, [resetSearch]);
 
   // Page shortcuts: "/" focuses search; Esc closes the drawer (tasks/design.md §10).
   useEffect(() => {
@@ -238,8 +267,15 @@ export function TasksPage(): React.ReactElement {
       : batchState && batchState !== "draft"
         ? "请先结束当前批次"
         : null;
+  // Unavailable: still focusable with the reason in the title; disabled only while a command is in progress.
   const trialButton = (
-    <Button busy={busy === "trial"} disabled={Boolean(trialReason) || busy !== null} title={trialReason ?? undefined} onClick={() => void runTrial()}>
+    <Button
+      busy={busy === "trial"}
+      disabled={busy !== null}
+      unavailable={Boolean(trialReason)}
+      title={trialReason ?? undefined}
+      onClick={() => void runTrial()}
+    >
       体验一段
     </Button>
   );
@@ -260,7 +296,7 @@ export function TasksPage(): React.ReactElement {
     if (signedOut) {
       return (
         <div className="panel__body">
-          <EmptyState title="登录后显示任务详情" />
+          <EmptyState icon="clipboard" title="登录后显示任务详情" />
         </div>
       );
     }
@@ -297,7 +333,7 @@ export function TasksPage(): React.ReactElement {
         <div className="panel__body">
           {noTodo && !narrow ? (
             // The list already says 暂无待采集任务; the detail only offers the trial (design.md §5.5).
-            <EmptyState title="想熟悉流程, 可以先体验一段" help="不绑定任务, 只录一段.">
+            <EmptyState icon="film" title="想熟悉流程, 可以先体验一段" help="不绑定任务, 只录一段.">
               {trialButton}
             </EmptyState>
           ) : selected ? (
@@ -305,7 +341,7 @@ export function TasksPage(): React.ReactElement {
               <span className="spin" aria-hidden="true" /> 正在加载任务详情…
             </div>
           ) : (
-            <EmptyState title={list ? "选择左侧的任务查看详情" : "正在获取任务…"} />
+            <EmptyState icon="clipboard" title={list ? "选择左侧的任务查看详情" : "正在获取任务…"} />
           )}
         </div>
       </>
@@ -330,10 +366,11 @@ export function TasksPage(): React.ReactElement {
               </header>
               <div className="panel__body">
                 <EmptyState
+                  icon="user"
                   title="未登录, 无法获取分配给你的任务"
                   help="登录由账号平台提供, 平台接入后在这里登录. 现场采集不依赖登录, 可以先体验一段."
                 >
-                  <Button variant="primary" disabled title="账号平台尚未接入">
+                  <Button variant="primary" unavailable title="账号平台尚未接入">
                     登录
                   </Button>
                   {trialButton}
@@ -356,7 +393,7 @@ export function TasksPage(): React.ReactElement {
               onTab={changeTab}
               onInput={(v) => setInput(v)}
               onClearSearch={resetSearch}
-              onClearFilter={() => toggleFilter(null)}
+              onClearFilters={clearFilters}
               onPick={pick}
               onMove={move}
               onEnter={enter}
@@ -369,11 +406,13 @@ export function TasksPage(): React.ReactElement {
         </div>
         {narrow && <div className="tk-scrim" hidden={!drawer} onClick={closeDrawer} />}
         <section
+          ref={detailRef}
           className={cx("card panel panel--task tk-detail", drawer && "is-open")}
           aria-labelledby="tk-detail-title"
           role={drawer ? "dialog" : undefined}
           aria-modal={drawer || undefined}
           inert={narrow && !drawer ? true : undefined}
+          onKeyDown={drawer ? trapTab : undefined}
         >
           {detailBody}
         </section>

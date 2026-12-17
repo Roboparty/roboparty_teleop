@@ -169,15 +169,7 @@ export function ProgressHead() {
   );
 }
 
-/** Fixed-width count badge: above 99 shows "99+", the full number goes to the title and screen-reader text.
- *  tone: "" (neutral grey) | "primary" (solid brand blue, like the capture page todo count) | "warn" (solid warning). */
-export function CountBadge({ n, tone = "" }: { n: number | null; tone?: "" | "primary" | "warn" }) {
-  const cls = cx("dp-num tnum", tone && `dp-num--${tone}`);
-  // Not loaded yet: keep the badge's width so nothing shifts when the number arrives.
-  if (n == null) return <span className={cls}><span aria-hidden="true">—</span><span className="sr-only">读取中</span></span>;
-  if (n <= 99) return <span className={cls}>{n}</span>;
-  return <span className={cls} title={String(n)}><span aria-hidden="true">99+</span><span className="sr-only">{n}</span></span>;
-}
+export { CountBadge } from "../../shared/components/CountBadge";
 
 /** Inline job progress (bar + stage + cancel) in place of the primary button. */
 export function InlineJob({ job, onCancel }: { job: RowJob; onCancel?: () => void }) {

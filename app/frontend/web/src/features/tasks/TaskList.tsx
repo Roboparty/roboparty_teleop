@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import type { TaskCardView, TaskListView } from "../../shared/api/generated/ws-stream";
-import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
-import { Icon } from "../../shared/components/Icon";
+import { CountBadge } from "../../shared/components/CountBadge";
+import { Icon, type IconName } from "../../shared/components/Icon";
 import { cx } from "../../shared/lib/cx";
 import { TaskProgressBar } from "./TaskProgressBar";
 import { FLAG_TAG, TABS, filterLabel, type TaskFilter, type TaskTab } from "./taskView";
@@ -10,21 +10,24 @@ export function TaskTag({ label, tone }: { label: string; tone: string }): React
   return <span className={cx("tag", FLAG_TAG[tone])}>{label}</span>;
 }
 
-/** Centered title + help + actions, no icon tile (tasks/design.md §5.5). */
+/** Empty state like the data page (.dp-empty, tasks/design.md §5.5): 32 px line icon + 18 px / 600 title + help + actions. */
 export function EmptyState({
+  icon,
   title,
   help,
   children,
 }: {
+  icon?: IconName;
   title: string;
   help?: string;
   children?: React.ReactNode;
 }): React.ReactElement {
   return (
     <div className="tk-empty">
-      <p className="tk-empty__title">{title}</p>
+      {icon && <Icon name={icon} className="ico--xl" />}
+      <h3>{title}</h3>
       {help && <p className="help">{help}</p>}
-      {children && <div className="tk-empty__actions">{children}</div>}
+      {children && <div className="tk-empty__acts">{children}</div>}
     </div>
   );
 }
@@ -113,7 +116,7 @@ export function TaskList({
   onTab,
   onInput,
   onClearSearch,
-  onClearFilter,
+  onClearFilters,
   onPick,
   onMove,
   onEnter,
@@ -133,7 +136,8 @@ export function TaskList({
   onTab: (tab: TaskTab) => void;
   onInput: (value: string) => void;
   onClearSearch: () => void;
-  onClearFilter: () => void;
+  /** Clears the search and the status filter; the tab stays (data page "清除筛选"). */
+  onClearFilters: () => void;
   onPick: (id: string) => void;
   onMove: (id: string) => void;
   onEnter: (id: string) => void;
@@ -167,7 +171,7 @@ export function TaskList({
   let body: React.ReactNode;
   if (!list) {
     body = loadError ? (
-      <EmptyState title="暂时无法获取任务" help={loadError}>
+      <EmptyState icon="alert" title="暂时无法获取任务" help={loadError}>
         <button type="button" className="btn btn--secondary" onClick={onRetryLoad}>
           重试
         </button>
@@ -185,20 +189,19 @@ export function TaskList({
     const f = filterLabel(filter);
     const tabLabel = TABS.find((t) => t.id === tab)?.label ?? "";
     body = q || filter ? (
-      <EmptyState title={q ? `没有匹配 "${q}" 的${f}任务` : `"${tabLabel}" 中没有${f}的任务`}>
-        {q && (
-          <button type="button" className="btn btn--link" onClick={onClearSearch}>
-            清除搜索
-          </button>
-        )}
-        {filter && (
-          <button type="button" className="btn btn--link" onClick={onClearFilter}>
-            清除筛选
-          </button>
-        )}
+      // Like the data page: one "清除筛选" secondary button clears search and status filter; the tab stays.
+      <EmptyState
+        icon="search"
+        title={q ? `没有匹配 "${q}" 的${f}任务` : `"${tabLabel}" 中没有${f}的任务`}
+        help="调整标签页, 状态筛选或关键字后重试."
+      >
+        <button type="button" className="btn btn--secondary" onClick={onClearFilters}>
+          清除筛选
+        </button>
       </EmptyState>
     ) : (
       <EmptyState
+        icon={tab === "done" ? "inbox" : "okCircle"}
         title={tab === "done" ? "还没有已完成的任务" : tab === "all" ? "暂无任务" : "暂无待采集任务"}
         help="新任务由采集负责人在任务平台分配, 同步后显示在这里."
       >
@@ -221,29 +224,27 @@ export function TaskList({
     );
   }
 
+  // Tabs like the data page: ← → move between them and keep focus on the selected one.
+  const onTabKey = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    ev.preventDefault();
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = TABS[(i + (ev.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length].id;
+    const group = ev.currentTarget;
+    onTab(next);
+    requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus());
+  };
+
   return (
     <section className="card panel tk-list-card" aria-labelledby="tk-list-title">
-      <header className="panel-hero">
+      {/* Header: title + one-line note (data page list card), the small search with the / hint, and the data page
+          tabs sitting on the header's bottom line (tasks/design.md §5.1). */}
+      <header className="panel-hero tk-listhead">
         <div className="panel-hero__row">
           <h2 className="card__title" id="tk-list-title">
             任务列表
           </h2>
-          <span className="spacer" />
-          <div className="lg-filter" role="radiogroup" aria-label="筛选" onKeyDown={handleRadioGroupKeyDown}>
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="chip"
-                role="radio"
-                aria-checked={tab === t.id}
-                tabIndex={tab === t.id ? 0 : -1}
-                onClick={() => onTab(t.id)}
-              >
-                {t.label} <span className="tnum">{counts[t.id]}</span>
-              </button>
-            ))}
-          </div>
+          <span className="help">按先做哪个排序 · 点击查看详情</span>
         </div>
         <label className="tk-search">
           <Icon name="search" className="ico--sm" />
@@ -251,10 +252,11 @@ export function TaskList({
           <input
             ref={searchRef}
             id="tk-search"
-            className="tk-search__input"
+            className="input input--sm"
             type="search"
-            placeholder="搜索任务名, 代号, 分配人"
+            placeholder="搜索任务名 / 代号 / 分配人"
             autoComplete="off"
+            aria-keyshortcuts="/"
             value={input}
             onChange={(ev) => onInput(ev.target.value)}
             onKeyDown={(ev) => {
@@ -265,7 +267,28 @@ export function TaskList({
               }
             }}
           />
+          <kbd aria-hidden="true">/</kbd>
         </label>
+        <div className="dp-tabs tk-tabs" role="tablist" aria-label="任务范围" onKeyDown={onTabKey}>
+          {TABS.map((t) => {
+            const on = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={cx("dp-tab", on && "is-on")}
+                role="tab"
+                aria-selected={on}
+                tabIndex={on ? 0 : -1}
+                data-tab={t.id}
+                onClick={() => onTab(t.id)}
+              >
+                {t.label}
+                <CountBadge n={counts[t.id]} />
+              </button>
+            );
+          })}
+        </div>
       </header>
       <div className="panel__body">{body}</div>
     </section>

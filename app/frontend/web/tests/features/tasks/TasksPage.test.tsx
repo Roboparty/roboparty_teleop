@@ -87,10 +87,16 @@ describe("TasksPage", () => {
     expect(options[0]).toHaveAttribute("aria-selected", "true");
     expect(within(options[0]).getByText("高优先")).toBeInTheDocument();
     await waitFor(() => expect(path()).toBe("/tasks/pick"));
-    expect(screen.getByRole("radio", { name: /待采集/ })).toHaveTextContent("2");
+    expect(screen.getByRole("tab", { name: /待采集/ })).toHaveTextContent("2");
     expect(screen.getByRole("button", { name: "去采集" })).toBeEnabled();
     // Summary bar counts and sync text come straight from the snapshot.
     expect(screen.getByRole("button", { name: /今明截止/ })).toHaveTextContent("1");
+    // Status filters are the data page todo pills: all three always shown, with a fixed-width count badge.
+    const bar = screen.getByRole("region", { name: "我的任务概览" });
+    expect(within(bar).getAllByRole("button", { name: /今明截止|已逾期|待上报/ })).toHaveLength(3);
+    expect(within(bar).getByRole("button", { name: /今明截止/ }).querySelector(".dp-num--primary")).not.toBeNull();
+    // Tabs are the data page tabs: aria-selected, not radio.
+    expect(screen.getByRole("tab", { name: /待采集/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("已同步 12:03")).toBeInTheDocument();
   });
 
@@ -110,7 +116,7 @@ describe("TasksPage", () => {
     await waitFor(() => expect(path()).toBe("/tasks/pick"));
   });
 
-  it("renders a disabled primary with the backend reason and secondary entry", async () => {
+  it("renders an unavailable primary with the backend reason and secondary entry", async () => {
     details.pick = makeTaskDetail(pick, {
       primary: {
         label: "去采集", action: "select", enabled: false,
@@ -120,7 +126,13 @@ describe("TasksPage", () => {
     });
     renderPage();
     const primary = await screen.findByRole("button", { name: "去采集" });
-    expect(primary).toBeDisabled();
+    // Unavailable but focusable (data-page actionBtn): aria-disabled, the reason above it, and a click does nothing.
+    expect(primary).toHaveAttribute("aria-disabled", "true");
+    expect(primary).not.toBeDisabled();
+    expect(primary).toHaveAccessibleDescription("当前批次 B 正在采集 fold_towel. 结束该批次后才能换任务.");
+    fireEvent.click(primary);
+    expect(store.sendCommand).not.toHaveBeenCalled();
+    expect(path()).toBe("/tasks/pick");
     expect(screen.getByText("当前批次 B 正在采集 fold_towel. 结束该批次后才能换任务.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "回到采集" }));
     expect(path()).toBe("/capture");
@@ -131,18 +143,21 @@ describe("TasksPage", () => {
     try {
       renderPage();
       await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
-      fireEvent.change(screen.getByPlaceholderText("搜索任务名, 代号, 分配人"), { target: { value: "折叠" } });
+      fireEvent.change(screen.getByPlaceholderText("搜索任务名 / 代号 / 分配人"), { target: { value: "折叠" } });
       await act(async () => vi.advanceTimersByTime(250));
       await waitFor(() => expect(path()).toBe("/tasks/fold"));
       expect(screen.getAllByRole("option")).toHaveLength(1);
       expect(await screen.findByRole("heading", { name: "折叠毛巾", level: 2 })).toBeInTheDocument();
 
-      fireEvent.change(screen.getByPlaceholderText("搜索任务名, 代号, 分配人"), { target: { value: "不存在" } });
+      fireEvent.change(screen.getByPlaceholderText("搜索任务名 / 代号 / 分配人"), { target: { value: "不存在" } });
       await act(async () => vi.advanceTimersByTime(250));
       await waitFor(() => expect(path()).toBe("/tasks"));
       expect(screen.getByText('没有匹配 "不存在" 的任务')).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "去采集" })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "清除搜索" }));
+      // Data-page empty state: 32 px icon, 18 px title, one secondary "清除筛选" that clears the search too.
+      const empty = screen.getByRole("heading", { level: 3, name: '没有匹配 "不存在" 的任务' }).parentElement!;
+      expect(empty.querySelector(".ico--xl")).not.toBeNull();
+      fireEvent.click(within(empty).getByRole("button", { name: "清除筛选" }));
       await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
     } finally {
       vi.useRealTimers();
@@ -152,10 +167,12 @@ describe("TasksPage", () => {
   it("opens a task link outside the current tab under 全部", async () => {
     renderPage("/tasks/done");
     expect(await screen.findByRole("heading", { name: "堆叠积木", level: 2 })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("radio", { name: /全部/ })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /全部/ })).toHaveAttribute("aria-selected", "true"));
     // The button keeps the action label; the status tag says 已采完.
-    expect(screen.getByRole("button", { name: "去采集" })).toBeDisabled();
-    expect(screen.getByText("该任务已采满 30 段.")).toBeInTheDocument();
+    const primary = screen.getByRole("button", { name: "去采集" });
+    expect(primary).toHaveAttribute("aria-disabled", "true");
+    expect(primary).not.toBeDisabled();
+    expect(primary).toHaveAccessibleDescription("该任务已采满 30 段.");
     expect(path()).toBe("/tasks/done");
   });
 
@@ -193,23 +210,38 @@ describe("TasksPage", () => {
     list = makeTaskList([pick, soon, done]);
     renderPage();
     await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
-    // The 待采集 count lives on the tab chip only, not in the overview bar.
-    expect(within(screen.getByRole("region", { name: "我的任务概览" })).queryByText(/待采集/)).not.toBeInTheDocument();
-    const chip = screen.getByRole("button", { name: /今明截止/ });
+    // The 待采集 count lives on the tab only, not in the overview bar.
+    const bar = screen.getByRole("region", { name: "我的任务概览" });
+    expect(within(bar).queryByText(/待采集/)).not.toBeInTheDocument();
+    // Data-page pills: all three shown; only the selected one is blue (is-primary), the others carry the badge tone.
+    expect(within(bar).getAllByRole("button", { name: /今明截止|已逾期|待上报/ })).toHaveLength(3);
+    const chip = within(bar).getByRole("button", { name: /今明截止/ });
     expect(chip).toHaveAttribute("aria-pressed", "false");
+    expect(chip).toHaveClass("sb-pill");
+    expect(chip).not.toHaveClass("is-warn");
     fireEvent.click(chip);
     await waitFor(() => expect(path()).toBe("/tasks/fold"));
     expect(screen.getAllByRole("option").map((o) => o.getAttribute("data-task-id"))).toEqual(["fold"]);
     expect(chip).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("radio", { name: /待采集/ })).toHaveTextContent("1");
-    // A tab without matches offers to clear the filter.
-    fireEvent.click(screen.getByRole("radio", { name: /已完成/ }));
+    expect(chip).toHaveClass("is-primary");
+    expect(screen.getByRole("tab", { name: /待采集/ })).toHaveTextContent("1");
+    expect(screen.getByRole("tab", { name: /待采集/ }).querySelector(".dp-num")).toHaveTextContent("1");
+    // A tab without matches offers one secondary "清除筛选" (secondary), which clears the status filter.
+    fireEvent.click(screen.getByRole("tab", { name: /已完成/ }));
     expect(await screen.findByText('"已完成" 中没有今明截止的任务')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    const clear = screen.getByRole("button", { name: "清除筛选" });
+    expect(clear).toHaveClass("btn", "btn--secondary");
+    fireEvent.click(clear);
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
     expect(chip).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(screen.getByRole("radio", { name: /待采集/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /待采集/ }));
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    // Tabs move with ← → and keep focus on the selected one.
+    const todo = screen.getByRole("tab", { name: /待采集/ });
+    todo.focus();
+    fireEvent.keyDown(todo, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: /已完成/ })).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /已完成/ })).toHaveFocus());
   });
 
   it("renders the detail like a capture task card", async () => {
@@ -261,7 +293,10 @@ describe("TasksPage", () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "同步" }));
     expect(http.requestTaskSync).toHaveBeenCalledTimes(1);
-    fireEvent.click(await screen.findByRole("button", { name: "重新上报" }));
+    // Retry is a small secondary action button, the data-page entry stays a link.
+    const retry = await screen.findByRole("button", { name: "重新上报" });
+    expect(retry).toHaveClass("btn", "btn--secondary", "btn--sm");
+    fireEvent.click(retry);
     await waitFor(() => expect(http.retryTaskReport).toHaveBeenCalledWith("r1"));
     expect(screen.getByRole("link", { name: "在数据页查看" })).toHaveAttribute("href", "/data?batch=20261214-%E4%B8%8A%E5%8D%88");
   });
@@ -303,15 +338,21 @@ describe("TasksPage", () => {
     list = makeTaskList([]);
     renderPage();
     expect(await screen.findByText("未登录, 无法获取分配给你的任务")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "登录" })).toBeDisabled();
+    // Unavailable but focusable, with the reason as its title.
+    const login = screen.getByRole("button", { name: "登录" });
+    expect(login).toHaveAttribute("aria-disabled", "true");
+    expect(login).not.toBeDisabled();
+    expect(login).toHaveAttribute("title", "账号平台尚未接入");
     expect(screen.queryByRole("button", { name: "同步" })).not.toBeInTheDocument();
   });
 
-  it("disables the primary while the backend is unreachable", async () => {
+  it("marks the primary unavailable while the backend is unreachable", async () => {
     renderPage();
     await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
     act(() => useAppStore.setState({ connection: "reconnecting" }));
-    expect(screen.getByRole("button", { name: "去采集" })).toBeDisabled();
+    const primary = screen.getByRole("button", { name: "去采集" });
+    expect(primary).toHaveAttribute("aria-disabled", "true");
+    expect(primary).not.toBeDisabled();
     expect(screen.getByText("后端连接中断, 正在重连…")).toBeInTheDocument();
   });
 

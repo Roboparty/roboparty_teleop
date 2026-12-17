@@ -1,6 +1,8 @@
 /* Task page (tasks/design.md §3, §11). Colors and type sizes come from DESIGN.md.
-   Cards, sections, metrics, iOS groups, chips, pills, tags and buttons are the capture page's
-   shared parts (capture.css, imported first); this file only has the page layout (--tk-*) and
+   Cards, sections, metrics, iOS groups, pills, tags and buttons are the capture page's shared parts (capture.css,
+   imported first). Data-page-only parts the capture page lacks (count badge .dp-num, tabs .dp-tab, small input,
+   32 px empty icon) are copied value for value in "Synced with the data page" below, as in the prototype
+   (docs/tasks/prototype/tasks.css); keep them in step with data.css. The rest is page layout (--tk-*) and
    task-specific parts. */
 
 /* ===================== Page layout ===================== */
@@ -9,12 +11,12 @@
   height: calc(100vh - var(--rp-header-height)); box-sizing: border-box; }
 .tk-top { flex: none; }
 
-/* Overview bar: the capture batchbar layout. Status filters are capture filter chips (.chip[aria-pressed],
-   a second click clears), spaced like the batchbar counts. Unselected chips carry the .tag--warn colors
-   when the state needs attention; a selected chip takes the filter-chip selected colors. */
+/* Overview bar: the capture batchbar layout, title + divider + status filters, sync state on the right.
+   Status filters are the data page todo pills (.dp-ov__counts): status pill + secondary-text name + fixed-width
+   count badge, all three always shown. Padding is the data page's (badge on the right) and beats the capture
+   page's narrow-width .sb-pill rule, so the pills do not move at narrow widths either. */
 .tk-filters { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.chip.is-warn:not([aria-pressed="true"]) { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
-.chip.is-warn:not([aria-pressed="true"]):hover { border-color: var(--rp-dot-warn); }
+.tk-filters > .sb-pill { gap: 6px; padding: 0 6px 0 12px; }
 .tk-sync { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 
 /* Main area: list column (same width as the capture task column) + detail. */
@@ -24,11 +26,18 @@
 .tk-grid .card > .panel-hero, .tk-grid .card > .panel__foot { flex: none; }
 
 /* ===================== Task list ===================== */
-.tk-search { position: relative; display: block; margin-top: 12px; }
-.tk-search .ico { position: absolute; left: 10px; top: 11px; color: var(--rp-text-secondary); pointer-events: none; }
-.tk-search__input { width: 100%; height: 36px; box-sizing: border-box; padding: 0 12px 0 32px; border: 1px solid var(--rp-control-border); border-radius: 8px; background: var(--rp-surface); font: inherit; color: var(--rp-text); }
-.tk-search__input::placeholder { color: var(--rp-text-secondary); }
-.tk-search__input:focus-visible { outline: none; border-color: var(--rp-primary); box-shadow: var(--rp-ring); }
+/* Header: title + one-line note (like the data page list card), search, and tabs on the header's bottom line
+   (the underline sits on the divider). */
+.tk-listhead { padding-bottom: 0; }
+.tk-listhead .panel-hero__row { gap: 12px; }
+/* Search: the data page toolbar search — 30 px small input, 12 px text, "/" focuses it, "/" hint on the right
+   (hidden while focused). */
+.tk-search { position: relative; display: flex; align-items: center; margin-top: 12px; }
+.tk-search > .ico { position: absolute; left: 10px; color: var(--rp-text-secondary); pointer-events: none; }
+.tk .tk-search .input { padding-left: 30px; padding-right: 32px; font-size: 12px; }
+.tk-search kbd { position: absolute; right: 8px; height: 18px; padding: 0 5px; line-height: 16px; color: var(--rp-text-secondary); }
+.tk-search .input:focus + kbd { display: none; }
+.tk-tabs { height: 44px; margin-top: 4px; margin-left: -10px; }
 .tk-list { list-style: none; margin: 0; padding: 12px 0 16px; display: flex; flex-direction: column; gap: 8px; }
 
 /* Cards: the capture checklist device card (.dev) — light border + faint shadow, hover deepens both; selected is
@@ -40,7 +49,8 @@
 .tk-item--skeleton { cursor: default; background: linear-gradient(90deg, var(--rp-subtle-bg), #eef2f7, var(--rp-subtle-bg)); }
 .tk-item__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tk-item__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.tk-item.is-selected .tk-item__title { font-size: 16px; color: var(--rp-primary); }
+.tk-item.is-selected:hover { background: #edf3fc; }
+.tk-item.is-selected .tk-item__title { color: var(--rp-primary); }
 .tk-item.is-muted:not(.is-selected) .tk-item__title, .tk-item.is-muted:not(.is-selected) .tk-item__nums { color: var(--rp-text-secondary); }
 .tk-item__tags { display: flex; gap: 4px; flex: none; }
 .tk-item__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
@@ -48,9 +58,9 @@
 .tk-item__nums { flex: none; font-size: 12px; line-height: 18px; color: var(--rp-text); }
 .tk-warn-text { color: var(--rp-warn); }
 
-/* Progress bar: settled solid, open batch dashed after it. */
-.tk-pbar { position: relative; flex: 1; min-width: 0; height: 4px; border-radius: 2px; background: #e8edf3; overflow: hidden; }
-.tk-pbar--lg { height: 8px; border-radius: 4px; }
+/* Progress bar: 8 px, 4 px radius, empty track #E8EDF3 (the capture batch bar and the data page .bar).
+   Settled solid, the open batch dashed after it ("not settled yet"). */
+.tk-pbar { position: relative; flex: 1; min-width: 0; height: 8px; border-radius: 4px; background: #e8edf3; overflow: hidden; }
 .tk-pbar__fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--rp-primary); }
 .tk-pbar--ok .tk-pbar__fill { background: var(--rp-dot-ok); }
 .tk-pbar--idle .tk-pbar__fill { background: var(--rp-dot-idle); }
@@ -88,11 +98,12 @@
 
 .tk-table-wrap { overflow-x: auto; }
 .tk-table { width: 100%; border-collapse: collapse; }
-.tk-table th { height: 36px; padding: 0 14px; text-align: left; font-size: 12px; line-height: 18px; font-weight: 400; color: var(--rp-text-secondary); white-space: nowrap; }
+.tk-table th { height: 36px; padding: 0 14px; text-align: left; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--rp-text-secondary); white-space: nowrap; }
 .tk-table td { height: 40px; padding: 0 14px; border-top: 1px solid var(--rp-line); white-space: nowrap; }
 .tk-table .num { text-align: right; }
+/* Row actions: an action is a small secondary button (重新上报), a jump is a text link (在数据页查看), as on the data page. */
 .tk-table__act { text-align: right; }
-.tk-table__act .btn--link + .btn--link { margin-left: 12px; }
+.tk-table__acts { display: inline-flex; align-items: center; gap: 12px; vertical-align: middle; }
 .tk-cur-tag { margin-left: 6px; }
 .tk-live { display: inline; }
 /* Report status: the capture device status (.dev__sub) — status dot (.sb-dot, one step brighter) + status-colored
@@ -110,23 +121,46 @@
 .btn--link[disabled] { color: var(--rp-text-secondary); }
 .reason.is-err { color: var(--rp-err); }
 
-.tk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; min-height: 240px; padding: 24px; text-align: center; color: var(--rp-text-secondary); }
-.tk-empty__title { margin: 0; font-size: 14px; line-height: 22px; color: var(--rp-text); font-weight: 600; }
-.tk-empty__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-.tk-empty__actions .btn:not(.btn--link) { min-width: 160px; }
+/* Empty state: the data page .dp-empty — 32 px line icon (secondary text color) + 18 px / 600 title + help + actions. */
+.tk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 240px; padding: 48px 16px; text-align: center; color: var(--rp-text-secondary); }
+.tk-empty h3 { margin: 4px 0 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--rp-text); }
+.tk-empty__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+
+/* ===================== Synced with the data page (data.css, from data/prototype/styles/base.css, list.css) ===================== */
+/* The capture page has none of these; values match data.css one for one (--dp-* equals the same-valued --rp-*). */
+.tk .ico--xl { width: 32px; height: 32px; stroke-width: 1.6; }
+.tk .input { box-sizing: border-box; height: 36px; width: 100%; padding: 0 10px; border: 1px solid var(--rp-control-border); border-radius: 8px; background: var(--rp-surface); font: inherit; color: var(--rp-text); }
+.tk .input--sm { height: 30px; }
+.tk .input:focus { outline: none; border-color: var(--rp-primary); box-shadow: 0 0 0 3px rgba(10, 60, 150, 0.12); }
+.tk .input::placeholder { color: #9aa4b2; }
+/* Fixed-width count badge (.dp-num): 18 px rounded, width fixed for "99+"; solid brand blue / solid warning #B45309 / neutral grey. */
+.dp-num { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 30px; height: 18px; border-radius: 9px; background: #f1f5f9; color: var(--rp-text-secondary); font-size: 12px; line-height: 18px; font-weight: 400; }
+.dp-num--primary { background: var(--rp-primary); color: #fff; }
+.dp-num--warn { background: var(--rp-warn-solid); color: #fff; }
+/* Tabs (.dp-tab): switch the whole list's scope, 14 px / 600; selected is brand-blue text + a 3 px underline;
+   counts use the fixed-width badge. */
+.dp-tabs { display: flex; gap: 4px; align-self: stretch; }
+.dp-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--rp-text-secondary); white-space: nowrap; cursor: pointer; transition: color 120ms ease; }
+.dp-tab:hover { color: var(--rp-text); }
+.dp-tab.is-on { color: var(--rp-primary); }
+.dp-tab.is-on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; border-radius: 2px 2px 0 0; background: var(--rp-primary); }
+.dp-tab.is-on .dp-num { background: var(--rp-selected-bg); color: var(--rp-primary); }
 
 /* ===================== Responsive ===================== */
 .tk-scrim { display: none; }
 @media (max-width: 1100px) {
   .tk-grid { grid-template-columns: minmax(0, 1fr); }
-  /* The drawer is modal: scrim and window shadow match the capture dialogs (.modal-backdrop / .modal);
-     flush with the right edge, 16 px on the left corners. */
-  .tk-grid > .tk-detail { position: fixed; z-index: 25; top: var(--rp-header-height); right: 0; bottom: 0; width: min(var(--tk-drawer-w), 100vw); border: 0; border-radius: var(--rp-radius-lg) 0 0 var(--rp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); transform: translateX(100%); visibility: hidden; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s 160ms; }
-  .tk-grid > .tk-detail.is-open { transform: none; visibility: visible; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s; }
-  .tk-scrim:not([hidden]) { display: block; position: fixed; inset: var(--rp-header-height) 0 0 0; z-index: 24; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(3px) saturate(0.85); }
+  /* The drawer matches the data page detail drawer: over the header, nav and list (top: 0), 560 px but no wider
+     than the viewport minus 48 px, 240 ms ease-out slide; thin left edge, 16 px left corners, shadow cast left.
+     The scrim matches the capture dialogs. */
+  .tk-grid > .tk-detail { position: fixed; z-index: 31; top: 0; right: 0; bottom: 0; width: min(var(--tk-drawer-w), calc(100vw - 48px)); border-width: 0 0 0 1px; border-radius: var(--rp-radius-lg) 0 0 var(--rp-radius-lg); box-shadow: -24px 0 64px -16px rgba(2, 6, 23, 0.45); transform: translateX(100%); visibility: hidden; transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 240ms; }
+  .tk-grid > .tk-detail.is-open { transform: none; visibility: visible; transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s; }
+  .tk-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); }
 }
 @media (max-width: 760px) {
-  .tk-grid > .tk-detail { width: 100vw; border-radius: 0; }
+  .tk-grid > .tk-detail { width: 100%; border-width: 0; border-radius: 0; box-shadow: none; }
+  .tk-tabs { margin-left: 0; gap: 0; }
+  .tk-tabs .dp-tab { flex: 1; justify-content: center; padding: 0 4px; }
   .res-group.tk-res-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .res-group.tk-res-3 > .res:nth-child(3n + 1) { border-left: 1px solid var(--rp-line); }
   .res-group.tk-res-3 > .res:nth-child(2n + 1) { border-left: 0; }

@@ -12,7 +12,9 @@ export const TABS: ReadonlyArray<{ id: TaskTab; label: string }> = [
   { id: "all", label: "全部" },
 ];
 
-/** Summary-bar status filters: each one shows the cards carrying the flag of the same id (design.md §4.1). */
+/** Summary-bar status filters: each one shows the cards carrying the flag of the same id (design.md §4.1).
+ *  `warn`: the pill turns orange (with a solid warning badge) only when the state needs attention — overdue
+ *  tasks, and pending reports that include a failed or rejected one. */
 export type TaskFilter = "due_soon" | "overdue" | "report";
 
 export const FILTERS: ReadonlyArray<{
@@ -22,7 +24,7 @@ export const FILTERS: ReadonlyArray<{
   title: (c: TasksSummaryView["counts"]) => string;
   warn: (c: TasksSummaryView["counts"]) => boolean;
 }> = [
-  { id: "due_soon", label: "今明截止", count: (c) => c.due_soon, title: () => "今天或明天截止, 仍待采集的任务", warn: () => true },
+  { id: "due_soon", label: "今明截止", count: (c) => c.due_soon, title: () => "今天或明天截止, 仍待采集的任务", warn: () => false },
   { id: "overdue", label: "已逾期", count: (c) => c.overdue, title: () => "已过截止日期, 仍待采集的任务", warn: () => true },
   {
     id: "report",
