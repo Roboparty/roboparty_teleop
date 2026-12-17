@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { DataPage } from "@src/features/data/DataPage";
 import { QcPage } from "@src/features/data/QcPage";
@@ -40,7 +40,15 @@ function Where() {
   return <span data-testid="where">{loc.pathname + loc.search}</span>;
 }
 
-function renderAt(path = "/data?tab=all") {
+function TestNavigation() {
+  const navigate = useNavigate();
+  return <>
+    <button onClick={() => navigate("/data/other/qc")}>打开另一段</button>
+    <button onClick={() => navigate(`/data/${fixtures.qc.session_id}/qc`)}>重新打开原段</button>
+  </>;
+}
+
+function renderAt(path = "/data?tab=all", navigation = false) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -48,6 +56,7 @@ function renderAt(path = "/data?tab=all") {
         <Route path="/data/:sessionId/qc" element={<QcPage />} />
       </Routes>
       <Where />
+      {navigation && <TestNavigation />}
     </MemoryRouter>,
   );
 }
@@ -264,5 +273,85 @@ describe("QcPage", () => {
     fireEvent.change(screen.getByPlaceholderText(/必填/), { target: { value: "右手短时卡顿" } });
     fireEvent.click(screen.getByRole("button", { name: "保存质检结论" }));
     await waitFor(() => expect(calls(fetchMock, "/qc").filter((c) => c.init.method === "PUT")).toHaveLength(1));
+  });
+});
+
+
+describe("data production regressions", () => {
+  it.each(["b_am", "1216 上午场"])("resolves batch URL %s in the menu and export", async (batch) => {
+    const fetchMock = mockFetch();
+    renderAt(`/data?tab=all&batch=${encodeURIComponent(batch)}`);
+    const trigger = await screen.findByRole("button", { name: /批次\s*1216 上午场/ });
+    fireEvent.click(trigger);
+    const selected = within(screen.getByRole("menu", { name: "批次筛选" })).getByRole("menuitemradio", { name: /1216 上午场/ });
+    expect(selected).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(selected);
+    expect(new URL(calls(fetchMock, "/recordings?")[0].url, "http://localhost").searchParams.get("batch")).toBe(batch);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: /导出/ }));
+    const anchor = click.mock.instances[0] as HTMLAnchorElement;
+    expect(new URL(anchor.href).searchParams.get("batch")).toBe(batch);
+  });
+
+  function delayedSave() {
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { release = resolve; });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.endsWith("/qc") && init.method === "PUT") return pending;
+      const reply = defaults(url, init);
+      const body = url.endsWith("/qc") && (init.method ?? "GET") === "GET"
+        ? { ...fixtures.qc, session_id: decodeURIComponent(url.split("/").at(-2)!) } : reply.body;
+      return new Response(JSON.stringify(body), { status: reply.status ?? 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return { fetchMock, release };
+  }
+
+  async function submit() {
+    await screen.findByText("L1 完整性");
+    fireEvent.click(screen.getByRole("radio", { name: /不合格/ }));
+    fireEvent.change(screen.getByPlaceholderText("填写姓名"), { target: { value: "赵质检" } });
+    fireEvent.change(screen.getByPlaceholderText(/必填/), { target: { value: "动作不完整" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存质检结论" }));
+  }
+
+  it("uses the submitted conclusion when the form changes during save", async () => {
+    const { fetchMock, release } = delayedSave();
+    renderAt(`/data/${fixtures.qc.session_id}/qc`);
+    await submit();
+    fireEvent.click(screen.getByRole("radio", { name: /有条件可用/ }));
+    await act(async () => release(new Response(JSON.stringify({ ok: true, revision: 7 }))));
+    expect(await screen.findByText("已保存第 7 次质检记录 · 不合格")).toBeInTheDocument();
+    const request = calls(fetchMock, "/qc").find((c) => c.init.method === "PUT")!;
+    expect(JSON.parse(String(request.init.body)).conclusion).toBe("rejected");
+  });
+
+  it.each([
+    ["list", "success"], ["list", "error"],
+    ["other", "success"], ["other", "error"],
+    ["reopen", "success"], ["reopen", "error"],
+  ])("ignores stale save after navigation to %s (%s)", async (destination, result) => {
+    const { fetchMock, release } = delayedSave();
+    renderAt(`/data/${fixtures.qc.session_id}/qc`, true);
+    await submit();
+    if (destination === "list") {
+      fireEvent.click(screen.getByRole("button", { name: "返回数据列表" }));
+      await screen.findByRole("searchbox");
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "打开另一段" }));
+      await screen.findByText("L1 完整性");
+      if (destination === "reopen") {
+        fireEvent.click(screen.getByRole("button", { name: "重新打开原段" }));
+        await screen.findByText("L1 完整性");
+      }
+    }
+    const body = result === "success" ? { ok: true, revision: 7 }
+      : { code: "VALIDATION", object: "qc", problem: "old error", next_step: "retry", fields: { reason: "过期保存错误" } };
+    await act(async () => release(new Response(JSON.stringify(body), { status: result === "success" ? 200 : 400 })));
+    expect(screen.queryByText(/已保存.*7/)).not.toBeInTheDocument();
+    expect(screen.queryByText("过期保存错误")).not.toBeInTheDocument();
+    expect(calls(fetchMock, "/replay").some((c) => c.init.method === "DELETE")).toBe(true);
   });
 });

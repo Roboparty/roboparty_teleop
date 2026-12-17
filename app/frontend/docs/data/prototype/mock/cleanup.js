@@ -102,7 +102,7 @@ export function createPlan(state, ctx, scope, targets) {
       // 风险由后端计算: 删除原始数据 (板端副本或本机 raw/) 时按归档与质检状态加重确认.
       const raw = scope === "robot" || (scope === "local" && !!f.raw);
       if (scope === "robot" && x.localState !== "present") risk.NO_LOCAL_COPY.push(id);
-      if (raw && !x.archived && !x.legacy) risk.NOT_ARCHIVED.push(id);
+      if (raw && !x.archived) risk.NOT_ARCHIVED.push(id);
       if (raw && !x.qcLatest && !x.legacy && x.eff !== "incomplete") risk.NOT_INSPECTED.push(id);
       if (scope === "robot" && x.eff === "incomplete") risk.INCOMPLETE_NOT_FORENSIC.push(id);
     }

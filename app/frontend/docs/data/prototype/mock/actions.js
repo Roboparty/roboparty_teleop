@@ -64,6 +64,9 @@ export function actionsFor(x, stage) {
   }
   if (x.cacheOnly) return { primary: { ...cleanupCache, label: "清理…", primary: true }, secondary: list(detail) };
   if (x.legacy) {
+    if (x.eff === "saved" && x.localState !== "present") {
+      return { primary: guardTransfer(act("transfer", "回传", { primary: true }), x), secondary: list(detail, supplement, !x.archived && act("archive", "标记已归档"), qc, smooth, cleanup) };
+    }
     const archive = x.archived ? null : act("archive", "标记已归档", { primary: true });
     return { primary: archive || (x.hasCopy ? { ...cleanup, primary: true } : null), secondary: list(detail, supplement, qc, smooth, archive && x.hasCopy ? cleanup : null) };
   }

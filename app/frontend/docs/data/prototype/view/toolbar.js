@@ -67,7 +67,8 @@ export function renderToolbar(v, ui) {
   }).join("");
   // 批次筛选: 采集页 iOS 弹出按钮 (.ios-pop) — 当前值 + 上下箭头, 点开为毛玻璃菜单, 当前项前打勾.
   const batchOpts = [["", "全部批次", ""], ...v.batches.map((b) => [b.id, b.name, `${b.task}${b.trial ? " · 体验" : ""}`]), ["__none__", "无记录单", "历史 / 命令行数据"]];
-  const curBatch = batchOpts.find(([id]) => id === p.batch) || batchOpts[0];
+  const batchId = v.batches.find((b) => b.id === p.batch || b.name === p.batch)?.id || p.batch;
+  const curBatch = batchOpts.find(([id]) => id === batchId) || batchOpts[0];
   const batchOpen = ui.menu === "tb-batch";
   const batchItems = batchOpts.map(([id, name, sub]) => {
     const on = id === curBatch[0];

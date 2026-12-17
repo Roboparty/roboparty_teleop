@@ -148,15 +148,17 @@ function QcWorkspace({ id }: { id: string }) {
   };
   const save = async (ev: React.FormEvent) => {
     ev.preventDefault();
-    const err = validate(q, form);
+    const submitted = { ...form };
+    const err = validate(q, submitted);
     setErrors(err);
     if (Object.keys(err).length) return;
-    await run("qc_save", () => dataApi.qcSave(q.session_id, { conclusion: form.conclusion, reason: form.reason, ranges: form.ranges, operator: form.operator }), {
+    await run("qc_save", () => dataApi.qcSave(q.session_id, { conclusion: submitted.conclusion, reason: submitted.reason, ranges: submitted.ranges, operator: submitted.operator }), {
       onOk: (r) => {
-        setSaved({ revision: r.revision ?? 0, conclusion: form.conclusion ?? "" });
+        if (!alive.current) return;
+        setSaved({ revision: r.revision ?? 0, conclusion: submitted.conclusion ?? "" });
         toast(`已保存质检结论 (第 ${r.revision} 次记录)`, "ok");
       },
-      onError: (e) => setErrors(fieldErrors(e)),
+      onError: (e) => { if (alive.current) setErrors(fieldErrors(e)); },
     });
   };
   const seekMark = async (t: number, at: string) => {

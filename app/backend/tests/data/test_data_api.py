@@ -296,3 +296,41 @@ def test_data_routes_and_replay_proxy_need_a_login(anon_client: TestClient) -> N
     for path in ("/api/v1/recordings", "/api/v1/jobs", "/replay/v1/recording.rrd", "/replay/v1/viewer"):
         res = anon_client.get(path, headers=H)
         assert res.status_code == 401 and res.json()["code"] == "AUTH_REQUIRED", path
+
+
+def test_batch_name_and_id_return_the_same_rows_and_export(data: TestClient) -> None:
+    import csv
+    import io
+
+    listing = data.get("/api/v1/recordings", params={"tab": "all"}).json()
+    batch = next(b for b in listing["batches"] if any(r["batch_id"] == b["id"] for r in listing["rows"]))
+    by_id = rows(data, batch=batch["id"])
+    by_name = rows(data, batch=batch["name"])
+    assert by_id and by_name == by_id
+    assert all(r["batch_id"] == batch["id"] for r in by_name.values())
+    exports = [data.get("/api/v1/exports/sheet.csv", params={"tab": "all", "batch": value})
+               for value in (batch["id"], batch["name"])]
+    assert all(r.status_code == 200 for r in exports)
+    assert exports[0].content == exports[1].content
+    assert len(list(csv.reader(io.StringIO(exports[0].content.decode("utf-8-sig"))))) == len(by_id) + 1
+
+
+@pytest.mark.parametrize("status,closed", [("recording", False), ("saved", True)])
+def test_local_only_metadata_drives_list_and_cleanup(data: TestClient, mock_cfg: AppConfig, status: str, closed: bool) -> None:
+    from support.recordings import session_doc, write_session
+
+    target = "local_review"
+    path = mock_cfg.local_recordings_dir / "raw" / target
+    write_session(path, session_doc(target, status=status, closed=closed))
+    row = rows(data)[target]
+    assert row["robot_state"] == "none"
+    assert row["stage"] == ("abnormal" if status == "recording" else "pending_qc")
+    plan = data.post("/api/v1/cleanup/plans", json={"scope": "local", "targets": [target]}, headers=H).json()
+    if status == "recording":
+        assert plan["items"] == [] and len(plan["blocked"]) == 1
+        assert "未收尾" in plan["blocked"][0]["reason"]
+        detail = data.get(f"/api/v1/recordings/{target}").json()
+        assert str(path) in detail["forensic"]["steps"][0]
+    else:
+        assert len(plan["items"]) == 1 and not plan["blocked"]
+    assert (path / "session.json").is_file()

@@ -96,14 +96,16 @@ function forensic(x) {
     };
   }
   if (x.eff === "unfinalized") {
+    const location = x.f.robot ? "板端" : "本机";
+    const recordingPath = x.f.robot ? robotPath : `${LOCAL_ROOT}/raw/${x.f.id}`;
     return {
       kind: "unfinalized", title: "未正常收尾", error: x.f.session.error, missing: [], queueDropped: x.f.session.queue_dropped,
-      note: "session.json 停留在录制中 (status=recording, closed_time_ns 为空), 当前板端并未在录这一段: 录制进程曾被强杀或断电, 数据可能缺少文件尾. 系统不提供删除.",
+      note: "session.json 停留在录制中 (status=recording, closed_time_ns 为空), 当前并未在录这一段: 录制进程曾被强杀或断电, 数据可能缺少文件尾. 系统不提供删除.",
       steps: [
-        `保留板端目录 ${robotPath}.`,
-        "在板端查看采集日志与系统日志, 确认中断时刻与原因 (断电, 进程被结束等).",
+        `保留${location}目录 ${recordingPath}.`,
+        `在${location}查看采集日志与系统日志, 确认中断时刻与原因 (断电, 进程被结束等).`,
         "如需留档, 另行复制到 recordings/raw/ 之外的目录; MCAP 缺少文件尾时需用 mcap 工具恢复后再分析.",
-        "处理完毕后由管理员在板端人工删除该目录, 刷新列表即可消失.",
+        `处理完毕后由管理员在${location}人工删除该目录, 刷新列表即可消失.`,
       ],
     };
   }

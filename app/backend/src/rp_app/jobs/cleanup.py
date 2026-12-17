@@ -174,7 +174,7 @@ class CleanupService:
             deletes_raw = scope == "robot" or (scope == "local" and x.raw)
             if scope == "robot" and x.local_state != "present":
                 risk["NO_LOCAL_COPY"].append(target)
-            if deletes_raw and not x.archived and not x.legacy:
+            if deletes_raw and not x.archived:
                 risk["NOT_ARCHIVED"].append(target)
             if deletes_raw and x.qc_latest is None and not x.legacy and x.eff != "incomplete":
                 risk["NOT_INSPECTED"].append(target)

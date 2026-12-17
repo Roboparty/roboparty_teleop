@@ -797,7 +797,7 @@
 			}, 500);
 		}
 		function exportCsv() {
-			const batch = getView()?.batches.find((b) => b.id === ui.params.batch);
+			const batch = getView()?.batches.find((b) => b.id === ui.params.batch || b.name === ui.params.batch);
 			const name = batch ? batch.name.replace(/\s+/g, "_") : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
 			downloadText(backend.exportCsv(ui.params), `记录单_${name}.csv`, "text/csv;charset=utf-8");
 			toast(`已导出 ${rows().length} 条记录单 (CSV, UTF-8 带 BOM)`, "ok");
@@ -981,10 +981,12 @@
 			render();
 		}
 		async function save() {
-			const q = backend.qc(ui.qc.id);
-			const f = ui.qc.form;
-			ui.qc.errors = validateQc(q.l1.warnings, f);
-			if (hasErrors(ui.qc.errors)) return render();
+			const s = ui.qc;
+			const q = backend.qc(s.id);
+			const f = { ...s.form };
+			const current = () => ui.qc === s && ui.route.name === "qc" && ui.route.id === s.id;
+			s.errors = validateQc(q.l1.warnings, f);
+			if (hasErrors(s.errors)) return render();
 			return run("qc_save", {
 				id: q.session_id,
 				conclusion: f.conclusion,
@@ -993,14 +995,15 @@
 				operator: f.operator
 			}, {
 				onOk: (r) => {
-					ui.qc.saved = {
+					if (!current()) return;
+					s.saved = {
 						revision: r.revision,
 						conclusion: f.conclusion
 					};
 					toast(`已保存质检结论 (第 ${r.revision} 次记录)`, "ok");
 				},
 				onError: (e) => {
-					ui.qc.errors = fieldErrors(e);
+					if (current()) s.errors = fieldErrors(e);
 				}
 			});
 		}
@@ -1943,7 +1946,8 @@
 				"历史 / 命令行数据"
 			]
 		];
-		const curBatch = batchOpts.find(([id]) => id === p.batch) || batchOpts[0];
+		const batchId = v.batches.find((b) => b.id === p.batch || b.name === p.batch)?.id || p.batch;
+		const curBatch = batchOpts.find(([id]) => id === batchId) || batchOpts[0];
 		const batchOpen = ui.menu === "tb-batch";
 		const batchItems = batchOpts.map(([id, name, sub]) => {
 			const on = id === curBatch[0];
@@ -2753,16 +2757,20 @@
 	var latest = (list) => list && list.length ? list[list.length - 1] : null;
 	/** 四源合并后的规范化事实 (不含展示文案). */
 	function facts(f, ctx) {
-		const live = ctx.live.sessionId === f.id && ctx.live.state !== "idle" ? ctx.live.state : null;
+		const live = ctx.live.sessionId === f.id && [
+			"recording",
+			"saving",
+			"unknown"
+		].includes(ctx.live.state) ? ctx.live.state : null;
 		let eff = "none";
 		let statusUnknown = false;
-		if (f.robot) {
-			if (f.robot.unreadable) eff = "unreadable";
+		if (f.robot || f.raw) {
+			if (f.robot?.unreadable || f.raw?.unreadable) eff = "unreadable";
 			else if (live) {
-				eff = ctx.robotOnline ? live : "recording";
-				statusUnknown = !ctx.robotOnline;
+				statusUnknown = !ctx.robotOnline || live === "unknown";
+				eff = statusUnknown ? "recording" : live;
 			} else if (f.session.status === "recording" && f.session.closed_time_ns == null) {
-				if (ctx.robotOnline) eff = "unfinalized";
+				if (ctx.robotOnline && ctx.live.state !== "unknown") eff = "unfinalized";
 				else {
 					eff = "recording";
 					statusUnknown = true;
@@ -3066,7 +3074,7 @@
 			});
 			const raw = scope === "robot" || scope === "local" && !!f.raw;
 			if (scope === "robot" && x.localState !== "present") risk.NO_LOCAL_COPY.push(id);
-			if (raw && !x.archived && !x.legacy) risk.NOT_ARCHIVED.push(id);
+			if (raw && !x.archived) risk.NOT_ARCHIVED.push(id);
 			if (raw && !x.qcLatest && !x.legacy && x.eff !== "incomplete") risk.NOT_INSPECTED.push(id);
 			if (scope === "robot" && x.eff === "incomplete") risk.INCOMPLETE_NOT_FORENSIC.push(id);
 		}
@@ -3610,6 +3618,10 @@
 			secondary: list(detail)
 		};
 		if (x.legacy) {
+			if (x.eff === "saved" && x.localState !== "present") return {
+				primary: guardTransfer(act("transfer", "回传", { primary: true }), x),
+				secondary: list(detail, supplement, !x.archived && act("archive", "标记已归档"), qc, smooth, cleanup)
+			};
 			const archive = x.archived ? null : act("archive", "标记已归档", { primary: true });
 			return {
 				primary: archive || (x.hasCopy ? {
@@ -4471,7 +4483,7 @@
 			if (p.location === "local" && !r._local) return false;
 			if (p.location === "remote" && !r._remoteOnly) return false;
 			if (p.batch === "__none__" && r.has_sheet && r.batch_id !== "imported") return false;
-			if (p.batch && p.batch !== "__none__" && r.batch_id !== p.batch) return false;
+			if (p.batch && p.batch !== "__none__" && r.batch_id !== p.batch && r.batch_name !== p.batch) return false;
 			if (p.q && !r._search.includes(p.q.trim().toLowerCase())) return false;
 			return true;
 		});
@@ -4616,20 +4628,24 @@
 				"取证完成或确认废弃后, 可从\"清理…\"删除板端副本 (确认页须勾选\"已取证或确认废弃\")."
 			]
 		};
-		if (x.eff === "unfinalized") return {
-			kind: "unfinalized",
-			title: "未正常收尾",
-			error: x.f.session.error,
-			missing: [],
-			queueDropped: x.f.session.queue_dropped,
-			note: "session.json 停留在录制中 (status=recording, closed_time_ns 为空), 当前板端并未在录这一段: 录制进程曾被强杀或断电, 数据可能缺少文件尾. 系统不提供删除.",
-			steps: [
-				`保留板端目录 ${robotPath}.`,
-				"在板端查看采集日志与系统日志, 确认中断时刻与原因 (断电, 进程被结束等).",
-				"如需留档, 另行复制到 recordings/raw/ 之外的目录; MCAP 缺少文件尾时需用 mcap 工具恢复后再分析.",
-				"处理完毕后由管理员在板端人工删除该目录, 刷新列表即可消失."
-			]
-		};
+		if (x.eff === "unfinalized") {
+			const location = x.f.robot ? "板端" : "本机";
+			const recordingPath = x.f.robot ? robotPath : `${LOCAL_ROOT}/raw/${x.f.id}`;
+			return {
+				kind: "unfinalized",
+				title: "未正常收尾",
+				error: x.f.session.error,
+				missing: [],
+				queueDropped: x.f.session.queue_dropped,
+				note: "session.json 停留在录制中 (status=recording, closed_time_ns 为空), 当前并未在录这一段: 录制进程曾被强杀或断电, 数据可能缺少文件尾. 系统不提供删除.",
+				steps: [
+					`保留${location}目录 ${recordingPath}.`,
+					`在${location}查看采集日志与系统日志, 确认中断时刻与原因 (断电, 进程被结束等).`,
+					"如需留档, 另行复制到 recordings/raw/ 之外的目录; MCAP 缺少文件尾时需用 mcap 工具恢复后再分析.",
+					`处理完毕后由管理员在${location}人工删除该目录, 刷新列表即可消失.`
+				]
+			};
+		}
 		if (x.unreadable) return {
 			kind: "corrupted",
 			title: "元数据损坏",
@@ -5585,7 +5601,7 @@
 				return null;
 			case "batch": return {
 				tab: "pending",
-				batch: "b_1214_pm"
+				batch: state.batches.b_1214_pm.name
 			};
 			case "empty":
 				state.facts = state.facts.filter((f) => f.qc.some((q) => q.conclusion === "passed"));
