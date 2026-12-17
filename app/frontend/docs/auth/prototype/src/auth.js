@@ -6,7 +6,7 @@
 (() => {
   const LP = (window.LoginPrototype ??= {});
   const { TOKEN_KEY, EXPIRY_WARN_MS } = LP.config;
-  const { hm } = LP.format;
+  const { hm, readOnlyReason } = LP.format;
 
   function leaveReason(code) {
     if (code === "AUTH_SESSION_EXPIRED") return "expired";
@@ -84,7 +84,7 @@
           return leaveReason(res.error.code);
         }
         session = res.session;
-        if (session.mode === "watch") onLog("warn", `本处为只读观看: 账号 ${session.account} 已在另一处操作.`);
+        if (session.mode === "watch") onLog("warn", `${readOnlyReason(session)} 本处为只读观看.`);
         else onLog("info", `已恢复登录 ${session.account}.`);
         return null;
       },
@@ -103,10 +103,11 @@
         sessionStorage.setItem(TOKEN_KEY, token);
       },
 
-      /** 丢弃一个未采用的登录结果 (账号占用弹窗中选择换个账号). */
-      discard(res) {
-        api.logout(res.token).catch(() => {});
-      },
+      /** 检查尚未采用的登录结果, 不改变页面的当前会话. */
+      inspect: (res) => api.session(res.token),
+
+      /** 丢弃未采用的登录结果. 调用方等待完成并展示失败, 避免与新登录交错. */
+      discard: (res) => api.logout(res.token),
 
       async sync() {
         if (!token || !session) return;
@@ -180,5 +181,6 @@
     };
   }
 
+  LP.leaveReason = leaveReason;
   LP.createAuth = createAuth;
 })();

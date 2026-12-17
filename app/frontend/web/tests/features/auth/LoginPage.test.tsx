@@ -208,6 +208,19 @@ describe("account already in use", () => {
     return screen.findByRole("dialog");
   }
 
+  async function loginWithClock(session = makeWatchSession()) {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(session));
+    vi.stubGlobal("fetch", fetchMock);
+    const view = renderAt("/login?next=%2Fdata");
+    fireEvent.change(screen.getByLabelText("账号"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "admin" } });
+    await act(async () => { fireEvent.submit(screen.getByLabelText("密码").closest("form")!); });
+    return { ...view, fetchMock, dialog: screen.getByRole("dialog") };
+  }
+
+  const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+
   it("asks before entering read-only and describes the other place", async () => {
     const user = userEvent.setup();
     const dialog = await loginAsWatcher(user);
@@ -260,9 +273,10 @@ describe("account already in use", () => {
     const dialog = await loginAsWatcher(user, fetchMock);
     fetchMock.mockRejectedValueOnce(new TypeError("offline"));
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent("无法更新账号占用状态"), { timeout: 2500 });
-    fetchMock.mockResolvedValueOnce(json({ code: "AUTH_SESSION_EXPIRED" }, 401));
+    fetchMock.mockResolvedValueOnce(json({ code: "AUTH_SESSION_EXPIRED", problem: "登录已过期." }, 401));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 2500 });
-    expect(screen.getByRole("alert")).toHaveTextContent("登录状态已变化，请重新登录。");
+    expect(screen.getByRole("status")).toHaveTextContent("登录已过期, 请重新登录.");
+    await waitFor(() => expect(screen.getByLabelText("密码")).toHaveFocus());
     expect(screen.getByLabelText("密码")).toHaveValue("");
   });
 
@@ -273,8 +287,10 @@ describe("account already in use", () => {
     let finishLogout!: (response: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finishLogout = resolve; }));
     fireEvent.click(within(dialog).getByRole("button", { name: /^换个账号$/ }));
-    expect(screen.getByRole("button", { name: "登录中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "登录中…", hidden: true })).toBeDisabled();
     expect(screen.getByLabelText("密码")).toHaveAttribute("readonly");
+    expect(within(dialog).getByRole("button", { name: "退出中…" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "只读进入" })).toBeDisabled();
     await act(async () => finishLogout(new Response(null, { status: 204 })));
     expect(screen.getByRole("button", { name: "登录" })).toBeEnabled();
   });
@@ -292,4 +308,117 @@ describe("account already in use", () => {
     expect(screen.getByLabelText("密码")).toHaveValue("");
     expect(screen.getByLabelText("账号")).toHaveFocus();
   });
+
+  it("retains the pending session and a visible logout error until a successful retry", async () => {
+    const { dialog, fetchMock } = await loginWithClock();
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: /^换个账号$/ })); });
+    expect(dialog).toBeVisible();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("退出此前登录失败");
+    expect(within(dialog).getByRole("button", { name: /^换个账号$/ })).toBeEnabled();
+    expect(useAuthStore.getState().session).toBeNull();
+    fetchMock.mockImplementation(async () => json(makeWatchSession()));
+    await tick();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("退出此前登录失败");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: /^换个账号$/ })); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "登录" })).toBeEnabled();
+    const calls = fetchMock.mock.calls.length;
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+  });
+
+  it("blocks repeat exit, entry, submit and dismissal while logout is pending", async () => {
+    const { dialog, fetchMock } = await loginWithClock();
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^换个账号$/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "退出中…" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "只读进入" }));
+    fireEvent.submit(screen.getByLabelText("密码").closest("form")!);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    fireEvent.pointerDown(dialog.parentElement!);
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: /换个账号/ })).not.toBeInTheDocument();
+    expect(useAuthStore.getState().status).toBe("anonymous");
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { finish(new Response(null, { status: 204 })); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["AUTH_SESSION_KICKED", "当前登录已被服务端下线, 请重新登录."],
+    ["AUTH_SESSION_EXPIRED", "登录已过期, 请重新登录."],
+    ["AUTH_REQUIRED", "登录状态已失效, 请重新登录."],
+  ])("shows the specific pending-session notice for %s", async (code, message) => {
+    const { fetchMock } = await loginWithClock();
+    fetchMock.mockResolvedValueOnce(json({ code, problem: "session lost" }, 401));
+    await tick();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(message);
+    expect(screen.getByLabelText("密码")).toHaveValue("");
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByLabelText("密码")).toHaveFocus();
+    const calls = fetchMock.mock.calls.length;
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+  });
+
+  it("recognizes expiry when the browser has dropped the cookie", async () => {
+    const { fetchMock } = await loginWithClock(makeWatchSession({ expires_at: new Date(Date.now() - 1000).toISOString() }));
+    fetchMock.mockResolvedValueOnce(json({ code: "AUTH_REQUIRED", problem: "no cookie" }, 401));
+    await tick();
+    expect(screen.getByRole("status")).toHaveTextContent("登录已过期, 请重新登录.");
+  });
+
+  it("recovers a failed refresh and adopts the latest free snapshot without occupying", async () => {
+    const { dialog, fetchMock } = await loginWithClock();
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    await tick();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("无法更新账号占用状态");
+    const released = makeWatchSession({ account_free: true, occupied_by: null, release_reason: "logout" });
+    fetchMock.mockResolvedValueOnce(json(released));
+    await tick();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(dialog).toHaveAccessibleName("账号 admin 的操作权已释放");
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "进入页面" })); });
+    expect(useAuthStore.getState().session).toMatchObject({ account_free: true, mode: "watch" });
+    expect(useAppStore.getState().pageLog[0].text).toContain("操作权已释放");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/auth/occupy"))).toBe(false);
+  });
+
+  it.each(["enter", "switch", "unmount"] as const)("ignores an in-flight refresh after %s", async (action) => {
+    const { dialog, fetchMock, unmount } = await loginWithClock();
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    await tick();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await act(async () => {
+      if (action === "unmount") unmount();
+      else fireEvent.click(within(dialog).getByRole("button", { name: action === "enter" ? "只读进入" : /^换个账号$/ }));
+    });
+    await act(async () => { finish(json({ code: "AUTH_SESSION_KICKED", problem: "kicked" }, 401)); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("当前登录已被服务端下线, 请重新登录.")).not.toBeInTheDocument();
+    expect(useAuthStore.getState().status).toBe(action === "enter" ? "authenticated" : "anonymous");
+  });
+
+  it("ignores an older check after logout has failed and polling resumes", async () => {
+    const { dialog, fetchMock } = await loginWithClock();
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    await tick();
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: /^换个账号$/ })); });
+    await act(async () => { finish(json({ code: "AUTH_SESSION_KICKED", problem: "kicked" }, 401)); });
+    expect(dialog).toBeVisible();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("退出此前登录失败");
+    fetchMock.mockResolvedValueOnce(json(makeWatchSession({ account_free: true, occupied_by: null })));
+    await tick();
+    expect(dialog).toHaveAccessibleName("账号 admin 的操作权已释放");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("退出此前登录失败");
+  });
+
 });

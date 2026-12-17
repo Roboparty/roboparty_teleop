@@ -2,8 +2,8 @@
 // 登录成功后调用 onLoggedIn(res, level, text), 由外部采用会话并跳转.
 (() => {
   const LP = (window.LoginPrototype ??= {});
-  const { ICONS, LAST_USER_KEY, LOGIN_NOTICES } = LP.config;
-  const { dayTime, formatDuration, placeLine } = LP.format;
+  const { ICONS, LAST_USER_KEY, LOGIN_NOTICES, POLL_MS } = LP.config;
+  const { dayTime, formatDuration, placeLine, readOnlyReason } = LP.format;
   const { $, fillFacts, statusNode, renderBusy, isBackdropClick } = LP.dom;
 
   function presenceNode(p) {
@@ -19,6 +19,27 @@
     const formError = $("login-error");
     const inUse = $("in-use-dialog");
     let pending = null; // 只读登录结果, 等待用户在弹窗中选择
+    let pendingTimer = null;
+    let switching = null;
+    let pendingCheck = 0;
+    let exitError = "";
+
+    function stopPending() {
+      pendingCheck += 1;
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+      pending = null;
+      switching = null;
+      if (inUse.open) inUse.close();
+    }
+
+    function showNotice(reason) {
+      const notice = LOGIN_NOTICES[reason];
+      const el = $("login-notice");
+      el.hidden = !notice;
+      el.textContent = notice ? notice.text : "";
+      el.classList.toggle("login__notice--warn", Boolean(notice?.warn));
+    }
 
     // -- 表单 --
 
@@ -98,35 +119,112 @@
 
     // -- 账号已在另一处登录 --
 
-    function openInUse(res) {
-      const { session } = res;
+    function renderPending() {
+      const { session } = pending;
       const other = session.occupied_by;
-      pending = res;
+      const offline = other?.online === false;
       $("in-use-account").textContent = session.account;
-      $("in-use-grace").textContent = formatDuration(session.grace_s);
-      fillFacts($("in-use-facts"), [
+      $("in-use-state").textContent = session.account_free ? "的操作权已释放" : offline ? "的此前会话已离线" : "已在另一处登录";
+      $("in-use-description").textContent = session.account_free
+        ? "账号操作权已释放. 进入页面后, 可在顶部栏点击「在此处操作」获得操作权."
+        : offline
+          ? `此前会话已离线, 操作权仍在离线保留期内. 离线 ${formatDuration(session.grace_s)}后释放, 可只读进入并在顶部栏点击「在此处操作」.`
+          : `本处只能只读观看, 不能修改设置或开始任务. 对方退出登录, 被服务端下线或离线 ${formatDuration(session.grace_s)}后, 可在顶部栏点「在此处操作」.`;
+      $("in-use-watch").textContent = session.account_free ? "进入页面" : "只读进入";
+      $("in-use-facts").hidden = !other;
+      fillFacts($("in-use-facts"), other ? [
         ["登录时间", dayTime(other.created_at)],
         ["来源", placeLine(other)],
         ["状态", presenceNode(other)],
-      ]);
+      ] : []);
+      for (const id of ["in-use-watch", "in-use-switch", "in-use-close"]) $(id).disabled = Boolean(switching);
+      renderBusy($("in-use-switch"), Boolean(switching), "换个账号", "退出中…");
+    }
+
+    function schedulePending(res) {
+      pendingTimer = setTimeout(() => refreshPending(res), POLL_MS);
+    }
+
+    async function refreshPending(asked) {
+      const check = ++pendingCheck;
+      let res;
+      try {
+        res = await auth.inspect(asked);
+      } catch {
+        if (pending !== asked || switching || check !== pendingCheck) return;
+        $("in-use-error").textContent = "无法更新账号占用状态. 请确认后端连接后重试.";
+        schedulePending(asked);
+        return;
+      }
+      // 弹窗已关闭或开始退出时, 旧检查结果不得恢复弹窗或覆盖新会话.
+      if (pending !== asked || switching || check !== pendingCheck) return;
+      if (res.error?.status === 401) {
+        stopPending();
+        pass.value = "";
+        showNotice(LP.leaveReason(res.error.code));
+        pass.focus();
+        return;
+      }
+      if (res.error) {
+        $("in-use-error").textContent = `${res.error.problem} ${res.error.next_step}`;
+      } else {
+        asked.session = res.session;
+        $("in-use-error").textContent = exitError;
+        renderPending();
+      }
+      schedulePending(asked);
+    }
+
+    function openInUse(res) {
+      stopPending();
+      pending = res;
+      exitError = "";
+      $("in-use-error").textContent = "";
+      renderPending();
       inUse.showModal();
       $("in-use-watch").focus();
+      schedulePending(res);
     }
 
     function enterReadOnly() {
+      if (!pending || switching) return;
       const res = pending;
-      pending = null;
-      inUse.close();
-      onLoggedIn(res, "warn", `账号 ${res.session.account} 已在另一处登录 (${res.session.occupied_by.ip}). 本处为只读观看.`);
+      const { session } = res;
+      stopPending();
+      const text = session.account_free || session.occupied_by?.online === false
+        ? `${readOnlyReason(session)} 本处为只读观看.`
+        : `账号 ${session.account} 已在另一处登录 (${session.occupied_by?.ip ?? "未知来源"}). 本处为只读观看.`;
+      onLoggedIn(res, "warn", text);
     }
 
-    // 换个账号, 右上角叉号, Esc, 点遮罩: 丢弃刚建立的只读会话, 回到表单.
-    function switchAccount() {
-      const res = pending;
-      pending = null;
-      if (inUse.open) inUse.close();
-      if (res) auth.discard(res);
+    // 换个账号, 右上角叉号, Esc, 点遮罩: 退出成功后回到表单, 失败留在弹窗内重试.
+    async function switchAccount() {
+      if (!pending || switching) return;
+      const asked = pending;
+      switching = asked;
+      pendingCheck += 1;
+      clearTimeout(pendingTimer);
+      setBusy(true);
       pass.value = "";
+      exitError = "";
+      $("in-use-error").textContent = "";
+      renderPending();
+      try {
+        await auth.discard(asked);
+      } catch {
+        if (pending !== asked) return;
+        switching = null;
+        setBusy(false);
+        exitError = "退出此前登录失败. 请确认后端连接后重试「换个账号」.";
+        $("in-use-error").textContent = exitError;
+        renderPending();
+        $("in-use-switch").focus();
+        schedulePending(asked);
+        return;
+      }
+      if (pending !== asked) return;
+      stopPending();
+      setBusy(false);
       user.focus();
       user.select();
     }
@@ -162,20 +260,18 @@
     return {
       /** 显示登录页与原因提示; 从隐藏变为显示时重置表单. */
       show(reason) {
-        const notice = LOGIN_NOTICES[reason];
-        const el = $("login-notice");
-        el.hidden = !notice;
-        el.textContent = notice ? notice.text : "";
-        el.classList.toggle("login__notice--warn", Boolean(notice?.warn));
+        showNotice(reason);
         if (!view.hidden) return;
         view.hidden = false;
         reset();
       },
       hide() {
+        stopPending();
         view.hidden = true;
       },
       /** 忘记上次账号并重置表单 (演示面板重置数据时使用). */
       forget() {
+        stopPending();
         localStorage.removeItem(LAST_USER_KEY);
         if (!view.hidden) reset();
       },

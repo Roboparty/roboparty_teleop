@@ -1,7 +1,7 @@
 // 顶部栏账号区: 连接中断与只读观看状态, 「在此处操作」, 账号按钮与菜单, 退出登录确认.
 (() => {
   const LP = (window.LoginPrototype ??= {});
-  const { dayTime, formatDuration, hm } = LP.format;
+  const { dayTime, formatDuration, hm, readOnlyReason } = LP.format;
   const { $, fillFacts, statusNode, renderBusy, isBackdropClick } = LP.dom;
 
   function createHeader({ auth }) {
@@ -18,11 +18,16 @@
       // 状态
       $("conn-pill").hidden = auth.connected;
       $("watch-pill").hidden = !watch;
+      $("watch-detail").textContent = s.account_free
+        ? " (操作权已释放)"
+        : s.occupied_by?.online === false ? " (此前会话已离线)" : " (本账号已在另一处登录)";
       occupyBtn.disabled = !s.account_free || auth.occupying;
       renderBusy(occupyBtn, auth.occupying, "在此处操作", "处理中…");
       occupyBtn.title =
         watch && !s.account_free && s.occupied_by
-          ? `账号 ${s.account} 正在另一处操作 (登录于 ${hm(s.occupied_by.created_at)}, ${s.occupied_by.ip}). 对方退出, 被服务端下线或离线 ${formatDuration(s.grace_s)}后可在此处操作.`
+          ? s.occupied_by.online === false
+            ? `${readOnlyReason(s)} 离线 ${formatDuration(s.grace_s)}后可在此处操作.`
+            : `账号 ${s.account} 正在另一处操作 (登录于 ${hm(s.occupied_by.created_at)}, ${s.occupied_by.ip}). 对方退出, 被服务端下线或离线 ${formatDuration(s.grace_s)}后可在此处操作.`
           : `在此处获得账号 ${s.account} 的操作权`;
 
       // 账号按钮与菜单
