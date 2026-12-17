@@ -411,3 +411,108 @@ test('detail, list and summary follow the capture card language', () => {
     assert.ok(pr.reason, id);
   }
 });
+
+test('narrow explicit task links open the modal, including completed tasks', () => {
+  for (const id of ['t_fold_towel', 't_stack_blocks']) {
+    const app = load(`http://prototype.test/index.html?demo=0#/tasks/${id}`);
+    app.media.matches = true;
+    app.run('view.js'); app.run('main.js');
+    const detail = app.nodes.get('tk-detail');
+    assert.equal(detail.classList.contains('is-open'), true);
+    assert.equal(detail.inert, false);
+    assert.equal(detail.attributes.get('aria-modal'), 'true');
+    assert.equal(app.nodes.get('tk-list').inert, true);
+    app.click('close');
+    app.backend.setOperator(false);
+    assert.equal(detail.classList.contains('is-open'), false, 'a snapshot refresh must not reopen the drawer');
+  }
+});
+
+test('narrow capture links reopen the same task after leaving the task page', () => {
+  const app = load('http://prototype.test/index.html?demo=0#/tasks/t_fold_towel');
+  app.media.matches = true;
+  app.run('view.js'); app.run('main.js');
+  const detail = app.nodes.get('tk-detail');
+  app.location.hash = '#/capture';
+  app.listeners.get('hashchange')();
+  assert.equal(detail.classList.contains('is-open'), false);
+  app.location.hash = '#/tasks/t_fold_towel';
+  app.listeners.get('hashchange')();
+  assert.equal(detail.classList.contains('is-open'), true);
+  assert.equal(detail.inert, false);
+  assert.match(detailHtml(app), /折叠毛巾/);
+});
+
+test('narrow list selection, filters and searches keep the drawer closed', async () => {
+  const app = load('http://prototype.test/index.html?demo=0#/tasks');
+  app.media.matches = true;
+  app.run('view.js');
+  app.context.TasksView.mount({ onNavigate() {} });
+  const detail = app.nodes.get('tk-detail');
+  assert.equal(detail.classList.contains('is-open'), false);
+  app.click('filter', { flag: 'due_soon' });
+  assert.equal(detail.classList.contains('is-open'), false);
+  app.click('tab', { tab: 'all' });
+  app.handlers.get('input')({ target: { id: 'tk-search', value: '折叠' } });
+  await tick();
+  assert.equal(detail.classList.contains('is-open'), false);
+  assert.equal(detail.inert, true);
+});
+
+test('disconnected trial is unavailable and its command preserves the batch', async () => {
+  for (const scene of ['empty', 'signed_out']) {
+    const app = load();
+    app.backend.reset(scene);
+    app.run('view.js');
+    app.context.TasksView.mount({ onNavigate() { assert.fail('a disconnected command must not navigate'); } });
+    app.backend.setConnected(false);
+    const html = app.nodes.get('tk-list').innerHTML + detailHtml(app);
+    assert.match(html, /data-act="trial"[^>]*aria-disabled="true" title="后端连接中断, 正在重连…"/);
+    const before = JSON.stringify(app.backend.summary().batch);
+    assert.equal((await app.backend.selectTrial()).ok, false);
+    assert.equal(JSON.stringify(app.backend.summary().batch), before);
+    app.backend.setConnected(true);
+    assert.doesNotMatch(app.nodes.get('tk-list').innerHTML + detailHtml(app), /data-act="trial"[^>]*aria-disabled/);
+    assert.equal((await app.backend.selectTrial()).ok, true);
+  }
+  const app = load();
+  await app.backend.selectTask('t_pick_cup');
+  const before = JSON.stringify(app.backend.summary().batch);
+  const request = app.backend.selectTrial();
+  app.backend.setConnected(false);
+  assert.equal((await request).ok, false, 'disconnect during the command must also reject it');
+  assert.equal(JSON.stringify(app.backend.summary().batch), before);
+});
+
+test('disconnected retry is unavailable and preserves the rejected report', async () => {
+  const app = load();
+  app.backend.demoEvent('reject_report', 't_pick_cup');
+  app.run('view.js');
+  app.context.TasksView.mount({ onNavigate() {} });
+  app.backend.setConnected(false);
+  assert.match(detailHtml(app), /data-act="retry"[^>]*aria-disabled="true" title="后端连接中断, 正在重连…"/);
+  const before = JSON.stringify(app.backend.detail('t_pick_cup'));
+  await app.backend.retryReport('b_rejected_1');
+  assert.equal(JSON.stringify(app.backend.detail('t_pick_cup')), before);
+  app.backend.setConnected(true);
+  assert.doesNotMatch(detailHtml(app), /data-act="retry"[^>]*aria-disabled/);
+  await app.backend.retryReport('b_rejected_1');
+  assert.equal(app.backend.detail('t_pick_cup').progress.platform, 28);
+});
+
+test('newly completed tasks sort first and retain their original completion time', async () => {
+  const { backend } = load();
+  backend.demoEvent('complete_selected', 't_pick_cup');
+  const firstTime = backend.list().tabs.done[0]._done;
+  assert.equal(backend.list().tabs.done[0].id, 't_pick_cup');
+  assert.ok(firstTime > 0);
+  await tick();
+  backend.demoEvent('complete_selected', 't_fold_towel');
+  assert.deepEqual(Array.from(backend.list().tabs.done, (task) => task.id), ['t_fold_towel', 't_pick_cup', 't_stack_blocks']);
+  await tick();
+  backend.demoEvent('complete_selected', 't_pick_cup');
+  assert.equal(backend.list().tabs.done[0].id, 't_fold_towel', 'repeated completion must not move an older task to the top');
+  assert.equal(backend.list().tabs.done.find((task) => task.id === 't_pick_cup')._done, firstTime);
+  await backend.sync();
+  assert.equal(backend.list().tabs.done[0].id, 't_fold_towel');
+});

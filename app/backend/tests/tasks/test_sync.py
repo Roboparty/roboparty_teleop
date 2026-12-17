@@ -165,3 +165,26 @@ async def test_platform_tasks_never_merge_into_same_id_local_task(h: Harness) ->
     local = next(c for c in cards if c.source == "local")
     assert local.id == "t_pick_cup" and local.progress.settled == 24
     assert [f.id for f in local.flags] == ["local"]
+
+
+async def test_completion_time_survives_sync_and_keeps_newest_task_first(h: Harness) -> None:
+    await h.sync()
+    previous = datetime.fromisoformat(h.fixture.task("t_stack_blocks")["completed_at"])
+    pick_completed = (previous + timedelta(days=1)).isoformat()
+    fold_completed = (previous + timedelta(days=2)).isoformat()
+    h.fixture.edit("t_pick_cup", status="completed", completed_at=pick_completed)
+    await h.sync()
+    pick_id = h.local_id("t_pick_cup")
+    fold_id = h.local_id("t_fold_towel")
+    stack_id = h.local_id("t_stack_blocks")
+    assert h.service.list_view().order.done == [pick_id, stack_id]
+
+    h.fixture.edit("t_fold_towel", status="completed", completed_at=fold_completed)
+    await h.sync()
+    assert h.service.list_view().order.done == [fold_id, pick_id, stack_id]
+    # Later definition changes and repeated sync must not replace the platform's completion time.
+    h.fixture.edit("t_pick_cup", note="完成后补充备注")
+    await h.sync()
+    await h.sync()
+    assert h.service.list_view().order.done == [fold_id, pick_id, stack_id]
+    assert h.store.task_progress_row(pick_id)["completed_at"] == pick_completed

@@ -151,6 +151,7 @@
       if (ui.filter && !hasFlag(all.find((c) => c.id === fromRoute), ui.filter)) ui.filter = null;
       if (!all.find((c) => c.id === fromRoute && c.tab === ui.tab) && ui.tab !== "all") ui.tab = "all";
       ui.selected = fromRoute;
+      ui.drawer = narrow();
       return;
     }
     if (ui.selected && items.some((c) => c.id === ui.selected)) return;
@@ -252,7 +253,7 @@
   }
 
   function trialButton(sum) {
-    const reason = !sum.operator ? "只读观看: 接管操作后可体验一段" : sum.batch.state !== "draft" ? "请先结束当前批次" : "";
+    const reason = !sum.connected ? "后端连接中断, 正在重连…" : !sum.operator ? "只读观看: 接管操作后可体验一段" : sum.batch.state !== "draft" ? "请先结束当前批次" : "";
     const busy = ui.busy === "trial";
     return `<button class="btn btn--secondary${busy ? " is-busy" : ""}" type="button" data-act="trial" data-k="trial"${ui.busy ? " disabled" : offAttrs(reason)}>${busy ? spin : ""}体验一段</button>`;
   }
@@ -375,7 +376,7 @@
             <td class="num tnum">${r.valid}${r.live ? ' <span class="help" style="display:inline">进行中</span>' : ""}</td>
             <td><span class="tk-report ${rb || rp.busy ? "is-busy" : REPORT_TONE[rp.tone]}"${rp.title ? ` title="${esc(rp.title)}"` : ""}>${rb || rp.busy ? spin : '<span class="sb-dot" aria-hidden="true"></span>'}${esc(rb ? "上报中…" : rp.label)}</span></td>
             <td class="tk-table__act"><span class="tk-table__acts">
-              ${r.retry ? `<button class="btn btn--secondary btn--sm" type="button" data-act="retry" data-id="${esc(r.id)}" data-k="retry-${esc(r.id)}"${ui.busy ? " disabled" : offAttrs(sum.operator ? "" : "只读观看: 接管操作后可重新上报")}>重新上报</button>` : ""}
+              ${r.retry ? `<button class="btn btn--secondary btn--sm" type="button" data-act="retry" data-id="${esc(r.id)}" data-k="retry-${esc(r.id)}"${ui.busy ? " disabled" : offAttrs(!sum.connected ? "后端连接中断, 正在重连…" : sum.operator ? "" : "只读观看: 接管操作后可重新上报")}>重新上报</button>` : ""}
               ${r.current ? "" : `<a class="btn btn--link" data-k="batch-${esc(r.id)}" href="#/data?batch=${encodeURIComponent(r.name)}">在数据页查看</a>`}
             </span></td></tr>`;
         }).join("")}</tbody></table></div>` : '<p class="help">本机还没有采集过这个任务.</p>';
@@ -478,6 +479,8 @@
     els.page.hidden = !onTasks;
     els.placeholder.hidden = onTasks;
     if (!onTasks) {
+      // 离开任务页后, 返回同一任务链接也应按显式导航处理.
+      ui.route = null;
       syncDrawer(false);
       renderPlaceholder(page, sum);
       return;
