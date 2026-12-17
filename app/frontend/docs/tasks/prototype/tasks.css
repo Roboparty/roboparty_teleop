@@ -1,19 +1,21 @@
 /* 任务页 prototype. 色值, 字号来自 app/frontend/DESIGN.md.
    页面外壳与通用部件 (按钮, 标签, 布局栏, 卡片 .card / .panel-hero / .sec / .panel__foot, 资源图例 .res / .res-group,
-   iOS 分组 .ios-group / .ios-row, 筛选片 .chip, 状态胶囊 .sb-pill, 菜单 .menu, 原型演示面板 .demo) 直接复用
-   ../../capture/prototype/capture.css, 与采集页同一套设计语言, 不复制. 本文件只有任务页布局 (--tk-*) 与任务页特有部件. */
+   iOS 分组 .ios-group / .ios-row, 状态胶囊 .sb-pill, 菜单 .menu, 原型演示面板 .demo) 直接复用
+   ../../capture/prototype/capture.css, 与采集页同一套设计语言, 不复制.
+   数据页原型独有, 采集页没有的部件 (计数徽标 .dp-num, 标签页 .dp-tab, 小号输入 .input--sm, 空态插图 .ico--xl,
+   aria-disabled 按钮) 在 "与数据页同步" 一节按 data/prototype/styles 原样复制, 改动数据页这些规则时需同步修改此处.
+   本文件其余部分只有任务页布局 (--tk-*) 与任务页特有部件. */
 
 /* ===================== 页面布局 ===================== */
 .tk { --tk-list-w: 496px; --tk-main-min: 360px; --tk-drawer-w: 560px;
   flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0; }
 .tk[hidden] { display: none; }
 
-/* 概览条: 与采集页批次条 (.cp-batchbar) 同一布局栏, 标题 + 竖线 + 字段, 右侧同步状态.
-   状态筛选直接用采集页的筛选片 (.chip[aria-pressed], 再点一次取消), 间距同批次条计数 (.bb-counts).
-   未选中时按状态着色, 配色与 .tag--warn 相同 (同批次条 "待补记"); 选中后为筛选片的选中色. */
-.tk-filters { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.chip.is-warn:not([aria-pressed="true"]) { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
-.chip.is-warn:not([aria-pressed="true"]):hover { border-color: var(--cp-dot-warn); }
+/* 概览条: 与采集页批次条 (.cp-batchbar) 同一布局栏, 标题 + 竖线 + 状态筛选, 右侧同步状态.
+   状态筛选与数据页待办栏 (.dp-ov__counts) 相同: 状态胶囊 + 次文字名称 + 定宽计数徽标, 三项始终显示.
+   内边距取数据页取值 (徽标在右侧), 并压过采集页 1360 px 容器查询里的收紧规则, 窄宽度下也不挪动. */
+.tk-filters { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tk-filters > .sb-pill { gap: 6px; padding: 0 6px 0 12px; }
 .tk-sync { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 
 /* 主区: 左栏任务列表 (与采集页左栏同宽 496 px) + 右栏任务详情, 两栏等高, 只有卡片中间段滚动. */
@@ -22,9 +24,16 @@
 .tk-grid > .card > .panel-hero, .tk-grid > .card > .panel__foot { flex: none; }
 
 /* ===================== 任务列表 ===================== */
-.tk-search { position: relative; display: block; margin-top: 12px; }
-.tk-search .ico { position: absolute; left: 10px; top: 10px; color: var(--rp-text-secondary); pointer-events: none; }
-.tk-search .input { padding-left: 34px; }
+/* 标题栏: 标题 + 一句说明 (同数据页列表卡), 搜索框, 标签页贴在标题栏底线上 (下划线与底线重合). */
+.tk-listhead { padding-bottom: 0; }
+.tk-listhead .panel-hero__row { gap: 12px; }
+/* 搜索: 与数据页工具栏搜索相同 — 30 px 小号输入, 12 px 字, 按 / 聚焦, 右侧 / 提示 (聚焦时隐藏). */
+.tk-search { position: relative; display: flex; align-items: center; margin-top: 12px; }
+.tk-search > .ico { position: absolute; left: 10px; color: var(--rp-text-secondary); pointer-events: none; }
+.tk-search input { padding-left: 30px; padding-right: 32px; font-size: 12px; }
+.tk-search kbd { position: absolute; right: 8px; height: 18px; padding: 0 5px; line-height: 16px; color: var(--rp-text-secondary); }
+.tk-search input:focus + kbd { display: none; }
+.tk-tabs { height: 44px; margin-top: 4px; margin-left: -10px; }
 .tk-list { list-style: none; margin: 0; padding: 12px 0 16px; display: flex; flex-direction: column; gap: 8px; }
 
 /* 任务卡片: 与采集页准备清单的设备卡 (.dev) 同一形态 — 12 px 圆角, 浅描边 + 极浅投影; 悬停加深描边与投影;
@@ -34,7 +43,8 @@
 .tk-item.is-selected { border-color: var(--rp-primary); background: #f5f8fd; box-shadow: 0 0 0 1px var(--rp-primary), 0 6px 16px -10px rgba(10, 60, 150, 0.5); }
 .tk-item__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tk-item__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.tk-item.is-selected .tk-item__title { font-size: 16px; color: var(--rp-primary); }
+.tk-item.is-selected:hover { background: #edf3fc; }
+.tk-item.is-selected .tk-item__title { color: var(--rp-primary); }
 .tk-item.is-muted:not(.is-selected) .tk-item__title, .tk-item.is-muted:not(.is-selected) .tk-item__nums { color: var(--rp-text-secondary); }
 .tk-item__tags { display: flex; gap: 4px; flex: none; }
 .tk-item__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
@@ -42,9 +52,8 @@
 .tk-item__nums { flex: none; font-size: 12px; line-height: 18px; color: var(--rp-text); }
 .tk-warn-text { color: var(--rp-warn); }
 
-/* 进度条: 与批次条任务进度条同色同圆角. 当前批次的段以虚线段叠在已结算之后, 表示 "还没结算". */
-.tk-pbar { position: relative; flex: 1; min-width: 0; height: 4px; border-radius: 2px; background: #e8edf3; overflow: hidden; }
-.tk-pbar--lg { height: 8px; border-radius: 4px; }
+/* 进度条: 8 px 高, 4 px 圆角, 空轨道 #E8EDF3 (同采集页批次进度条与数据页 .bar). 当前批次的段以虚线段叠在已结算之后, 表示 "还没结算". */
+.tk-pbar { position: relative; flex: 1; min-width: 0; height: 8px; border-radius: 4px; background: #e8edf3; overflow: hidden; }
 .tk-pbar__fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--rp-primary); }
 .tk-pbar--ok .tk-pbar__fill { background: var(--cp-dot-ok); }
 .tk-pbar--idle .tk-pbar__fill { background: var(--cp-dot-idle); }
@@ -88,12 +97,13 @@
 /* 本机采集记录: iOS 分组里的表格, 行高 40 px, 行间细线与 .ios-row 一致. */
 .tk-table-wrap { overflow-x: auto; }
 .tk-table { width: 100%; border-collapse: collapse; }
-.tk-table th { height: 36px; padding: 0 14px; text-align: left; font-size: 12px; line-height: 18px; font-weight: 400; color: var(--rp-text-secondary); white-space: nowrap; }
+.tk-table th { height: 36px; padding: 0 14px; text-align: left; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--rp-text-secondary); white-space: nowrap; }
 .tk-table td { height: 40px; padding: 0 14px; border-top: 1px solid var(--cp-line); white-space: nowrap; }
 .tk-table .num { text-align: right; }
+/* 行内操作: 执行动作用小号次按钮 (重新上报), 跳转用文字链接 (在数据页查看), 同数据页. */
 .tk-table__act { text-align: right; }
+.tk-table__acts { display: inline-flex; align-items: center; gap: 12px; vertical-align: middle; }
 .tk-table__act .btn--link { font-size: 12px; line-height: 18px; }
-.tk-table__act .btn--link + .btn--link { margin-left: 12px; }
 /* 上报状态: 与采集页设备状态 (.dev__sub) 同一写法 — 状态圆点 (.sb-dot, 亮一档) + 状态色文字 (400); 上报中为转圈 + 品牌蓝. */
 .tk-report { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .tk-report.is-ok { color: var(--rp-ok); }
@@ -103,19 +113,29 @@
 .tk-report[title] { cursor: help; }
 .tk-report .spin { width: 12px; height: 12px; border-width: 1.5px; }
 
-/* 空状态: 居中的标题 (14 px / 600) + 说明 + 操作, 不加图标块. */
-.tk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; min-height: 240px; padding: 24px; text-align: center; color: var(--rp-text-secondary); }
-.tk-empty__title { margin: 0; font-size: 14px; line-height: 22px; color: var(--rp-text); font-weight: 600; }
-.tk-empty .btn { min-width: 160px; }
+/* 空状态: 与数据页 (.dp-empty) 相同 — 32 px 线性图标 (次文字色) + 18 px / 600 标题 + 说明 + 操作按钮. */
+.tk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 240px; padding: 48px 16px; text-align: center; color: var(--rp-text-secondary); }
+.tk-empty h3 { margin: 4px 0 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--rp-text); }
+.tk-empty__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 
-/* ===================== 顶部栏账号胶囊 ===================== */
-/* 胶囊本体就是采集页状态胶囊 (button.sb-pill: 30 px 高, 15 px 圆角, 浅底, 悬停加深), 这里只给头像让出左内边距. */
-.tk-acct { padding-left: 4px; }
-.tk-acct__avatar { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--rp-selected-bg); color: var(--rp-primary); font-weight: 600; }
-.tk-acct-menu .menu__pop { min-width: 240px; }
-.tk-acct-menu .menu__info { padding: 8px 10px 10px; border-bottom: 1px solid var(--cp-line); margin-bottom: 6px; }
-.tk-acct-menu .menu__info b { display: block; font-weight: 600; }
-.tk-acct-menu .menu__info span { display: block; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+/* ===================== 与数据页同步 (data/prototype/styles/base.css, list.css) ===================== */
+/* 采集页没有这些部件; 取值与数据页逐项相同 (--dp-* 对应同值的 --cp-*). */
+.ico--xl { width: 32px; height: 32px; stroke-width: 1.6; }
+.input--sm { height: 30px; }
+/* 定宽计数徽标 (.dp-num): 18 px 高圆角, 宽度按 "99+" 固定; 品牌蓝实底 / 警告实底 #B45309 / 中性灰. */
+.dp-num { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 30px; height: 18px; border-radius: 9px; background: #f1f5f9; color: var(--rp-text-secondary); font-size: 12px; line-height: 18px; font-weight: 400; }
+.dp-num--primary { background: var(--rp-primary); color: #fff; }
+.dp-num--warn { background: var(--cp-warn-solid); color: #fff; }
+/* 标签页 (.dp-tab): 切换整张列表的范围, 14 px / 600, 选中为品牌蓝文字 + 底部 3 px 下划线, 计数用定宽徽标. */
+.dp-tabs { display: flex; gap: 4px; align-self: stretch; }
+.dp-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--rp-text-secondary); white-space: nowrap; cursor: pointer; transition: color 120ms ease; }
+.dp-tab:hover { color: var(--rp-text); }
+.dp-tab.is-on { color: var(--rp-primary); }
+.dp-tab.is-on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; border-radius: 2px 2px 0 0; background: var(--rp-primary); }
+.dp-tab.is-on .dp-num { background: var(--rp-selected-bg); color: var(--rp-primary); }
+/* 不可用但可聚焦的按钮 (aria-disabled): 外观与 disabled 相同, 悬停不变色. */
+.btn--primary[aria-disabled="true"], .btn--primary[aria-disabled="true"]:hover { background: var(--rp-disabled-bg); color: var(--rp-text-secondary); box-shadow: none; }
+.btn--secondary[aria-disabled="true"], .btn--secondary[aria-disabled="true"]:hover { border-color: var(--rp-divider); color: var(--rp-text-secondary); background: var(--rp-surface); }
 
 /* ===================== 原型占位页 (采集 / 数据 / 设置) ===================== */
 .tk-ph { max-width: 760px; }
@@ -130,20 +150,22 @@
 .tk-scrim { display: none; }
 @media (max-width: 1100px) {
   .tk-grid { grid-template-columns: minmax(0, 1fr); }
-  /* 抽屉是模态: 遮罩与窗口阴影与采集页对话框 / 展开预览 (.modal-backdrop / .modal) 相同; 贴右缘, 左侧两角 16 px. */
-  .tk-grid > .tk-detail { position: fixed; z-index: 25; top: var(--rp-header-height); right: 0; bottom: 0; width: min(var(--tk-drawer-w), 100vw); border: 0; border-radius: var(--cp-radius-lg) 0 0 var(--cp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); transform: translateX(100%); visibility: hidden; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s 160ms; }
-  .tk-grid > .tk-detail.is-open { transform: none; visibility: visible; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s; }
-  .tk-drawer-open .tk-scrim { display: block; position: fixed; inset: 0; z-index: 24; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); }
+  /* 抽屉与数据页详情抽屉相同: 盖在顶栏, 导航与列表之上 (top: 0), 宽 560 px 且不超过视口宽度减 48 px, 240 ms 减速滑入;
+     左缘细线, 左侧两角 16 px, 向左投影; 遮罩同采集页对话框. */
+  .tk-grid > .tk-detail { position: fixed; z-index: 31; top: 0; right: 0; bottom: 0; width: min(var(--tk-drawer-w), calc(100vw - 48px)); border-width: 0 0 0 1px; border-radius: var(--cp-radius-lg) 0 0 var(--cp-radius-lg); box-shadow: -24px 0 64px -16px rgba(2, 6, 23, 0.45); transform: translateX(100%); visibility: hidden; transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 240ms; }
+  .tk-grid > .tk-detail.is-open { transform: none; visibility: visible; transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s; }
+  .tk-drawer-open .tk-scrim { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); }
   .tk-drawer-open .demo { display: none; }
 }
 @media (max-width: 760px) {
-  .tk-grid > .tk-detail { width: 100vw; border-radius: 0; }
+  .tk-grid > .tk-detail { width: 100%; border-width: 0; border-radius: 0; box-shadow: none; }
   .res-group.tk-res-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .res-group.tk-res-3 > .res:nth-child(3n + 1) { border-left: 1px solid var(--cp-line); }
   .res-group.tk-res-3 > .res:nth-child(2n + 1) { border-left: 0; }
   .res-group.tk-res-3 > .res:nth-child(n + 3) { border-top: 1px solid var(--cp-line); }
-  .tk-acct__name { display: none; }
-  .tk-acct { padding: 0 4px; }
+  .operator-pill__detail { display: none; }
+  .tk-tabs { margin-left: 0; gap: 0; }
+  .tk-tabs .dp-tab { flex: 1; justify-content: center; padding: 0 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tk-grid > .tk-detail { transition: none; }

@@ -71,7 +71,7 @@ test('search keeps list, detail, URL and selected command consistent', async () 
   assert.equal(view.selected(), 't_fold_towel');
   assert.equal(app.location.hash, '#/tasks/t_fold_towel');
   assert.match(detailHtml(app), /折叠毛巾/);
-  assert.match(app.nodes.get('tk-list').innerHTML, /aria-checked="true"[^>]*data-tab="todo"/);
+  assert.match(app.nodes.get('tk-list').innerHTML, /aria-selected="true"[^>]*data-tab="todo"/);
   await app.backend.selectTask(view.selected());
   assert.equal(app.backend.summary().batch.taskId, 't_fold_towel');
 });
@@ -92,7 +92,7 @@ test('explicit deep links select completed tasks and switch to all', () => {
   app.run('view.js');
   const view = app.context.TasksView.mount({ onNavigate() {} });
   assert.equal(view.selected(), 't_stack_blocks');
-  assert.match(app.nodes.get('tk-list').innerHTML, /aria-checked="true"[^>]*data-tab="all"/);
+  assert.match(app.nodes.get('tk-list').innerHTML, /aria-selected="true"[^>]*data-tab="all"/);
 });
 
 test('filter changes and task-state pushes choose from the visible result', () => {
@@ -121,8 +121,9 @@ test('report filter finds rejected batches across task tabs and clears search', 
     assert.equal(listIds(app).join(), id);
     assert.equal(app.location.hash, `#/tasks/${id}`);
     const tab = id === 't_press_button' ? 'todo' : 'all';
-    assert.match(app.nodes.get('tk-list').innerHTML, new RegExp(`aria-checked="true"[^>]*data-tab="${tab}"`));
-    assert.match(detailHtml(app), /重新上报/);
+    assert.match(app.nodes.get('tk-list').innerHTML, new RegExp(`aria-selected="true"[^>]*data-tab="${tab}"`));
+    // Retry is an action (small secondary button, as on the data page); the data-page entry stays a link.
+    assert.match(detailHtml(app), /class="btn btn--secondary btn--sm" type="button" data-act="retry"[^>]*>重新上报</);
   }
 });
 
@@ -143,12 +144,14 @@ test('empty todo exposes one trial action across breakpoints, not for an empty s
   app.handlers.get('input')({ target: { id: 'tk-search', value: 'no-match' } });
   await tick();
   assert.doesNotMatch(list.innerHTML + detailHtml(app), trial);
-  app.click('clear');
+  app.click('clear-filters');
   app.backend.setOperator(false);
-  assert.match(list.innerHTML, /data-act="trial"[^>]*disabled/);
+  // Not available: still focusable, the reason is in the title (data-page actionBtn).
+  assert.match(list.innerHTML, /data-act="trial"[^>]*aria-disabled="true" title="只读观看: 接管操作后可体验一段"/);
   app.backend.setOperator(true);
   app.click('trial');
-  assert.match(list.innerHTML, /data-act="trial"[^>]*disabled/);
+  // Processing: disabled.
+  assert.match(list.innerHTML, /data-act="trial"[^>]* disabled/);
   await tick();
   assert.equal(page, 'capture');
   assert.equal(app.backend.summary().batch.trial, true);
@@ -340,8 +343,8 @@ test('summary counts are status filters over the list, toggled by a second click
     assert.deepEqual(listIds(app), hitsCopy);
     assert.ok(hits.includes(view.selected()));
     assert.match(summary(), new RegExp(`data-flag="${flag}"[^>]*aria-pressed="true"`));
-    // Tab chip counts follow the active filter.
-    assert.match(app.nodes.get('tk-list').innerHTML, new RegExp(`待采集 <span class="tnum">${hits.length}</span>`));
+    // Tab counts (fixed-width badges) follow the active filter.
+    assert.match(app.nodes.get('tk-list').innerHTML, new RegExp(`待采集<span class="dp-num tnum">${hits.length}</span>`));
     app.click('filter', { flag });
     assert.ok(listIds(app).length > hits.length);
     assert.match(summary(), new RegExp(`data-flag="${flag}"[^>]*aria-pressed="false"`));
@@ -350,8 +353,8 @@ test('summary counts are status filters over the list, toggled by a second click
   app.click('filter', { flag: 'overdue' });
   app.click('tab', { tab: 'done' });
   assert.equal(listIds(app).length, 0);
-  assert.match(app.nodes.get('tk-list').innerHTML, /清除筛选/);
-  app.click('unfilter');
+  assert.match(app.nodes.get('tk-list').innerHTML, /class="btn btn--secondary" type="button" data-act="clear-filters"[^>]*>清除筛选/);
+  app.click('clear-filters');
   assert.doesNotMatch(summary(), /aria-pressed="true"/);
 });
 
@@ -369,15 +372,23 @@ test('detail, list and summary follow the capture card language', () => {
   assert.match(html, /分配人[\s\S]*分配时间/);
   // Footer: secondary entry beside the primary (flow-actions--pair); the primary keeps its action label while blocked.
   assert.match(html, /class="flow-actions flow-actions--pair">[\s\S]*data-k="capture"[\s\S]*>去采集<\/span><\/button>/);
-  assert.match(html, /data-act="primary"[^>]* disabled/);
+  assert.match(html, /data-act="primary"[^>]*aria-describedby="tk-primary-reason" aria-disabled="true"/);
+  assert.doesNotMatch(html, /data-act="primary"[^>]* disabled/);
   // Drawer close is the round head button, like capture closeBtn.
   assert.match(html, /class="head-btn" data-act="close"[^>]*aria-label="关闭详情 \(Esc\)"/);
   // No current-batch side bar on list cards; the tag carries it.
   assert.doesNotMatch(app.nodes.get('tk-list').innerHTML, /is-current/);
-  // Summary filters are filter chips without a close mark.
+  // Summary filters follow the data-page todo bar: status pills with a fixed-width count badge, all three always shown.
   const summary = app.nodes.get('tk-summary').innerHTML;
-  assert.match(summary, /<button class="chip is-warn" type="button" data-act="filter"/);
-  assert.doesNotMatch(summary, /tk-count|data-act="filter"[^>]*>[^<]*<svg/);
+  assert.equal([...summary.matchAll(/<button type="button" class="sb-pill[^"]*" data-act="filter"[^>]*aria-pressed="false"/g)].length, 3);
+  assert.match(summary, /data-flag="overdue"[\s\S]*?<span class="k">已逾期<\/span><span class="dp-num tnum dp-num--warn">/);
+  assert.match(summary, /data-flag="due_soon"[\s\S]*?<span class="dp-num tnum dp-num--primary">/);
+  assert.doesNotMatch(summary, /class="chip/);
+  // List: data-page tabs, small search with the / hint; no task-platform account in the header.
+  const list = app.nodes.get('tk-list').innerHTML;
+  assert.match(list, /role="tablist"[\s\S]*class="dp-tab is-on" role="tab" aria-selected="true"/);
+  assert.match(list, /class="input input--sm" id="tk-search"[^>]*aria-keyshortcuts="\/"/);
+  assert.doesNotMatch(app.nodes.get('app-header-status').innerHTML, /tk-acct|>模拟账号</);
   // Blocked states never rename the primary button.
   const cards = app.backend.list().tabs.all;
   for (const id of ['completed', 'paused', 'cancelled']) {

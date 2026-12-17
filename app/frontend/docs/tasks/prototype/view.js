@@ -39,11 +39,22 @@
     user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     hash: '<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    okCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   };
   const icon = (name, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON[name]}</svg>`;
   const spin = '<span class="spin" aria-hidden="true"></span>';
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const radioAttrs = (checked) => ` role="radio" aria-checked="${checked}" tabindex="${checked ? 0 : -1}"`;
+  // 不可用但仍可聚焦 (同数据页 actionBtn): aria-disabled + title 写原因, 键盘与读屏都能读到; 处理中才用 disabled.
+  const offAttrs = (reason) => (reason ? ` aria-disabled="true" title="${esc(reason)}"` : "");
+
+  // ---- 与数据页 (data/prototype/view/dom.js countBadge) 相同的计数徽标 ----
+  // 定宽 30 px, 超过 99 显示 "99+", 完整数值放在 title 与读屏文字里; 数字位数变化不挪动相邻控件.
+  // tone: "" (中性灰) | "primary" (品牌蓝实底) | "warn" (警告实底).
+  function countBadge(n, tone = "") {
+    const cls = `dp-num tnum${tone ? ` dp-num--${tone}` : ""}`;
+    if (n <= 99) return `<span class="${cls}">${n}</span>`;
+    return `<span class="${cls}" title="${n}"><span aria-hidden="true">99+</span><span class="sr-only">${n}</span></span>`;
+  }
 
   // ---- 与采集页 capture/prototype/view/task-card.js 相同的布局部件 (参数与结构一致) ----
   // 原型为普通脚本 (file:// 直接打开), 不能 import 采集页的 ES 模块, 因此在这里保留同构副本; 改动时两处同步.
@@ -58,8 +69,9 @@
   // 资源图例. after: 图例右侧的行内操作 (如录制代号的复制按钮, 同批次条录制编号的 .bb-copy).
   const resItem = (ico, k, v, { tone = "", sub = "", title = "", after = "" } = {}) => `<div class="res${tone ? ` is-${tone}` : ""}"><span class="res__ico" aria-hidden="true">${icon(ico)}</span>
     <span class="res__txt"><span class="res__k">${k}</span><span class="res__v tnum"${title ? ` title="${esc(title)}"` : ""}>${v}${sub ? `<span class="res__sub">${esc(sub)}</span>` : ""}</span></span>${after}</div>`;
-  const xlButton = ({ label, lead = "", kind = "btn--primary", busy = false, disabled = false, attrs = "" }) =>
-    `<button type="button" class="btn ${kind} btn--xl btn--center${busy ? " is-busy" : ""}"${attrs}${disabled ? " disabled" : ""}><span class="btn__label">${busy ? spin : lead}${label}</span></button>`;
+  // off: 不可用 (aria-disabled, 仍可聚焦); busy: 处理中 (disabled).
+  const xlButton = ({ label, lead = "", kind = "btn--primary", busy = false, off = false, attrs = "" }) =>
+    `<button type="button" class="btn ${kind} btn--xl btn--center${busy ? " is-busy" : ""}"${attrs}${busy ? " disabled" : off ? ' aria-disabled="true"' : ""}><span class="btn__label">${busy ? spin : lead}${label}</span></button>`;
   // 卡片 / 抽屉右上角的关闭: 与采集页 closeBtn 同为 30 px 圆形 .head-btn, 与 Esc 等效时标出 (Esc).
   const closeBtn = (attrs, label) => `<button type="button" class="head-btn" ${attrs} aria-label="${label} (Esc)" title="${label} (Esc)">${icon("close")}</button>`;
 
@@ -81,7 +93,7 @@
   const filterOf = (id) => FILTERS.find((f) => f.id === id) || null;
   const hasFlag = (c, id) => c.flags.some((f) => f.id === id);
 
-  const ui = { tab: "todo", filter: null, query: "", selected: null, busy: null, error: null, drawer: false, menu: false, copied: false, route: null };
+  const ui = { tab: "todo", filter: null, query: "", selected: null, busy: null, error: null, drawer: false, copied: false, route: null };
 
   let els;
   let onNavigate;
@@ -151,29 +163,18 @@
     ui.route = target;
   }
 
-  // ---------------------------------------------------------------- 顶部栏: 连接, 只读, 模拟账号, 账号胶囊
+  // ---------------------------------------------------------------- 顶部栏: 连接, 只读观看, 模拟模式 (同数据页 headerStatus)
+  // 任务平台账号不在顶部栏显示 (design.md §8.1): 顶部栏的账号入口属于登录模块, 原型不模拟.
 
-  function renderAccount(sum) {
+  function renderHeader(sum) {
     const parts = [];
-    if (!sum.connected) parts.push('<span class="operator-pill" role="status">后端连接中断, 正在重连…</span>');
-    if (!sum.operator) parts.push('<span class="operator-pill" role="status">只读观看 (另一窗口持有操作权)<button class="operator-btn" type="button" data-act="claim" data-k="claim">接管操作</button></span>');
-    const a = sum.account;
-    if (!a) {
-      parts.push(`<span class="sb-pill tk-acct--out">${icon("user", "ico--sm")}未登录</span>`);
-      patch(els.account, parts.join(""));
-      return;
+    if (!sum.connected) parts.push('<span class="operator-pill" role="status">后端连接中断<span class="operator-pill__detail">, 正在重连…</span></span>');
+    if (!sum.operator) {
+      parts.push(`<span class="operator-pill" role="status" title="只读观看 (另一窗口持有操作权)">只读观看<span class="operator-pill__detail"> (另一窗口持有操作权)</span>
+        <button type="button" class="operator-btn" data-act="claim" data-k="claim">接管操作</button></span>`);
     }
-    if (a.mock) parts.push('<span class="mock-badge" title="账号平台尚未接入, 使用模拟账号">模拟账号</span>');
-    parts.push(`<div class="menu menu--down tk-acct-menu">
-      <button class="sb-pill tk-acct" type="button" data-act="menu" data-k="account" aria-haspopup="menu" aria-expanded="${ui.menu}" title="${esc(a.name)}">
-        <span class="tk-acct__avatar" aria-hidden="true">${esc(a.name.slice(0, 1))}</span><span class="tk-acct__name">${esc(a.name)}</span>
-      </button>
-      ${ui.menu ? `<div class="menu__pop" role="menu" aria-label="账号">
-        <div class="menu__info" role="none"><b>${esc(a.name)}</b><span>账号 ID <span class="tnum">${esc(a.id)}</span></span><span>采集电脑 <span class="tnum">${esc(a.station)}</span></span></div>
-        <button class="menu__item" type="button" role="menuitem" aria-disabled="true" data-act="noop" data-k="logout"><b>退出登录</b><span>账号平台尚未接入</span></button>
-      </div>` : ""}
-    </div>`);
-    patch(els.account, parts.join(""));
+    if (sum.account?.mock) parts.push('<span class="mock-badge" title="任务平台尚未接入, 使用模拟任务平台与模拟账号">模拟模式</span>');
+    patch(els.header, parts.join(""));
   }
 
   // ---------------------------------------------------------------- 概览条 (与采集页批次条同一布局栏)
@@ -188,20 +189,24 @@
         <span class="sb-pill"><span class="sb-dot" aria-hidden="true"></span><span class="v">未登录</span></span>`);
       return;
     }
-    // 计数为 0 的筛选不显示; 正在使用的筛选保留 (计数可为 0), 以便取消.
+    // 状态筛选与数据页待办栏相同 (data/design.md §3.1): 状态胶囊 .sb-pill + 次文字名称 + 定宽计数徽标.
+    // 三项始终显示 (为 0 时徽标转中性灰), 数量变化不挪动位置; 选中为蓝色胶囊 (is-primary), 再点一次取消.
+    // 只在需要留意时转为橙色胶囊 + 警告实底徽标: 已逾期, 以及有上报失败或被拒收的待上报.
     const reportTitle = c.reportIssue
       ? `${c.reportTasks} 个任务共 ${c.pendingBatches} 批未上报, 其中有上报失败或被平台拒收`
       : `${c.reportTasks} 个任务共 ${c.pendingBatches} 批排队上报任务平台`;
-    const items = FILTERS.filter((f) => c[f.count] || ui.filter === f.id).map((f) => {
+    const items = FILTERS.map((f) => {
       const on = ui.filter === f.id;
-      const warn = f.id === "report" ? c.reportIssue : true;
-      const title = `${f.id === "report" ? reportTitle : f.title}. ${on ? "再点一次取消筛选" : "点击只看这些任务"}`;
-      return `<button class="chip${warn ? " is-warn" : ""}" type="button" data-act="filter" data-flag="${f.id}" data-k="filter-${f.id}" aria-pressed="${on}" title="${esc(title)}">${f.label} <span class="tnum">${c[f.count]}</span></button>`;
+      const n = c[f.count];
+      const warn = !on && n > 0 && (f.id === "overdue" || (f.id === "report" && c.reportIssue));
+      const title = `${f.id === "report" ? reportTitle : f.title}. ${on ? "再次点击取消筛选" : "点击只看这些任务"}`;
+      return `<button type="button" class="sb-pill${on ? " is-primary" : warn ? " is-warn" : ""}" data-act="filter" data-flag="${f.id}" data-k="filter-${f.id}" aria-pressed="${on}" title="${esc(title)}">
+        <span class="k">${f.label}</span>${countBadge(n, !n ? "" : warn ? "warn" : "primary")}</button>`;
     });
     const syncing = s.state === "syncing";
     patch(els.summary, `
       <h1 class="bb-title">我的任务</h1>
-      ${items.length ? `<span class="tk-filters" role="group" aria-label="按状态筛选任务">${items.join("")}</span>` : ""}
+      <span class="tk-filters" role="group" aria-label="按状态筛选任务">${items.join("")}</span>
       <span class="bb-spacer"></span>
       <span class="tk-sync">
         <span class="sb-pill ${syncing ? "is-busy" : SYNC_TONE[s.tone] || ""}" ${syncing ? 'tabindex="-1" data-k="sync"' : ""} title="${esc(s.title)}"><span class="sb-dot" aria-hidden="true"></span><span class="v">${esc(s.text)}</span></span>
@@ -211,12 +216,12 @@
 
   // ---------------------------------------------------------------- 左栏: 任务列表
 
-  function progressBar(c, big) {
+  function progressBar(c) {
     const p = c.progress;
     const pct = (n) => `${Math.min(100, (n / c.target) * 100)}%`;
     const tone = c.status.id === "completed" ? "ok" : c.status.id === "paused" || c.status.id === "cancelled" ? "idle" : "";
     const settled = Math.min(p.settled, c.target);
-    return `<span class="tk-pbar${big ? " tk-pbar--lg" : ""}${tone ? ` tk-pbar--${tone}` : ""}" aria-hidden="true">
+    return `<span class="tk-pbar${tone ? ` tk-pbar--${tone}` : ""}" aria-hidden="true">
       <span class="tk-pbar__fill" style="width:${pct(settled)}"></span>
       ${p.current ? `<span class="tk-pbar__cur" style="left:${pct(settled)};width:${pct(Math.min(p.current, c.target - settled))}"></span>` : ""}
     </span>`;
@@ -241,49 +246,55 @@
       </li>`;
   }
 
-  function emptyHtml({ title, help, actions = "" }) {
-    return `<div class="tk-empty"><p class="tk-empty__title">${title}</p>${help ? `<p class="help">${help}</p>` : ""}${actions}</div>`;
+  // 空状态与数据页 (.dp-empty) 相同: 32 px 线性图标 + 18 px / 600 标题 + 说明 + 操作按钮.
+  function emptyHtml({ ico, title, help, actions = "" }) {
+    return `<div class="tk-empty">${ico ? icon(ico, "ico--xl") : ""}<h3>${title}</h3>${help ? `<p class="help">${help}</p>` : ""}${actions ? `<div class="tk-empty__acts">${actions}</div>` : ""}</div>`;
   }
 
   function trialButton(sum) {
     const reason = !sum.operator ? "只读观看: 接管操作后可体验一段" : sum.batch.state !== "draft" ? "请先结束当前批次" : "";
     const busy = ui.busy === "trial";
-    return `<button class="btn btn--secondary${busy ? " is-busy" : ""}" type="button" data-act="trial" data-k="trial" ${reason || ui.busy ? "disabled" : ""}${reason ? ` title="${reason}"` : ""}>${busy ? spin : ""}体验一段</button>`;
+    return `<button class="btn btn--secondary${busy ? " is-busy" : ""}" type="button" data-act="trial" data-k="trial"${ui.busy ? " disabled" : offAttrs(reason)}>${busy ? spin : ""}体验一段</button>`;
   }
 
   function renderList(list, items, sum) {
     if (!sum.account) {
       patch(els.list, `${panelHero({ id: "tk-list-title", title: "任务列表" })}<div class="panel__body">${emptyHtml({
-        title: "未登录, 无法获取分配给你的任务",
+        ico: "user", title: "未登录, 无法获取分配给你的任务",
         help: "登录由账号平台提供, 平台接入后在这里登录. 现场采集不依赖登录, 可以先体验一段.",
-        actions: `<button class="btn btn--primary" type="button" disabled title="账号平台尚未接入">登录</button>${trialButton(sum)}`,
+        actions: `<button class="btn btn--primary" type="button" data-act="login" data-k="login"${offAttrs("账号平台尚未接入")}>登录</button>${trialButton(sum)}`,
       })}</div>`);
       return;
     }
-    const chips = TABS.map((t) => `<button type="button" class="chip"${radioAttrs(ui.tab === t.id)} data-act="tab" data-tab="${t.id}" data-k="tab-${t.id}">${t.label} <span class="tnum">${filtered(list.tabs[t.id]).length}</span></button>`).join("");
+    // 标签页与数据页相同 (.dp-tab): 切换整张列表的范围, 选中为品牌蓝文字 + 底部 3 px 下划线, 计数用定宽徽标 (随状态筛选变化).
+    const tabs = TABS.map((t) => {
+      const on = ui.tab === t.id;
+      return `<button type="button" class="dp-tab${on ? " is-on" : ""}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-act="tab" data-tab="${t.id}" data-k="tab-${t.id}">${t.label}${countBadge(filtered(list.tabs[t.id]).length)}</button>`;
+    }).join("");
     const q = ui.query.trim();
     let body;
     const f = filterOf(ui.filter);
     if (!items.length) {
-      const clear = [
-        q ? '<button class="btn btn--link" type="button" data-act="clear" data-k="clear">清除搜索</button>' : "",
-        f ? '<button class="btn btn--link" type="button" data-act="unfilter" data-k="unfilter">清除筛选</button>' : "",
-      ].join("");
+      // 同数据页: 一个 "清除筛选" 次按钮同时清除搜索与状态筛选 (标签页不变).
       const tabLabel = TABS.find((t) => t.id === ui.tab).label;
       body = q || f
-        ? emptyHtml({ title: q ? `没有匹配 "${esc(q)}" 的${f ? f.label : ""}任务` : `"${tabLabel}" 中没有${f.label}的任务`, actions: clear })
-        : emptyHtml({ title: ui.tab === "done" ? "还没有已完成的任务" : "暂无待采集任务", help: "新任务由采集负责人在任务平台分配, 同步后显示在这里.",
+        ? emptyHtml({ ico: "search", title: q ? `没有匹配 "${esc(q)}" 的${f ? f.label : ""}任务` : `"${tabLabel}" 中没有${f.label}的任务`,
+          help: "调整标签页, 状态筛选或关键字后重试.",
+          actions: '<button class="btn btn--secondary" type="button" data-act="clear-filters" data-k="clear-filters">清除筛选</button>' })
+        : emptyHtml({ ico: ui.tab === "done" ? "inbox" : "okCircle", title: ui.tab === "done" ? "还没有已完成的任务" : "暂无待采集任务",
+          help: "新任务由采集负责人在任务平台分配, 同步后显示在这里.",
           actions: narrow() && ui.tab === "todo" ? trialButton(sum) : "" });
     } else {
       body = `<ul class="tk-list" role="listbox" aria-label="${f ? `任务 (筛选: ${f.label})` : "任务"}" aria-activedescendant="opt-${esc(ui.selected || "")}">${items.map(itemHtml).join("")}</ul>`;
     }
     const query = searchTimer ? (els.list.querySelector("#tk-search")?.value ?? ui.query) : ui.query;
     const changed = patch(els.list, `
-      <header class="panel-hero">
-        <div class="panel-hero__row"><h2 class="card__title" id="tk-list-title">任务列表</h2><span class="spacer"></span>
-          <div class="lg-filter" role="radiogroup" aria-label="筛选">${chips}</div></div>
+      <header class="panel-hero tk-listhead">
+        <div class="panel-hero__row"><h2 class="card__title" id="tk-list-title">任务列表</h2><span class="help">按先做哪个排序 · 点击查看详情</span></div>
         <label class="tk-search">${icon("search", "ico--sm")}<span class="sr-only">搜索任务</span>
-          <input class="input" id="tk-search" data-k="search" type="search" placeholder="搜索任务名, 代号, 分配人" value="${esc(query)}" autocomplete="off"></label>
+          <input class="input input--sm" id="tk-search" data-k="search" type="search" placeholder="搜索任务名 / 代号 / 分配人" value="${esc(query)}" autocomplete="off" aria-keyshortcuts="/">
+          <kbd aria-hidden="true">/</kbd></label>
+        <div class="dp-tabs tk-tabs" role="tablist" aria-label="任务范围">${tabs}</div>
       </header>
       <div class="panel__body">${body}</div>`);
     const selEl = els.list.querySelector(".tk-item.is-selected");
@@ -300,9 +311,9 @@
     if (!sum.account || !d) {
       const trial = !narrow() && sum.account && !items.length && !ui.query.trim() && !ui.filter && ui.tab === "todo";
       patch(els.detail, `${panelHero({ id: "tk-detail-title", title: "任务详情", titleAttrs: ' tabindex="-1"' })}<div class="panel__body">${trial ? emptyHtml({
-        title: "想熟悉流程, 可以先体验一段", help: "不绑定任务, 只录一段.",
+        ico: "film", title: "想熟悉流程, 可以先体验一段", help: "不绑定任务, 只录一段.",
         actions: trialButton(sum),
-      }) : emptyHtml({ title: sum.account ? "选择左侧的任务查看详情" : "登录后显示任务详情" })}</div>`);
+      }) : emptyHtml({ ico: "clipboard", title: sum.account ? "选择左侧的任务查看详情" : "登录后显示任务详情" })}</div>`);
       return;
     }
     const p = d.progress;
@@ -320,7 +331,7 @@
     const progress = section({
       ico: "chart", title: "进度",
       aside: d.status.id === "completed" ? "" : `<span class="tag">剩余 ${p.remaining} 段</span>`,
-      body: `<div class="tk-prog${d.status.id === "completed" ? " is-ok" : ""}"><span class="tk-prog__n tnum">已完成 <b>${p.done}</b> / ${d.target} 段</span>${progressBar(d, true)}</div>
+      body: `<div class="tk-prog${d.status.id === "completed" ? " is-ok" : ""}"><span class="tk-prog__n tnum">已完成 <b>${p.done}</b> / ${d.target} 段</span>${progressBar(d)}</div>
         <div class="res-group">
           ${resItem("database", d.progressLabels.platform, `<b>${p.platform}</b> 段`)}
           ${resItem("cloudUpload", d.progressLabels.pending, `<b>${p.pending}</b> 段`, { tone: p.pending ? "warn" : "" })}
@@ -363,16 +374,16 @@
             <td>${esc(r.wearer)}</td>
             <td class="num tnum">${r.valid}${r.live ? ' <span class="help" style="display:inline">进行中</span>' : ""}</td>
             <td><span class="tk-report ${rb || rp.busy ? "is-busy" : REPORT_TONE[rp.tone]}"${rp.title ? ` title="${esc(rp.title)}"` : ""}>${rb || rp.busy ? spin : '<span class="sb-dot" aria-hidden="true"></span>'}${esc(rb ? "上报中…" : rp.label)}</span></td>
-            <td class="tk-table__act">
-              ${r.retry ? `<button class="btn btn--link" type="button" data-act="retry" data-id="${esc(r.id)}" data-k="retry-${esc(r.id)}" ${sum.operator && !ui.busy ? "" : "disabled"}${sum.operator ? "" : ' title="只读观看: 接管操作后可重新上报"'}>重新上报</button>` : ""}
+            <td class="tk-table__act"><span class="tk-table__acts">
+              ${r.retry ? `<button class="btn btn--secondary btn--sm" type="button" data-act="retry" data-id="${esc(r.id)}" data-k="retry-${esc(r.id)}"${ui.busy ? " disabled" : offAttrs(sum.operator ? "" : "只读观看: 接管操作后可重新上报")}>重新上报</button>` : ""}
               ${r.current ? "" : `<a class="btn btn--link" data-k="batch-${esc(r.id)}" href="#/data?batch=${encodeURIComponent(r.name)}">在数据页查看</a>`}
-            </td></tr>`;
+            </span></td></tr>`;
         }).join("")}</tbody></table></div>` : '<p class="help">本机还没有采集过这个任务.</p>';
     const records = section({ ico: "history", title: "本机采集记录", body: rows });
 
     // 底部与采集页单段采集流程相同: 主按钮文字始终是动作, 不可用时禁用并在上方写原因;
     // 有备选入口时两个 56 px 按钮并排 (flow-actions--pair), 次按钮在左, 主按钮在右且更宽.
-    const primaryBtn = xlButton({ label: esc(pr.label), lead: icon("next", "ico--lead"), busy, disabled: !pr.enabled || busy,
+    const primaryBtn = xlButton({ label: esc(pr.label), lead: icon("next", "ico--lead"), busy, off: !pr.enabled,
       attrs: ` data-act="primary" data-k="primary"${reason ? ` title="${esc(reason)}" aria-describedby="tk-primary-reason"` : ""}` });
     const secondaryBtn = pr.secondary ? xlButton({ label: esc(pr.secondary.label), kind: "btn--secondary", attrs: ' data-act="goto_capture" data-k="capture"' }) : "";
     patch(els.detail, `
@@ -462,7 +473,7 @@
     const page = currentPage();
     const sum = B().summary();
     const wasOpen = els.detail.classList.contains("is-open");
-    renderAccount(sum);
+    renderHeader(sum);
     const onTasks = page === "tasks";
     els.page.hidden = !onTasks;
     els.placeholder.hidden = onTasks;
@@ -494,7 +505,6 @@
     ui.selected = id;
     if (narrow() && opts?.open) {
       cancelPendingSearch();
-      ui.menu = false;
       ui.drawer = true;
     }
     syncUrl();
@@ -555,17 +565,15 @@
   function onClick(ev) {
     if (ev.target.closest("#demo")) return;
     const t = ev.target.closest("[data-act]");
-    if (!t) {
-      if (ui.menu && !ev.target.closest(".menu__pop")) { ui.menu = false; render(); }
-      return;
-    }
+    if (!t) return;
+    // 不可用的按钮可聚焦但不执行 (原因已写在 title 与按钮上方).
+    if (t.getAttribute?.("aria-disabled") === "true") { ev.preventDefault(); return; }
     switch (t.dataset.act) {
       case "pick": pick(t.dataset.id, { open: true }); break;
       case "tab": setTab(t.dataset.tab); break;
       case "filter": setFilter(t.dataset.flag); break;
-      case "unfilter": setFilter(null); break;
+      case "clear-filters": cancelPendingSearch(""); ui.filter = null; ui.selected = null; render(); break;
       case "sync": B().sync(); break;
-      case "clear": cancelPendingSearch(""); render(); break;
       case "primary": primary(); break;
       case "goto_capture": onNavigate("capture"); break;
       case "trial": trial(); break;
@@ -585,12 +593,7 @@
         setTimeout(() => { ui.copied = false; render(); }, 1500);
         break;
       }
-      case "ref": case "noop": ev.preventDefault(); break;
-      case "menu":
-        ui.menu = !ui.menu;
-        render();
-        if (ui.menu) { const f = els.account.querySelector('.menu__item[role="menuitem"]'); if (f) f.focus(); }
-        break;
+      case "ref": ev.preventDefault(); break;
       case "claim": B().setOperator(true); break;
       default: break;
     }
@@ -611,15 +614,14 @@
       return;
     }
     if (ev.key === "Escape") {
-      if (ui.menu) { ui.menu = false; render(); const a = els.account.querySelector(".tk-acct"); if (a) a.focus(); return; }
       if (target.id === "tk-search" && (ui.query || searchTimer)) { ev.preventDefault(); cancelPendingSearch(""); render(); return; }
     }
-    // 筛选片单选组: 方向键切换.
-    if (target.matches('.lg-filter .chip') && (ev.key === "ArrowRight" || ev.key === "ArrowLeft")) {
+    // 标签页: ← → 切换 (同数据页).
+    if (target.matches(".dp-tab") && (ev.key === "ArrowRight" || ev.key === "ArrowLeft")) {
       ev.preventDefault();
       const i = TABS.findIndex((x) => x.id === ui.tab);
       setTab(TABS[(i + (ev.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length].id);
-      els.list.querySelector('.lg-filter .chip[aria-checked="true"]').focus();
+      els.list.querySelector('.dp-tab[aria-selected="true"]').focus();
       return;
     }
     // 列表: ↑ ↓ Home End 移动选中, Enter 聚焦详情标题 (不直接去采集, design.md §5.4).
@@ -660,7 +662,7 @@
 
   function mount(opts) {
     els = {
-      account: document.getElementById("account"),
+      header: document.getElementById("app-header-status"),
       page: document.getElementById("tk"),
       summary: document.getElementById("tk-summary"),
       list: document.getElementById("tk-list"),
@@ -681,7 +683,7 @@
       selected: () => ui.selected,
       resetUi() {
         cancelPendingSearch("");
-        Object.assign(ui, { route: null, tab: "todo", filter: null, selected: null, busy: null, error: null, drawer: false, menu: false, copied: false });
+        Object.assign(ui, { route: null, tab: "todo", filter: null, selected: null, busy: null, error: null, drawer: false, copied: false });
       },
     };
   }
