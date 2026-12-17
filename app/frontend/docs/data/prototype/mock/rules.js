@@ -28,18 +28,18 @@ const latest = (list) => (list && list.length ? list[list.length - 1] : null);
 
 /** 四源合并后的规范化事实 (不含展示文案). */
 export function facts(f, ctx) {
-  const live = ctx.live.sessionId === f.id && ctx.live.state !== "idle" ? ctx.live.state : null;
+  const live = ctx.live.sessionId === f.id && ["recording", "saving", "unknown"].includes(ctx.live.state) ? ctx.live.state : null;
   let eff = "none";
   let statusUnknown = false;
-  if (f.robot) {
-    if (f.robot.unreadable) eff = "unreadable";
+  if (f.robot || f.raw) {
+    if (f.robot?.unreadable || f.raw?.unreadable) eff = "unreadable";
     else if (live) {
-      // B4 实时录制状态覆盖 15 s SSH 缓存; 探针离线时状态未知.
-      eff = ctx.robotOnline ? live : "recording";
-      statusUnknown = !ctx.robotOnline;
+      // B4 实时状态覆盖本机与板端文件状态; 探针离线或状态未知时保守阻止操作.
+      statusUnknown = !ctx.robotOnline || live === "unknown";
+      eff = statusUnknown ? "recording" : live;
     } else if (f.session.status === "recording" && f.session.closed_time_ns == null) {
-      // 文件停留在 recording 且未收尾: 探针在线且活跃段不是它 → 未正常收尾; 探针离线 → 状态未知.
-      if (ctx.robotOnline) eff = "unfinalized";
+      // 本机或板端文件未收尾: 探针在线且未在录该段 → 未正常收尾; 探针离线 → 状态未知.
+      if (ctx.robotOnline && ctx.live.state !== "unknown") eff = "unfinalized";
       else { eff = "recording"; statusUnknown = true; }
     } else eff = f.session.status;
   }

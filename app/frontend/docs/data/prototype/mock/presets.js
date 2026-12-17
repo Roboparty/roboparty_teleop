@@ -44,7 +44,7 @@ export function applyPreset(state, id, { startRecording }) {
     case "recording": startRecording(); return null;
     case "readonly": state.readOnly = true; return null;
     case "lowspace": state.storage.localFree = 41 * GB; state.storage.robotFree = 9 * GB; return null;
-    case "batch": return { tab: "pending", batch: "b_1214_pm" };
+    case "batch": return { tab: "pending", batch: state.batches.b_1214_pm.name };
     case "empty":
       // 全部数据已质检合格, 已归档并清理副本: 待办清零, "全部"中仍可回溯.
       state.facts = state.facts.filter((f) => f.qc.some((q) => q.conclusion === "passed"));

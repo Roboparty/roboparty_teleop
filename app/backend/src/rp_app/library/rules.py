@@ -178,26 +178,24 @@ class Facts:
 def facts(src: Sources, ctx: Context) -> Facts:
     remote, local = src.remote, src.local
     raw = local.raw if local else None
-    live = ctx.live_state if ctx.live_session == src.session_id and ctx.live_state in ("recording", "saving") else None
+    live = ctx.live_state if ctx.live_session == src.session_id and ctx.live_state in ("recording", "saving", "unknown") else None
+    metadata = remote if remote is not None else (raw.session if raw else None)
 
     eff, status_unknown = "none", False
-    if remote is not None:
-        if remote.get("status") == "unreadable":
-            eff = "unreadable"
-        elif live:
-            # The live probe overrides the 15 s listing cache; without it the state is unknown.
-            eff = live if ctx.probe_ok else "recording"
-            status_unknown = not ctx.probe_ok
-        elif remote.get("status") == "recording" and not remote.get("closed_time_ns"):
-            if ctx.probe_ok:
+    if (remote is not None and remote.get("status") == "unreadable") or (raw and raw.unreadable):
+        eff = "unreadable"
+    elif live:
+        # A live probe takes precedence over either copy's metadata.
+        status_unknown = not ctx.robot_online or not ctx.probe_ok or live == "unknown"
+        eff = "recording" if status_unknown else live
+    elif metadata is not None:
+        if metadata.get("status") == "recording" and not metadata.get("closed_time_ns"):
+            if ctx.robot_online and ctx.probe_ok and ctx.live_state != "unknown":
                 eff = "unfinalized"
             else:
                 eff, status_unknown = "recording", True
         else:
-            eff = str(remote.get("status") or "unknown")
-    elif live:
-        eff = live if ctx.probe_ok else "recording"
-        status_unknown = not ctx.probe_ok
+            eff = str(metadata.get("status") or "unknown")
 
     unreadable = eff == "unreadable" or bool(raw and raw.unreadable)
     session = raw.session if raw and not raw.unreadable else (session_from_row(remote) if remote else None)
@@ -550,6 +548,9 @@ def actions_for(x: Facts, stage: str) -> tuple[DataActionView | None, list[DataA
     if x.cache_only and cleanup_cache is not None:
         return cleanup_cache.model_copy(update={"label": "清理…", "primary": True}), keep(detail)
     if x.legacy:
+        if x.eff == "saved" and x.local_state != "present":
+            return guard_transfer(act("transfer", "回传", primary=True), x), keep(
+                detail, supplement, act("archive", "标记已归档") if not x.archived else None, qc, smooth, cleanup)
         archive = None if x.archived else act("archive", "标记已归档", primary=True)
         primary = archive or (_primary(cleanup) if x.has_copy else None)
         return primary, keep(detail, supplement, qc, smooth, cleanup if archive and x.has_copy else None)

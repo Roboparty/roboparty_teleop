@@ -57,7 +57,7 @@ export function createList({ backend, ui, render, navigate, qcHash, getView, run
   }
 
   function exportCsv() {
-    const batch = getView()?.batches.find((b) => b.id === ui.params.batch);
+    const batch = getView()?.batches.find((b) => b.id === ui.params.batch || b.name === ui.params.batch);
     const name = batch ? batch.name.replace(/\s+/g, "_") : new Date().toISOString().slice(0, 10);
     downloadText(backend.exportCsv(ui.params), `记录单_${name}.csv`, "text/csv;charset=utf-8");
     toast(`已导出 ${rows().length} 条记录单 (CSV, UTF-8 带 BOM)`, "ok");

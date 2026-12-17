@@ -246,7 +246,7 @@ def matches(x: Facts, row: RecordingSummaryView, p: dict[str, Any]) -> bool:
     batch = p.get("batch")
     if batch == "__none__" and row.has_sheet and row.batch_id != "imported":
         return False
-    if batch and batch != "__none__" and row.batch_id != batch:
+    if batch and batch != "__none__" and batch not in (row.batch_id, row.batch_name):
         return False
     q = (p.get("q") or "").strip().lower()
     if q and q not in search_text(x):
@@ -433,15 +433,17 @@ def forensic(x: Facts, ctx: Context) -> ForensicView | None:
             ],
         )
     if x.eff == "unfinalized":
+        raw = x.src.local.raw if x.src.local else None
+        location, path = ("板端", robot_path) if x.robot else ("本机", str(raw.path) if raw else "")
         return ForensicView(
             kind="unfinalized", title="未正常收尾", error=s.get("error"), queue_dropped=s.get("queue_dropped"),
-            note="session.json 停留在录制中 (status=recording, closed_time_ns 为空), 当前板端并未在录这一段: "
+            note="session.json 停留在录制中 (status=recording, closed_time_ns 为空), 当前探针未显示正在录制这一段. "
                  "录制进程曾被强杀或断电, 数据可能缺少文件尾. 系统不提供删除.",
             steps=[
-                f"保留板端目录 {robot_path}.",
-                "在板端查看采集日志与系统日志, 确认中断时刻与原因 (断电, 进程被结束等).",
+                f"保留{location}目录 {path}.",
+                "查看采集日志与系统日志, 确认中断时刻与原因 (断电, 进程被结束等).",
                 "如需留档, 另行复制到 recordings/raw/ 之外的目录; MCAP 缺少文件尾时需用 mcap 工具恢复后再分析.",
-                "处理完毕后由管理员在板端人工删除该目录, 刷新列表即可消失.",
+                f"处理完毕后由管理员在{location}人工删除该目录, 刷新列表即可消失.",
             ],
         )
     if x.unreadable:

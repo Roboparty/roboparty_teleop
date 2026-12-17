@@ -95,3 +95,16 @@ test('dialogs and the drawer use the capture title-bar close button and keep one
   assert.equal(foot.length, 1);
   assert.ok(foot[0].classList.contains('btn--block'));
 });
+
+for (const batch of ['1214 下午场', 'b_1214_pm']) {
+  test(`capture batch URL selects rows and the current menu item for ${batch}`, t => {
+    const { doc, $ } = preview(t, '#/data?tab=pending&batch=' + encodeURIComponent(batch));
+    const rows = [...doc.querySelectorAll('#dp-rows .dp-row:not(.dp-row--derived)')];
+    assert.ok(rows.length);
+    assert.ok(rows.every(row => row.textContent.includes('1214 下午场')));
+    assert.match($('[data-k="tb-batch"]').textContent, /1214 下午场/);
+    $('[data-k="tb-batch"]').click();
+    assert.equal($('[data-k="tb-batch-b_1214_pm"]').getAttribute('aria-checked'), 'true');
+    assert.equal(doc.activeElement.dataset.k, 'tb-batch-b_1214_pm');
+  });
+}

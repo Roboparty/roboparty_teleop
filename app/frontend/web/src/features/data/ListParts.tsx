@@ -135,7 +135,8 @@ function BatchMenu({ v, value, onPick }: { v: ListView | null; value: string; on
     ...(v?.batches ?? []).map((b): [string, string, string] => [b.id, b.name, `${b.task ?? "—"}${b.trial ? " · 体验" : ""}`]),
     ["__none__", "无记录单", "历史 / 命令行数据"],
   ];
-  const cur = opts.find(([id]) => id === value) ?? opts[0];
+  const batchId = v?.batches.find((b) => b.id === value || b.name === value)?.id ?? value;
+  const cur = opts.find(([id]) => id === batchId) ?? opts[0];
 
   useEffect(() => {
     if (!open) return;

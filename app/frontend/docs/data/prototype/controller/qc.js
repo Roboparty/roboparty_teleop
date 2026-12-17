@@ -95,13 +95,19 @@ export function createQc({ backend, ui, render, navigate, listHash, getView, run
 
   // ---------- 结论 ----------
   async function save() {
-    const q = backend.qc(ui.qc.id);
-    const f = ui.qc.form;
-    ui.qc.errors = validateQc(q.l1.warnings, f);
-    if (hasErrors(ui.qc.errors)) return render();
+    const s = ui.qc;
+    const q = backend.qc(s.id);
+    const f = { ...s.form };
+    const current = () => ui.qc === s && ui.route.name === "qc" && ui.route.id === s.id;
+    s.errors = validateQc(q.l1.warnings, f);
+    if (hasErrors(s.errors)) return render();
     return run("qc_save", { id: q.session_id, conclusion: f.conclusion, reason: f.reason, ranges: f.ranges, operator: f.operator }, {
-      onOk: (r) => { ui.qc.saved = { revision: r.revision, conclusion: f.conclusion }; toast(`已保存质检结论 (第 ${r.revision} 次记录)`, "ok"); },
-      onError: (e) => { ui.qc.errors = fieldErrors(e); },
+      onOk: (r) => {
+        if (!current()) return;
+        s.saved = { revision: r.revision, conclusion: f.conclusion };
+        toast(`已保存质检结论 (第 ${r.revision} 次记录)`, "ok");
+      },
+      onError: (e) => { if (current()) s.errors = fieldErrors(e); },
     });
   }
   /** 勾选类草稿命令: 失败时撤回勾选. */

@@ -88,7 +88,8 @@ export function filterRows(rows, p) {
     if (p.location === "local" && !r._local) return false;
     if (p.location === "remote" && !r._remoteOnly) return false;
     if (p.batch === "__none__" && r.has_sheet && r.batch_id !== "imported") return false;
-    if (p.batch && p.batch !== "__none__" && r.batch_id !== p.batch) return false;
+    // 采集页链接传批次名; 同时兼容菜单及已有链接中的批次 ID.
+    if (p.batch && p.batch !== "__none__" && r.batch_id !== p.batch && r.batch_name !== p.batch) return false;
     if (p.q && !r._search.includes(p.q.trim().toLowerCase())) return false;
     return true;
   });
