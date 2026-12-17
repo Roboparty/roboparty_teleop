@@ -249,6 +249,13 @@ const PATHS = {
       <circle cx="12" cy="14" r="8" />
     </>
   ),
+  // Lucide clock (ISC): task assignment time.
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
+    </>
+  ),
   hourglass: <path d="M5 3h14M5 21h14M7 3v4l10 10v4M17 3v4L7 17v4" />,
   hash: (
     <>

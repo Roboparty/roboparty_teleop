@@ -159,7 +159,7 @@ flowchart TB
 | `local` | 本地任务 | `neutral` | `source=local`, 保留升级前任务 |
 | `paused` / `cancelled` | 已暂停 / 已取消 | `neutral` | 同显示状态 |
 | `completed` | 已采完 | `ok` | 同显示状态 |
-| `overdue` | 已逾期 | `warn` | 有截止日期, 今天 > 截止日期, 状态不是 `completed` / `cancelled` |
+| `overdue` | 已逾期 | `warn` | 有截止日期, 今天 > 截止日期, 状态不是 `completed` / `cancelled` / `paused` (只有可采集的任务才标记) |
 | `due_soon` | 今明截止 | `warn-soft` | 截止日期为今天或明天 (`tasks_due_soon_days`), 状态同上 |
 | `high` | 高优先 | `priority` | 平台优先级 `high` |
 | `report` | 待上报 / 平台拒收 | `neutral` / `warn` | 平台任务有 `pending` / `sending` / `failed` / `rejected` 上报; 有 `failed` 或 `rejected` 时为 `warn`, 有 `rejected` 时文案为 "平台拒收" |
@@ -181,13 +181,14 @@ flowchart TB
 | # | 条件 | `label` | `action` | `enabled` | `reason` | `secondary` |
 | :-: | --- | --- | --- | :-: | --- | --- |
 | 1 | 当前批次绑定本任务 (非体验) | 回到采集 | `goto_capture` | ✓ | | |
-| 2 | `completed` | 已采完 | — | ✗ | `该任务已采满 {target} 段.` | |
-| 3 | `cancelled` | 已取消 | — | ✗ | `该任务已在任务平台取消, 不能再采集. 如有疑问请联系分配人.` | |
-| 4 | `paused` | 已暂停 | — | ✗ | `该任务已在任务平台暂停, 恢复后才能采集.` | |
+| 2 | `completed` | 去采集 | `select` | ✗ | `settled ≥ target`: `该任务已采满 {target} 段.`; 平台标为完成但本机累计未满: `该任务已在任务平台标为完成, 不需要再采集.` | |
+| 3 | `cancelled` | 去采集 | `select` | ✗ | `该任务已在任务平台取消, 不能再采集. 如有疑问请联系分配人.` | |
+| 4 | `paused` | 去采集 | `select` | ✗ | `该任务已在任务平台暂停, 恢复后才能采集.` | |
 | 5 | 当前批次 `open` / `ending` (绑定其他任务或体验) | 去采集 | `select` | ✗ | `当前批次 {批次名} 正在采集 {代号或"体验一段"}. 结束该批次后才能换任务.` | 回到采集 |
 | 6 | 请求方不是操作端 | 去采集 | `select` | ✗ | `只读观看: 点顶部 "接管操作" 后可选择任务.` | 查看采集页 |
 | 7 | 其他 (当前批次为草稿) | 去采集 | `select` | ✓ | | |
 
+- `label` 始终是动作 (`去采集` / `回到采集`), 与采集页流程主按钮一致; 不可用时只置 `enabled = false` 并给出 `reason`. 任务状态由卡片与详情的状态标签表达, 不写在按钮上 (前端 design.md §6.4). `TASK_COMPLETED` 守卫错误的 `problem` 与第 2 条 `reason` 相同.
 - 第 6 条依赖请求方身份: 详情接口按请求头 `X-RP-Client-Id` 判定; WS 推送的摘要不含主按钮, 详情由前端按 `tasks_rev` 变化重新请求.
 - 后端连接中断由前端外壳处理 (按钮禁用), 不在这里推导.
 - 本表与 B6 `task_select` 守卫使用同一组判定函数 (`check_selectable`), 保证 "按钮可点" 与 "命令能成功" 一致.
@@ -447,7 +448,7 @@ stateDiagram-v2
   | --- | --- |
   | `account` | `AccountView` |
   | `sync` | `SyncView {state, text, tone, title, last_success_at}` |
-  | `counts` | `{todo, due_soon, overdue, pending_reports, report_issue: bool}` (已暂停任务不计入截止相关计数) |
+  | `counts` | `{todo, due_soon, overdue, report_tasks, pending_reports, report_issue: bool}`. 概览条的状态筛选 (前端 design.md §4.1) 只用 `due_soon` / `overdue` / `report_tasks`, 三者分别等于带 `due_soon` / `overdue` / `report` 标记的任务数 (按任务计, 跨全部标签页), 即点开筛选后列表显示的卡片数. `pending_reports` 为这些任务未确认报告的批次数 (只用于筛选片的 `title`), `report_issue` 表示其中有失败或拒收. `todo` 保留给兼容旧前端, 新前端不显示 |
   | `current_task_id` | 当前批次绑定的任务 |
   | `home` | `"capture"` (当前批次 `open` / `ending`, 或采集页模式为 `capturing` / `saving` / `review`) 或 `"tasks"` |
   | `rev` | 任务视图版本号, 镜像, 上报, 同步状态, 当前批次绑定 / 有效段数、批次状态和操作端租约变化时递增 |
@@ -461,7 +462,7 @@ stateDiagram-v2
 | --- | --- |
 | `TaskCardView` | `id` (本机主键), `source: "local" \| "platform"`, `code`, `title`, `target`, `assigned_by`, `progress: TaskProgressView`, `status: {id, label}`, `due: {date, short, long, overdue, overdue_days, soon} \| None`, `flags: list[{id, label, tone}]`, `tab: "todo" \| "done" \| "none"`, `current: bool`, `sort_key: list[int \| str]`, `search_text` |
 | `TaskProgressView` | `platform`, `pending`, `rejected`, `current`, `settled`, `done`, `remaining` |
-| `TaskDetailView` | 继承 `TaskCardView` + `assigned_at`, `priority: {id, label}`, `requirements: list[{key, label, value, tone?, extra?}]`, `instruction`, `references: list[{kind, name, url, host}]`, `references_offline: bool`, `note`, `batches: list[TaskBatchRowView]`, `primary: TaskPrimaryView`, `stale: bool`, `progress_labels: {platform, pending}`, `progress_help` (本地任务使用本地口径文案) |
+| `TaskDetailView` | 继承 `TaskCardView` + `assigned_at`, `priority: {id, label}`, `requirements: list[{key, label, value, value_id?, tone?, extra?}]` (`key` 依次为 `code`, `device`, `hands`, `max_sec`, `scene`, `due`, `priority`, `assigned_by`, `assigned_at`, 前端按 3 × 3 图例显示; 详情标题区不再单列代号与分配信息), `instruction`, `references: list[{kind, name, url, host}]`, `references_offline: bool`, `note`, `batches: list[TaskBatchRowView]`, `primary: TaskPrimaryView`, `stale: bool`, `progress_labels: {platform, pending}`, `progress_help` (本地任务使用本地口径文案) |
 | `TaskBatchRowView` | `batch_id`, `name`, `current`, `live`, `started_at`, `wearer`, `valid` (平台批次取关闭时报告快照, 当前 / 本地批次按原口径), `report: {state, label, tone, title?, report_id?}`, `retry_enabled`, `data_href` (`/data?batch=<批次名>`) |
 | `TaskPrimaryView` | `label`, `action: "select" \| "goto_capture" \| None`, `enabled`, `reason`, `secondary: {label, action} \| None` |
 | `TasksSummaryView` | 见 §7.2 |
@@ -699,7 +700,7 @@ T1 / T2 是内部开发拆分, 平台任务的采集与进度闭环一起交付.
 
 | 测试文件 | 覆盖 |
 | --- | --- |
-| `test_views.py` | 显示状态, 标记优先级, 截止日期边界 (当天 / 明天 / 昨天, 跨月), 排序键, 主按钮 7 条判定, 已暂停任务不计截止计数 |
+| `test_views.py` | 显示状态, 标记优先级, 截止日期边界 (当天 / 明天 / 昨天, 跨月), 排序键, 主按钮 7 条判定 (第 2-4 条 `label` 保持 `去采集`), 已暂停 / 已采完 / 已取消任务不标记逾期与今明截止, 任务要求图例的键顺序 |
 | `test_progress.py` | §2.2 全部口径: 平台 + 待上报, 响应丢失后同步确认不重复, 旧版本 / 同版本冲突响应, 确认范围缺失拒绝合并, rejected 不计入, 本地任务与旧公式一致, 报告段数冻结, 当前批次只展示, `done` 封顶 |
 | `test_sync.py` | 全量 / 增量合并, `removed[]`, 撤回保留与删除, 代号变化, 草稿解绑, 并发同步合并, 10 s 合并窗口, 离线 / 协议错误 / 过期判定 |
 | `test_reports.py` | 入队条件 (体验, 本地任务不入队), 状态机全部迁移, 退避序列, 确认与 `platform_done` 同事务, 拒收不重试, 重新上报保持 `report_id`, 重启后 `sending → pending` |

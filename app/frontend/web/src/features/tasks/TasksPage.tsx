@@ -8,8 +8,8 @@ import { cx } from "../../shared/lib/cx";
 import { useAppStore } from "../../shared/store/appStore";
 import { TaskDetail } from "./TaskDetail";
 import { EmptyState, TaskList } from "./TaskList";
-import { TasksSummaryBar, type SummaryJump } from "./TasksSummaryBar";
-import { keepSelection, tabShowing, taskPath, visibleCards, type TaskTab } from "./taskView";
+import { TasksSummaryBar } from "./TasksSummaryBar";
+import { filterTab, hasFlag, keepSelection, tabCounts, tabShowing, taskPath, visibleCards, type TaskFilter, type TaskTab } from "./taskView";
 import { useMediaQuery } from "./useMediaQuery";
 import { useTasksData } from "./useTasksData";
 
@@ -36,6 +36,7 @@ export function TasksPage(): React.ReactElement {
   const isOperator = holder === null || holder === clientId;
 
   const [tab, setTab] = useState<TaskTab>("todo");
+  const [filter, setFilter] = useState<TaskFilter | null>(null);
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(routeId);
@@ -69,15 +70,19 @@ export function TasksPage(): React.ReactElement {
     setQuery("");
   }, []);
 
-  const items = useMemo(() => visibleCards(list, tab, query), [list, tab, query]);
+  const items = useMemo(() => visibleCards(list, tab, query, filter), [list, tab, query, filter]);
+  const counts = useMemo(() => tabCounts(list, filter), [list, filter]);
 
   // Selection follows the URL on outside navigation, otherwise the visible results.
   useEffect(() => {
     if (!list) return;
     if (pathname !== syncedPath.current) {
       syncedPath.current = pathname;
-      if (routeId && list.items.some((c) => c.id === routeId)) {
+      const routed = routeId ? list.items.find((c) => c.id === routeId) : undefined;
+      if (routeId && routed) {
         resetSearch();
+        // An explicit task link wins over the status filter when the task does not carry it.
+        setFilter((f) => (f && !hasFlag(routed, f) ? null : f));
         setTab((t) => tabShowing(list, routeId, t));
         setSelected(routeId);
         return;
@@ -155,25 +160,19 @@ export function TasksPage(): React.ReactElement {
     setSelected(null);
   }, []);
 
-  const jump = useCallback(
-    (target: SummaryJump) => {
-      if (!list) return;
-      resetSearch();
-      if (target === "todo") {
-        changeTab("todo");
-        return;
+  // Summary status filter (design.md §4.1): a second click clears it. Opening clears the search and stays on
+  // 待采集 when every match is there, otherwise switches to 全部. The selection follows the visible result.
+  const toggleFilter = useCallback(
+    (next: TaskFilter | null) => {
+      setError(null);
+      const on = next !== null && next !== filter ? next : null;
+      setFilter(on);
+      if (on && list) {
+        resetSearch();
+        setTab(filterTab(list, on));
       }
-      const scope = target === "report" ? list.order.all : list.order.todo;
-      const byId = new Map(list.items.map((c) => [c.id, c]));
-      const hit = scope.map((id) => byId.get(id)).find((c) => c?.flags.some((f) => f.id === target));
-      if (!hit) {
-        changeTab("todo");
-        return;
-      }
-      setTab(hit.tab === "todo" ? "todo" : "all");
-      pick(hit.id);
     },
-    [list, resetSearch, changeTab, pick],
+    [filter, list, resetSearch],
   );
 
   // Page shortcuts: "/" focuses search; Esc closes the drawer (tasks/design.md §10).
@@ -255,13 +254,13 @@ export function TasksPage(): React.ReactElement {
     );
   }
 
-  const noTodo = Boolean(list) && !query.trim() && tab === "todo" && items.length === 0;
+  const noTodo = Boolean(list) && !query.trim() && !filter && tab === "todo" && items.length === 0;
 
   const detailBody = (() => {
     if (signedOut) {
       return (
         <div className="panel__body">
-          <EmptyState icon="clipboard" title="登录后显示任务详情" />
+          <EmptyState title="登录后显示任务详情" />
         </div>
       );
     }
@@ -297,7 +296,8 @@ export function TasksPage(): React.ReactElement {
         </header>
         <div className="panel__body">
           {noTodo && !narrow ? (
-            <EmptyState icon="clipboard" title="暂无可采集的任务" help="想熟悉流程, 可以先体验一段 (不绑定任务, 只录一段).">
+            // The list already says 暂无待采集任务; the detail only offers the trial (design.md §5.5).
+            <EmptyState title="想熟悉流程, 可以先体验一段" help="不绑定任务, 只录一段.">
               {trialButton}
             </EmptyState>
           ) : selected ? (
@@ -305,7 +305,7 @@ export function TasksPage(): React.ReactElement {
               <span className="spin" aria-hidden="true" /> 正在加载任务详情…
             </div>
           ) : (
-            <EmptyState icon="clipboard" title={list ? "选择左侧的任务查看详情" : "正在获取任务…"} />
+            <EmptyState title={list ? "选择左侧的任务查看详情" : "正在获取任务…"} />
           )}
         </div>
       </>
@@ -315,7 +315,7 @@ export function TasksPage(): React.ReactElement {
   return (
     <main className={cx("tk", drawer && "tk--drawer-open")} aria-label="任务">
       <div className="tk-top" inert={drawer || undefined}>
-        <TasksSummaryBar summary={summary} syncBusy={syncBusy} onJump={jump} onSync={() => void runSync()} />
+        <TasksSummaryBar summary={summary} syncBusy={syncBusy} filter={filter} onFilter={toggleFilter} onSync={() => void runSync()} />
       </div>
       <div className="tk-grid">
         <div className="tk-col" ref={listColRef} inert={drawer || undefined}>
@@ -330,7 +330,6 @@ export function TasksPage(): React.ReactElement {
               </header>
               <div className="panel__body">
                 <EmptyState
-                  icon="user"
                   title="未登录, 无法获取分配给你的任务"
                   help="登录由账号平台提供, 平台接入后在这里登录. 现场采集不依赖登录, 可以先体验一段."
                 >
@@ -345,6 +344,8 @@ export function TasksPage(): React.ReactElement {
             <TaskList
               list={list}
               tab={tab}
+              counts={counts}
+              filter={filter}
               input={input}
               query={query}
               items={items}
@@ -355,6 +356,7 @@ export function TasksPage(): React.ReactElement {
               onTab={changeTab}
               onInput={(v) => setInput(v)}
               onClearSearch={resetSearch}
+              onClearFilter={() => toggleFilter(null)}
               onPick={pick}
               onMove={move}
               onEnter={enter}

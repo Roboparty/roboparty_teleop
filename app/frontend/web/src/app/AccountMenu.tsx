@@ -8,7 +8,8 @@ import styles from "./AccountMenu.module.css";
 export function AccountMenu(): React.ReactElement | null {
   const summary = useAppStore((s) => s.snapshot?.tasks ?? null);
   if (!summary) return null;
-  const { account, sync } = summary;
+  // Sync status lives in the task page overview bar only (tasks/design.md §8.1); the menu does not repeat it.
+  const { account } = summary;
   const info = account.account;
 
   if (account.state === "signed_out" || !info) {
@@ -47,10 +48,6 @@ export function AccountMenu(): React.ReactElement | null {
               <span>
                 采集电脑 <span className="tnum">{account.station_id}</span>
               </span>
-            </DropdownMenu.Label>
-            <DropdownMenu.Label className={`menu__item ${styles.static}`}>
-              <b>任务同步</b>
-              <span title={sync.title}>{sync.text}</span>
             </DropdownMenu.Label>
             <DropdownMenu.Item className="menu__item" disabled title="账号平台尚未接入">
               <b>退出登录</b>

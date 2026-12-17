@@ -3,56 +3,52 @@ import type { TasksSummaryView } from "../../shared/api/generated/ws-stream";
 import { Button } from "../../shared/components/Button";
 import { Icon } from "../../shared/components/Icon";
 import { cx } from "../../shared/lib/cx";
+import { FILTERS, type TaskFilter } from "./taskView";
 
 const SYNC_PILL: Record<string, string> = { ok: "is-ok", warn: "is-warn", err: "is-err", muted: "" };
 
-export type SummaryJump = "todo" | "due_soon" | "overdue" | "report";
-
-/** Overview bar: same layout bar as the capture batchbar (tasks/design.md §4). */
+/** Overview bar: same layout bar as the capture batchbar (tasks/design.md §4). The counts are status
+ *  filters over the list, rendered as capture filter chips (`.chip[aria-pressed]`, a second click clears). */
 export function TasksSummaryBar({
   summary,
   syncBusy,
-  onJump,
+  filter,
+  onFilter,
   onSync,
 }: {
   summary: TasksSummaryView;
   syncBusy: boolean;
-  onJump: (target: SummaryJump) => void;
+  filter: TaskFilter | null;
+  onFilter: (filter: TaskFilter) => void;
   onSync: () => void;
 }): React.ReactElement {
   const { counts, sync } = summary;
   const signedOut = summary.account.state === "signed_out";
   const syncing = syncBusy || sync.state === "syncing";
-
-  const item = (target: SummaryJump, label: string, n: number, opts: { warn?: boolean; unit?: string; title?: string } = {}) => (
-    <button
-      key={target}
-      type="button"
-      className={cx("bb-item tk-count", opts.warn && "is-warn")}
-      title={opts.title}
-      onClick={() => onJump(target)}
-    >
-      <span className="bb-k">{label}</span>
-      <span className="bb-v tnum">{n}</span>
-      {opts.unit && <span className="bb-k">{opts.unit}</span>}
-    </button>
-  );
+  // Zero counts are hidden; the active filter stays visible (even at 0) so it can be cleared.
+  const shown = signedOut ? [] : FILTERS.filter((f) => f.count(counts) > 0 || filter === f.id);
 
   return (
     <section className="cp-batchbar tk-summary" aria-label="我的任务概览">
       <h1 className="bb-title">我的任务</h1>
-      {!signedOut && (
-        <>
-          {item("todo", "待采集", counts.todo)}
-          {counts.due_soon > 0 && item("due_soon", "今明截止", counts.due_soon, { warn: true })}
-          {counts.overdue > 0 && item("overdue", "已逾期", counts.overdue, { warn: true })}
-          {counts.pending_reports > 0 &&
-            item("report", "待上报", counts.pending_reports, {
-              unit: "批",
-              warn: counts.report_issue,
-              title: counts.report_issue ? "有批次上报失败或被平台拒收" : "批次结束后排队上报任务平台",
-            })}
-        </>
+      {shown.length > 0 && (
+        <span className="tk-filters" role="group" aria-label="按状态筛选任务">
+          {shown.map((f) => {
+            const on = filter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                className={cx("chip", f.warn(counts) && "is-warn")}
+                aria-pressed={on}
+                title={`${f.title(counts)}. ${on ? "再点一次取消筛选" : "点击只看这些任务"}`}
+                onClick={() => onFilter(f.id)}
+              >
+                {f.label} <span className="tnum">{f.count(counts)}</span>
+              </button>
+            );
+          })}
+        </span>
       )}
       <span className="bb-spacer" />
       <span className="tk-sync">

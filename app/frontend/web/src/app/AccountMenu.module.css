@@ -94,14 +94,6 @@
   display: inline;
 }
 
-.static {
-  cursor: default;
-}
-
-.static:hover {
-  background: transparent;
-}
-
 @media (max-width: 760px) {
   .name,
   .mock {

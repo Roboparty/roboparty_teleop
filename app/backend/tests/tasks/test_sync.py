@@ -32,6 +32,10 @@ async def test_first_sync_mirrors_assignments_with_local_uuid_ids(h: Harness) ->
     assert pick.progress.platform == 24 and pick.flags[0].id == "high"
     # Tabs: completed → done, cancelled → only in "all".
     assert view.counts.todo == 6 and view.counts.done == 1 and view.counts.all == 8
+    # Summary filter counts equal the number of cards each filter shows (tasks.md §5.1).
+    summary = h.service.summary_view(mode="ready", operator_holder=None).counts
+    for flag, count in (("due_soon", summary.due_soon), ("overdue", summary.overdue), ("report", summary.report_tasks)):
+        assert count == sum(1 for c in view.items if any(f.id == flag for f in c.flags)), flag
 
 
 async def test_resync_same_revision_is_a_no_op_and_content_change_needs_new_revision(h: Harness) -> None:

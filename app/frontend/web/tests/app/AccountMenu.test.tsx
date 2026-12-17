@@ -16,7 +16,8 @@ describe("AccountMenu", () => {
     await user.click(screen.getByRole("button", { name: "账号: 张晓" }));
     expect(screen.getByText("op_zhangxiao")).toBeInTheDocument();
     expect(screen.getByText("station-01")).toBeInTheDocument();
-    expect(screen.getByText("已同步 12:03")).toBeInTheDocument();
+    // Sync status is shown in the task overview bar only, not repeated in the menu.
+    expect(screen.queryByText("已同步 12:03")).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /退出登录/ })).toHaveAttribute("aria-disabled", "true");
   });
 

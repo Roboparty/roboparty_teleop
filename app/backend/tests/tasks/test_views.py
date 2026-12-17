@@ -98,17 +98,21 @@ def test_due_crosses_month_and_shows_weekday() -> None:
     assert due is not None and due.soon and due.short == "01-01" and due.long == "2027-01-01 (周五)"
 
 
-def test_completed_task_is_never_overdue() -> None:
-    r = row(due_date="2026-12-01", status="completed")
-    status = views.status_for(r, views.progress_for(r, None))
-    due = views.due_for(r, status, date(2026, 12, 14))
-    assert due is not None and not due.overdue
+@pytest.mark.parametrize("platform_status", ["completed", "cancelled", "paused"])
+def test_only_collectable_tasks_are_overdue_or_due_soon(platform_status: str) -> None:
+    for due_date in ("2026-12-01", "2026-12-14"):
+        r = row(due_date=due_date, status=platform_status)
+        status = views.status_for(r, views.progress_for(r, None))
+        due = views.due_for(r, status, date(2026, 12, 14))
+        assert due is not None and not due.overdue and not due.soon
 
 
 def test_flags_in_priority_order() -> None:
-    r = row(source="platform", status="paused", priority="high", due_date="2026-12-13", n_failed=1)
+    r = row(source="platform", status="active", priority="high", due_date="2026-12-13", n_failed=1)
     card = views.card_for(r, batch(task_id="tk_1", state="open"), NOW)
-    assert [f.id for f in card.flags] == ["current", "paused", "overdue", "high", "report"]
+    assert [f.id for f in card.flags] == ["current", "overdue", "high", "report"]
+    paused = views.card_for({**r, "status": "paused"}, batch(task_id="tk_1", state="open"), NOW)
+    assert [f.id for f in paused.flags] == ["current", "paused", "high", "report"]
     assert card.flags[-1].tone == "warn" and card.flags[-1].label == "待上报"
 
 
@@ -160,16 +164,18 @@ def test_primary_rule_1_bound_batch_returns_to_capture_even_when_paused() -> Non
 
 
 @pytest.mark.parametrize(
-    ("fields", "label", "reason"),
+    ("fields", "reason"),
     [
-        ({"platform_done": 60}, "已采完", "该任务已采满 60 段."),
-        ({"status": "cancelled"}, "已取消", "该任务已在任务平台取消, 不能再采集. 如有疑问请联系分配人."),
-        ({"status": "paused"}, "已暂停", "该任务已在任务平台暂停, 恢复后才能采集."),
+        ({"platform_done": 60}, "该任务已采满 60 段."),
+        ({"status": "completed"}, "该任务已在任务平台标为完成, 不需要再采集."),
+        ({"status": "cancelled"}, "该任务已在任务平台取消, 不能再采集. 如有疑问请联系分配人."),
+        ({"status": "paused"}, "该任务已在任务平台暂停, 恢复后才能采集."),
     ],
 )
-def test_primary_rules_2_to_4(fields: dict[str, Any], label: str, reason: str) -> None:
+def test_primary_rules_2_to_4_keep_the_action_label(fields: dict[str, Any], reason: str) -> None:
+    # The button never turns into a state word; the status tag carries the state (tasks.md §2.4).
     p = primary(row(**fields), batch())
-    assert (p.label, p.enabled, p.reason, p.action) == (label, False, reason, None)
+    assert (p.label, p.action, p.enabled, p.reason, p.secondary) == ("去采集", "select", False, reason, None)
 
 
 def test_primary_rule_5_other_batch_running() -> None:
@@ -209,3 +215,12 @@ def test_sync_view_states() -> None:
 def test_backoff_sequence_repeats_last_step() -> None:
     seq = (30.0, 60.0, 120.0, 300.0, 900.0)
     assert [views.backoff_s(n, seq) for n in range(1, 8)] == [30, 60, 120, 300, 900, 900, 900]
+
+
+def test_requirements_lead_with_code_and_end_with_assignment() -> None:
+    d = views.detail_for(row(), [], None, NOW, is_operator=True, sync=views.SyncView(state="ok", text="", tone="ok", title=""))
+    assert [r.key for r in d.requirements] == [
+        "code", "device", "hands", "max_sec", "scene", "due", "priority", "assigned_by", "assigned_at",
+    ]
+    by_key = {r.key: r.value for r in d.requirements}
+    assert (by_key["code"], by_key["assigned_by"], by_key["assigned_at"]) == ("pick_cup", "王组长", d.assigned_at)

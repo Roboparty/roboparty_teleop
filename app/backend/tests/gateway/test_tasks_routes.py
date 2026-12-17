@@ -25,7 +25,9 @@ def test_detail_primary_depends_on_requester(client: TestClient, api: Api) -> No
     assert op["primary"] == {"label": "去采集", "action": "select", "enabled": True, "reason": None, "secondary": None}
     viewer = client.get(f"/api/v1/tasks/{tid}", headers={"X-RP-Client-Id": "someone-else"}).json()
     assert viewer["primary"]["enabled"] is False and viewer["primary"]["secondary"]["label"] == "查看采集页"
-    assert [r["key"] for r in op["requirements"]] == ["device", "hands", "max_sec", "scene", "due", "priority"]
+    assert [r["key"] for r in op["requirements"]] == [
+        "code", "device", "hands", "max_sec", "scene", "due", "priority", "assigned_by", "assigned_at",
+    ]
     assert op["references"][0]["host"] == "tasks.example.com"
     missing = client.get("/api/v1/tasks/nope")
     assert missing.status_code == 404 and missing.json()["code"] == "TASK_NOT_FOUND"

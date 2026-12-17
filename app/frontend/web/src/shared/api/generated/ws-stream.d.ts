@@ -298,6 +298,7 @@ export type LastSuccessAt = string | null;
 export type Todo1 = number;
 export type DueSoon = number;
 export type Overdue = number;
+export type ReportTasks = number;
 export type PendingReports = number;
 export type ReportIssue = boolean;
 export type CurrentTaskId = string | null;
@@ -387,7 +388,8 @@ export type SearchText1 = string;
 export type AssignedAt = string;
 export type Id8 = "high" | "normal" | "low";
 export type Label10 = string;
-export type Key1 = "device" | "hands" | "max_sec" | "scene" | "due" | "priority";
+export type Key1 =
+  "code" | "device" | "hands" | "max_sec" | "scene" | "due" | "priority" | "assigned_by" | "assigned_at";
 export type Label11 = string;
 export type Value2 = string;
 export type ValueId = string | null;
@@ -939,10 +941,16 @@ export interface SyncView {
   last_success_at: LastSuccessAt;
   [k: string]: unknown;
 }
+/**
+ * Summary-bar status filters (tasks.md §5.1). Each count equals the number of cards the filter
+ * shows: cards carrying the `due_soon` / `overdue` / `report` flag. `pending_reports` is the number
+ * of unresolved report batches behind `report_tasks`, used in the filter's title only.
+ */
 export interface TaskCountsView {
   todo: Todo1;
   due_soon: DueSoon;
   overdue: Overdue;
+  report_tasks: ReportTasks;
   pending_reports: PendingReports;
   report_issue: ReportIssue;
   [k: string]: unknown;

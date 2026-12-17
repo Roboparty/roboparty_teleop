@@ -153,7 +153,9 @@ def due_for(row: dict[str, Any], status: TaskStatusView, today: date, due_soon_d
     except ValueError:
         return None
     days = (due - today).days
-    open_ = status.id not in ("completed", "cancelled")
+    # Only collectable tasks are overdue / due soon; paused tasks cannot be collected, so they carry
+    # neither flag (keeps the card tags and the summary filter counts on the same basis, tasks.md §2.3).
+    open_ = status.id not in ("completed", "cancelled", "paused")
     return TaskDueView(
         date=raw,
         short=due.strftime("%m-%d"),
@@ -263,7 +265,10 @@ def selection_block(row: dict[str, Any] | None, status: TaskStatusView | None) -
     if row is None or status is None:
         return ("TASK_NOT_FOUND", "该任务不存在或已不再分配给你.", 404)
     if status.id == "completed":
-        return ("TASK_COMPLETED", f"该任务已采满 {row['target']} 段.", 409)
+        settled = int(row.get("platform_done", 0)) + int(row.get("pending", 0))
+        if settled >= int(row["target"]):
+            return ("TASK_COMPLETED", f"该任务已采满 {row['target']} 段.", 409)
+        return ("TASK_COMPLETED", "该任务已在任务平台标为完成, 不需要再采集.", 409)
     if status.id == "cancelled":
         return ("TASK_CANCELLED", "该任务已在任务平台取消, 不能再采集. 如有疑问请联系分配人.", 409)
     if status.id == "paused":
@@ -280,9 +285,11 @@ def primary_for(
 ) -> TaskPrimaryView:
     if card.current:
         return TaskPrimaryView(label="回到采集", action="goto_capture", enabled=True)
+    # The label is always the action ("去采集" / "回到采集"); a blocked task only disables it and
+    # explains why. The task state is carried by the status tag, never by the button (tasks.md §2.4).
     block = selection_block(row, card.status)
     if block is not None:
-        return TaskPrimaryView(label=card.status.label, action=None, enabled=False, reason=block[1])
+        return TaskPrimaryView(label="去采集", action="select", enabled=False, reason=block[1])
     if batch is not None and batch.started:
         other = "体验一段" if batch.trial else (batch.code or "其他任务")
         return TaskPrimaryView(
@@ -306,7 +313,10 @@ def primary_for(
 # -- detail sections --------------------------------------------------------------------
 
 
-def requirements_for(row: dict[str, Any], due: TaskDueView | None) -> list[TaskRequirementView]:
+def requirements_for(
+    row: dict[str, Any], due: TaskDueView | None, *, assigned_by: str = "", assigned_at: str = ""
+) -> list[TaskRequirementView]:
+    """3 x 3 legend: recording code first (copyable), assignment last; the detail hero has no sub line."""
     req = row.get("requirements") or {}
     device = req.get("device")
     hands = req.get("hands")
@@ -318,6 +328,7 @@ def requirements_for(row: dict[str, Any], due: TaskDueView | None) -> list[TaskR
     elif due is not None and due.soon:
         due_extra = "今明截止"
     return [
+        TaskRequirementView(key="code", label="录制代号", value=row["code"]),
         TaskRequirementView(key="device", label="输入设备", value=DEVICE_LABELS.get(device, "不限"), value_id=device or "any"),
         TaskRequirementView(key="hands", label="操作手", value=HANDS_LABELS.get(hands, "—"), value_id=hands),
         TaskRequirementView(key="max_sec", label="单段上限", value=f"{max_sec} 秒" if max_sec else "不限"),
@@ -330,6 +341,8 @@ def requirements_for(row: dict[str, Any], due: TaskDueView | None) -> list[TaskR
             extra=due_extra,
         ),
         TaskRequirementView(key="priority", label="优先级", value=PRIORITY_LABELS.get(priority, "中"), value_id=priority),
+        TaskRequirementView(key="assigned_by", label="分配人", value=assigned_by or "—"),
+        TaskRequirementView(key="assigned_at", label="分配时间", value=assigned_at or "—"),
     ]
 
 
@@ -428,11 +441,12 @@ def detail_for(
     card = card_for(row, batch, now, due_soon_days=due_soon_days)
     local_task = row["source"] == "local"
     priority = row.get("priority") or "normal"
+    assigned_at = fmt_dt(row.get("assigned_at") or row.get("created_at"))
     return TaskDetailView(
         **card.model_dump(),
-        assigned_at=fmt_dt(row.get("assigned_at") or row.get("created_at")),
+        assigned_at=assigned_at,
         priority=TaskPriorityView(id=priority, label=PRIORITY_LABELS.get(priority, "中")),  # type: ignore[arg-type]
-        requirements=requirements_for(row, card.due),
+        requirements=requirements_for(row, card.due, assigned_by=card.assigned_by, assigned_at=assigned_at),
         instruction=row.get("instruction") or "",
         references=references_for(row),
         references_offline=sync.state in ("offline", "stale") or (sync.state == "expired"),

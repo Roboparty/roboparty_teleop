@@ -38,7 +38,8 @@ async def test_report_is_frozen_at_close_and_acked_with_mirror(h: Harness) -> No
     # Later supplementary acceptance does not change the queued report.
     h.store.save_segment({"session_id": "late", "batch_id": "b1", "seq": 9, "status": "accepted", "origin": "page"})
     assert h.card("t_pick_cup").progress.pending == 4
-    assert h.service.summary_view(mode="ready", operator_holder=None).counts.pending_reports == 1
+    counts = h.service.summary_view(mode="ready", operator_holder=None).counts
+    assert (counts.pending_reports, counts.report_tasks) == (1, 1)
     assert await h.service.outbox.process_due() == 1
     row = h.store.get_report(rep["report_id"])
     assert row["state"] == "acked"

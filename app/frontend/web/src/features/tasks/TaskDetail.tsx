@@ -10,17 +10,18 @@ import { TaskTag } from "./TaskList";
 import { REPORT_TONE } from "./taskView";
 
 const REQ_ICON: Record<TaskRequirementView["key"], IconName> = {
+  code: "hash",
   device: "mocap",
   hands: "hand",
   max_sec: "timer",
   scene: "mapPin",
   due: "calendar",
   priority: "flag",
+  assigned_by: "user",
+  assigned_at: "clock",
 };
 
 const REF_ICON: Record<string, IconName> = { video: "video", image: "image", doc: "fileText", link: "fileText" };
-const REPORT_ICON: Record<string, IconName> = { ok: "check", warn: "alert", err: "alert" };
-const LEAD_ICON: Record<string, IconName> = { 去采集: "next", 回到采集: "next", 已采完: "check" };
 
 export interface DetailActions {
   /** Why the primary action is unavailable for reasons the backend cannot see (connection). */
@@ -37,6 +38,7 @@ export interface DetailActions {
   onClose: () => void;
 }
 
+/** Copy button for the recording code: the capture batchbar's `.bb-copy`. */
 function CopyCode({ code }: { code: string }): React.ReactElement {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -47,7 +49,7 @@ function CopyCode({ code }: { code: string }): React.ReactElement {
   return (
     <button
       type="button"
-      className="tk-copy"
+      className="bb-copy"
       title={copied ? "已复制" : "复制录制代号"}
       aria-label={copied ? "已复制录制代号" : "复制录制代号"}
       onClick={() => {
@@ -76,9 +78,12 @@ export function TaskDetail({
   const reason = actions.blockedReason ?? (pr.enabled ? actions.error : pr.reason ?? null);
   const isError = Boolean(actions.error && pr.enabled && !actions.blockedReason);
   const tags = [{ id: `status-${d.status.id}`, label: d.status.label, tone: d.status.id === "completed" ? "ok" : "neutral" }, ...d.flags.filter((f) => f.label !== d.status.label)];
+  const done = d.status.id === "completed";
 
   return (
     <>
+      {/* Same hero as the capture task cards: title + status tags, no sub line; only the round close
+          button on the right (drawer). Code and assignment live in the requirement legend (design.md §6.1). */}
       <header className="panel-hero">
         <div className="panel-hero__row">
           <h2 className="card__title" id="tk-detail-title" tabIndex={-1} ref={titleRef}>
@@ -87,54 +92,27 @@ export function TaskDetail({
           {tags.map((f) => (
             <TaskTag key={f.id} label={f.label} tone={f.tone} />
           ))}
-          <span className="spacer" />
-          {pr.secondary && (
-            <Button size="sm" onClick={actions.onSecondary}>
-              {pr.secondary.label}
-            </Button>
-          )}
           {actions.drawer && (
-            <button type="button" className="head-btn" aria-label="关闭详情" title="关闭 (Esc)" onClick={actions.onClose}>
-              <Icon name="close" />
-            </button>
+            <>
+              <span className="spacer" />
+              <button type="button" className="head-btn" aria-label="关闭详情 (Esc)" title="关闭详情 (Esc)" onClick={actions.onClose}>
+                <Icon name="close" />
+              </button>
+            </>
           )}
         </div>
-        <p className="panel-hero__sub">
-          <span className="tk-code">{d.code}</span>
-          <CopyCode code={d.code} />
-          {d.assigned_by && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{d.assigned_by}分配</span>
-            </>
-          )}
-          <span aria-hidden="true">·</span>
-          <span className="tnum">{d.assigned_at}</span>
-          {d.stale && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tk-warn-text">任务要求可能已在平台更新</span>
-            </>
-          )}
-        </p>
       </header>
 
       <div className="panel__body" tabIndex={0} aria-label="任务详情内容">
         <Section
           icon="chart"
           title="进度"
-          aside={
-            d.status.id === "completed" ? (
-              <span className="tag tag--ok">已采完</span>
-            ) : (
-              <span className="tag">剩余 {p.remaining} 段</span>
-            )
-          }
+          aside={done ? undefined : <span className="tag">剩余 {p.remaining} 段</span>}
         >
-          <div className="tk-prog">
+          {/* Written like the capture batchbar task progress: 已完成 24 / 60 段. */}
+          <div className={cx("tk-prog", done && "is-ok")}>
             <span className="tk-prog__n tnum">
-              {p.done} / {d.target}
-              <small>段</small>
+              已完成 <b>{p.done}</b> / {d.target} 段
             </span>
             <TaskProgressBar card={d} large />
           </div>
@@ -157,14 +135,41 @@ export function TaskDetail({
           <p className="help">{d.progress_help}</p>
         </Section>
 
-        <Section icon="clipboard" title="任务要求">
+        {/* Stale cache: warning section icon + tag, like the capture recording section's 状态未知. */}
+        <Section
+          icon="clipboard"
+          title="任务要求"
+          className={d.stale ? "is-stale" : undefined}
+          aside={
+            d.stale ? (
+              <span className="tag tag--warn" title="任务信息超过 24 小时未更新, 要求可能已在平台修改. 请尽快恢复网络或联系采集负责人确认.">
+                可能已更新
+              </span>
+            ) : undefined
+          }
+        >
           <div className="res-group tk-res-3">
-            {d.requirements.map((r) => (
-              <Metric key={r.key} icon={r.key === "device" && r.value_id === "pico" ? "headset" : REQ_ICON[r.key]} label={r.label} tone={r.tone ?? undefined}>
-                <span title={r.value}>{r.value}</span>
-                {r.extra && <span className="res__k"> {r.extra}</span>}
-              </Metric>
-            ))}
+            {d.requirements.map((r) =>
+              r.key === "code" ? (
+                <div key={r.key} className="res">
+                  <span className="res__ico" aria-hidden="true">
+                    <Icon name={REQ_ICON.code} />
+                  </span>
+                  <span className="res__txt">
+                    <span className="res__k">{r.label}</span>
+                    <span className="res__v res__code" title={r.value}>
+                      {r.value}
+                    </span>
+                  </span>
+                  <CopyCode code={r.value} />
+                </div>
+              ) : (
+                <Metric key={r.key} icon={r.key === "device" && r.value_id === "pico" ? "headset" : REQ_ICON[r.key]} label={r.label} tone={r.tone ?? undefined}>
+                  <span title={r.value}>{r.value}</span>
+                  {r.extra && <span className="res__k"> {r.extra}</span>}
+                </Metric>
+              ),
+            )}
           </div>
         </Section>
 
@@ -220,7 +225,6 @@ export function TaskDetail({
                   {d.batches.map((b) => {
                     const sending = Boolean(b.report.report_id) && actions.retryBusy === b.report.report_id;
                     const busy = sending || b.report.state === "sending";
-                    const icon = REPORT_ICON[b.report.tone];
                     return (
                       <tr key={b.batch_id}>
                         <td>
@@ -234,8 +238,9 @@ export function TaskDetail({
                           {b.live && <span className="help tk-live"> (进行中)</span>}
                         </td>
                         <td>
-                          <span className={cx("tk-report", REPORT_TONE[b.report.tone])} title={b.report.title ?? undefined}>
-                            {busy ? <span className="spin" aria-hidden="true" /> : icon ? <Icon name={icon} className="ico--sm" /> : null}
+                          {/* Dot + text, like the capture device status; sending shows a spinner. */}
+                          <span className={cx("tk-report", busy ? "is-busy" : REPORT_TONE[b.report.tone])} title={b.report.title ?? undefined}>
+                            {busy ? <span className="spin" aria-hidden="true" /> : <span className="sb-dot" aria-hidden="true" />}
                             {sending ? "上报中…" : b.report.label}
                           </span>
                         </td>
@@ -282,18 +287,27 @@ export function TaskDetail({
             <span>{reason}</span>
           </p>
         )}
-        <Button
-          variant="primary"
-          size="xl"
-          busy={actions.busy}
-          disabled={!enabled}
-          title={reason ?? undefined}
-          aria-describedby={reason ? "tk-primary-reason" : undefined}
-          lead={<Icon name={LEAD_ICON[pr.label] ?? "lock"} className="ico--lead" />}
-          onClick={actions.onPrimary}
-        >
-          {pr.label}
-        </Button>
+        {/* Like the capture flow footer: the primary label is always the action and is only disabled when blocked;
+            a secondary entry sits beside it (flow-actions--pair, secondary left, primary right). */}
+        <div className={cx("flow-actions", pr.secondary && "flow-actions--pair")}>
+          {pr.secondary && (
+            <Button size="xl" onClick={actions.onSecondary}>
+              {pr.secondary.label}
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            size="xl"
+            busy={actions.busy}
+            disabled={!enabled}
+            title={reason ?? undefined}
+            aria-describedby={reason ? "tk-primary-reason" : undefined}
+            lead={<Icon name="next" className="ico--lead" />}
+            onClick={actions.onPrimary}
+          >
+            {pr.label}
+          </Button>
+        </div>
       </footer>
     </>
   );

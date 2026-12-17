@@ -1,31 +1,27 @@
 import React, { useEffect, useRef } from "react";
 import type { TaskCardView, TaskListView } from "../../shared/api/generated/ws-stream";
 import { handleRadioGroupKeyDown } from "../../shared/a11y/radioGroup";
-import { Icon, type IconName } from "../../shared/components/Icon";
+import { Icon } from "../../shared/components/Icon";
 import { cx } from "../../shared/lib/cx";
 import { TaskProgressBar } from "./TaskProgressBar";
-import { FLAG_TAG, TABS, type TaskTab } from "./taskView";
+import { FLAG_TAG, TABS, filterLabel, type TaskFilter, type TaskTab } from "./taskView";
 
 export function TaskTag({ label, tone }: { label: string; tone: string }): React.ReactElement {
   return <span className={cx("tag", FLAG_TAG[tone])}>{label}</span>;
 }
 
+/** Centered title + help + actions, no icon tile (tasks/design.md §5.5). */
 export function EmptyState({
-  icon,
   title,
   help,
   children,
 }: {
-  icon: IconName;
   title: string;
   help?: string;
   children?: React.ReactNode;
 }): React.ReactElement {
   return (
     <div className="tk-empty">
-      <span className="sec__ico" aria-hidden="true">
-        <Icon name={icon} />
-      </span>
       <p className="tk-empty__title">{title}</p>
       {help && <p className="help">{help}</p>}
       {children && <div className="tk-empty__actions">{children}</div>}
@@ -46,6 +42,7 @@ function TaskItem({
 }): React.ReactElement {
   const p = card.progress;
   const done = card.status.id === "completed";
+  // No current-batch side bar: the 当前批次 tag says it (capture/design.md §7.5).
   const muted = ["paused", "cancelled", "completed"].includes(card.status.id);
   return (
     <li
@@ -54,7 +51,7 @@ function TaskItem({
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
       data-task-id={card.id}
-      className={cx("tk-item", selected && "is-selected", card.current && "is-current", muted && "is-muted")}
+      className={cx("tk-item", selected && "is-selected", muted && "is-muted")}
       onClick={() => onPick(card.id)}
       onKeyDown={onKeyDown}
     >
@@ -69,7 +66,7 @@ function TaskItem({
         </span>
       </div>
       <div className="tk-item__meta">
-        <span className="tk-code">{card.code}</span>
+        <span className="res__code">{card.code}</span>
         {card.due && (
           <>
             <span aria-hidden="true">·</span>
@@ -87,9 +84,8 @@ function TaskItem({
         <TaskProgressBar card={card} />
         <span className="tk-item__nums">
           {done ? (
-            <>
-              <span className="tk-ok-text">已采完</span> · <span className="tnum">{p.done} / {card.target} 段</span>
-            </>
+            // 已采完 is carried by the tag; the numbers alone here.
+            <span className="tnum">{p.done} / {card.target} 段</span>
           ) : (
             <>
               <span className="tnum">{p.done} / {card.target} 段</span> · 剩余 <span className="tnum">{p.remaining}</span>
@@ -105,6 +101,8 @@ function TaskItem({
 export function TaskList({
   list,
   tab,
+  counts,
+  filter,
   input,
   query,
   items,
@@ -115,6 +113,7 @@ export function TaskList({
   onTab,
   onInput,
   onClearSearch,
+  onClearFilter,
   onPick,
   onMove,
   onEnter,
@@ -122,6 +121,8 @@ export function TaskList({
 }: {
   list: TaskListView | null;
   tab: TaskTab;
+  counts: Record<TaskTab, number>;
+  filter: TaskFilter | null;
   input: string;
   query: string;
   items: TaskCardView[];
@@ -132,6 +133,7 @@ export function TaskList({
   onTab: (tab: TaskTab) => void;
   onInput: (value: string) => void;
   onClearSearch: () => void;
+  onClearFilter: () => void;
   onPick: (id: string) => void;
   onMove: (id: string) => void;
   onEnter: (id: string) => void;
@@ -165,7 +167,7 @@ export function TaskList({
   let body: React.ReactNode;
   if (!list) {
     body = loadError ? (
-      <EmptyState icon="alert" title="暂时无法获取任务" help={loadError}>
+      <EmptyState title="暂时无法获取任务" help={loadError}>
         <button type="button" className="btn btn--secondary" onClick={onRetryLoad}>
           重试
         </button>
@@ -180,15 +182,23 @@ export function TaskList({
     );
   } else if (!items.length) {
     const q = query.trim();
-    body = q ? (
-      <EmptyState icon="search" title={`没有匹配 "${q}" 的任务`}>
-        <button type="button" className="btn btn--link" onClick={onClearSearch}>
-          清除搜索
-        </button>
+    const f = filterLabel(filter);
+    const tabLabel = TABS.find((t) => t.id === tab)?.label ?? "";
+    body = q || filter ? (
+      <EmptyState title={q ? `没有匹配 "${q}" 的${f}任务` : `"${tabLabel}" 中没有${f}的任务`}>
+        {q && (
+          <button type="button" className="btn btn--link" onClick={onClearSearch}>
+            清除搜索
+          </button>
+        )}
+        {filter && (
+          <button type="button" className="btn btn--link" onClick={onClearFilter}>
+            清除筛选
+          </button>
+        )}
       </EmptyState>
     ) : (
       <EmptyState
-        icon="inbox"
         title={tab === "done" ? "还没有已完成的任务" : tab === "all" ? "暂无任务" : "暂无待采集任务"}
         help="新任务由采集负责人在任务平台分配, 同步后显示在这里."
       >
@@ -201,7 +211,7 @@ export function TaskList({
         ref={listRef}
         className="tk-list"
         role="listbox"
-        aria-label="任务"
+        aria-label={filter ? `任务 (筛选: ${filterLabel(filter)})` : "任务"}
         aria-activedescendant={selected ? `tk-opt-${selected}` : undefined}
       >
         {items.map((c) => (
@@ -230,7 +240,7 @@ export function TaskList({
                 tabIndex={tab === t.id ? 0 : -1}
                 onClick={() => onTab(t.id)}
               >
-                {t.label} <span className="tnum">{list ? list.counts[t.id] : 0}</span>
+                {t.label} <span className="tnum">{counts[t.id]}</span>
               </button>
             ))}
           </div>

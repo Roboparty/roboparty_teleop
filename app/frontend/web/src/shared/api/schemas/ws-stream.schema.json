@@ -3021,6 +3021,7 @@
       "type": "object"
     },
     "TaskCountsView": {
+      "description": "Summary-bar status filters (tasks.md §5.1). Each count equals the number of cards the filter\nshows: cards carrying the `due_soon` / `overdue` / `report` flag. `pending_reports` is the number\nof unresolved report batches behind `report_tasks`, used in the filter's title only.",
       "properties": {
         "todo": {
           "default": 0,
@@ -3035,6 +3036,11 @@
         "overdue": {
           "default": 0,
           "title": "Overdue",
+          "type": "integer"
+        },
+        "report_tasks": {
+          "default": 0,
+          "title": "Report Tasks",
           "type": "integer"
         },
         "pending_reports": {
@@ -3052,6 +3058,7 @@
         "todo",
         "due_soon",
         "overdue",
+        "report_tasks",
         "pending_reports",
         "report_issue"
       ],
@@ -3684,12 +3691,15 @@
       "properties": {
         "key": {
           "enum": [
+            "code",
             "device",
             "hands",
             "max_sec",
             "scene",
             "due",
-            "priority"
+            "priority",
+            "assigned_by",
+            "assigned_at"
           ],
           "title": "Key",
           "type": "string"

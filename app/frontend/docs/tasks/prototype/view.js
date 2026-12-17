@@ -37,24 +37,31 @@
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
     user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    hash: '<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   };
   const icon = (name, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON[name]}</svg>`;
   const spin = '<span class="spin" aria-hidden="true"></span>';
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const radioAttrs = (checked) => ` role="radio" aria-checked="${checked}" tabindex="${checked ? 0 : -1}"`;
 
-  // ---- 与采集页 task-card.js 相同的布局部件 ----
+  // ---- 与采集页 capture/prototype/view/task-card.js 相同的布局部件 (参数与结构一致) ----
+  // 原型为普通脚本 (file:// 直接打开), 不能 import 采集页的 ES 模块, 因此在这里保留同构副本; 改动时两处同步.
+  // 唯一差异: 标题层级高一级 (页面 h1 → 卡片 h2 → 分区 h3), 采集页为 h3 / h4.
   const panelHero = ({ id, title, tags = "", aside = "", sub = "", titleAttrs = "" }) => `<header class="panel-hero">
     <div class="panel-hero__row"><h2 class="card__title" id="${id}"${titleAttrs}>${title}</h2>${tags}${aside ? `<span class="spacer"></span>${aside}` : ""}</div>
     ${sub ? `<p class="panel-hero__sub">${sub}</p>` : ""}</header>`;
-  const section = ({ ico, title, aside = "", body }) => `<section class="sec">
+  const section = ({ ico, title, aside = "", body, cls = "" }) => `<section class="sec ${cls}">
     <header class="sec__head sec__head--solo"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span>
       <div class="sec__hd"><h3 class="sec__title">${title}</h3></div>${aside}</header>
     <div class="sec__body">${body}</div></section>`;
-  const resItem = (ico, k, v, { tone = "", sub = "", title = "" } = {}) => `<div class="res${tone ? ` is-${tone}` : ""}"><span class="res__ico" aria-hidden="true">${icon(ico)}</span>
-    <span class="res__txt"><span class="res__k">${k}</span><span class="res__v tnum"${title ? ` title="${esc(title)}"` : ""}>${v}${sub ? ` <span class="res__k">${esc(sub)}</span>` : ""}</span></span></div>`;
-  const xlButton = ({ label, lead = "", busy = false, disabled = false, attrs = "" }) =>
-    `<button type="button" class="btn btn--primary btn--xl btn--center${busy ? " is-busy" : ""}"${attrs}${disabled ? " disabled" : ""}><span class="btn__label">${busy ? spin : lead}${label}</span></button>`;
+  // 资源图例. after: 图例右侧的行内操作 (如录制代号的复制按钮, 同批次条录制编号的 .bb-copy).
+  const resItem = (ico, k, v, { tone = "", sub = "", title = "", after = "" } = {}) => `<div class="res${tone ? ` is-${tone}` : ""}"><span class="res__ico" aria-hidden="true">${icon(ico)}</span>
+    <span class="res__txt"><span class="res__k">${k}</span><span class="res__v tnum"${title ? ` title="${esc(title)}"` : ""}>${v}${sub ? `<span class="res__sub">${esc(sub)}</span>` : ""}</span></span>${after}</div>`;
+  const xlButton = ({ label, lead = "", kind = "btn--primary", busy = false, disabled = false, attrs = "" }) =>
+    `<button type="button" class="btn ${kind} btn--xl btn--center${busy ? " is-busy" : ""}"${attrs}${disabled ? " disabled" : ""}><span class="btn__label">${busy ? spin : lead}${label}</span></button>`;
+  // 卡片 / 抽屉右上角的关闭: 与采集页 closeBtn 同为 30 px 圆形 .head-btn, 与 Esc 等效时标出 (Esc).
+  const closeBtn = (attrs, label) => `<button type="button" class="head-btn" ${attrs} aria-label="${label} (Esc)" title="${label} (Esc)">${icon("close")}</button>`;
 
   const TAG_TONE = { brand: "tag--primary", warn: "tag--warn", ok: "tag--ok", err: "tag--err", neutral: "" };
   const tagHtml = (f) => `<span class="tag ${TAG_TONE[f.tone] || ""}">${esc(f.label)}</span>`;
@@ -65,7 +72,16 @@
     { id: "all", label: "全部" },
   ];
 
-  const ui = { tab: "todo", query: "", selected: null, busy: null, error: null, drawer: false, menu: false, copied: false, route: null };
+  // 概览条的状态筛选 (design.md §4.1): 与标签页, 搜索叠加, 计数按任务计, 与筛选后的卡片数一致.
+  const FILTERS = [
+    { id: "due_soon", label: "今明截止", count: "dueSoon", title: "今天或明天截止, 仍待采集的任务" },
+    { id: "overdue", label: "已逾期", count: "overdue", title: "已过截止日期, 仍待采集的任务" },
+    { id: "report", label: "待上报", count: "reportTasks" },
+  ];
+  const filterOf = (id) => FILTERS.find((f) => f.id === id) || null;
+  const hasFlag = (c, id) => c.flags.some((f) => f.id === id);
+
+  const ui = { tab: "todo", filter: null, query: "", selected: null, busy: null, error: null, drawer: false, menu: false, copied: false, route: null };
 
   let els;
   let onNavigate;
@@ -107,9 +123,11 @@
     return m ? decodeURIComponent(m[1]) : null;
   }
 
+  const filtered = (items) => (ui.filter ? items.filter((c) => hasFlag(c, ui.filter)) : items);
+
   function visible(list) {
     const q = ui.query.trim().toLowerCase();
-    const items = list.tabs[ui.tab];
+    const items = filtered(list.tabs[ui.tab]);
     return q ? items.filter((c) => c.searchText.includes(q)) : items;
   }
 
@@ -118,6 +136,7 @@
     const fromRoute = routeTaskId();
     if (location.hash !== ui.route && fromRoute && all.some((c) => c.id === fromRoute)) {
       cancelPendingSearch("");
+      if (ui.filter && !hasFlag(all.find((c) => c.id === fromRoute), ui.filter)) ui.filter = null;
       if (!all.find((c) => c.id === fromRoute && c.tab === ui.tab) && ui.tab !== "all") ui.tab = "all";
       ui.selected = fromRoute;
       return;
@@ -137,22 +156,20 @@
   function renderAccount(sum) {
     const parts = [];
     if (!sum.connected) parts.push('<span class="operator-pill" role="status">后端连接中断, 正在重连…</span>');
-    if (!sum.operator) parts.push('<span class="operator-pill">只读观看<button class="operator-btn" type="button" data-act="claim">接管操作</button></span>');
+    if (!sum.operator) parts.push('<span class="operator-pill" role="status">只读观看 (另一窗口持有操作权)<button class="operator-btn" type="button" data-act="claim" data-k="claim">接管操作</button></span>');
     const a = sum.account;
     if (!a) {
-      parts.push(`<span class="tk-acct tk-acct--out">${icon("user", "ico--sm")}未登录</span>`);
+      parts.push(`<span class="sb-pill tk-acct--out">${icon("user", "ico--sm")}未登录</span>`);
       patch(els.account, parts.join(""));
       return;
     }
     if (a.mock) parts.push('<span class="mock-badge" title="账号平台尚未接入, 使用模拟账号">模拟账号</span>');
-    const s = sum.sync;
     parts.push(`<div class="menu menu--down tk-acct-menu">
-      <button class="tk-acct" type="button" data-act="menu" data-k="account" aria-haspopup="menu" aria-expanded="${ui.menu}" title="${esc(a.name)}">
+      <button class="sb-pill tk-acct" type="button" data-act="menu" data-k="account" aria-haspopup="menu" aria-expanded="${ui.menu}" title="${esc(a.name)}">
         <span class="tk-acct__avatar" aria-hidden="true">${esc(a.name.slice(0, 1))}</span><span class="tk-acct__name">${esc(a.name)}</span>
       </button>
       ${ui.menu ? `<div class="menu__pop" role="menu" aria-label="账号">
         <div class="menu__info" role="none"><b>${esc(a.name)}</b><span>账号 ID <span class="tnum">${esc(a.id)}</span></span><span>采集电脑 <span class="tnum">${esc(a.station)}</span></span></div>
-        <div class="menu__item" role="none" aria-disabled="true"><b>任务同步</b><span>${esc(s.text)}</span></div>
         <button class="menu__item" type="button" role="menuitem" aria-disabled="true" data-act="noop" data-k="logout"><b>退出登录</b><span>账号平台尚未接入</span></button>
       </div>` : ""}
     </div>`);
@@ -171,18 +188,20 @@
         <span class="sb-pill"><span class="sb-dot" aria-hidden="true"></span><span class="v">未登录</span></span>`);
       return;
     }
-    const item = (k, n, { flag = "", tab = "", warn = false, unit = "", title = "" } = {}) =>
-      `<button class="bb-item tk-count${warn ? " is-warn" : ""}" type="button" data-k="${tab || flag}" data-act="${tab ? "tab" : "jump"}" ${tab ? `data-tab="${tab}"` : `data-flag="${flag}"`}${title ? ` title="${esc(title)}"` : ""}>
-        <span class="bb-k">${k}</span><span class="bb-v tnum">${n}</span>${unit ? `<span class="bb-k">${unit}</span>` : ""}</button>`;
-    const items = [item("待采集", c.todo, { tab: "todo" })];
-    if (c.dueSoon) items.push(item("今明截止", c.dueSoon, { flag: "due_soon", warn: true }));
-    if (c.overdue) items.push(item("已逾期", c.overdue, { flag: "overdue", warn: true }));
-    if (c.pendingBatches) items.push(item("待上报", c.pendingBatches, { flag: "report", unit: "批", warn: c.reportIssue,
-      title: c.reportIssue ? "有批次上报失败或被平台拒收" : "批次结束后排队上报任务平台" }));
+    // 计数为 0 的筛选不显示; 正在使用的筛选保留 (计数可为 0), 以便取消.
+    const reportTitle = c.reportIssue
+      ? `${c.reportTasks} 个任务共 ${c.pendingBatches} 批未上报, 其中有上报失败或被平台拒收`
+      : `${c.reportTasks} 个任务共 ${c.pendingBatches} 批排队上报任务平台`;
+    const items = FILTERS.filter((f) => c[f.count] || ui.filter === f.id).map((f) => {
+      const on = ui.filter === f.id;
+      const warn = f.id === "report" ? c.reportIssue : true;
+      const title = `${f.id === "report" ? reportTitle : f.title}. ${on ? "再点一次取消筛选" : "点击只看这些任务"}`;
+      return `<button class="chip${warn ? " is-warn" : ""}" type="button" data-act="filter" data-flag="${f.id}" data-k="filter-${f.id}" aria-pressed="${on}" title="${esc(title)}">${f.label} <span class="tnum">${c[f.count]}</span></button>`;
+    });
     const syncing = s.state === "syncing";
     patch(els.summary, `
       <h1 class="bb-title">我的任务</h1>
-      ${items.join("")}
+      ${items.length ? `<span class="tk-filters" role="group" aria-label="按状态筛选任务">${items.join("")}</span>` : ""}
       <span class="bb-spacer"></span>
       <span class="tk-sync">
         <span class="sb-pill ${syncing ? "is-busy" : SYNC_TONE[s.tone] || ""}" ${syncing ? 'tabindex="-1" data-k="sync"' : ""} title="${esc(s.title)}"><span class="sb-dot" aria-hidden="true"></span><span class="v">${esc(s.text)}</span></span>
@@ -205,15 +224,15 @@
 
   function itemHtml(c) {
     const sel = c.id === ui.selected;
-    const meta = [`<span class="tk-code">${esc(c.code)}</span>`];
+    const meta = [`<span class="res__code">${esc(c.code)}</span>`];
     if (c.due) meta.push(`<span class="${c.due.overdue ? "tk-warn-text" : ""}">截止 ${esc(c.due.short)}</span>`);
     meta.push(`<span>${esc(c.assignedBy)}分配</span>`);
     const p = c.progress;
     const nums = c.status.id === "completed"
-      ? `<span class="tk-ok-text">已采完</span> · <span class="tnum">${p.done} / ${c.target} 段</span>`
+      ? `<span class="tnum">${p.done} / ${c.target} 段</span>`
       : `<span class="tnum">${p.done} / ${c.target} 段</span> · 剩余 <span class="tnum">${p.remaining}</span>`;
     const muted = ["paused", "cancelled", "completed"].includes(c.status.id);
-    return `<li class="tk-item${sel ? " is-selected" : ""}${c.current ? " is-current" : ""}${muted ? " is-muted" : ""}" role="option" id="opt-${esc(c.id)}"
+    return `<li class="tk-item${sel ? " is-selected" : ""}${muted ? " is-muted" : ""}" role="option" id="opt-${esc(c.id)}"
           aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-act="pick" data-id="${esc(c.id)}" ${sel ? 'data-k="selected"' : ""}>
         <div class="tk-item__row"><span class="tk-item__title" title="${esc(c.title)}">${esc(c.title)}</span><span class="tk-item__tags">${c.flags.slice(0, 2).map(tagHtml).join("")}</span></div>
         <div class="tk-item__meta">${meta.join('<span aria-hidden="true">·</span>')}</div>
@@ -222,8 +241,8 @@
       </li>`;
   }
 
-  function emptyHtml({ ico, title, help, actions = "" }) {
-    return `<div class="tk-empty"><span class="sec__ico" aria-hidden="true">${icon(ico)}</span><p class="tk-empty__title">${title}</p>${help ? `<p class="help">${help}</p>` : ""}${actions}</div>`;
+  function emptyHtml({ title, help, actions = "" }) {
+    return `<div class="tk-empty"><p class="tk-empty__title">${title}</p>${help ? `<p class="help">${help}</p>` : ""}${actions}</div>`;
   }
 
   function trialButton(sum) {
@@ -235,22 +254,28 @@
   function renderList(list, items, sum) {
     if (!sum.account) {
       patch(els.list, `${panelHero({ id: "tk-list-title", title: "任务列表" })}<div class="panel__body">${emptyHtml({
-        ico: "user", title: "未登录, 无法获取分配给你的任务",
+        title: "未登录, 无法获取分配给你的任务",
         help: "登录由账号平台提供, 平台接入后在这里登录. 现场采集不依赖登录, 可以先体验一段.",
         actions: `<button class="btn btn--primary" type="button" disabled title="账号平台尚未接入">登录</button>${trialButton(sum)}`,
       })}</div>`);
       return;
     }
-    const chips = TABS.map((t) => `<button type="button" class="chip"${radioAttrs(ui.tab === t.id)} data-act="tab" data-tab="${t.id}" data-k="tab-${t.id}">${t.label} <span class="tnum">${list.counts[t.id]}</span></button>`).join("");
+    const chips = TABS.map((t) => `<button type="button" class="chip"${radioAttrs(ui.tab === t.id)} data-act="tab" data-tab="${t.id}" data-k="tab-${t.id}">${t.label} <span class="tnum">${filtered(list.tabs[t.id]).length}</span></button>`).join("");
     const q = ui.query.trim();
     let body;
+    const f = filterOf(ui.filter);
     if (!items.length) {
-      body = q
-        ? emptyHtml({ ico: "search", title: `没有匹配 "${esc(q)}" 的任务`, actions: '<button class="btn btn--link" type="button" data-act="clear">清除搜索</button>' })
-        : emptyHtml({ ico: "inbox", title: ui.tab === "done" ? "还没有已完成的任务" : "暂无待采集任务", help: "新任务由采集负责人在任务平台分配, 同步后显示在这里.",
+      const clear = [
+        q ? '<button class="btn btn--link" type="button" data-act="clear" data-k="clear">清除搜索</button>' : "",
+        f ? '<button class="btn btn--link" type="button" data-act="unfilter" data-k="unfilter">清除筛选</button>' : "",
+      ].join("");
+      const tabLabel = TABS.find((t) => t.id === ui.tab).label;
+      body = q || f
+        ? emptyHtml({ title: q ? `没有匹配 "${esc(q)}" 的${f ? f.label : ""}任务` : `"${tabLabel}" 中没有${f.label}的任务`, actions: clear })
+        : emptyHtml({ title: ui.tab === "done" ? "还没有已完成的任务" : "暂无待采集任务", help: "新任务由采集负责人在任务平台分配, 同步后显示在这里.",
           actions: narrow() && ui.tab === "todo" ? trialButton(sum) : "" });
     } else {
-      body = `<ul class="tk-list" role="listbox" aria-label="任务" aria-activedescendant="opt-${esc(ui.selected || "")}">${items.map(itemHtml).join("")}</ul>`;
+      body = `<ul class="tk-list" role="listbox" aria-label="${f ? `任务 (筛选: ${f.label})` : "任务"}" aria-activedescendant="opt-${esc(ui.selected || "")}">${items.map(itemHtml).join("")}</ul>`;
     }
     const query = searchTimer ? (els.list.querySelector("#tk-search")?.value ?? ui.query) : ui.query;
     const changed = patch(els.list, `
@@ -267,16 +292,17 @@
 
   // ---------------------------------------------------------------- 右栏: 任务详情
 
-  const REPORT_ICON = { ok: "check", warn: "alert", err: "alert" };
+  // 上报状态与采集页的设备状态 (.dev__sub) 同一写法: 圆点 + 文字, 上报中为转圈.
+  const REPORT_TONE = { ok: "is-ok", warn: "is-warn", err: "is-err", neutral: "" };
 
   function renderDetail(sum, items) {
     const d = ui.selected ? B().detail(ui.selected) : null;
     if (!sum.account || !d) {
-      const trial = !narrow() && sum.account && !items.length && !ui.query.trim() && ui.tab === "todo";
+      const trial = !narrow() && sum.account && !items.length && !ui.query.trim() && !ui.filter && ui.tab === "todo";
       patch(els.detail, `${panelHero({ id: "tk-detail-title", title: "任务详情", titleAttrs: ' tabindex="-1"' })}<div class="panel__body">${trial ? emptyHtml({
-        ico: "clipboard", title: "暂无可采集的任务", help: "想熟悉流程, 可以先体验一段 (不绑定任务, 只录一段).",
+        title: "想熟悉流程, 可以先体验一段", help: "不绑定任务, 只录一段.",
         actions: trialButton(sum),
-      }) : emptyHtml({ ico: "clipboard", title: sum.account ? "选择左侧的任务查看详情" : "登录后显示任务详情" })}</div>`);
+      }) : emptyHtml({ title: sum.account ? "选择左侧的任务查看详情" : "登录后显示任务详情" })}</div>`);
       return;
     }
     const p = d.progress;
@@ -285,22 +311,16 @@
     const busy = ui.busy === "select";
     const reason = !pr.enabled && pr.reason ? pr.reason : err;
 
-    // 标题区: 标题 + 状态标签; 次要入口 (回到采集) 与关闭放在右上角, 底部只有一个主按钮.
+    // 标题区与采集页任务卡相同: 标题 + 状态标签, 不加说明句; 右上角只放圆形图标按钮 (抽屉的关闭).
+    // 录制代号, 分配人, 分配时间放在任务要求图例中; 次要入口 (回到采集) 与主按钮并排放在底部.
     const statusTag = { label: d.status.label, tone: d.status.id === "completed" ? "ok" : "neutral" };
     const tags = [statusTag, ...d.flags.filter((f) => f.label !== d.status.label)].map(tagHtml).join("");
-    const aside = [
-      pr.secondary ? `<button class="btn btn--secondary btn--sm" type="button" data-act="goto_capture" data-k="capture">${esc(pr.secondary.label)}</button>` : "",
-      ui.drawer ? `<button class="btn btn--secondary btn--sm btn--icon" type="button" data-act="close" data-k="close" title="关闭 (Esc)" aria-label="关闭详情">${icon("close")}</button>` : "",
-    ].join("");
-    const sub = `<span class="tk-code">${esc(d.code)}</span>
-      <button class="tk-copy" type="button" data-act="copy" data-k="copy" data-code="${esc(d.code)}" title="${ui.copied ? "已复制" : "复制录制代号"}" aria-label="复制录制代号">${icon(ui.copied ? "check" : "copy", "ico--sm")}</button>
-      <span aria-hidden="true">·</span><span>${esc(d.assignedBy)}分配</span><span aria-hidden="true">·</span><span class="tnum">${esc(d.assignedAt)}</span>
-      ${d.stale ? '<span aria-hidden="true">·</span><span class="tk-warn-text">任务要求可能已在平台更新</span>' : ""}`;
+    const aside = ui.drawer ? closeBtn('data-act="close" data-k="close"', "关闭详情") : "";
 
     const progress = section({
       ico: "chart", title: "进度",
-      aside: d.status.id === "completed" ? '<span class="tag tag--ok">已采完</span>' : `<span class="tag">剩余 ${p.remaining} 段</span>`,
-      body: `<div class="tk-prog"><span class="tk-prog__n tnum">${p.done} / ${d.target}<small>段</small></span>${progressBar(d, true)}</div>
+      aside: d.status.id === "completed" ? "" : `<span class="tag">剩余 ${p.remaining} 段</span>`,
+      body: `<div class="tk-prog${d.status.id === "completed" ? " is-ok" : ""}"><span class="tk-prog__n tnum">已完成 <b>${p.done}</b> / ${d.target} 段</span>${progressBar(d, true)}</div>
         <div class="res-group">
           ${resItem("database", d.progressLabels.platform, `<b>${p.platform}</b> 段`)}
           ${resItem("cloudUpload", d.progressLabels.pending, `<b>${p.pending}</b> 段`, { tone: p.pending ? "warn" : "" })}
@@ -310,9 +330,16 @@
         <p class="help">${esc(d.progressHelp)}</p>`,
     });
 
+    // 录制代号: 等宽字 + 复制按钮, 与批次条录制编号相同.
+    const copyBtn = `<button class="bb-copy" type="button" data-act="copy" data-k="copy" data-code="${esc(d.code)}" title="${ui.copied ? "已复制" : "复制录制代号"}" aria-label="复制录制代号">${icon(ui.copied ? "check" : "copy", "ico--sm")}</button>`;
+    const reqItems = d.req.map((r) => r.code
+      ? resItem(r.ico, r.k, `<span class="res__code">${esc(r.v)}</span>`, { title: r.v, after: copyBtn })
+      : resItem(r.ico, r.k, esc(r.v), { tone: r.tone, sub: r.sub, title: r.v }));
+    // 缓存超过 24 小时: 分区图标转警告色, 右侧标签说明 (同采集页录制分区的 "状态未知").
     const req = section({
-      ico: "clipboard", title: "任务要求",
-      body: `<div class="res-group tk-res-3">${d.req.map((r) => resItem(r.ico, r.k, esc(r.v), { tone: r.tone, sub: r.sub, title: r.v })).join("")}</div>`,
+      ico: "clipboard", title: "任务要求", cls: d.stale ? "is-stale" : "",
+      aside: d.stale ? '<span class="tag tag--warn" title="任务信息超过 24 小时未更新, 要求可能已在平台修改. 请尽快恢复网络或联系采集负责人确认.">可能已更新</span>' : "",
+      body: `<div class="res-group tk-res-3">${reqItems.join("")}</div>`,
     });
 
     const instr = section({ ico: "fileText", title: "任务指令", body: `<div class="ios-group tk-text">${esc(d.instruction)}</div>` });
@@ -335,7 +362,7 @@
             <td class="tnum">${esc(r.date)}</td>
             <td>${esc(r.wearer)}</td>
             <td class="num tnum">${r.valid}${r.live ? ' <span class="help" style="display:inline">进行中</span>' : ""}</td>
-            <td><span class="tk-report tk-report--${rp.tone}"${rp.title ? ` title="${esc(rp.title)}"` : ""}>${rb || rp.busy ? spin : REPORT_ICON[rp.tone] ? icon(REPORT_ICON[rp.tone], "ico--sm") : ""}${esc(rb ? "上报中…" : rp.label)}</span></td>
+            <td><span class="tk-report ${rb || rp.busy ? "is-busy" : REPORT_TONE[rp.tone]}"${rp.title ? ` title="${esc(rp.title)}"` : ""}>${rb || rp.busy ? spin : '<span class="sb-dot" aria-hidden="true"></span>'}${esc(rb ? "上报中…" : rp.label)}</span></td>
             <td class="tk-table__act">
               ${r.retry ? `<button class="btn btn--link" type="button" data-act="retry" data-id="${esc(r.id)}" data-k="retry-${esc(r.id)}" ${sum.operator && !ui.busy ? "" : "disabled"}${sum.operator ? "" : ' title="只读观看: 接管操作后可重新上报"'}>重新上报</button>` : ""}
               ${r.current ? "" : `<a class="btn btn--link" data-k="batch-${esc(r.id)}" href="#/data?batch=${encodeURIComponent(r.name)}">在数据页查看</a>`}
@@ -343,15 +370,17 @@
         }).join("")}</tbody></table></div>` : '<p class="help">本机还没有采集过这个任务.</p>';
     const records = section({ ico: "history", title: "本机采集记录", body: rows });
 
-    const LEAD = { "去采集": "next", "回到采集": "next", "已采完": "check" };
-    const lead = icon(LEAD[pr.label] || "lock", "ico--lead");
+    // 底部与采集页单段采集流程相同: 主按钮文字始终是动作, 不可用时禁用并在上方写原因;
+    // 有备选入口时两个 56 px 按钮并排 (flow-actions--pair), 次按钮在左, 主按钮在右且更宽.
+    const primaryBtn = xlButton({ label: esc(pr.label), lead: icon("next", "ico--lead"), busy, disabled: !pr.enabled || busy,
+      attrs: ` data-act="primary" data-k="primary"${reason ? ` title="${esc(reason)}" aria-describedby="tk-primary-reason"` : ""}` });
+    const secondaryBtn = pr.secondary ? xlButton({ label: esc(pr.secondary.label), kind: "btn--secondary", attrs: ' data-act="goto_capture" data-k="capture"' }) : "";
     patch(els.detail, `
-      ${panelHero({ id: "tk-detail-title", title: esc(d.title), titleAttrs: ' tabindex="-1"', tags, aside, sub })}
+      ${panelHero({ id: "tk-detail-title", title: esc(d.title), titleAttrs: ' tabindex="-1"', tags, aside })}
       <div class="panel__body" tabindex="0" data-k="reading">${progress}${req}${instr}${refs}${note}${records}</div>
       <footer class="panel__foot">
         ${reason ? `<p class="reason${err && pr.enabled ? " is-err" : ""}" id="tk-primary-reason">${icon(err && pr.enabled ? "alert" : "info", "ico--sm")}<span>${esc(reason)}</span></p>` : ""}
-        ${xlButton({ label: esc(pr.label), lead, busy, disabled: !pr.enabled || busy,
-          attrs: ` data-act="primary" data-k="primary"${reason ? ` title="${esc(reason)}" aria-describedby="tk-primary-reason"` : ""}` })}
+        <div class="flow-actions${secondaryBtn ? " flow-actions--pair" : ""}">${secondaryBtn}${primaryBtn}</div>
       </footer>`, d.id);
   }
 
@@ -371,7 +400,7 @@
         ${panelHero({ id: "ph-title", title: "采集页", tags: '<span class="tag">原型占位</span>', sub: "任务原型只模拟 \"去采集\" 之后采集页批次条与 \"最近操作\" 的变化; 完整采集流程见采集页原型, 两个原型不共享状态." })}
         ${section({ ico: "clipboard", title: "批次条", body: `<div class="ios-group">
           ${row("批次", `${esc(b.name)} <span class="tag">${esc(stateLabel)}</span>`)}
-          ${row("任务", b.trial ? '体验一段 <span class="tag">体验</span>' : t ? `<a href="#/tasks/${encodeURIComponent(t.id)}">${esc(t.title)}</a> <span class="tk-code muted">${esc(t.code)}</span>` : '<span class="muted">选择任务</span>')}
+          ${row("任务", b.trial ? '体验一段 <span class="tag">体验</span>' : t ? `<a href="#/tasks/${encodeURIComponent(t.id)}">${esc(t.title)}</a> <span class="res__code">${esc(t.code)}</span>` : '<span class="muted">选择任务</span>')}
           ${t ? row("预填要求", `${esc(t.req.scene || "—")} · ${HANDS[t.req.hands]} · 单段上限 ${t.req.maxSec ? `${t.req.maxSec} 秒` : "不限"} <span class="ios-hint">来自任务</span>`) : ""}
         </div>` })}
         ${section({ ico: "history", title: "最近操作", body: log })}
@@ -498,14 +527,16 @@
     else render();
   }
 
-  function jumpTo(flag) {
-    cancelPendingSearch("");
-    const { tabs } = B().list();
-    const scope = flag === "report" ? tabs.all : tabs.todo;
-    const hit = scope.find((c) => c.flags.some((f) => f.id === flag));
-    ui.tab = hit && hit.tab !== "todo" ? "all" : "todo";
-    if (hit) pick(hit.id, { open: true });
-    else render();
+  // 概览条筛选: 再点一次取消. 打开时清空搜索, 匹配的任务都在 "待采集" 时停在 "待采集", 否则切到 "全部" (含已完成, 已取消).
+  function setFilter(flag) {
+    ui.filter = flag && ui.filter !== flag ? flag : null;
+    ui.error = null;
+    if (ui.filter) {
+      cancelPendingSearch("");
+      const hits = B().list().tabs.all.filter((c) => hasFlag(c, ui.filter));
+      ui.tab = hits.every((c) => c.tab === "todo") ? "todo" : "all";
+    }
+    render();
   }
 
   function setTab(tab) {
@@ -531,7 +562,8 @@
     switch (t.dataset.act) {
       case "pick": pick(t.dataset.id, { open: true }); break;
       case "tab": setTab(t.dataset.tab); break;
-      case "jump": jumpTo(t.dataset.flag); break;
+      case "filter": setFilter(t.dataset.flag); break;
+      case "unfilter": setFilter(null); break;
       case "sync": B().sync(); break;
       case "clear": cancelPendingSearch(""); render(); break;
       case "primary": primary(); break;
@@ -649,7 +681,7 @@
       selected: () => ui.selected,
       resetUi() {
         cancelPendingSearch("");
-        Object.assign(ui, { route: null, tab: "todo", selected: null, busy: null, error: null, drawer: false, menu: false, copied: false });
+        Object.assign(ui, { route: null, tab: "todo", filter: null, selected: null, busy: null, error: null, drawer: false, menu: false, copied: false });
       },
     };
   }

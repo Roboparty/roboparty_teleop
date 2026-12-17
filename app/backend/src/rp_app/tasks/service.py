@@ -212,7 +212,9 @@ class TaskService:
         batch = self.current_batch()
         cards, rows = self._cards(batch)
         todo = [c for c in cards if c.tab == "todo"]
-        live = [c for c in todo if c.status.id != "paused"]
+
+        def flagged(flag: str) -> int:
+            return sum(1 for c in cards if any(f.id == flag for f in c.flags))
         platform_rows = [r for r in rows.values() if r["source"] == "platform"]
         queued = sum(r["n_queued"] + r["n_failed"] + r["n_rejected"] for r in platform_rows)
         issue = any(r["n_failed"] or r["n_rejected"] for r in platform_rows)
@@ -235,8 +237,9 @@ class TaskService:
             sync=sync,
             counts=TaskCountsView(
                 todo=len(todo),
-                due_soon=sum(1 for c in live if c.due and c.due.soon),
-                overdue=sum(1 for c in live if c.due and c.due.overdue),
+                due_soon=flagged("due_soon"),
+                overdue=flagged("overdue"),
+                report_tasks=flagged("report"),
                 pending_reports=queued,
                 report_issue=issue,
             ),

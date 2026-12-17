@@ -21,8 +21,10 @@ class DocumentedStorageTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
-        for _, sql in SCHEMA.MIGRATIONS:
-            self.db.executescript(sql)
+        # Production now ships the documented migration as v3; start from v2 so the doc SQL is what gets tested.
+        for version, sql in SCHEMA.MIGRATIONS:
+            if version < 3:
+                self.db.executescript(sql)
         self.db.execute("INSERT INTO tasks(id,name,target,base_done,created_at) VALUES('t_pick_cup','pick_cup',60,24,'2026-12-14')")
         self.db.execute("INSERT INTO batches(id,name,task_id,state,started_at) VALUES('legacy_batch','旧批次','t_pick_cup','closed','2026-12-14')")
         for i in range(4):
@@ -102,8 +104,9 @@ class DocumentedStorageTests(unittest.TestCase):
     def test_new_database_accepts_documented_migration(self):
         fresh = sqlite3.connect(":memory:")
         try:
-            for _, sql in SCHEMA.MIGRATIONS:
-                fresh.executescript(sql)
+            for version, sql in SCHEMA.MIGRATIONS:
+                if version < 3:
+                    fresh.executescript(sql)
             fresh.executescript(MIGRATION)
             self.assertEqual(fresh.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
             columns = {row[1] for row in fresh.execute("PRAGMA table_info(tasks)")}
@@ -111,6 +114,22 @@ class DocumentedStorageTests(unittest.TestCase):
         finally:
             fresh.close()
 
+
+    def test_production_v3_matches_documented_schema(self):
+        def shape(apply_v3):
+            db = sqlite3.connect(":memory:")
+            try:
+                for version, sql in SCHEMA.MIGRATIONS:
+                    if version < 3:
+                        db.executescript(sql)
+                apply_v3(db)
+                tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+                return {t: sorted(r[1] for r in db.execute(f"PRAGMA table_info({t})")) for t in tables}
+            finally:
+                db.close()
+
+        production = dict(SCHEMA.MIGRATIONS)[3]
+        self.assertEqual(shape(lambda db: db.executescript(production)), shape(lambda db: db.executescript(MIGRATION)))
 
 if __name__ == "__main__":
     unittest.main()

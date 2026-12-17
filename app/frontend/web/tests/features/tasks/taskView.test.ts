@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barTone, keepSelection, pct, tabShowing, taskPath, visibleCards } from "@src/features/tasks/taskView";
+import { barTone, filterTab, keepSelection, pct, tabCounts, tabShowing, taskPath, visibleCards } from "@src/features/tasks/taskView";
 import { applyStreamMessage } from "@src/shared/api/stream";
 import { makeBaseSnapshot, makeTaskCard, makeTaskList, makeTasksSummary } from "@tests/support/fixtures";
 
@@ -14,6 +14,18 @@ describe("taskView", () => {
     expect(visibleCards(list, "all", " 王组长 ").map((x) => x.id)).toEqual(["a", "c"]);
     expect(visibleCards(list, "todo", "FOLD").map((x) => x.id)).toEqual(["b"]);
     expect(visibleCards(null, "todo", "")).toEqual([]);
+  });
+
+  it("narrows by status filter, keeps tab counts in step and picks the filter tab", () => {
+    const soon = makeTaskCard("s", { flags: [{ id: "due_soon", label: "今明截止", tone: "warn-soft" }] });
+    const rep = makeTaskCard("r", { tab: "done", flags: [{ id: "report", label: "平台拒收", tone: "warn" }] });
+    const l = makeTaskList([a, soon, rep]);
+    expect(visibleCards(l, "todo", "", "due_soon").map((x) => x.id)).toEqual(["s"]);
+    expect(visibleCards(l, "todo", "", "report")).toEqual([]);
+    expect(tabCounts(l, "report")).toEqual({ todo: 0, done: 1, all: 1 });
+    expect(tabCounts(l, null)).toEqual(l.counts);
+    expect(filterTab(l, "due_soon")).toBe("todo");
+    expect(filterTab(l, "report")).toBe("all");
   });
 
   it("keeps a visible selection and otherwise falls back to the first card", () => {

@@ -9,15 +9,12 @@
   height: calc(100vh - var(--rp-header-height)); box-sizing: border-box; }
 .tk-top { flex: none; }
 
-/* Overview bar: the capture batchbar layout; count items are buttons. */
-.tk .bb-item.tk-count { position: relative; display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: transparent; font: inherit; cursor: pointer; }
-.tk .bb-item.tk-count + .bb-item.tk-count { margin-left: 24px; padding-left: 4px; border-left: 0; }
-.tk .bb-item.tk-count + .bb-item.tk-count::before { content: ""; position: absolute; left: -12px; top: 50%; transform: translateY(-50%); width: 1px; height: 18px; background: var(--rp-line); pointer-events: none; }
-.tk .bb-item.tk-count > .bb-k { margin-right: 0; }
-.tk .bb-item.tk-count > .bb-v { flex: none; min-width: 0; font-size: 16px; }
-.tk .bb-item.tk-count + .bb-item.tk-count > :first-child { margin-left: 0; padding-left: 0; border-left: 0; }
-.tk-count:hover .bb-k { color: var(--rp-text); }
-.tk-count.is-warn .bb-k, .tk-count.is-warn .bb-v { color: var(--rp-warn); }
+/* Overview bar: the capture batchbar layout. Status filters are capture filter chips (.chip[aria-pressed],
+   a second click clears), spaced like the batchbar counts. Unselected chips carry the .tag--warn colors
+   when the state needs attention; a selected chip takes the filter-chip selected colors. */
+.tk-filters { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.chip.is-warn:not([aria-pressed="true"]) { background: var(--rp-warn-bg); border-color: var(--rp-warn-line); color: var(--rp-warn); }
+.chip.is-warn:not([aria-pressed="true"]):hover { border-color: var(--rp-dot-warn); }
 .tk-sync { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 
 /* Main area: list column (same width as the capture task column) + detail. */
@@ -34,22 +31,22 @@
 .tk-search__input:focus-visible { outline: none; border-color: var(--rp-primary); box-shadow: var(--rp-ring); }
 .tk-list { list-style: none; margin: 0; padding: 12px 0 16px; display: flex; flex-direction: column; gap: 8px; }
 
-.tk-item { position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 96px; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--rp-line); border-radius: var(--rp-radius-md); background: var(--rp-surface); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
-.tk-item:hover { background: var(--rp-subtle-bg); }
-.tk-item.is-selected { background: var(--rp-selected-bg); border-color: var(--rp-primary); box-shadow: var(--rp-shadow-raised); }
-.tk-item.is-current::before { content: ""; position: absolute; left: -1px; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rp-primary); }
+/* Cards: the capture checklist device card (.dev) — light border + faint shadow, hover deepens both; selected is
+   brand border + 1 px inner ring + light blue background + a shadow cast downward only. No side bar for the
+   current batch: the 当前批次 tag carries it (capture/design.md §7.5). */
+.tk-item { position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 96px; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--rp-line); border-radius: var(--rp-radius-md); background: var(--rp-surface); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease; }
+.tk-item:hover:not(.is-selected) { border-color: var(--rp-divider); box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.16); }
+.tk-item.is-selected { border-color: var(--rp-primary); background: #f5f8fd; box-shadow: 0 0 0 1px var(--rp-primary), 0 6px 16px -10px rgba(10, 60, 150, 0.5); }
 .tk-item--skeleton { cursor: default; background: linear-gradient(90deg, var(--rp-subtle-bg), #eef2f7, var(--rp-subtle-bg)); }
 .tk-item__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tk-item__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .tk-item.is-selected .tk-item__title { font-size: 16px; color: var(--rp-primary); }
 .tk-item.is-muted:not(.is-selected) .tk-item__title, .tk-item.is-muted:not(.is-selected) .tk-item__nums { color: var(--rp-text-secondary); }
 .tk-item__tags { display: flex; gap: 4px; flex: none; }
-.tk-item__meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.tk-item__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
 .tk-item__progress { display: flex; align-items: center; gap: 12px; }
 .tk-item__nums { flex: none; font-size: 12px; line-height: 18px; color: var(--rp-text); }
 .tk-warn-text { color: var(--rp-warn); }
-.tk-ok-text { color: var(--rp-ok); }
-.tk-code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; line-height: 18px; }
 
 /* Progress bar: settled solid, open batch dashed after it. */
 .tk-pbar { position: relative; flex: 1; min-width: 0; height: 4px; border-radius: 2px; background: #e8edf3; overflow: hidden; }
@@ -64,22 +61,22 @@
 .panel--task .panel__body > .sec:first-child { margin-top: 16px; }
 .panel--task .panel__body > .sec:last-child { margin-bottom: 16px; }
 .panel--task .res-group { background: var(--rp-subtle-bg); box-shadow: none; }
-.panel--task .panel-hero__sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
-.panel--task .panel-hero__sub .tk-code { color: var(--rp-text); }
 .panel--task .card__title { min-width: 0; }
 .panel--task .card__title:focus-visible { outline: none; border-radius: 4px; box-shadow: var(--rp-ring); }
-.tk-copy { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--rp-text-secondary); cursor: pointer; }
-.tk-copy:hover { background: var(--rp-divider-soft); color: var(--rp-text); }
 
+/* Progress: written like the capture batchbar task progress (.bb-progress) — "已完成 24 / 60 段",
+   the number 16 px / 400 brand blue; success color once completed. */
 .tk-prog { display: flex; align-items: center; gap: 16px; }
-.tk-prog__n { flex: none; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--rp-primary); }
-.tk-prog__n small { margin-left: 4px; font-size: 14px; font-weight: 400; color: var(--rp-text-secondary); }
+.tk-prog__n { flex: none; color: var(--rp-text); white-space: nowrap; }
+.tk-prog__n b { font-size: 16px; font-weight: 400; color: var(--rp-primary); }
+.tk-prog.is-ok .tk-prog__n b { color: var(--rp-ok); }
 
-/* Requirements: 3 columns x 2 rows of metrics, full card width, row separators. */
+/* Requirements: 3 x 3 metrics (code first, assignment last), full card width, row separators. */
 .res-group.tk-res-3 { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; }
 .res-group.tk-res-3 > .res { padding-block: 10px; }
 .res-group.tk-res-3 > .res:nth-child(3n + 1) { border-left: 0; }
 .res-group.tk-res-3 > .res:nth-child(n + 4) { border-top: 1px solid var(--rp-line); }
+.res-group.tk-res-3 .res__code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .ios-group.tk-text { padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -98,12 +95,15 @@
 .tk-table__act .btn--link + .btn--link { margin-left: 12px; }
 .tk-cur-tag { margin-left: 6px; }
 .tk-live { display: inline; }
+/* Report status: the capture device status (.dev__sub) — status dot (.sb-dot, one step brighter) + status-colored
+   text (400); sending is a spinner in brand blue. */
 .tk-report { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
-.tk-report--ok { color: var(--rp-ok); }
-.tk-report--warn { color: var(--rp-warn); }
-.tk-report--err { color: var(--rp-err); }
+.tk-report.is-ok { color: var(--rp-ok); }
+.tk-report.is-warn { color: var(--rp-warn); }
+.tk-report.is-err { color: var(--rp-err); }
+.tk-report.is-busy { color: var(--rp-primary); }
 .tk-report[title] { cursor: help; }
-.tk-report .spin { width: 12px; height: 12px; }
+.tk-report .spin { width: 12px; height: 12px; border-width: 1.5px; }
 
 .btn--link { height: auto; padding: 0; border: 0; background: transparent; color: var(--rp-primary); font-size: 12px; line-height: 18px; font-weight: 400; }
 .btn--link:hover:not([disabled]) { text-decoration: underline; }
@@ -111,8 +111,7 @@
 .reason.is-err { color: var(--rp-err); }
 
 .tk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; min-height: 240px; padding: 24px; text-align: center; color: var(--rp-text-secondary); }
-.tk-empty .sec__ico { width: 40px; height: 40px; margin: 0 0 4px; border-radius: 12px; }
-.tk-empty__title { margin: 0; color: var(--rp-text); font-weight: 600; }
+.tk-empty__title { margin: 0; font-size: 14px; line-height: 22px; color: var(--rp-text); font-weight: 600; }
 .tk-empty__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .tk-empty__actions .btn:not(.btn--link) { min-width: 160px; }
 
@@ -120,12 +119,14 @@
 .tk-scrim { display: none; }
 @media (max-width: 1100px) {
   .tk-grid { grid-template-columns: minmax(0, 1fr); }
-  .tk-grid > .tk-detail { position: fixed; z-index: 25; top: var(--rp-header-height); right: 0; bottom: 0; width: min(var(--tk-drawer-w), 100vw); border-radius: 0; border-width: 0 0 0 1px; box-shadow: -12px 0 32px -12px rgba(15, 23, 42, 0.28); transform: translateX(100%); visibility: hidden; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s 160ms; }
+  /* The drawer is modal: scrim and window shadow match the capture dialogs (.modal-backdrop / .modal);
+     flush with the right edge, 16 px on the left corners. */
+  .tk-grid > .tk-detail { position: fixed; z-index: 25; top: var(--rp-header-height); right: 0; bottom: 0; width: min(var(--tk-drawer-w), 100vw); border: 0; border-radius: var(--rp-radius-lg) 0 0 var(--rp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); transform: translateX(100%); visibility: hidden; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s 160ms; }
   .tk-grid > .tk-detail.is-open { transform: none; visibility: visible; transition: transform 160ms cubic-bezier(0, 0, 0.2, 1), visibility 0s; }
-  .tk-scrim:not([hidden]) { display: block; position: fixed; inset: var(--rp-header-height) 0 0 0; z-index: 24; background: rgba(15, 23, 42, 0.32); }
+  .tk-scrim:not([hidden]) { display: block; position: fixed; inset: var(--rp-header-height) 0 0 0; z-index: 24; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(3px) saturate(0.85); }
 }
 @media (max-width: 760px) {
-  .tk-grid > .tk-detail { width: 100vw; }
+  .tk-grid > .tk-detail { width: 100vw; border-radius: 0; }
   .res-group.tk-res-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .res-group.tk-res-3 > .res:nth-child(3n + 1) { border-left: 1px solid var(--rp-line); }
   .res-group.tk-res-3 > .res:nth-child(2n + 1) { border-left: 0; }

@@ -67,7 +67,7 @@ beforeEach(() => {
     pick: makeTaskDetail(pick),
     fold: makeTaskDetail(fold),
     done: makeTaskDetail(done, {
-      primary: { label: "已采完", action: null, enabled: false, reason: "该任务已采满 30 段.", secondary: null },
+      primary: { label: "去采集", action: "select", enabled: false, reason: "该任务已采满 30 段.", secondary: null },
     }),
   };
   http.fetchMyTasks.mockImplementation(async () => ({ kind: "ok", data: list }));
@@ -153,7 +153,9 @@ describe("TasksPage", () => {
     renderPage("/tasks/done");
     expect(await screen.findByRole("heading", { name: "堆叠积木", level: 2 })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("radio", { name: /全部/ })).toHaveAttribute("aria-checked", "true"));
-    expect(screen.getByRole("button", { name: "已采完" })).toBeDisabled();
+    // The button keeps the action label; the status tag says 已采完.
+    expect(screen.getByRole("button", { name: "去采集" })).toBeDisabled();
+    expect(screen.getByText("该任务已采满 30 段.")).toBeInTheDocument();
     expect(path()).toBe("/tasks/done");
   });
 
@@ -186,13 +188,66 @@ describe("TasksPage", () => {
     expect(http.fetchMyTasks.mock.calls.length).toBe(before + 1);
   });
 
-  it("jumps from a summary count to the first matching task", async () => {
+  it("uses summary counts as status filters over the list, cleared by a second click", async () => {
     const soon = makeTaskCard("fold", { ...fold, flags: [{ id: "due_soon", label: "今明截止", tone: "warn-soft" }] });
     list = makeTaskList([pick, soon, done]);
     renderPage();
     await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
-    fireEvent.click(screen.getByRole("button", { name: /今明截止/ }));
+    // The 待采集 count lives on the tab chip only, not in the overview bar.
+    expect(within(screen.getByRole("region", { name: "我的任务概览" })).queryByText(/待采集/)).not.toBeInTheDocument();
+    const chip = screen.getByRole("button", { name: /今明截止/ });
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(chip);
     await waitFor(() => expect(path()).toBe("/tasks/fold"));
+    expect(screen.getAllByRole("option").map((o) => o.getAttribute("data-task-id"))).toEqual(["fold"]);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: /待采集/ })).toHaveTextContent("1");
+    // A tab without matches offers to clear the filter.
+    fireEvent.click(screen.getByRole("radio", { name: /已完成/ }));
+    expect(await screen.findByText('"已完成" 中没有今明截止的任务')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("radio", { name: /待采集/ }));
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  });
+
+  it("renders the detail like a capture task card", async () => {
+    details.pick = makeTaskDetail(makeTaskCard("pick", { ...pick, current: false }), {
+      stale: true,
+      primary: {
+        label: "去采集", action: "select", enabled: false,
+        reason: "当前批次 B 正在采集 fold_towel. 结束该批次后才能换任务.",
+        secondary: { label: "回到采集", action: "goto_capture" },
+      },
+      batches: [{
+        batch_id: "b1", name: "20261214-上午", current: false, live: false, started_at: "12-14 09:20", wearer: "李明", valid: 4,
+        report: { state: "acked", label: "已上报 12-14 18:20", tone: "ok", title: null, report_id: "r1" },
+        retry_enabled: false, data_href: null,
+      }],
+    });
+    const { container } = renderPage();
+    await screen.findByRole("heading", { name: "抓取水杯放入托盘", level: 2 });
+    // Hero: title + tags only; the code (with copy) and assignment are requirement metrics.
+    expect(container.querySelector(".panel-hero__sub")).toBeNull();
+    const code = screen.getByText("录制代号").closest(".res")!;
+    expect(within(code as HTMLElement).getByText("pick_cup")).toHaveClass("res__code");
+    expect(within(code as HTMLElement).getByRole("button", { name: "复制录制代号" })).toHaveClass("bb-copy");
+    expect(screen.getByText("分配人")).toBeInTheDocument();
+    expect(screen.getByText("分配时间")).toBeInTheDocument();
+    // Stale cache: warning section + tag instead of a sub line.
+    expect(screen.getByText("可能已更新")).toHaveClass("tag--warn");
+    expect(screen.getByText("任务要求").closest(".sec")).toHaveClass("is-stale");
+    // Footer: secondary left of the primary, both 56 px buttons.
+    const foot = container.querySelector(".panel__foot .flow-actions")!;
+    expect(foot).toHaveClass("flow-actions--pair");
+    expect(within(foot as HTMLElement).getAllByRole("button").map((b) => b.textContent)).toEqual(["回到采集", "去采集"]);
+    // Report status: dot + text.
+    const report = screen.getByText("已上报 12-14 18:20").closest(".tk-report")!;
+    expect(report).toHaveClass("is-ok");
+    expect(report.querySelector(".sb-dot")).not.toBeNull();
+    // Cards carry no current-batch side bar class.
+    expect(container.querySelector(".tk-item.is-current")).toBeNull();
   });
 
   it("asks for a sync and re-sends a rejected report", async () => {

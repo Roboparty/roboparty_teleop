@@ -49,9 +49,14 @@ class SyncView(_View):
 
 
 class TaskCountsView(_View):
+    """Summary-bar status filters (tasks.md §5.1). Each count equals the number of cards the filter
+    shows: cards carrying the `due_soon` / `overdue` / `report` flag. `pending_reports` is the number
+    of unresolved report batches behind `report_tasks`, used in the filter's title only."""
+
     todo: int = 0
     due_soon: int = 0
     overdue: int = 0
+    report_tasks: int = 0
     pending_reports: int = 0
     report_issue: bool = False
 
@@ -140,7 +145,7 @@ class TaskPriorityView(_View):
 
 
 class TaskRequirementView(_View):
-    key: Literal["device", "hands", "max_sec", "scene", "due", "priority"]
+    key: Literal["code", "device", "hands", "max_sec", "scene", "due", "priority", "assigned_by", "assigned_at"]
     label: str
     value: str
     value_id: str | None = None

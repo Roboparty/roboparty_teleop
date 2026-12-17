@@ -252,7 +252,8 @@
   function dueInfo(task, status) {
     if (!task.due) return null;
     const days = Math.round((dayStart(task.due) - dayStart(now())) / DAY);
-    const open = status.id !== "completed" && status.id !== "cancelled";
+    // 已暂停的任务不能采, 不标记逾期 / 今明截止, 与概览条计数口径一致.
+    const open = !["completed", "cancelled", "paused"].includes(status.id);
     return {
       short: mmdd(task.due),
       long: `${task.due.getFullYear()}-${mmdd(task.due)} (周${WEEK[task.due.getDay()]})`,
@@ -281,14 +282,18 @@
     return f;
   }
 
-  // 主按钮 (design.md §6.4), 判定顺序自上而下.
+  // 主按钮 (design.md §6.4), 判定顺序自上而下. 与采集页一致, 按钮文字始终是动作 ("去采集" / "回到采集"),
+  // 不可用时只禁用并给出原因; 任务状态由标题区标签表达, 不写在按钮上.
   function primaryOf(task, status) {
     const b = state.batch;
-    if (!state.connected) return { label: "去采集", action: "select", enabled: false, reason: "后端连接中断, 正在重连…" };
+    const blocked = (reason) => ({ label: "去采集", action: "select", enabled: false, reason });
+    if (!state.connected) return blocked("后端连接中断, 正在重连…");
     if (isCurrent(task)) return { label: "回到采集", action: "goto_capture", enabled: true };
-    if (status.id === "completed") return { label: "已采完", action: null, enabled: false, reason: `该任务已采满 ${task.target} 段.` };
-    if (status.id === "cancelled") return { label: "已取消", action: null, enabled: false, reason: "该任务已在任务平台取消, 不能再采集. 如有疑问请联系分配人." };
-    if (status.id === "paused") return { label: "已暂停", action: null, enabled: false, reason: "该任务已在任务平台暂停, 恢复后才能采集." };
+    if (status.id === "completed") {
+      return blocked(progress(task).settled >= task.target ? `该任务已采满 ${task.target} 段.` : "该任务已在任务平台标为完成, 不需要再采集.");
+    }
+    if (status.id === "cancelled") return blocked("该任务已在任务平台取消, 不能再采集. 如有疑问请联系分配人.");
+    if (status.id === "paused") return blocked("该任务已在任务平台暂停, 恢复后才能采集.");
     if (b.state === "open" || b.state === "ending") {
       const other = b.trial ? "体验一段" : (taskById(b.taskId) || {}).code || "其他任务";
       return { label: "去采集", action: "select", enabled: false, reason: `当前批次 ${b.name} 正在采集 ${other}. 结束该批次后才能换任务.`,
@@ -352,7 +357,9 @@
       assignedAt: mmddhhmm(task.assignedAt),
       priority: { id: task.priority, label: PRIORITY[task.priority] },
       // 任务要求: 资源图例 (图标 + 名称 + 数值), tone 只改变图标底色与数值颜色.
+      // 3 × 3: 录制代号 (等宽 + 复制) 与分配信息也在这里, 标题区不加说明句.
       req: [
+        { ico: "hash", k: "录制代号", v: task.code, code: true },
         { ico: task.req.device === "pico" ? "headset" : "mocap", k: "输入设备", v: DEVICE[task.req.device] },
         { ico: "hand", k: "操作手", v: HANDS[task.req.hands] },
         { ico: "timer", k: "单段上限", v: task.req.maxSec ? `${task.req.maxSec} 秒` : "不限" },
@@ -361,6 +368,8 @@
           sub: c.due && c.due.overdue ? `已逾期 ${c.due.overdueDays} 天` : c.due && c.due.soon ? "今明截止" : "",
           tone: c.due && (c.due.overdue || c.due.soon) ? "warn" : "" },
         { ico: "flag", k: "优先级", v: PRIORITY[task.priority] },
+        { ico: "user", k: "分配人", v: task.assignedBy },
+        { ico: "clock", k: "分配时间", v: mmddhhmm(task.assignedAt) },
       ],
       instruction: task.instruction,
       refs: task.refs,
@@ -395,7 +404,7 @@
   // 快照里的 tasks 摘要 (AppSnapshot.tasks)
   function summary() {
     const l = list();
-    const todo = l.tabs.todo;
+    const flagged = (id) => l.tabs.all.filter((c) => c.flags.some((f) => f.id === id)).length;
     const reportBatches = state.batches.filter(isUnresolved);
     const s = state.sync;
     let sync;
@@ -413,9 +422,10 @@
       connected: state.connected,
       sync,
       counts: {
-        todo: todo.length,
-        dueSoon: todo.filter((c) => c.due && c.due.soon && c.status.id !== "paused").length,
-        overdue: todo.filter((c) => c.due && c.due.overdue && c.status.id !== "paused").length,
+        // 概览条筛选按任务计数, 等于点击后列表显示的任务数; 待上报另给批次数用于说明.
+        dueSoon: flagged("due_soon"),
+        overdue: flagged("overdue"),
+        reportTasks: flagged("report"),
         pendingBatches: reportBatches.length,
         reportIssue: reportBatches.some((b) => b.report.state === "failed" || b.report.state === "rejected"),
       },

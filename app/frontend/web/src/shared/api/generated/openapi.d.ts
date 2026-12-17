@@ -1370,7 +1370,12 @@ export interface components {
             /** Search Text */
             search_text: string;
         };
-        /** TaskCountsView */
+        /**
+         * TaskCountsView
+         * @description Summary-bar status filters (tasks.md §5.1). Each count equals the number of cards the filter
+         *     shows: cards carrying the `due_soon` / `overdue` / `report` flag. `pending_reports` is the number
+         *     of unresolved report batches behind `report_tasks`, used in the filter's title only.
+         */
         TaskCountsView: {
             /**
              * Todo
@@ -1387,6 +1392,11 @@ export interface components {
              * @default 0
              */
             overdue: number;
+            /**
+             * Report Tasks
+             * @default 0
+             */
+            report_tasks: number;
             /**
              * Pending Reports
              * @default 0
@@ -1668,7 +1678,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "device" | "hands" | "max_sec" | "scene" | "due" | "priority";
+            key: "code" | "device" | "hands" | "max_sec" | "scene" | "due" | "priority" | "assigned_by" | "assigned_at";
             /** Label */
             label: string;
             /** Value */
