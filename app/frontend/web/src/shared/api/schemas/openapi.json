@@ -701,6 +701,2651 @@
           }
         }
       }
+    },
+    "/api/v1/recordings": {
+      "get": {
+        "summary": "List Recordings",
+        "operationId": "list_recordings_api_v1_recordings_get",
+        "parameters": [
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(pending|all|abnormal)$",
+              "default": "pending",
+              "title": "Tab"
+            }
+          },
+          {
+            "name": "subfilter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(transfer|qc|deferred|cleanup)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subfilter"
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|local|remote)$",
+              "default": "all",
+              "title": "Location"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingListView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}": {
+      "get": {
+        "summary": "Recording Detail",
+        "operationId": "recording_detail_api_v1_recordings__session_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/acceptance": {
+      "post": {
+        "summary": "Supplement",
+        "operationId": "supplement_api_v1_recordings__session_id__acceptance_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/archive": {
+      "post": {
+        "summary": "Archive",
+        "operationId": "archive_api_v1_recordings__session_id__archive_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/redo": {
+      "post": {
+        "summary": "Redo",
+        "operationId": "redo_api_v1_recordings__session_id__redo_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/qc": {
+      "get": {
+        "summary": "Qc Workspace",
+        "operationId": "qc_workspace_api_v1_recordings__session_id__qc_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QcWorkspaceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Qc Save",
+        "operationId": "qc_save_api_v1_recordings__session_id__qc_put",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QcSaveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/qc/warnings/{key}": {
+      "post": {
+        "summary": "Qc Ack",
+        "operationId": "qc_ack_api_v1_recordings__session_id__qc_warnings__key__post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QcAckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/qc/checks": {
+      "post": {
+        "summary": "Qc L3",
+        "operationId": "qc_l3_api_v1_recordings__session_id__qc_checks_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QcL3Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/replay/open": {
+      "post": {
+        "summary": "Replay Open",
+        "operationId": "replay_open_api_v1_recordings__session_id__replay_open_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/replay/heartbeat": {
+      "post": {
+        "summary": "Replay Heartbeat",
+        "operationId": "replay_heartbeat_api_v1_recordings__session_id__replay_heartbeat_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/replay": {
+      "delete": {
+        "summary": "Replay Close",
+        "operationId": "replay_close_api_v1_recordings__session_id__replay_delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs": {
+      "post": {
+        "summary": "Create Job",
+        "operationId": "create_job_api_v1_jobs_post",
+        "parameters": [
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List Jobs",
+        "operationId": "list_jobs_api_v1_jobs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobView"
+                  },
+                  "title": "Response List Jobs Api V1 Jobs Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "summary": "Get Job",
+        "operationId": "get_job_api_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "summary": "Cancel Job",
+        "operationId": "cancel_job_api_v1_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}/resume": {
+      "post": {
+        "summary": "Resume Job",
+        "operationId": "resume_job_api_v1_jobs__job_id__resume_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{session_id}/job/cancel": {
+      "post": {
+        "summary": "Cancel Recording Job",
+        "operationId": "cancel_recording_job_api_v1_recordings__session_id__job_cancel_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notices/{notice_id}/retry": {
+      "post": {
+        "summary": "Retry Notice",
+        "operationId": "retry_notice_api_v1_notices__notice_id__retry_post",
+        "parameters": [
+          {
+            "name": "notice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notice Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notices/{notice_id}": {
+      "delete": {
+        "summary": "Dismiss Notice",
+        "operationId": "dismiss_notice_api_v1_notices__notice_id__delete",
+        "parameters": [
+          {
+            "name": "notice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notice Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cleanup/scopes": {
+      "post": {
+        "summary": "Cleanup Scopes",
+        "operationId": "cleanup_scopes_api_v1_cleanup_scopes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupScopesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CleanupScopeView"
+                  },
+                  "type": "array",
+                  "title": "Response Cleanup Scopes Api V1 Cleanup Scopes Post"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cleanup/plans": {
+      "post": {
+        "summary": "Cleanup Plan",
+        "operationId": "cleanup_plan_api_v1_cleanup_plans_post",
+        "parameters": [
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupPlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupPlanView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cleanup/plans/{plan_id}": {
+      "get": {
+        "summary": "Get Plan",
+        "operationId": "get_plan_api_v1_cleanup_plans__plan_id__get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupPlanView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cleanup/plans/{plan_id}/execute": {
+      "post": {
+        "summary": "Cleanup Execute",
+        "operationId": "cleanup_execute_api_v1_cleanup_plans__plan_id__execute_post",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "X-RP-Client-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rp-Client-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupExecuteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/sheet.csv": {
+      "get": {
+        "summary": "Export Sheet",
+        "operationId": "export_sheet_api_v1_exports_sheet_csv_get",
+        "parameters": [
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(pending|all|abnormal)$",
+              "default": "all",
+              "title": "Tab"
+            }
+          },
+          {
+            "name": "subfilter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(transfer|qc|deferred|cleanup)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subfilter"
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|local|remote)$",
+              "default": "all",
+              "title": "Location"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -996,6 +3641,16 @@
           },
           "capture": {
             "$ref": "#/components/schemas/CaptureStateView"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSummaryView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1007,6 +3662,27 @@
           "capture"
         ],
         "title": "AppSnapshot"
+      },
+      "ArchiveRequest": {
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed",
+            "default": false
+          },
+          "operator": {
+            "type": "string",
+            "title": "Operator",
+            "default": ""
+          },
+          "location": {
+            "type": "string",
+            "title": "Location",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ArchiveRequest"
       },
       "AuxDeviceView": {
         "properties": {
@@ -1072,6 +3748,48 @@
         },
         "type": "object",
         "title": "BatchMetaView"
+      },
+      "BatchOptionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "trial": {
+            "type": "boolean",
+            "title": "Trial",
+            "default": false
+          },
+          "redo": {
+            "type": "integer",
+            "title": "Redo",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "task",
+          "trial",
+          "redo"
+        ],
+        "title": "BatchOptionView"
       },
       "BatchView": {
         "properties": {
@@ -1328,6 +4046,24 @@
           "steps"
         ],
         "title": "BeatsView"
+      },
+      "BlockedItemView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "reason"
+        ],
+        "title": "BlockedItemView"
       },
       "BoardServiceLastResult": {
         "properties": {
@@ -2010,6 +4746,213 @@
         ],
         "title": "ChecklistItemView"
       },
+      "CleanupExecuteRequest": {
+        "properties": {
+          "ack_risks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ack Risks"
+          },
+          "confirm_text": {
+            "type": "string",
+            "title": "Confirm Text",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "CleanupExecuteRequest"
+      },
+      "CleanupPlanRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "robot",
+              "cache",
+              "local",
+              "processed"
+            ],
+            "title": "Scope"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Targets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "targets"
+        ],
+        "title": "CleanupPlanRequest"
+      },
+      "CleanupPlanView": {
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "title": "Plan Id"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "robot",
+              "cache",
+              "local",
+              "processed"
+            ],
+            "title": "Scope"
+          },
+          "scope_label": {
+            "type": "string",
+            "title": "Scope Label"
+          },
+          "target_location": {
+            "type": "string",
+            "title": "Target Location"
+          },
+          "remote_root": {
+            "type": "string",
+            "title": "Remote Root"
+          },
+          "robot_host": {
+            "type": "string",
+            "title": "Robot Host"
+          },
+          "created_at": {
+            "type": "integer",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "integer",
+            "title": "Expires At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItemView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedItemView"
+            },
+            "type": "array",
+            "title": "Blocked"
+          },
+          "risks": {
+            "items": {
+              "$ref": "#/components/schemas/RiskView"
+            },
+            "type": "array",
+            "title": "Risks"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan_id",
+          "scope",
+          "scope_label",
+          "target_location",
+          "remote_root",
+          "robot_host",
+          "created_at",
+          "expires_at",
+          "items",
+          "blocked",
+          "risks",
+          "total_bytes"
+        ],
+        "title": "CleanupPlanView"
+      },
+      "CleanupScopeView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "robot",
+              "cache",
+              "local",
+              "processed"
+            ],
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "desc": {
+            "type": "string",
+            "title": "Desc"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "available": {
+            "type": "integer",
+            "title": "Available"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "desc",
+          "location",
+          "available",
+          "total",
+          "reason"
+        ],
+        "title": "CleanupScopeView"
+      },
+      "CleanupScopesRequest": {
+        "properties": {
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "derived": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Derived"
+          }
+        },
+        "type": "object",
+        "required": [
+          "targets"
+        ],
+        "title": "CleanupScopesRequest"
+      },
       "CommandReceipt": {
         "properties": {
           "command_id": {
@@ -2103,6 +5046,41 @@
         "type": "object",
         "title": "CommandRequest"
       },
+      "ConclusionOptionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "conditional",
+              "rejected"
+            ],
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "primary",
+              "ok",
+              "warn",
+              "err"
+            ],
+            "title": "Tone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "tone"
+        ],
+        "title": "ConclusionOptionView"
+      },
       "ConfirmPrompt": {
         "properties": {
           "code": {
@@ -2169,6 +5147,460 @@
           "confirm"
         ],
         "title": "ConfirmRequiredResponse"
+      },
+      "DataActionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "primary": {
+            "type": "boolean",
+            "title": "Primary",
+            "default": false
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "diagnostic_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostic Target"
+          },
+          "placeholder": {
+            "type": "boolean",
+            "title": "Placeholder",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "primary",
+          "enabled",
+          "disabled_reason",
+          "diagnostic_target",
+          "placeholder"
+        ],
+        "title": "DataActionView"
+      },
+      "DataCommandResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "accepted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeItemView"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "already": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Already"
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch"
+          },
+          "redo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo"
+          },
+          "batch_closed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Closed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "job_id",
+          "accepted",
+          "skipped",
+          "revision",
+          "already",
+          "batch",
+          "redo",
+          "batch_closed"
+        ],
+        "title": "DataCommandResult"
+      },
+      "DataErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "object": {
+            "type": "string",
+            "title": "Object"
+          },
+          "problem": {
+            "type": "string",
+            "title": "Problem"
+          },
+          "next_step": {
+            "type": "string",
+            "title": "Next Step"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NoticeItemView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "object",
+          "problem",
+          "next_step"
+        ],
+        "title": "DataErrorDetail",
+        "description": "ErrorDetail plus per-field validation messages and skipped targets for batch commands."
+      },
+      "DataSummaryView": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/TodoCountsView"
+          },
+          "robot_online": {
+            "type": "boolean",
+            "title": "Robot Online"
+          },
+          "recording_gate_active": {
+            "type": "boolean",
+            "title": "Recording Gate Active"
+          },
+          "active_jobs": {
+            "type": "integer",
+            "title": "Active Jobs",
+            "default": 0
+          },
+          "library_rev": {
+            "type": "integer",
+            "title": "Library Rev",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts",
+          "robot_online",
+          "recording_gate_active",
+          "active_jobs",
+          "library_rev"
+        ],
+        "title": "DataSummaryView",
+        "description": "Pushed over WS (`delta` topic `data`) so pages refresh lists when `library_rev` changes."
+      },
+      "DerivedDetailView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "sigma_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sigma Ms"
+          },
+          "gap_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Ms"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "joints": {
+            "items": {
+              "$ref": "#/components/schemas/JointMetricView"
+            },
+            "type": "array",
+            "title": "Joints"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/DataActionView"
+            },
+            "type": "array",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "sigma_ms",
+          "gap_ms",
+          "bytes",
+          "created_at",
+          "joints",
+          "path",
+          "actions"
+        ],
+        "title": "DerivedDetailView"
+      },
+      "DerivedRowView": {
+        "properties": {
+          "derived_id": {
+            "type": "string",
+            "title": "Derived Id"
+          },
+          "source_session_id": {
+            "type": "string",
+            "title": "Source Session Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "sigma_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sigma Ms"
+          },
+          "gap_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Ms"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/DataActionView"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending",
+            "default": false
+          },
+          "stage_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Text"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "derived_id",
+          "source_session_id",
+          "label",
+          "bytes",
+          "created_at",
+          "sigma_ms",
+          "gap_ms",
+          "actions",
+          "pending",
+          "stage_text",
+          "progress",
+          "job_id"
+        ],
+        "title": "DerivedRowView"
       },
       "DeviceSelectView": {
         "properties": {
@@ -2306,6 +5738,110 @@
           "per_seg_gb"
         ],
         "title": "DiskSummaryView"
+      },
+      "EgoInfoView": {
+        "properties": {
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "firmware": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmware"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "imu_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imu Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "serial",
+          "name",
+          "firmware",
+          "width",
+          "height",
+          "codec",
+          "fps",
+          "imu_rate"
+        ],
+        "title": "EgoInfoView"
       },
       "EnableSelectView": {
         "properties": {
@@ -2475,6 +6011,74 @@
         ],
         "title": "FlowButtonView"
       },
+      "ForensicView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "incomplete",
+              "unfinalized",
+              "corrupted"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "queue_dropped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Dropped"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "error",
+          "missing",
+          "queue_dropped",
+          "note",
+          "steps"
+        ],
+        "title": "ForensicView"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2487,6 +6091,204 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "JobCreateRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "replay_build",
+              "smooth"
+            ],
+            "title": "Kind"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Options"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "targets"
+        ],
+        "title": "JobCreateRequest"
+      },
+      "JobItemView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "waiting",
+              "running",
+              "succeeded",
+              "failed",
+              "interrupted",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "stage_text": {
+            "type": "string",
+            "title": "Stage Text"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "state",
+          "stage_text",
+          "progress",
+          "error"
+        ],
+        "title": "JobItemView"
+      },
+      "JobView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "replay_build",
+              "smooth",
+              "cleanup"
+            ],
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "waiting",
+              "running",
+              "succeeded",
+              "failed",
+              "interrupted",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "created_at": {
+            "type": "integer",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "batch": {
+            "type": "boolean",
+            "title": "Batch",
+            "default": false
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobItemView"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "created_at",
+          "finished_at",
+          "batch",
+          "items"
+        ],
+        "title": "JobView"
+      },
+      "JointMetricView": {
+        "properties": {
+          "joint": {
+            "type": "string",
+            "title": "Joint"
+          },
+          "rms_change_rad": {
+            "type": "number",
+            "title": "Rms Change Rad"
+          },
+          "max_change_rad": {
+            "type": "number",
+            "title": "Max Change Rad"
+          },
+          "raw_max_step_rad": {
+            "type": "number",
+            "title": "Raw Max Step Rad"
+          },
+          "smooth_max_step_rad": {
+            "type": "number",
+            "title": "Smooth Max Step Rad"
+          },
+          "raw_rms_step_rad": {
+            "type": "number",
+            "title": "Raw Rms Step Rad"
+          },
+          "smooth_rms_step_rad": {
+            "type": "number",
+            "title": "Smooth Rms Step Rad"
+          }
+        },
+        "type": "object",
+        "required": [
+          "joint",
+          "rms_change_rad",
+          "max_change_rad",
+          "raw_max_step_rad",
+          "smooth_max_step_rad",
+          "raw_rms_step_rad",
+          "smooth_rms_step_rad"
+        ],
+        "title": "JointMetricView"
       },
       "KeyHint": {
         "properties": {
@@ -2565,6 +6367,302 @@
         ],
         "title": "KickResponse"
       },
+      "L1ItemView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "passed",
+          "detail"
+        ],
+        "title": "L1ItemView"
+      },
+      "L1View": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/L1ItemView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningView"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "passed",
+          "warnings"
+        ],
+        "title": "L1View"
+      },
+      "L2RowView": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "ego": {
+            "type": "boolean",
+            "title": "Ego",
+            "default": false
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hz"
+          },
+          "max_gap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Gap"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "topic",
+          "label",
+          "ego",
+          "count",
+          "hz",
+          "max_gap",
+          "stale",
+          "seq",
+          "nonfinite"
+        ],
+        "title": "L2RowView"
+      },
+      "L2View": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/L2RowView"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/VideoRowView"
+            },
+            "type": "array",
+            "title": "Videos"
+          },
+          "has_ego": {
+            "type": "boolean",
+            "title": "Has Ego",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "videos",
+          "has_ego"
+        ],
+        "title": "L2View"
+      },
+      "L3ItemView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "checked": {
+            "type": "boolean",
+            "title": "Checked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "checked"
+        ],
+        "title": "L3ItemView"
+      },
+      "L4View": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "wearer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wearer"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "field_redo": {
+            "type": "boolean",
+            "title": "Field Redo",
+            "default": false
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/MarkView"
+            },
+            "type": "array",
+            "title": "Marks"
+          },
+          "failed_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Hint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "wearer",
+          "note",
+          "field_redo",
+          "marks",
+          "failed_hint"
+        ],
+        "title": "L4View"
+      },
+      "LocationView": {
+        "properties": {
+          "main": {
+            "type": "string",
+            "title": "Main"
+          },
+          "sub": {
+            "type": "string",
+            "title": "Sub",
+            "default": ""
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "primary",
+              "ok",
+              "warn",
+              "err"
+            ],
+            "title": "Tone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "main",
+          "sub",
+          "tone"
+        ],
+        "title": "LocationView"
+      },
       "LoginRequest": {
         "properties": {
           "username": {
@@ -2584,6 +6682,155 @@
           "password"
         ],
         "title": "LoginRequest"
+      },
+      "MachineMetaView": {
+        "properties": {
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "closed_at": {
+            "type": "string",
+            "title": "Closed At"
+          },
+          "start_time_ns": {
+            "type": "string",
+            "title": "Start Time Ns"
+          },
+          "closed_time_ns": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Time Ns"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          },
+          "ego_enabled": {
+            "type": "boolean",
+            "title": "Ego Enabled",
+            "default": false
+          },
+          "ego": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EgoInfoView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue_dropped": {
+            "type": "integer",
+            "title": "Queue Dropped",
+            "default": 0
+          },
+          "counts_final": {
+            "type": "boolean",
+            "title": "Counts Final"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "missing_topics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Topics"
+          },
+          "expected": {
+            "type": "integer",
+            "title": "Expected"
+          },
+          "topic_counts": {
+            "items": {
+              "$ref": "#/components/schemas/TopicCountView"
+            },
+            "type": "array",
+            "title": "Topic Counts"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "default": ""
+          },
+          "timestamp_source": {
+            "type": "string",
+            "title": "Timestamp Source",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "schema_version",
+          "started_at",
+          "closed_at",
+          "start_time_ns",
+          "closed_time_ns",
+          "duration_s",
+          "total_bytes",
+          "ego_enabled",
+          "ego",
+          "queue_dropped",
+          "counts_final",
+          "status",
+          "error",
+          "missing_topics",
+          "expected",
+          "topic_counts",
+          "timezone",
+          "timestamp_source"
+        ],
+        "title": "MachineMetaView"
       },
       "MarkEntryView": {
         "properties": {
@@ -2612,6 +6859,35 @@
           "elapsed_s"
         ],
         "title": "MarkEntryView"
+      },
+      "MarkView": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "elapsed_s": {
+            "type": "number",
+            "title": "Elapsed S"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "note",
+          "elapsed_s",
+          "at"
+        ],
+        "title": "MarkView"
       },
       "MoreGuardView": {
         "properties": {
@@ -2665,6 +6941,86 @@
           "recalib_label"
         ],
         "title": "MoreMenuView"
+      },
+      "NoticeItemView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "next_step": {
+            "type": "string",
+            "title": "Next Step",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "reason",
+          "next_step"
+        ],
+        "title": "NoticeItemView"
+      },
+      "NoticeView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "replay_build",
+              "smooth",
+              "cleanup"
+            ],
+            "title": "Kind"
+          },
+          "succeeded": {
+            "type": "integer",
+            "title": "Succeeded"
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled",
+            "default": 0
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeItemView"
+            },
+            "type": "array",
+            "title": "Failed"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeItemView"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "kind",
+          "succeeded",
+          "cancelled",
+          "failed",
+          "skipped"
+        ],
+        "title": "NoticeView"
       },
       "OldBatchNoticeView": {
         "properties": {
@@ -2727,6 +7083,41 @@
         },
         "type": "object",
         "title": "OperatorView"
+      },
+      "PathView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "path",
+          "bytes"
+        ],
+        "title": "PathView"
       },
       "PicoServiceView": {
         "properties": {
@@ -2821,6 +7212,31 @@
         "type": "object",
         "title": "PicoServiceView"
       },
+      "PillView": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "primary",
+              "ok",
+              "warn",
+              "err"
+            ],
+            "title": "Tone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "tone"
+        ],
+        "title": "PillView"
+      },
       "PlaceView": {
         "properties": {
           "session_id": {
@@ -2859,6 +7275,62 @@
         ],
         "title": "PlaceView",
         "description": "Where another session of the same account is (shown in the \"已在另一处登录\" dialog and hints)."
+      },
+      "PlanItemView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "source_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Session Id"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/PlanObjectView"
+            },
+            "type": "array",
+            "title": "Objects"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "source_session_id",
+          "objects",
+          "bytes"
+        ],
+        "title": "PlanItemView"
+      },
+      "PlanObjectView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "bytes"
+        ],
+        "title": "PlanObjectView"
       },
       "PrecheckView": {
         "properties": {
@@ -3030,6 +7502,61 @@
         "type": "object",
         "title": "PreviewView"
       },
+      "ProgressCellView": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "done",
+              "error"
+            ],
+            "title": "State"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "primary",
+                  "ok",
+                  "warn",
+                  "err"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "label",
+          "tone",
+          "progress"
+        ],
+        "title": "ProgressCellView"
+      },
       "PublishSwitchView": {
         "properties": {
           "on": {
@@ -3047,6 +7574,1373 @@
           "on"
         ],
         "title": "PublishSwitchView"
+      },
+      "QcAckRequest": {
+        "properties": {
+          "acked": {
+            "type": "boolean",
+            "title": "Acked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "acked"
+        ],
+        "title": "QcAckRequest"
+      },
+      "QcHistoryView": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "conclusion": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "conditional",
+              "rejected"
+            ],
+            "title": "Conclusion"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "primary",
+              "ok",
+              "warn",
+              "err"
+            ],
+            "title": "Tone"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "ranges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ranges"
+          },
+          "operator": {
+            "type": "string",
+            "title": "Operator"
+          },
+          "time": {
+            "type": "string",
+            "title": "Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "conclusion",
+          "text",
+          "tone",
+          "reason",
+          "ranges",
+          "operator",
+          "time"
+        ],
+        "title": "QcHistoryView"
+      },
+      "QcL3Request": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "checked": {
+            "type": "boolean",
+            "title": "Checked",
+            "default": false
+          },
+          "all": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "All"
+          }
+        },
+        "type": "object",
+        "title": "QcL3Request"
+      },
+      "QcSaveRequest": {
+        "properties": {
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "ranges": {
+            "type": "string",
+            "title": "Ranges",
+            "default": ""
+          },
+          "operator": {
+            "type": "string",
+            "title": "Operator",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "QcSaveRequest"
+      },
+      "QcWorkspaceView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch"
+          },
+          "duration_s": {
+            "type": "number",
+            "title": "Duration S",
+            "default": 0.0
+          },
+          "ego_applicable": {
+            "type": "boolean",
+            "title": "Ego Applicable",
+            "default": false
+          },
+          "replay": {
+            "$ref": "#/components/schemas/ReplayView"
+          },
+          "viewer": {
+            "$ref": "#/components/schemas/ViewerPreviewView"
+          },
+          "l1": {
+            "$ref": "#/components/schemas/L1View"
+          },
+          "l2": {
+            "$ref": "#/components/schemas/L2View"
+          },
+          "l3": {
+            "items": {
+              "$ref": "#/components/schemas/L3ItemView"
+            },
+            "type": "array",
+            "title": "L3"
+          },
+          "l4": {
+            "$ref": "#/components/schemas/L4View"
+          },
+          "conclusions": {
+            "items": {
+              "$ref": "#/components/schemas/ConclusionOptionView"
+            },
+            "type": "array",
+            "title": "Conclusions"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "conditional",
+                  "rejected"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested"
+          },
+          "suggested_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Text"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/QcHistoryView"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "conditional",
+                  "rejected"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "redo_action": {
+            "$ref": "#/components/schemas/DataActionView"
+          },
+          "operator_default": {
+            "type": "string",
+            "title": "Operator Default",
+            "default": ""
+          },
+          "seek_supported": {
+            "type": "boolean",
+            "title": "Seek Supported",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "task",
+          "batch",
+          "duration_s",
+          "ego_applicable",
+          "replay",
+          "viewer",
+          "l1",
+          "l2",
+          "l3",
+          "l4",
+          "conclusions",
+          "suggested",
+          "suggested_text",
+          "history",
+          "latest",
+          "archived",
+          "redo_action",
+          "operator_default",
+          "seek_supported"
+        ],
+        "title": "QcWorkspaceView"
+      },
+      "RecordingDetailView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "started_at": {
+            "type": "integer",
+            "title": "Started At"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "batch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Name"
+          },
+          "trial": {
+            "type": "boolean",
+            "title": "Trial",
+            "default": false
+          },
+          "has_sheet": {
+            "type": "boolean",
+            "title": "Has Sheet",
+            "default": false
+          },
+          "wearer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wearer"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "ego_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ego Enabled"
+          },
+          "mark_count": {
+            "type": "integer",
+            "title": "Mark Count",
+            "default": 0
+          },
+          "robot_state": {
+            "type": "string",
+            "enum": [
+              "saved",
+              "incomplete",
+              "unfinalized",
+              "recording",
+              "saving",
+              "unreadable",
+              "offline",
+              "none"
+            ],
+            "title": "Robot State"
+          },
+          "last_known_robot_state": {
+            "type": "string",
+            "title": "Last Known Robot State"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "legacy_schema": {
+            "type": "boolean",
+            "title": "Legacy Schema",
+            "default": false
+          },
+          "segment_status": {
+            "type": "string",
+            "enum": [
+              "pending_accept",
+              "accepted",
+              "deferred",
+              "redo",
+              "none"
+            ],
+            "title": "Segment Status"
+          },
+          "local_state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "partial",
+              "present"
+            ],
+            "title": "Local State"
+          },
+          "local_verified": {
+            "type": "boolean",
+            "title": "Local Verified",
+            "default": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationView"
+          },
+          "replay_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "stale",
+              "building",
+              "none"
+            ],
+            "title": "Replay State"
+          },
+          "capture_outcome": {
+            "type": "string",
+            "title": "Capture Outcome"
+          },
+          "qc_conclusion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "conditional",
+                  "rejected"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qc Conclusion"
+          },
+          "qc_text": {
+            "type": "string",
+            "title": "Qc Text"
+          },
+          "qc_tone": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "primary",
+              "ok",
+              "warn",
+              "err"
+            ],
+            "title": "Qc Tone"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "in_progress",
+              "corrupted",
+              "abnormal",
+              "transferring",
+              "pending_transfer",
+              "pending_qc",
+              "pending_archive",
+              "archived",
+              "gone"
+            ],
+            "title": "Stage"
+          },
+          "stage_pill": {
+            "$ref": "#/components/schemas/PillView"
+          },
+          "progress_cells": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressCellView"
+            },
+            "type": "array",
+            "title": "Progress Cells"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "next_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataActionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/DataActionView"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "active_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowJobView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "derived": {
+            "items": {
+              "$ref": "#/components/schemas/DerivedRowView"
+            },
+            "type": "array",
+            "title": "Derived"
+          },
+          "selectable_for_batch": {
+            "type": "boolean",
+            "title": "Selectable For Batch",
+            "default": true
+          },
+          "select_disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Select Disabled Reason"
+          },
+          "started_text": {
+            "type": "string",
+            "title": "Started Text"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineStageView"
+            },
+            "type": "array",
+            "title": "Timeline"
+          },
+          "forensic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForensicView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineMetaView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine_missing_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine Missing Reason"
+          },
+          "transfer_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransferInfoView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replay_summary": {
+            "$ref": "#/components/schemas/ReplaySummaryView"
+          },
+          "sheet": {
+            "$ref": "#/components/schemas/SheetInfoView"
+          },
+          "derived_details": {
+            "items": {
+              "$ref": "#/components/schemas/DerivedDetailView"
+            },
+            "type": "array",
+            "title": "Derived Details"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/PathView"
+            },
+            "type": "array",
+            "title": "Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "started_at",
+          "duration_s",
+          "total_bytes",
+          "task_name",
+          "batch_id",
+          "batch_name",
+          "trial",
+          "has_sheet",
+          "wearer",
+          "device",
+          "ego_enabled",
+          "mark_count",
+          "robot_state",
+          "last_known_robot_state",
+          "schema_version",
+          "legacy_schema",
+          "segment_status",
+          "local_state",
+          "local_verified",
+          "location",
+          "replay_state",
+          "capture_outcome",
+          "qc_conclusion",
+          "qc_text",
+          "qc_tone",
+          "archived",
+          "stage",
+          "stage_pill",
+          "progress_cells",
+          "flags",
+          "next_action",
+          "actions",
+          "active_job",
+          "derived",
+          "selectable_for_batch",
+          "select_disabled_reason",
+          "started_text",
+          "timeline",
+          "forensic",
+          "machine",
+          "machine_missing_reason",
+          "transfer_info",
+          "replay_summary",
+          "sheet",
+          "derived_details",
+          "paths"
+        ],
+        "title": "RecordingDetailView"
+      },
+      "RecordingGateView": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "state"
+        ],
+        "title": "RecordingGateView"
+      },
+      "RecordingListView": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RecordingSummaryView"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TodoCountsView"
+          },
+          "tab_counts": {
+            "$ref": "#/components/schemas/TabCountsView"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageView"
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/BatchOptionView"
+            },
+            "type": "array",
+            "title": "Batches"
+          },
+          "robot_online": {
+            "type": "boolean",
+            "title": "Robot Online"
+          },
+          "robot_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robot Error"
+          },
+          "recording_gate": {
+            "$ref": "#/components/schemas/RecordingGateView"
+          },
+          "mock_mode": {
+            "type": "boolean",
+            "title": "Mock Mode",
+            "default": false
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeView"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
+          "last_operator": {
+            "type": "string",
+            "title": "Last Operator",
+            "default": ""
+          },
+          "library_rev": {
+            "type": "integer",
+            "title": "Library Rev",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "counts",
+          "tab_counts",
+          "storage",
+          "batches",
+          "robot_online",
+          "robot_error",
+          "recording_gate",
+          "mock_mode",
+          "notices",
+          "last_operator",
+          "library_rev"
+        ],
+        "title": "RecordingListView"
+      },
+      "RecordingSummaryView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "started_at": {
+            "type": "integer",
+            "title": "Started At"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "batch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Name"
+          },
+          "trial": {
+            "type": "boolean",
+            "title": "Trial",
+            "default": false
+          },
+          "has_sheet": {
+            "type": "boolean",
+            "title": "Has Sheet",
+            "default": false
+          },
+          "wearer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wearer"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "ego_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ego Enabled"
+          },
+          "mark_count": {
+            "type": "integer",
+            "title": "Mark Count",
+            "default": 0
+          },
+          "robot_state": {
+            "type": "string",
+            "enum": [
+              "saved",
+              "incomplete",
+              "unfinalized",
+              "recording",
+              "saving",
+              "unreadable",
+              "offline",
+              "none"
+            ],
+            "title": "Robot State"
+          },
+          "last_known_robot_state": {
+            "type": "string",
+            "title": "Last Known Robot State"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "legacy_schema": {
+            "type": "boolean",
+            "title": "Legacy Schema",
+            "default": false
+          },
+          "segment_status": {
+            "type": "string",
+            "enum": [
+              "pending_accept",
+              "accepted",
+              "deferred",
+              "redo",
+              "none"
+            ],
+            "title": "Segment Status"
+          },
+          "local_state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "partial",
+              "present"
+            ],
+            "title": "Local State"
+          },
+          "local_verified": {
+            "type": "boolean",
+            "title": "Local Verified",
+            "default": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationView"
+          },
+          "replay_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "stale",
+              "building",
+              "none"
+            ],
+            "title": "Replay State"
+          },
+          "capture_outcome": {
+            "type": "string",
+            "title": "Capture Outcome"
+          },
+          "qc_conclusion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "conditional",
+                  "rejected"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qc Conclusion"
+          },
+          "qc_text": {
+            "type": "string",
+            "title": "Qc Text"
+          },
+          "qc_tone": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "primary",
+              "ok",
+              "warn",
+              "err"
+            ],
+            "title": "Qc Tone"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "in_progress",
+              "corrupted",
+              "abnormal",
+              "transferring",
+              "pending_transfer",
+              "pending_qc",
+              "pending_archive",
+              "archived",
+              "gone"
+            ],
+            "title": "Stage"
+          },
+          "stage_pill": {
+            "$ref": "#/components/schemas/PillView"
+          },
+          "progress_cells": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressCellView"
+            },
+            "type": "array",
+            "title": "Progress Cells"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "next_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataActionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/DataActionView"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "active_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowJobView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "derived": {
+            "items": {
+              "$ref": "#/components/schemas/DerivedRowView"
+            },
+            "type": "array",
+            "title": "Derived"
+          },
+          "selectable_for_batch": {
+            "type": "boolean",
+            "title": "Selectable For Batch",
+            "default": true
+          },
+          "select_disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Select Disabled Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "started_at",
+          "duration_s",
+          "total_bytes",
+          "task_name",
+          "batch_id",
+          "batch_name",
+          "trial",
+          "has_sheet",
+          "wearer",
+          "device",
+          "ego_enabled",
+          "mark_count",
+          "robot_state",
+          "last_known_robot_state",
+          "schema_version",
+          "legacy_schema",
+          "segment_status",
+          "local_state",
+          "local_verified",
+          "location",
+          "replay_state",
+          "capture_outcome",
+          "qc_conclusion",
+          "qc_text",
+          "qc_tone",
+          "archived",
+          "stage",
+          "stage_pill",
+          "progress_cells",
+          "flags",
+          "next_action",
+          "actions",
+          "active_job",
+          "derived",
+          "selectable_for_batch",
+          "select_disabled_reason"
+        ],
+        "title": "RecordingSummaryView"
+      },
+      "ReplaySummaryView": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "stale",
+              "building",
+              "none"
+            ],
+            "title": "Status"
+          },
+          "status_text": {
+            "type": "string",
+            "title": "Status Text"
+          },
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built At"
+          },
+          "rrd_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rrd Bytes"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningView"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "brief": {
+            "items": {
+              "$ref": "#/components/schemas/TopicBriefView"
+            },
+            "type": "array",
+            "title": "Brief"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "status_text",
+          "built_at",
+          "rrd_bytes",
+          "warnings",
+          "brief"
+        ],
+        "title": "ReplaySummaryView"
+      },
+      "ReplayView": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "building",
+              "ready",
+              "opening",
+              "env_missing",
+              "exited",
+              "failed",
+              "no_raw",
+              "legacy",
+              "permission_required"
+            ],
+            "title": "State"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "stage_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Text"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "viewer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewer Id"
+          },
+          "iframe_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iframe Url"
+          },
+          "rrd_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rrd Url"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "message",
+          "stage_text",
+          "progress",
+          "job_id",
+          "viewer_id",
+          "iframe_url",
+          "rrd_url",
+          "mock"
+        ],
+        "title": "ReplayView"
       },
       "ReviewErrorView": {
         "properties": {
@@ -3178,6 +9072,59 @@
           "wearer"
         ],
         "title": "ReviewView"
+      },
+      "RiskView": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "danger",
+              "warn",
+              "info"
+            ],
+            "title": "Level"
+          },
+          "requires_ack": {
+            "type": "boolean",
+            "title": "Requires Ack"
+          },
+          "session_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Session Ids"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "ack": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ack"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "level",
+          "requires_ack",
+          "session_ids",
+          "message",
+          "ack"
+        ],
+        "title": "RiskView"
       },
       "RobotControlButton": {
         "properties": {
@@ -3321,6 +9268,67 @@
         ],
         "title": "RobotControlStepReceipt"
       },
+      "RowJobView": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "replay_build",
+              "smooth",
+              "cleanup"
+            ],
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "waiting",
+              "running",
+              "succeeded",
+              "failed",
+              "interrupted",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "stage_text": {
+            "type": "string",
+            "title": "Stage Text"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "cancellable": {
+            "type": "boolean",
+            "title": "Cancellable",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "stage_text",
+          "progress",
+          "cancellable"
+        ],
+        "title": "RowJobView"
+      },
       "SegmentActiveView": {
         "properties": {
           "seq": {
@@ -3452,6 +9460,234 @@
         "title": "SessionView",
         "description": "The caller's own login session; every field is derived by the backend (the frontend only renders)."
       },
+      "SheetDefaultsView": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "wearer": {
+            "type": "string",
+            "title": "Wearer"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "wearer",
+          "note"
+        ],
+        "title": "SheetDefaultsView"
+      },
+      "SheetInfoView": {
+        "properties": {
+          "has_sheet": {
+            "type": "boolean",
+            "title": "Has Sheet"
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "trial": {
+            "type": "boolean",
+            "title": "Trial",
+            "default": false
+          },
+          "wearer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wearer"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "config_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Hash"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "field_redo": {
+            "type": "boolean",
+            "title": "Field Redo",
+            "default": false
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/MarkView"
+            },
+            "type": "array",
+            "title": "Marks"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/SheetRevisionView"
+            },
+            "type": "array",
+            "title": "Revisions"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fill",
+                  "revise"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/SheetDefaultsView"
+          },
+          "outcomes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Outcomes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "has_sheet",
+          "batch",
+          "task",
+          "trial",
+          "wearer",
+          "device",
+          "run_id",
+          "config_hash",
+          "outcome",
+          "note",
+          "field_redo",
+          "marks",
+          "revisions",
+          "mode",
+          "blocked_reason",
+          "defaults",
+          "outcomes"
+        ],
+        "title": "SheetInfoView"
+      },
+      "SheetRevisionView": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "wearer": {
+            "type": "string",
+            "title": "Wearer"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "time": {
+            "type": "string",
+            "title": "Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "outcome",
+          "wearer",
+          "note",
+          "time"
+        ],
+        "title": "SheetRevisionView"
+      },
       "StatusPillView": {
         "properties": {
           "text": {
@@ -3571,6 +9807,131 @@
         ],
         "title": "StatusbarView"
       },
+      "StorageSideView": {
+        "properties": {
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          },
+          "free_gb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Gb"
+          },
+          "free_text": {
+            "type": "string",
+            "title": "Free Text"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
+          "low": {
+            "type": "boolean",
+            "title": "Low",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "online",
+          "free_gb",
+          "free_text",
+          "pct",
+          "segments",
+          "low"
+        ],
+        "title": "StorageSideView"
+      },
+      "StorageView": {
+        "properties": {
+          "local": {
+            "$ref": "#/components/schemas/StorageSideView"
+          },
+          "robot": {
+            "$ref": "#/components/schemas/StorageSideView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "local",
+          "robot"
+        ],
+        "title": "StorageView"
+      },
+      "SupplementRequest": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "wearer": {
+            "type": "string",
+            "title": "Wearer"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "wearer"
+        ],
+        "title": "SupplementRequest"
+      },
+      "TabCountsView": {
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "default": 0
+          },
+          "all": {
+            "type": "integer",
+            "title": "All",
+            "default": 0
+          },
+          "abnormal": {
+            "type": "integer",
+            "title": "Abnormal",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "pending",
+          "all",
+          "abnormal"
+        ],
+        "title": "TabCountsView"
+      },
       "TaskCreateRequest": {
         "properties": {
           "id": {
@@ -3682,6 +10043,265 @@
         ],
         "title": "TelemetryChannelView"
       },
+      "TimelineEntryView": {
+        "properties": {
+          "time": {
+            "type": "string",
+            "title": "Time"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time",
+          "text"
+        ],
+        "title": "TimelineEntryView"
+      },
+      "TimelineStageView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "capture",
+              "transfer",
+              "qc",
+              "post",
+              "archive"
+            ],
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "current",
+              "error",
+              "pending"
+            ],
+            "title": "State"
+          },
+          "time": {
+            "type": "string",
+            "title": "Time",
+            "default": ""
+          },
+          "person": {
+            "type": "string",
+            "title": "Person",
+            "default": ""
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "optional": {
+            "type": "boolean",
+            "title": "Optional",
+            "default": false
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntryView"
+            },
+            "type": "array",
+            "title": "History"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "state",
+          "time",
+          "person",
+          "summary",
+          "optional",
+          "history"
+        ],
+        "title": "TimelineStageView"
+      },
+      "TodoCountsView": {
+        "properties": {
+          "transfer": {
+            "type": "integer",
+            "title": "Transfer",
+            "default": 0
+          },
+          "qc": {
+            "type": "integer",
+            "title": "Qc",
+            "default": 0
+          },
+          "deferred": {
+            "type": "integer",
+            "title": "Deferred",
+            "default": 0
+          },
+          "cleanup": {
+            "type": "integer",
+            "title": "Cleanup",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "transfer",
+          "qc",
+          "deferred",
+          "cleanup",
+          "total"
+        ],
+        "title": "TodoCountsView"
+      },
+      "TopicBriefView": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hz"
+          },
+          "max_gap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Gap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "topic",
+          "hz",
+          "max_gap"
+        ],
+        "title": "TopicBriefView"
+      },
+      "TopicCountView": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "missing": {
+            "type": "boolean",
+            "title": "Missing",
+            "default": false
+          },
+          "ego": {
+            "type": "boolean",
+            "title": "Ego",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "topic",
+          "count",
+          "missing",
+          "ego"
+        ],
+        "title": "TopicCountView"
+      },
+      "TransferFileView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "bytes",
+          "sha256"
+        ],
+        "title": "TransferFileView"
+      },
+      "TransferInfoView": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "status_text": {
+            "type": "string",
+            "title": "Status Text"
+          },
+          "source_host": {
+            "type": "string",
+            "title": "Source Host"
+          },
+          "remote_root": {
+            "type": "string",
+            "title": "Remote Root"
+          },
+          "completed_at": {
+            "type": "string",
+            "title": "Completed At"
+          },
+          "file_count": {
+            "type": "integer",
+            "title": "File Count"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/TransferFileView"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "status_text",
+          "source_host",
+          "remote_root",
+          "completed_at",
+          "file_count",
+          "files"
+        ],
+        "title": "TransferInfoView"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -3721,6 +10341,110 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VideoRowView": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "frames": {
+            "type": "integer",
+            "title": "Frames"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "topic",
+          "label",
+          "frames",
+          "duration_s"
+        ],
+        "title": "VideoRowView"
+      },
+      "ViewerPreviewView": {
+        "properties": {
+          "seed": {
+            "type": "string",
+            "title": "Seed"
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration"
+          },
+          "ego": {
+            "type": "boolean",
+            "title": "Ego"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/MarkView"
+            },
+            "type": "array",
+            "title": "Marks"
+          },
+          "video_frames": {
+            "items": {
+              "$ref": "#/components/schemas/VideoRowView"
+            },
+            "type": "array",
+            "title": "Video Frames"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seed",
+          "duration",
+          "ego",
+          "marks",
+          "video_frames"
+        ],
+        "title": "ViewerPreviewView",
+        "description": "Inputs for the static viewer sketch shown in mock mode instead of the Rerun iframe."
+      },
+      "WarningView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "en": {
+            "type": "string",
+            "title": "En"
+          },
+          "zh": {
+            "type": "string",
+            "title": "Zh"
+          },
+          "acked": {
+            "type": "boolean",
+            "title": "Acked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "en",
+          "zh",
+          "acked"
+        ],
+        "title": "WarningView"
       },
       "WizardStep1View": {
         "properties": {

@@ -182,3 +182,38 @@ def test_robot_confirmation_survives_unrelated_state_updates(api: Api) -> None:
     api.ok("batch_rename", {"name": "名称已更新"})
     assert api.state()["rev"] > rev
     assert api.ok("robot_control", args, confirm_token=token)["data"]["status"] == "succeeded"
+
+
+def test_defer_keeps_every_field_mark_for_the_data_page(client: TestClient, api: Api) -> None:
+    """"Decide later" with no tags keeps the marks (data.md §1.3 item 2); accept/redo keep selected tags only."""
+    api.ok("task_select", {"taskId": "t_pick_cup"})
+    api.ok("select_robot_mode", {"mode": "web"})
+    for action in ("enable", "reset", "start_inference"):
+        api.confirm("robot_control", {"action": action})
+    api.ok("set_check", {"field": "robotReady", "value": True})
+    api.ok("select_device", {"device": "pnlink"})
+    api.ok("calib_open")
+    api.ok("calib_ready", {"value": True})
+    api.ok("calib_start")
+    api.wait(lambda c: next(i for i in c["checks"] if i["id"] == "calib")["pass"] is True)
+    api.ok("calib_close")
+    api.ok("set_check", {"field": "previewOk", "value": True})
+    api.ok("batch_start", {"target": "2", "wearer": "张三"})
+    api.ok("follow")
+    api.wait(lambda c: c["beats"]["primary"]["cmd"] == "record_start")
+    api.ok("record_start")
+    api.wait(lambda c: c["statusbar"]["recording"]["text"] == "录制中")
+    api.ok("mark", {"tag": "抖动"})
+    api.ok("mark", {"tag": "手滑"})
+    api.ok("stop_save")
+    api.wait(lambda c: c["review"] is not None)
+    api.ok("open_review")
+    api.ok("restore")
+    api.wait(lambda c: c["review"]["robot_following"] is False and c["review"]["robot_restoring"] is False)
+    session_id = api.capture()["review"]["session_id"]
+    api.ok("defer", {"tags": [], "note": ""})
+
+    store = api.runtime.store
+    assert sorted(m["tag"] for m in store.list_segment_marks(session_id)) == ["手滑", "抖动"]
+    sheet = store.records.sheets()[session_id]
+    assert sheet["status"] == "deferred" and len(sheet["marks"]) == 2

@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
+from .records import DataRecords
 from .schema import DEFAULT_DEMO_TASKS
 from .sqlite import SQLiteEngine, Statement, utc_now_iso
 
@@ -17,6 +18,7 @@ class AppStore:
     def __init__(self, db_path: Path, *, seed_demo_tasks: bool = False) -> None:
         self.db_path = Path(db_path)
         self._db = SQLiteEngine(self.db_path)
+        self.records = DataRecords(self._db)
         if seed_demo_tasks:
             self.seed_tasks_if_empty(DEFAULT_DEMO_TASKS)
 
@@ -140,7 +142,7 @@ class AppStore:
     def get_latest_closed_batch(self) -> dict[str, Any] | None:
         with self._db.lock:
             row = self._db.fetchone(
-                "SELECT * FROM batches WHERE state = 'closed' ORDER BY ended_at DESC, started_at DESC LIMIT 1"
+                "SELECT * FROM batches WHERE state = 'closed' AND id != 'imported' ORDER BY ended_at DESC, started_at DESC LIMIT 1"
             )
             if row is None:
                 return None

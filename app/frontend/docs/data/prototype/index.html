@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数据 · RoboParty 遥操作</title>
+  <link rel="stylesheet" href="../../../assets/fonts/fonts.css">
+  <!-- 页面外壳与侧边导航栏直接复用 side-nav 原型, 不复制. -->
+  <link rel="stylesheet" href="../../side-nav/prototype/side-nav.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/list.css">
+  <link rel="stylesheet" href="styles/drawer.css">
+  <link rel="stylesheet" href="styles/dialogs.css">
+  <link rel="stylesheet" href="styles/qc.css">
+  <link rel="stylesheet" href="styles/demo.css">
+  <link rel="stylesheet" href="styles/responsive.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div id="brand"></div>
+      <span class="app-header__spacer" aria-hidden="true"></span>
+      <div class="app-header__status" id="app-header-status"></div>
+    </header>
+    <div class="app__row">
+      <aside id="side-nav"></aside>
+      <div class="app__body">
+        <main class="dp" id="data" aria-label="数据">
+          <div class="dp-main" id="dp-main">
+            <section class="dp-ov" id="dp-ov" aria-label="概览"></section>
+            <section class="dp-tb" id="dp-tb" aria-label="筛选与批量操作"></section>
+            <section class="dp-list" aria-labelledby="dp-list-title">
+              <header class="dp-list__head card__head">
+                <h2 class="card__title" id="dp-list-title">已录制数据</h2>
+                <span class="help">按开始时间倒序 · 点击行查看详情</span>
+              </header>
+              <div class="dp-table-grid" role="table" aria-label="已录制数据">
+                <div role="rowgroup" class="dp-thead" id="dp-head"></div>
+                <div role="rowgroup" class="dp-tbody" id="dp-rows"></div>
+              </div>
+              <div id="dp-empty"></div>
+              <div id="dp-legend"></div>
+            </section>
+          </div>
+          <!-- 详情抽屉: 模态侧滑层, 盖在整页之上; 点击遮罩收起. -->
+          <div class="dp-scrim" id="dp-scrim" data-act="drawer-close" aria-hidden="true" hidden></div>
+          <div class="dp-drawer" id="dp-drawer" role="dialog" aria-labelledby="dp-dr-title" hidden></div>
+
+          <!-- 质检工作区 (/data/:sessionId/qc): 独立路由, 全屏 -->
+          <div class="qc" id="qc" hidden>
+            <header class="qc-top" id="qc-top"></header>
+            <p class="qc-boundary" role="note">校验通过只代表复制一致, 回放生成完整只代表缓存完整, 都不代表适合训练</p>
+            <div class="qc-grid">
+              <section class="qc-view" id="qc-viewer" aria-label="离线回放视图"></section>
+              <aside class="qc-panel" aria-label="检查清单与结论">
+                <div class="qc-panel__body" id="qc-body"></div>
+                <div class="qc-panel__foot" id="qc-foot"></div>
+              </aside>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <div id="dp-overlay"></div>
+  <div class="toast-region" id="dp-toast" aria-live="polite"></div>
+
+  <!-- 原型演示面板: 模拟外部条件与故障, 不属于数据页设计. -->
+  <aside class="demo" id="demo" aria-label="原型演示"></aside>
+
+  <script src="../../side-nav/prototype/side-nav.js"></script>
+  <script src="data.bundle.js"></script>
+</body>
+</html>

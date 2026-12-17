@@ -58,6 +58,8 @@ class CaptureWorkflowEngine:
         self.standby_preview = standby_preview
         self._on_change = on_change
         self._get_rev = get_rev
+        # Data-module todo total for the status bar (set by the runtime once the library is up).
+        self.data_todo: Callable[[], int | None] = lambda: None
 
         wearers = list(store.get_setting("wearers", list(config.default_wearers)))
         last_wearer = str(store.get_setting("last_wearer", wearers[0] if wearers else "操作员"))

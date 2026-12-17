@@ -101,7 +101,7 @@ interface HttpReply {
  */
 async function send(
   path: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   payload?: unknown,
   { reportSessionLost = true }: { reportSessionLost?: boolean } = {},
 ): Promise<HttpReply | null> {
@@ -153,6 +153,17 @@ export async function occupySeat(): Promise<ApiResult<SessionView>> {
 }
 
 // -- State, lease and commands ----------------------------------------------------------------------
+
+/** Generic JSON request against `/api/v1`; HTTP errors come back as `{kind: "error"}` with the ErrorDetail body. */
+export async function apiRequest<T>(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+  payload?: unknown,
+): Promise<ApiResult<T> & { body?: unknown }> {
+  const reply = await send(path, method, payload);
+  const result = toResult<T>(reply);
+  return result.kind === "error" ? { ...result, body: reply?.body } : result;
+}
 
 export async function fetchSnapshot(): Promise<ApiResult<AppSnapshot>> {
   return toResult(await send("/state", "GET"));

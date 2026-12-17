@@ -20,6 +20,8 @@ export interface ModalProps {
   /** Element to focus on close instead of the opener, e.g. when a menu item that opened the dialog is gone. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   role?: "dialog" | "alertdialog";
+  /** Extra class on the dialog surface (feature-scoped styles). */
+  className?: string;
 }
 
 function restoreCloseRing(ev: React.SyntheticEvent<HTMLButtonElement>): void {
@@ -47,6 +49,7 @@ export function Modal({
   restoreOpenerFocus = false,
   returnFocusRef,
   role = "dialog",
+  className,
 }: ModalProps): React.ReactElement {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -56,7 +59,7 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="modal-backdrop">
           <Dialog.Content
-            className={`modal${wide ? " modal--wide" : ""}`}
+            className={`modal${wide ? " modal--wide" : ""}${className ? ` ${className}` : ""}`}
             role={role}
             onOpenAutoFocus={(ev) => {
               if (restoreOpenerFocus && document.activeElement instanceof HTMLElement) {

@@ -10,6 +10,7 @@ from typing import Any, Callable
 from ..contracts import (
     AppSnapshot,
     CaptureDeltaMessage,
+    DataDeltaMessage,
     OperatorDeltaMessage,
     OperatorView,
     StateTopic,
@@ -77,11 +78,13 @@ class StateHub:
         self._rev += 1
         self._dirty = False
         snap = self.snapshot()
-        delta = (
-            CaptureDeltaMessage(topic="capture", rev=self._rev, data=snap.capture)
-            if topic == "capture"
-            else OperatorDeltaMessage(topic="operator", rev=self._rev, data=snap.operator)
-        )
+        if topic == "capture":
+            delta: CaptureDeltaMessage | OperatorDeltaMessage | DataDeltaMessage = CaptureDeltaMessage(
+                topic="capture", rev=self._rev, data=snap.capture)
+        elif topic == "data" and snap.data is not None:
+            delta = DataDeltaMessage(topic="data", rev=self._rev, data=snap.data)
+        else:
+            delta = OperatorDeltaMessage(topic="operator", rev=self._rev, data=snap.operator)
         msg = delta.model_dump(by_alias=True)
         self._history.append(msg)
         self._broadcast(msg)

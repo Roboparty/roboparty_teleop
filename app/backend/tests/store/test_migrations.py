@@ -12,7 +12,7 @@ from rp_app.store.database import AppStore
 from rp_app.store.schema import MIGRATIONS
 
 
-def test_migration_v1_to_v2_is_idempotent(tmp_path: Path) -> None:
+def test_migration_v1_upgrade_is_idempotent(tmp_path: Path) -> None:
     db_path = tmp_path / "legacy_v1.db"
     with closing(sqlite3.connect(str(db_path))) as conn:
         v1_version, v1_script = MIGRATIONS[0]
@@ -40,6 +40,7 @@ def test_migration_v1_to_v2_is_idempotent(tmp_path: Path) -> None:
     assert versions == {version for version, _ in MIGRATIONS}
     assert {"auth_sessions", "auth_seats"} <= tables
     assert "idx_auth_sessions_account" in indexes
+    assert {"qc_records", "archive_marks", "derived_sessions", "redo_requests", "jobs", "job_items"} <= tables
     assert {
         "idx_segments_batch_seq",
         "idx_acceptances_session_rev",
@@ -47,6 +48,12 @@ def test_migration_v1_to_v2_is_idempotent(tmp_path: Path) -> None:
         "idx_batches_state_started",
         "idx_batches_task_trial_state",
         "idx_segment_events_session",
+        "idx_qc_records_session_rev",
+        "idx_derived_source",
+        "idx_redo_requests_batch",
+        "idx_job_items_job",
+        "idx_job_items_session",
+        "idx_jobs_state",
     } <= indexes
 
 
@@ -62,3 +69,22 @@ def test_database_rejects_newer_schema_version(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="newer than this application supports"):
         AppStore(db_path, seed_demo_tasks=False)
+
+
+def test_migration_v3_adds_data_tables_and_one_imported_batch(tmp_path: Path) -> None:
+    db_path = tmp_path / "app.db"
+    for _ in range(2):
+        AppStore(db_path, seed_demo_tasks=False).close()
+    with closing(sqlite3.connect(str(db_path))) as check:
+        tables = {row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        imported = check.execute("SELECT name, state FROM batches WHERE id = 'imported'").fetchall()
+    assert {"qc_records", "archive_marks", "derived_sessions", "redo_requests", "jobs", "job_items"} <= tables
+    assert imported == [("无记录单 (导入)", "closed")]
+
+
+def test_imported_batch_is_not_offered_as_the_old_batch(tmp_path: Path) -> None:
+    store = AppStore(tmp_path / "app.db", seed_demo_tasks=False)
+    try:
+        assert store.get_latest_closed_batch() is None
+    finally:
+        store.close()

@@ -11,7 +11,10 @@ from typing import Any
 
 from ..auth import AuthService, BuiltinAccountProvider
 from ..config import AppConfig
+from ..contracts import AppSnapshot, OperatorView
 from ..hub.state_hub import StateHub
+from ..library.module import DataModule
+from ..library.service import LiveRecording
 from ..readiness import ReadinessService
 from ..robotlink import BaseRobotLinkService, MockRobotLinkService, RecordingStatusFact, RobotLinkService
 from ..store.database import AppStore
@@ -47,7 +50,7 @@ class AppRuntime:
             grace_s=config.auth_seat_grace_s,
         )
         self.hub = StateHub(
-            lambda rev, operator: self.workflow.build_snapshot(rev, operator),
+            self._build_snapshot,
             is_eligible=self.auth.is_client_eligible,
             describe_client=self.auth.client_owner,
         )
@@ -86,6 +89,36 @@ class AppRuntime:
             get_rev=lambda: self.hub.rev,
         )
         self.commands = CommandExecutor(self.workflow, self.hub)
+        self.data = DataModule(
+            config,
+            self.store,
+            live=self._live_recording,
+            board_free_gb=lambda: self.robot.last_disk.board_gb,
+            publish=self._publish_data,
+            fast=fast_mock,
+        )
+        self.workflow.data_todo = self.data.library.todo_total
+        self._last_rec_state: tuple[str, str] = ("", "")
+
+    def _build_snapshot(self, rev: int, operator: OperatorView) -> AppSnapshot:
+        snap = self.workflow.build_snapshot(rev, operator)
+        data = getattr(self, "data", None)
+        return snap.model_copy(update={"data": data.library.summary()}) if data is not None else snap
+
+    def _live_recording(self) -> LiveRecording:
+        fact = self.robot.current_status()
+        probe_ok = fact.probe_available and fact.state not in ("unknown", "")
+        return LiveRecording(
+            state=fact.state or "unknown",
+            session_id=fact.session_id,
+            probe_ok=probe_ok,
+            was_recording=self.workflow.state.recording.was_recording,
+        )
+
+    def _publish_data(self) -> None:
+        # Data changes also move the status-bar todo total and batch redo counts on the capture page.
+        self.hub.publish_state_change("data")
+        self.hub.mark_dirty()
 
     def active_preview_url(self) -> str | None:
         if self.teleop.status == "running" and self.teleop.facts.preview_url:
@@ -101,6 +134,11 @@ class AppRuntime:
 
     def _on_robot_status(self, fact: RecordingStatusFact) -> None:
         self.workflow.on_robot_status(fact)
+        key = (fact.state, fact.session_id)
+        if key != self._last_rec_state:
+            # Recording started/finished: refresh the robot listing and re-evaluate the recording gate.
+            self._last_rec_state = key
+            self.data.on_recording_change()
 
     # -- Lifecycle --------------------------------------------------------------
 
@@ -118,6 +156,7 @@ class AppRuntime:
                 await probe()
             except Exception:
                 logger.warning("%s失败, 等待操作端重新检查", label, exc_info=True)
+        await self.data.start()
         self.hub.publish_state_change("capture")
         self._standby_preview_task = asyncio.create_task(self.standby_preview.start(), name="rp-standby-preview")
         self._pico_monitor = asyncio.create_task(self._monitor_pico_service(), name="rp-pico-service-monitor")
@@ -128,6 +167,7 @@ class AppRuntime:
         await _cancel_background(self._standby_preview_task, "待机 3D 预览")
         self._standby_preview_task = None
         await self.commands.drain()
+        await self.data.stop()
         self.workflow.shutdown_timers()
         self.auth.stop()
         self._remove_admin_token()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from .common import DeviceId, PageMode, RobotMode
+from .data import DataSummaryView
 from .checklist import BoardServiceView, ChecklistItemView
 from .capture import (
     BatchView,
@@ -67,3 +68,4 @@ class AppSnapshot(BaseModel):
     mock_mode: bool
     operator: OperatorView
     capture: CaptureStateView
+    data: DataSummaryView | None = None

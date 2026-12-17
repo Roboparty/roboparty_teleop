@@ -95,6 +95,7 @@ from .auth import (
 )
 from .stream import (
     CaptureDeltaMessage,
+    DataDeltaMessage,
     OperatorDeltaMessage,
     StateTopic,
     StreamSnapshotMessage,
@@ -124,6 +125,7 @@ __all__ = [
     "BoardSessionView",
     "CalibrationView",
     "CaptureDeltaMessage",
+    "DataDeltaMessage",
     "CaptureStateView",
     "ChannelId",
     "CheckProblem",

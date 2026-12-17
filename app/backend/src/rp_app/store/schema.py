@@ -174,7 +174,95 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
         4,
         "ALTER TABLE auth_seats ADD COLUMN grace_expires_at TEXT;",
     ),
+    (
+        5,
+        # Data module (backend/docs/data.md §7.1). Business facts only, keyed by session_id;
+        # machine metrics stay in session.json / report.json. No hard FK to segments so
+        # command-line and legacy recordings can be inspected, archived and processed too.
+        """
+        CREATE TABLE IF NOT EXISTS qc_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            conclusion TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            ranges_json TEXT NOT NULL DEFAULT '[]',
+            l3_checks_json TEXT NOT NULL DEFAULT '{}',
+            acked_warnings_json TEXT NOT NULL DEFAULT '[]',
+            operator TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (session_id, revision)
+        );
+
+        CREATE TABLE IF NOT EXISTS archive_marks (
+            session_id TEXT PRIMARY KEY,
+            location TEXT NOT NULL DEFAULT '',
+            operator TEXT NOT NULL,
+            archived_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS derived_sessions (
+            derived_id TEXT PRIMARY KEY,
+            source_session_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            rel_path TEXT NOT NULL,
+            params_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS redo_requests (
+            session_id TEXT PRIMARY KEY,
+            batch_id TEXT NOT NULL,
+            qc_revision INTEGER NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (batch_id) REFERENCES batches(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            state TEXT NOT NULL,
+            options_json TEXT NOT NULL DEFAULT '{}',
+            total_items INTEGER NOT NULL DEFAULT 0,
+            succeeded_items INTEGER NOT NULL DEFAULT 0,
+            failed_items INTEGER NOT NULL DEFAULT 0,
+            error_json TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS job_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            state TEXT NOT NULL,
+            stage TEXT NOT NULL DEFAULT '',
+            progress REAL NOT NULL DEFAULT 0,
+            resumable INTEGER NOT NULL DEFAULT 0,
+            error_json TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (job_id) REFERENCES jobs(id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_qc_records_session_rev ON qc_records(session_id, revision DESC);
+        CREATE INDEX IF NOT EXISTS idx_derived_source ON derived_sessions(source_session_id);
+        CREATE INDEX IF NOT EXISTS idx_redo_requests_batch ON redo_requests(batch_id);
+        CREATE INDEX IF NOT EXISTS idx_job_items_job ON job_items(job_id);
+        CREATE INDEX IF NOT EXISTS idx_job_items_session ON job_items(session_id);
+        CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state, updated_at DESC);
+
+        -- Anchor batch for sheets filled in on the data page for recordings without one.
+        INSERT OR IGNORE INTO batches (id, name, task_id, task_name, trial, device, target_count, wearer, meta_json, state, started_at)
+        VALUES ('imported', '无记录单 (导入)', NULL, NULL, 0, NULL, NULL, '', '{"imported": true}', 'closed',
+                strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'));
+        """,
+    ),
 )
+
+IMPORTED_BATCH_ID = "imported"
 
 DEFAULT_DEMO_TASKS: tuple[dict[str, Any], ...] = (
     {"id": "t_pick_cup", "name": "pick_cup", "target": 60, "base_done": 24},

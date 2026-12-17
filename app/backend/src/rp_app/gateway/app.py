@@ -41,7 +41,9 @@ from .access import (
     session_dependency,
 )
 from ..hub.state_hub import close_message
+from .data_routes import build_data_router, build_replay_router, data_error_handler
 from .duplex import run_until_first_exits
+from ..library.errors import DataError
 from .proxy import proxy_http_preview, proxy_ws_preview
 from .runtime import AppRuntime
 
@@ -85,6 +87,7 @@ def create_app(
     protected = [require_session]
     unauthorized = {401: {"model": ErrorDetail}}
     not_operator = {**unauthorized, 403: {"model": ErrorDetail}}
+    app.add_exception_handler(DataError, data_error_handler)
     # -- Health & state ---------------------------------------------------------
 
     @app.get("/api/v1/health")
@@ -185,6 +188,13 @@ def create_app(
     async def run_command(command_name: str, payload: CommandRequest, operator: str = require_operator):
         command_id = (payload.command_id or "").strip() or uuid.uuid4().hex
         return await rt.commands.run(operator, command_id, command_name, payload)
+
+    # -- Data module (recordings, QC, jobs, cleanup, export, replay proxy) ------
+
+    # Data module: reads need a login like every other /api/v1 route, writes the operator lease of an active
+    # session; the replay proxy serves a same-origin iframe, so the session cookie rides along.
+    app.include_router(build_data_router(rt.data, rt.hub, require_operator), dependencies=protected)
+    app.include_router(build_replay_router(rt.data), dependencies=protected)
 
     # -- WebSocket state stream -------------------------------------------------
 

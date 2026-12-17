@@ -1,0 +1,116 @@
+/* 详情抽屉 (设计 §4): 时间线, 完整性, 记录单, 派生与路径. */
+
+/* 抽屉是模态侧滑层: 从右侧滑入, 盖在整页 (顶栏, 侧边导航, 列表) 之上, 不改变列表布局.
+   背景遮罩与采集页原型的弹窗 (.modal-backdrop) 同一套外观: 深石板色压暗 + 轻微虚化; 点击遮罩收起详情. */
+.dp-scrim { position: fixed; inset: 0; z-index: 30; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); animation: dp-fade 180ms ease; }
+.dp-drawer { position: fixed; z-index: 31; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; width: min(var(--dp-drawer-w), calc(100vw - 48px)); border-width: 0 0 0 1px; border-radius: var(--dp-radius-lg) 0 0 var(--dp-radius-lg); box-shadow: -24px 0 64px -16px rgba(2, 6, 23, 0.45); animation: dp-slide 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.dp-scrim[hidden], .dp-drawer[hidden] { display: none; }
+@keyframes dp-slide { from { transform: translateX(100%); } }
+@keyframes dp-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dp-scrim, .dp-drawer { animation: none; } }
+.dp-dr__head { flex: none; padding: 14px 16px 12px var(--dp-inset); border-bottom: 1px solid var(--dp-line); background: var(--rp-surface); }
+.dp-dr__bar { display: flex; align-items: center; gap: 8px; }
+.dp-dr__back { display: none; }
+.dp-dr__title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; overflow-wrap: anywhere; }
+.dp-dr__tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.dp-dr__sub { min-width: 0; }
+.dp-dr__actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.dp-dr__actions > .btn { min-width: 132px; }
+.dp-dr__actions .dp-job { max-width: 260px; }
+/* "更多"菜单在抽屉左半部: 通用 .menu__pop 右对齐会向左越出抽屉, 被抽屉的 overflow: hidden 裁掉.
+   这里改为与按钮左缘对齐向右展开, 宽度不超过抽屉内容区. */
+.dp-dr__actions .menu__pop { left: 0; right: auto; max-width: min(320px, calc(100vw - 2 * var(--dp-inset))); }
+.dp-dr__body { flex: 1; overflow: auto; padding: 2px var(--dp-inset) 24px; outline: none; }
+/* 分区: 采集页 .sec — 标题 (图标块 + 小标题 + 说明), 分区之间一条浅色细线; 内容与图标左缘对齐, 不缩进. */
+.dp-sec { padding: 14px 0; scroll-margin-top: 8px; }
+.dp-sec + .dp-sec { border-top: 1px solid var(--rp-divider-soft); }
+.dp-sec__body { margin-top: 12px; }
+.dp-sec__foot { margin-top: 8px; }
+.dp-sub { margin-top: 14px; }
+.dp-sub h4, .dp-tl__hist h4, .dp-forensic h4 { margin: 0 0 6px; font-size: 14px; line-height: 22px; font-weight: 600; }
+/* 键值表: 键为 12 px 次文字, 值为 14 px 正文 (同采集页表单行 .form-k / .form-v). */
+.dp-kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 14px; line-height: 22px; }
+.dp-kv dt { font-size: 12px; color: var(--rp-text-secondary); }
+.dp-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* 时间线: 节点为采集页准备清单的序号圈 (.cl-status, 28 px) — 已完成绿色实心勾, 当前蓝色实心序号 + 光圈, 异常红色 "!",
+   未开始为虚线灰圈序号 (采集页的橙色虚线表示"待通过的前置项", 数据页未到的阶段是正常等待, 用中性灰).
+   连接线 2 px, 已走过的段为清单连接线绿 (#4CB87A), 通往当前阶段的段为清单连接线蓝 (#3F6FC1), 其余为空轨道色. */
+.dp-tl { --tl-dot: 28px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; position: relative; }
+.dp-tl__node { position: relative; }
+.dp-tl__node:not(:last-child)::after { content: ""; position: absolute; z-index: 0; top: calc(6px + var(--tl-dot) / 2 - 1px); left: calc(50% + var(--tl-dot) / 2); right: calc(-50% + var(--tl-dot) / 2); height: 2px; border-radius: 1px; background: var(--dp-track); }
+.dp-tl__node.is-done:not(:last-child)::after { background: #4cb87a; }
+.dp-tl__node.is-done:has(+ .is-current)::after { background: linear-gradient(90deg, #4cb87a 0%, #4cb87a 35%, #3f6fc1 100%); }
+.dp-tl__btn { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 6px 2px 8px; border: 0; border-radius: var(--dp-radius-md); background: transparent; font: inherit; text-align: center; color: inherit; cursor: pointer; transition: background-color 120ms ease; }
+.dp-tl__btn:hover { background: #f6f8fb; }
+.dp-tl__btn[aria-expanded="true"] { background: var(--rp-selected-bg); }
+.dp-tl__btn[aria-expanded="true"]:hover { background: var(--dp-selected-hover); }
+.dp-tl__dot { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: var(--tl-dot); height: var(--tl-dot); margin-bottom: 4px; border-radius: 50%; border: 2px dashed var(--dp-dot-idle); background: var(--rp-surface); color: var(--rp-text-secondary); font-size: 13px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dp-tl__dot .ico { width: 15px; height: 15px; stroke-width: 2.6; }
+.is-done .dp-tl__dot { border: 0; background: linear-gradient(180deg, #22b45f 0%, var(--dp-dot-ok) 100%); color: #fff; box-shadow: 0 1px 2px rgba(22, 163, 74, 0.3); }
+.is-current .dp-tl__dot { border: 0; background: linear-gradient(180deg, #1a4fae 0%, var(--rp-primary) 100%); color: #fff; box-shadow: 0 0 0 4px rgba(10, 60, 150, 0.13), 0 2px 6px rgba(10, 60, 150, 0.3); }
+.is-error .dp-tl__dot { border: 0; background: linear-gradient(180deg, #ef4444 0%, var(--dp-dot-err) 100%); color: #fff; box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.12), 0 2px 6px rgba(220, 38, 38, 0.28); }
+.dp-tl__title { font-size: 14px; line-height: 22px; font-weight: 400; color: var(--rp-text); }
+.is-current .dp-tl__title { font-weight: 600; color: var(--rp-primary); }
+.is-error .dp-tl__title { font-weight: 600; color: var(--rp-err); }
+.is-pending .dp-tl__title { color: var(--rp-text-secondary); }
+.dp-tl__meta, .dp-tl__sum { font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); overflow-wrap: anywhere; }
+.is-current .dp-tl__sum { color: var(--rp-primary); }
+.is-error .dp-tl__sum { color: var(--rp-err); }
+.dp-tl__hist { margin-top: 10px; padding: 10px 12px; border-radius: var(--dp-radius-md); background: var(--rp-subtle-bg); box-shadow: inset 0 0 0 1px var(--dp-line); }
+.dp-tl__hist ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 18px; }
+.dp-tl__hist li { display: flex; gap: 8px; }
+.dp-tl__hist li .muted { flex: none; }
+
+/* 完整性指标: 采集页段验收的自动核对 (浅底资源组, 四项之间竖线分隔), 只给数值上色. */
+.dp-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; padding: 8px 0; border: 1px solid var(--dp-line); border-radius: var(--dp-radius-md); background: var(--rp-subtle-bg); }
+.dp-tile { display: flex; flex-direction: column; min-width: 0; padding: 0 12px; }
+.dp-tile + .dp-tile { border-left: 1px solid var(--dp-line); }
+.dp-tile__k, .dp-tile__sub { font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-tile b { font-size: 16px; line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dp-tile.is-ok b { color: var(--rp-ok); }
+.dp-tile.is-err b { color: var(--rp-err); }
+.dp-tile.is-warn b { color: var(--rp-warn); }
+.dp-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 18px; }
+.dp-table th { text-align: left; font-weight: 600; color: var(--rp-text-secondary); padding: 4px 8px; border-bottom: 1px solid var(--dp-line); white-space: nowrap; }
+.dp-table td { padding: 4px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+.dp-table .num { text-align: right; }
+.dp-table tr.is-err td { background: var(--rp-err-bg); }
+.dp-table--compact { margin-top: 6px; }
+.dp-hash { color: var(--rp-text-secondary); }
+/* 回放报告告警: 左侧 3 px 色条 + 浅色底 (同采集页最近操作中的警告行). */
+.dp-warns { margin: 6px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.dp-warns li { display: flex; gap: 8px; padding: 6px 10px 6px 9px; border-left: 3px solid var(--dp-dot-warn); border-radius: 0 var(--dp-radius-sm) var(--dp-radius-sm) 0; background: var(--rp-warn-bg); color: var(--rp-warn); }
+.dp-warns li > .ico { margin-top: 3px; color: var(--dp-dot-warn); }
+.dp-warns__en { display: block; margin-top: 2px; color: var(--rp-text-secondary); }
+.dp-forensic { padding: 12px 14px; border-radius: var(--dp-radius-md); border: 1px solid var(--rp-err-line); background: var(--rp-err-bg); }
+.dp-forensic p { margin: 0 0 8px; }
+.dp-forensic__title { font-weight: 600; color: var(--rp-err); }
+.dp-forensic .dp-kv { margin-bottom: 10px; }
+.dp-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+
+/* 记录单 */
+.dp-marks { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 0; list-style: none; }
+.dp-marks li { display: inline-flex; align-items: center; gap: 6px; }
+/* 异常标记时刻: 与状态标签同尺寸 (22 px / 12 px / 6 px 圆角) 的红色标签. */
+.dp-mark { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--rp-err-line); background: var(--rp-err-bg); color: var(--rp-err); font-size: 12px; line-height: 18px; font-weight: 400; }
+.dp-mark--btn { font: inherit; font-size: 12px; cursor: pointer; transition: border-color 120ms ease; }
+.dp-mark--btn:hover { border-color: var(--rp-err); }
+.dp-mark.is-hl { box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18); }
+.dp-revs { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 22px; }
+.dp-revs b { font-weight: 600; }
+/* 表单: iOS 分组 (.ios-group) + 说明 + 主按钮; 抽屉内与弹窗内同一写法. */
+.dp-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.modal .dp-form { margin-top: 4px; }
+.dp-form__foot { display: flex; align-items: center; gap: 12px; }
+.dp-form .field-error { margin-top: -4px; }
+
+/* 派生与路径 */
+.dp-derived { padding: 10px 12px; border-radius: var(--dp-radius-md); border: 1px solid var(--dp-line); }
+.dp-derived + .dp-derived { margin-top: 8px; }
+.dp-derived__head { display: flex; align-items: center; gap: 8px; }
+.dp-derived .help { margin-top: 4px; }
+.dp-paths { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.dp-paths li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; font-size: 12px; }
+.dp-paths__k { color: var(--rp-text-secondary); }
+.dp-paths__v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

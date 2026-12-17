@@ -274,8 +274,20 @@ export type Upload = number;
 export type Wearers1 = string[];
 export type LastWearer = string;
 export type ShortcutsEnabled = boolean;
+export type Transfer = number;
+export type Qc = number;
+export type Deferred2 = number;
+export type Cleanup = number;
+export type Total1 = number;
+export type RobotOnline = boolean;
+export type RecordingGateActive = boolean;
+export type ActiveJobs = number;
+export type LibraryRev = number;
 export type Message6 =
-  StreamSnapshotMessage | (CaptureDeltaMessage | OperatorDeltaMessage) | StreamEventMessage | SessionMessage;
+  | StreamSnapshotMessage
+  | (CaptureDeltaMessage | OperatorDeltaMessage | DataDeltaMessage)
+  | StreamEventMessage
+  | SessionMessage;
 export type Type = "snapshot";
 export type Rev1 = number;
 export type Type1 = "delta";
@@ -284,10 +296,13 @@ export type Rev2 = number;
 export type Type2 = "delta";
 export type Topic1 = "operator";
 export type Rev3 = number;
-export type Type3 = "event";
-export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
+export type Type3 = "delta";
+export type Topic2 = "data";
 export type Rev4 = number;
-export type Type4 = "session";
+export type Type4 = "event";
+export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
+export type Rev5 = number;
+export type Type5 = "session";
 export type SessionId2 = string;
 export type Account = string;
 export type DisplayName = string;
@@ -310,7 +325,7 @@ export type Who1 = string | null;
 export type CommandId1 = string;
 export type Command = string;
 export type Status3 = "accepted" | "confirmed" | "failed" | "unknown";
-export type Rev5 = number;
+export type Rev6 = number;
 export type Code = string;
 export type Object1 = string;
 export type Problem = string;
@@ -321,7 +336,7 @@ export type Title2 = string;
 export type Text5 = string;
 export type ConfirmLabel = string;
 export type Token = string;
-export type Rev6 = number;
+export type Rev7 = number;
 export type ResolveCmd = string | null;
 
 /**
@@ -343,6 +358,7 @@ export interface AppSnapshot {
   mock_mode: MockMode;
   operator: OperatorView;
   capture: CaptureStateView;
+  data?: DataSummaryView | null;
   [k: string]: unknown;
 }
 export interface OperatorView {
@@ -781,6 +797,25 @@ export interface WizardSummaryView {
   upload?: Upload;
   [k: string]: unknown;
 }
+/**
+ * Pushed over WS (`delta` topic `data`) so pages refresh lists when `library_rev` changes.
+ */
+export interface DataSummaryView {
+  counts: TodoCountsView;
+  robot_online: RobotOnline;
+  recording_gate_active: RecordingGateActive;
+  active_jobs?: ActiveJobs;
+  library_rev?: LibraryRev;
+  [k: string]: unknown;
+}
+export interface TodoCountsView {
+  transfer?: Transfer;
+  qc?: Qc;
+  deferred?: Deferred2;
+  cleanup?: Cleanup;
+  total?: Total1;
+  [k: string]: unknown;
+}
 export interface StreamSnapshotMessage {
   type: Type;
   rev: Rev1;
@@ -801,10 +836,20 @@ export interface OperatorDeltaMessage {
   data: OperatorView;
   [k: string]: unknown;
 }
-export interface StreamEventMessage {
+/**
+ * Data page change signal: refresh lists when `library_rev` moves (data.md §2.3).
+ */
+export interface DataDeltaMessage {
   type: Type3;
-  event: Event;
+  topic: Topic2;
   rev: Rev4;
+  data: DataSummaryView;
+  [k: string]: unknown;
+}
+export interface StreamEventMessage {
+  type: Type4;
+  event: Event;
+  rev: Rev5;
   data: Data;
   [k: string]: unknown;
 }
@@ -815,7 +860,7 @@ export interface Data {
  * Per-connection stream message; not part of the `rev` sequence or the replay history.
  */
 export interface SessionMessage {
-  type: Type4;
+  type: Type5;
   data: SessionView;
   [k: string]: unknown;
 }
@@ -862,7 +907,7 @@ export interface CommandReceipt {
   command_id: CommandId1;
   command: Command;
   status: Status3;
-  rev: Rev5;
+  rev: Rev6;
   data?: Data1;
   error?: ErrorDetail | null;
   [k: string]: unknown;
@@ -888,7 +933,7 @@ export interface ConfirmPrompt {
   text: Text5;
   confirm_label?: ConfirmLabel;
   token: Token;
-  rev: Rev6;
+  rev: Rev7;
   resolve_cmd?: ResolveCmd;
   [k: string]: unknown;
 }

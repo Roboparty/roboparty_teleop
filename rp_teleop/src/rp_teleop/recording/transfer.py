@@ -101,6 +101,12 @@ def list_recordings(root):
             row.update(status=metadata.get("status", "unknown"), start_time_ns=start,
                        duration_s=(int(end) - start) / 1e9 if start and end else None,
                        bytes=sum(path.stat().st_size for path in files))
+            # Read-only extras for the web data page; they do not affect status, sorting or locks.
+            row.update(schema_version=metadata.get("schema_version"), task=metadata.get("task"),
+                       ego_enabled=metadata.get("ego_enabled"), closed_time_ns=end,
+                       recorder_error=metadata.get("error"),
+                       missing_topics=metadata.get("missing_topics") or [],
+                       queue_dropped=metadata.get("queue_dropped"))
         except (OSError, ValueError, TypeError) as exc:
             row["error"] = str(exc)
         rows.append(row)

@@ -236,9 +236,11 @@ describe("account already in use", () => {
     await user.click(within(dialog).getByRole("button", { name: "进入页面" }));
     expect(location()).toBe("/data");
     expect(useAuthStore.getState().session?.account_free).toBe(true);
-    const calls = fetchMock.mock.calls.length;
+    // The dialog's session polling stops; only count those polls, since /data itself now loads its list.
+    const sessionPolls = () => fetchMock.mock.calls.filter(([url]) => String(url) === "/api/v1/auth/session").length;
+    const polls = sessionPolls();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
-    expect(fetchMock).toHaveBeenCalledTimes(calls);
+    expect(sessionPolls()).toBe(polls);
   });
 
   it("keeps a failed refresh visible and leaves the dialog when the session expires", async () => {
