@@ -146,6 +146,10 @@ class DataLibrary:
         self.remote.invalidate()
         self._wake.set()
 
+    def wake(self) -> None:
+        """Re-assemble now without invalidating anything (e.g. a background robot listing just arrived)."""
+        self._wake.set()
+
     def bump(self) -> None:
         self.rev += 1
         self.on_rev()
@@ -207,7 +211,8 @@ class DataLibrary:
         )
 
     async def collect(self, *, refresh: bool = False, exclude_job: str | None = None) -> Collected:
-        listing = await self.remote.get(force=refresh)
+        # An explicit refresh waits for the robot; every other read uses the cached listing (see RemoteRecordings).
+        listing = await (self.remote.get(force=True) if refresh else self.remote.current())
         local = await asyncio.to_thread(scan_local, self.root, active_transfers=self.jobs.active_transfers())
         collected = self.assemble(listing, local, exclude_job=exclude_job)
         if exclude_job is None:

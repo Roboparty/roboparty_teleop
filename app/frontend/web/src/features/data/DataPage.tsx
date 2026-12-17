@@ -246,19 +246,6 @@ function DataList() {
     onError: (e) => toast(`${errText(e)}${(e.skipped?.length ?? 0) > 1 ? ` (共 ${e.skipped?.length} 段均不满足条件)` : ""}`, "warn"),
   });
 
-  if (!v) {
-    return (
-      <main className="dp rp-data" aria-label="数据">
-        <div className="dp-main">
-          <section className="dp-list"><div className="dp-empty">
-            {error ? <><h3>数据列表加载失败</h3><p className="help">{errText(error)}</p><button type="button" className="btn btn--secondary" onClick={() => void reload()}>重试</button></>
-              : <p className="help"><span className="spin" aria-hidden="true" /> 正在读取录制库…</p>}
-          </div></section>
-        </div>
-      </main>
-    );
-  }
-
   return (
     <main className="dp rp-data" aria-label="数据">
       <div className="dp-main">
@@ -279,7 +266,7 @@ function DataList() {
           onNoticeRetry={(n) => void run("retry", () => dataApi.retryNotice(n.id), { onOk: (r) => toast(`已重新提交 ${r.accepted} 段回传`, "ok"), onError: (e) => toast(errText(e), "warn") })}
           onNoticeDismiss={(n) => void run(`dismiss-${n.id}`, () => dataApi.dismissNotice(n.id))}
           onOpen={(id) => openDrawer(id)} />
-        <section className="dp-list" aria-labelledby="dp-list-title">
+        <section className="dp-list" aria-labelledby="dp-list-title" aria-busy={!v && !error}>
           <header className="dp-list__head card__head">
             <h2 className="card__title" id="dp-list-title">已录制数据</h2>
             <span className="help">按开始时间倒序 · 点击行查看详情</span>
@@ -312,7 +299,19 @@ function DataList() {
               ))}
             </div>
           </div>
-          {!rows.length && (
+          {/* Until the first list arrives only this card waits; the overview and toolbar above are already usable. */}
+          {!v && (
+            <div className="dp-empty" role={error ? "alert" : "status"}>
+              {error ? (
+                <>
+                  <h3>数据列表加载失败</h3>
+                  <p className="help">{errText(error)}</p>
+                  <button type="button" className="btn btn--secondary" onClick={() => void reload()}>重试</button>
+                </>
+              ) : <p className="help"><span className="spin" aria-hidden="true" /> 正在读取录制库…</p>}
+            </div>
+          )}
+          {v && !rows.length && (
             <EmptyState params={params} filtered={filtered} onAll={() => setParams({ tab: "all", subfilter: null })}
               onClear={() => setParams({ subfilter: null, batch: "", q: "", location: "all" })} />
           )}

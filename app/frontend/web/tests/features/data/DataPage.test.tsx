@@ -67,6 +67,36 @@ describe("DataPage", () => {
     expect(screen.getByText("上半身平滑 60ms")).toBeInTheDocument();
   });
 
+  it("renders the overview and toolbar at once and waits for the list only inside the list card", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const fn = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes("/recordings?")) await gate;
+      const route = defaults(url, init);
+      return new Response(JSON.stringify(route.body), { status: route.status ?? 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fn);
+    renderAt();
+    expect(await screen.findByRole("heading", { name: "待办" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /待回传\s*读取中/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /待处理/ })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox")).toBeInTheDocument();
+    const list = screen.getByRole("region", { name: "已录制数据" });
+    expect(list).toHaveAttribute("aria-busy", "true");
+    expect(within(list).getByText(/正在读取录制库/)).toBeInTheDocument();
+
+    // Filters work before the list arrives.
+    fireEvent.click(screen.getByRole("tab", { name: /异常/ }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/data?tab=abnormal"));
+
+    await act(async () => release());
+    await waitFor(() => expect(row("77c2a")).toBeInTheDocument());
+    expect(list).toHaveAttribute("aria-busy", "false");
+    expect(screen.queryByText(/正在读取录制库/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /待回传\s*6/ })).toBeInTheDocument();
+  });
+
   it("submits a transfer job for the row's primary button", async () => {
     const fetchMock = mockFetch();
     renderAt();

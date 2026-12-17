@@ -13,7 +13,15 @@ const SUBS: Sub[] = ["transfer", "qc", "deferred", "cleanup"];
 type Side = ListView["storage"]["local"];
 
 // Storage uses the capture page's resource legend (.res): icon tile + name + value; the whole item turns warning when low.
-function StorageItem({ name, icon, s, offline, onDiag }: { name: string; icon: "laptop" | "robot"; s: Side; offline: boolean; onDiag: () => void }) {
+function StorageItem({ name, icon, s, offline, onDiag }: { name: string; icon: "laptop" | "robot"; s: Side | null; offline: boolean; onDiag: () => void }) {
+  if (!s) {
+    return (
+      <div className="res is-idle" role="group" aria-label={`${name}存储`}>
+        <span className="res__ico"><Ico name={icon} /></span>
+        <span className="res__txt"><span className="res__k">{name}剩余</span><span className="res__v">读取中…</span></span>
+      </div>
+    );
+  }
   if (offline) {
     return (
       <div className="res is-idle" role="group" aria-label={`${name}存储`}>
@@ -37,24 +45,25 @@ function StorageItem({ name, icon, s, offline, onDiag }: { name: string; icon: "
   );
 }
 
+/** `v` is null until the first list arrives: the bar renders at once with placeholder counts and storage. */
 export function Overview({ v, params, onSub, onDiag, onGate }: {
-  v: ListView;
+  v: ListView | null;
   params: ListParams;
   onSub: (s: Sub) => void;
   onDiag: () => void;
   onGate: () => void;
 }) {
-  const low = v.storage.local.low || v.storage.robot.low;
+  const low = !!v && (v.storage.local.low || v.storage.robot.low);
   // The sub-count pills are the filter (capture page .sb-pill): the selected (blue) pill is the only indicator of the
   // current sub-filter. When storage is low the "可清理" pill turns warning instead of a separate cleanup button.
   return (
     <section className="dp-ov" aria-label="概览">
       <h2 className="bar-title">待办</h2>
-      <div className="dp-ov__counts" role="group" aria-label={`待办分项 (合计 ${v.counts.total}), 点击筛选`}>
+      <div className="dp-ov__counts" role="group" aria-label={v ? `待办分项 (合计 ${v.counts.total}), 点击筛选` : "待办分项 (读取中), 点击筛选"}>
         {SUBS.map((k) => {
           const on = params.tab === "pending" && params.subfilter === k;
           const hint = k === "cleanup" && low && !on;
-          const n = v.counts[k];
+          const n = v ? v.counts[k] : null;
           const title = on ? "再次点击取消筛选" : hint ? "存储空间偏低, 建议清理. 点击筛选出可清理的录制: 已归档且仍有副本, 或不合格且已记录原因" : `只看${SUB_LABELS[k]}`;
           return (
             <button key={k} type="button" className={cx("sb-pill", on ? "is-primary" : hint && "is-warn")} aria-pressed={on} title={title} onClick={() => onSub(k)}>
@@ -63,7 +72,7 @@ export function Overview({ v, params, onSub, onDiag, onGate }: {
           );
         })}
       </div>
-      {v.recording_gate.active && (
+      {v?.recording_gate.active && (
         <button type="button" className="sb-pill is-busy" title="录制期间不回传与清理, 避免占用链路和磁盘. 点击回到采集页" onClick={onGate}>
           <span className="sb-dot" aria-hidden="true" />
           {v.recording_gate.state === "saving" ? "保存中" : "采集中"} · 暂不可回传与清理
@@ -71,8 +80,8 @@ export function Overview({ v, params, onSub, onDiag, onGate }: {
       )}
       <span className="dp-ov__spacer" aria-hidden="true" />
       <div className="dp-ov__store">
-        <StorageItem name="本机" icon="laptop" s={v.storage.local} offline={false} onDiag={onDiag} />
-        <StorageItem name="板端" icon="robot" s={v.storage.robot} offline={!v.robot_online} onDiag={onDiag} />
+        <StorageItem name="本机" icon="laptop" s={v?.storage.local ?? null} offline={false} onDiag={onDiag} />
+        <StorageItem name="板端" icon="robot" s={v?.storage.robot ?? null} offline={!!v && !v.robot_online} onDiag={onDiag} />
       </div>
     </section>
   );
@@ -116,14 +125,14 @@ function NoticeBar({ n, onRetry, onDismiss, onOpen }: { n: Notice; onRetry: () =
 
 /** Batch filter: the capture page's iOS pop-up button (.ios-pop) — current value + up/down chevrons; opens a frosted menu
  *  with a check before the current item. Arrow keys move, Enter / click picks, Esc closes and returns focus. */
-function BatchMenu({ v, value, onPick }: { v: ListView; value: string; onPick: (id: string) => void }) {
+function BatchMenu({ v, value, onPick }: { v: ListView | null; value: string; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const pop = useRef<HTMLDivElement | null>(null);
   const opts: [string, string, string][] = [
     ["", "全部批次", ""],
-    ...v.batches.map((b): [string, string, string] => [b.id, b.name, `${b.task ?? "—"}${b.trial ? " · 体验" : ""}`]),
+    ...(v?.batches ?? []).map((b): [string, string, string] => [b.id, b.name, `${b.task ?? "—"}${b.trial ? " · 体验" : ""}`]),
     ["__none__", "无记录单", "历史 / 命令行数据"],
   ];
   const cur = opts.find(([id]) => id === value) ?? opts[0];
@@ -164,7 +173,7 @@ function BatchMenu({ v, value, onPick }: { v: ListView; value: string; onPick: (
   return (
     <div className="menu ios-pop dp-batch" ref={root} onKeyDown={onKey}>
       <button ref={trigger} type="button" className="ios-pop__btn dp-batch__btn" aria-haspopup="menu" aria-expanded={open} title="批次筛选" onClick={() => setOpen((x) => !x)}>
-        <span className="dp-batch__k">批次</span><span className="ios-pop__v">{cur[1]}</span><Ico name="chevronsUpDown" className="ios-pop__ico" />
+        <span className="dp-batch__k">批次</span><span className="ios-pop__v">{!v && cur[0] !== value ? "读取中…" : cur[1]}</span><Ico name="chevronsUpDown" className="ios-pop__ico" />
       </button>
       {open && (
         <div className="menu__pop ios-menu" role="menu" aria-label="批次筛选" ref={pop}>
@@ -185,7 +194,7 @@ function BatchMenu({ v, value, onPick }: { v: ListView; value: string; onPick: (
 }
 
 export interface ToolbarProps {
-  v: ListView;
+  v: ListView | null;
   params: ListParams;
   selected: number;
   refreshing: boolean;
@@ -235,7 +244,7 @@ export function Toolbar(p: ToolbarProps) {
             return (
               <button key={id} type="button" data-id={id} className={cx("dp-tab", on && "is-on")} role="tab" aria-selected={on} tabIndex={on ? 0 : -1}
                 onClick={() => pick(id)} onKeyDown={(ev) => arrow(ev, tabs.map((t) => t[0]), params.tab, pick)}>
-                {label}<CountBadge n={v.tab_counts[id]} />
+                {label}<CountBadge n={v ? v.tab_counts[id] : null} />
               </button>
             );
           })}
@@ -281,7 +290,7 @@ export function Toolbar(p: ToolbarProps) {
         <span className="dp-tb__spacer" aria-hidden="true" />
         <span className="help">批量勾选严格不预选 · 逐段独立执行</span>
       </div>
-      {v.notices.length > 0 && (
+      {v && v.notices.length > 0 && (
         <div className="dp-notices">
           {v.notices.map((n) => (
             <NoticeBar key={n.id} n={n} onRetry={() => p.onNoticeRetry(n)} onDismiss={() => p.onNoticeDismiss(n)} onOpen={p.onOpen} />

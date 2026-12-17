@@ -47,6 +47,8 @@ class DataModule:
         self.remote = RemoteRecordings(factory, ttl_s=config.remote_list_cache_ttl_s)
         self.library = DataLibrary(config, store, self.remote, live=live, board_free_gb=board_free_gb,
                                    on_rev=self.mark_dirty, channel_factory=factory)
+        # A background robot listing wakes the library refresh, which pushes a new revision if anything changed.
+        self.remote.on_refreshed = self.library.wake
         self.jobs = JobEngine(store.records, on_change=self.mark_dirty)
         self.viewers = ViewerManager(config, mock=self.mock, on_change=self.mark_dirty)
         self.library.jobs = self.jobs

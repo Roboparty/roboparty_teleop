@@ -176,7 +176,7 @@ flowchart TB
 | --- | --- | --- |
 | 板端录制清单 | `Remote.query("list")` | 通过 `asyncio.to_thread` 在受限线程池执行, 不阻塞主事件循环; 强制 `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=5`; 只读 `session.json` 基础信息与目录大小, **不做哈希**. 现有 `list_recordings` 每行仅返回 `name, status, start_time_ns, duration_s, bytes, error?`, 不足以支撑仅板端行的任务名, EGO 标识与异常原因; 因此在 `transfer.py` `list_recordings` 行内**追加只读字段** `schema_version`, `task`, `ego_enabled`, `closed_time_ns`, `recorder_error` (`session.json.error`), `missing_topics`, `queue_dropped` (纯增量, 不改动 `status` 判定, 排序, 锁与删除规则, `./record` 列表输出不变), 禁止改为逐段 SSH 读取 |
 | 读取单段 `session.json` | 复用 `Remote` 只读读取 `<remote_root>/<id>/session.json` | 仅在用户点击详情抽屉且本机无 `raw/<id>` 时按需调用, 避免列表扫描产生 N+1 SSH |
-| 缓存与主动失效 | 内存缓存 (`ttl = 15 s`, 可配置) + 单飞锁 (`asyncio.Lock`) | 并发请求复用同一飞行中 SSH 查询; 在 `recording_finished`, `transfer`/`cleanup_robot` 任务结束, 用户点"刷新"时主动 `invalidate()` |
+| 缓存与主动失效 | 内存缓存 (`ttl = 15 s`, 可配置) + 单飞锁 (`asyncio.Lock`) + 过期后台刷新 (stale-while-revalidate) | 并发请求复用同一飞行中 SSH 查询; 缓存**过期**时读请求立即返回上一份清单, 并在后台发起一次 SSH 查询, 完成后唤醒 B7 刷新循环, 有变化再推送新的 `library_rev` (板端接受 TCP 但 SSH 握手不应答时, 每次查询要等满 `ssh_connect_timeout_s`, 不能让页面加载承担); 只有首次查询与主动 `invalidate()` 后的读请求会等待新清单. 在 `recording_finished`, `transfer`/`cleanup_robot` 任务结束时主动 `invalidate()`, 用户点"刷新" (`refresh=1`) 时强制同步查询 |
 | 离线降级 | 捕获 SSH 超时 / 连接拒绝 / 认证失败 | 置 `robot_online = False`, 返回最近一次缓存清单并将每条记录的 `robot_state` 标记为 `offline` (保留上次观察到的 `last_known_robot_state` 供提示), 记录结构化错误供跳转设置诊断 |
 
 ### 3.2 本机录制数据适配器 (`library/adapter.py`)

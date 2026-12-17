@@ -3,6 +3,11 @@
 Everything goes through rp_teleop's `transfer.Remote` and its stdlib helper sent over SSH; we only
 add a TTL cache with single flight, offline fallback to the last listing, and a mock robot that runs
 the very same helper code against a local directory.
+
+Reads never wait for an expired cache: `current()` returns the last listing at once and refreshes it in the
+background (stale-while-revalidate). A robot that accepts TCP but never answers SSH costs a full connect
+timeout per attempt, and page loads must not pay it. Only the first listing and an explicit `invalidate()`
+(after a transfer, cleanup or recording change) make readers wait for fresh data.
 """
 
 from __future__ import annotations
@@ -124,12 +129,14 @@ class RemoteListing:
 class RemoteRecordings:
     """Robot recording list with a TTL cache, single flight and offline fallback."""
 
-    def __init__(self, channel_factory: Callable[[], RobotChannel], *, ttl_s: float) -> None:
+    def __init__(self, channel_factory: Callable[[], RobotChannel], *, ttl_s: float, on_refreshed: Callable[[], None] | None = None) -> None:
         self._factory = channel_factory
         self._ttl = ttl_s
         self._listing = RemoteListing()
         self._lock = asyncio.Lock()
         self._stale = True
+        self._background: asyncio.Task[RemoteListing] | None = None
+        self.on_refreshed = on_refreshed
 
     @property
     def last(self) -> RemoteListing:
@@ -138,12 +145,31 @@ class RemoteRecordings:
     def invalidate(self) -> None:
         self._stale = True
 
+    def _fresh(self) -> bool:
+        return not self._stale and time.monotonic() - self._listing.fetched_at < self._ttl
+
+    async def current(self) -> RemoteListing:
+        """The listing for a read: never waits for an expired cache, only for a first or invalidated one."""
+        if self._fresh():
+            return self._listing
+        if self._stale or not self._listing.fetched_at:
+            return await self.get()
+        if self._background is None or self._background.done():
+            self._background = asyncio.create_task(self._refresh_in_background(), name="rp-data-remote-refresh")
+        return self._listing
+
+    async def _refresh_in_background(self) -> RemoteListing:
+        listing = await self.get()
+        if self.on_refreshed is not None:
+            self.on_refreshed()
+        return listing
+
     async def get(self, *, force: bool = False) -> RemoteListing:
-        if not force and not self._stale and time.monotonic() - self._listing.fetched_at < self._ttl:
+        if not force and self._fresh():
             return self._listing
         async with self._lock:
             # Another caller may have refreshed while we waited.
-            if not force and not self._stale and time.monotonic() - self._listing.fetched_at < self._ttl:
+            if not force and self._fresh():
                 return self._listing
             self._stale = False
             try:
