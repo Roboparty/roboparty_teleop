@@ -32,7 +32,7 @@ export function createDemo({ getState, emit, command }) {
         if (!state.rec.wasRecording) log(state, "系统", "录制状态超过 3 秒未更新", "error"); // 录制中失联由告警写入日志
       } else {
         if (state.rec.wasRecording || state.orphan) { state.rec.state = "recording"; log(state, "系统", "连接已恢复, 板端仍在录制", "ok"); }
-        else {
+        else if (!state.resultUnknown && !state.seg) {
           state.rec.state = "idle";
           if (state.robotReady) { state.robotReady = false; log(state, "系统", "链路重连, 已取消\"板端人工使能\"确认", "warn"); }
         }
@@ -75,6 +75,7 @@ export function createDemo({ getState, emit, command }) {
       const id = sessionId(startedAt);
       state.orphan = { id, takeover: state.demo.orphanTakeover };
       Object.assign(state.rec, { state: state.robotLink ? "recording" : "unknown", startedAt, frozenAt: now(), sessionId: id, wasRecording: false });
+      state.boardRecording = { state: "recording", startedAt, sessionId: id };
       state.resultUnknown = false;
       emit();
     },
@@ -86,7 +87,7 @@ export function createDemo({ getState, emit, command }) {
       if (next === "running") {
         for (const s of BOARD_SESSIONS) bs.sessions[s.name] = true;
         state.robotLink = true;
-        if (state.rec.state === "unknown") state.rec.state = state.orphan || state.rec.wasRecording ? "recording" : "idle";
+        if (state.rec.state === "unknown" && !state.resultUnknown && (!state.seg || state.rec.wasRecording)) state.rec.state = state.orphan || state.rec.wasRecording ? "recording" : "idle";
         bs.message = "";
       } else if (next === "stopped") {
         for (const s of BOARD_SESSIONS) bs.sessions[s.name] = false;

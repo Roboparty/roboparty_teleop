@@ -65,6 +65,14 @@ export function beatsView(state) {
       primaryFirst = true; // 复原 在左, 进入验收 在右
       steps[3].tone = "warn";
     }
+  } else if (!rv && !seg && r === "idle" && !state.segmentActive && state.teleop !== "standby") {
+    // 验收不要求先复原, 但下一段不能继承上一段的跟随.
+    step = 4;
+    steps[3].state = state.teleop === "restoring" ? "processing" : "next";
+    steps[3].meta = state.teleop === "restoring" ? "复原中…" : "下一段开始前请先复原";
+    primary = state.teleop === "restoring"
+      ? busy("复原中…", "请等待目标回到站姿")
+      : primaryAction(state, "restore", "复原", { tone: "warn" });
   } else if (r === "saving") {
     // 保存中: 第 3 步处理中; 机器人仍在跟随时, 第 4 步 (复原) 可以同时进行.
     step = 3;

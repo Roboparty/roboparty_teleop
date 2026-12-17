@@ -18,14 +18,7 @@ export function boardServicesView(state) {
   else if (bs.state === "partial") startReason = "检测到残留板端 screen 会话, 拒绝重复启动; 请先停止板端服务";
   else if (bs.state === "unknown") startReason = "板端 SSH/screen 状态未知, 请先点击重新检查";
 
-  let stopReason = null;
-  if (bs.busyAction) stopReason = "板端服务操作正在进行, 请等待完成";
-  else if (bs.state === "stopped" && !probeConnected) stopReason = "当前未发现运行中的板端会话";
-  else if (bs.state === "unknown" && !probeConnected) stopReason = "板端 SSH/screen 状态未知, 请先点击重新检查";
-  else if (recordingLike(state) || r === "starting" || r === "saving" || state.seg || state.orphan) stopReason = "录制或保存期间不可停止板端服务";
-  else if (state.review) stopReason = "上一段尚未验收, 请先完成验收";
-  else if (state.teleop !== "standby") stopReason = "遥操仍在跟随或复原, 请先复原并退出遥操";
-  else if (state.batch && state.batch.state === "open" && !(state.wizard && state.wizard.exited)) stopReason = "请先在结束批次向导中退出本机遥操";
+  const stopReason = boardStopReason(state);
 
   return {
     state: bs.state,
@@ -43,6 +36,23 @@ export function boardServicesView(state) {
     defaultEgo: bs.defaultEgo,
     lastResult: bs.lastResult ? { ...bs.lastResult } : null,
   };
+}
+
+// 按钮、命令入口与真正停止前共用同一安全核对. standby 只表示目标站姿.
+export function boardStopReason(state, { ignoreBusy = false } = {}) {
+  const bs = state.boardServices;
+  const r = state.rec.state;
+  const idle = state.robotLink && r === "idle";
+  if (bs.busyAction && !ignoreBusy) return "板端服务操作正在进行, 请等待完成";
+  if (state.robotControlBusyAction) return "板端控制操作正在进行, 请等待完成";
+  if (["connecting", "connected"].includes(state.deviceState) || state.pending.select_device || state.pending.exit_teleop || state.batchApplying) return "请先在结束批次向导中退出本机遥操";
+  if (recordingLike(state) || ["starting", "recording", "saving"].includes(r) || state.seg || state.orphan || state.pending.record_start) return "录制或保存期间不可停止板端服务";
+  if (state.review) return "上一段尚未验收, 请先完成验收";
+  if (state.teleop !== "standby") return "遥操仍在跟随或复原, 请先复原并退出遥操";
+  const captureExited = bs.state !== "unknown" && bs.sessions.capture_session === false;
+  if (!idle && !captureExited) return "无法确认板端空闲, 请重新检查录制状态与采集会话";
+  if (bs.state === "stopped" && !idle) return "当前未发现运行中的板端会话";
+  return null;
 }
 
 // PICO XRoboToolkit PC Service 视图 (选择 PICO 时随输入设备项展示).
@@ -198,8 +208,7 @@ export function checklist(state) {
   }
   items.push(previewItem);
   // 站姿只在开始跟随前检查; 一段从跟随起算, 之后 (开录前, 录制中) 不在站姿是正常状态, 不算失效.
-  const inSegment = state.teleop !== "standby" || recordingLike(state) || state.rec.state === "starting" || state.rec.state === "saving";
-  const stance = state.teleop === "standby" || inSegment;
+  const stance = state.teleop === "standby" || state.segmentActive;
   const pubOk = state.publish && stance;
   const pubItem = {
     id: "publish", no: 7, name: "发布许可与站姿", method: "自动", pass: pubOk,

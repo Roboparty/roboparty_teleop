@@ -420,6 +420,7 @@ class BatchController:
             )
             batch_st.batch["segments"] = self._engine.store.list_batch_segments(batch_st.batch["id"])
             rec.review = self.load_pending_review()
+            st.teleop.restore_required = st.teleop.phase != "standby"
 
             msg_map = {
                 "accept": (f"确认第 {r.seq} 段", "ok"),

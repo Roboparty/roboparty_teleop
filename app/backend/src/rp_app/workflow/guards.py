@@ -277,6 +277,8 @@ class WorkflowGuards:
             return None  # Offer the session-scoped resolver without allowing a new start.
         if rec.result_unknown:
             return ("RESULT_UNKNOWN", "开录结果未知, 只能刷新状态")
+        if st.teleop.restore_required and st.teleop.phase != "standby":
+            return ("NOT_STANDBY", "上一段尚未复原, 请先复原再开始下一段")
         if rec.seg is not None:
             return ("BUSY", "已有开录请求尚未完成确认")
         if r == "unknown":
@@ -308,6 +310,8 @@ class WorkflowGuards:
             return ("ORPHAN_RECORDING", "请先处理板端进行中的录制")
         if rec.result_unknown:
             return ("RESULT_UNKNOWN", "请先刷新板端录制状态")
+        if teleop_st.restore_required and teleop_st.phase != "standby":
+            return ("NOT_STANDBY", "上一段尚未复原, 请先复原再开始下一段")
         if self._engine.teleop.status != "running":
             return ("NO_FRESH_INPUT", "尚未连接输入设备")
         if teleop_st.input_fault_channel is not None:

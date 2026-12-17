@@ -101,6 +101,21 @@ def build_beats(engine: CaptureWorkflowEngine) -> BeatsView:
             )
             alt = review_btn
             primary_first = True
+    elif (
+        teleop_st.restore_required
+        and rv is None
+        and seg is None
+        and r == "idle"
+        and teleop_st.phase != "standby"
+    ):
+        step = 4
+        steps[3].state = "processing" if teleop_st.phase == "restoring" else "next"
+        steps[3].meta = "复原中…" if teleop_st.phase == "restoring" else "下一段开始前请先复原"
+        primary = (
+            busy_btn("复原中…", "请等待目标回到站姿")
+            if teleop_st.phase == "restoring"
+            else action_btn("restore", "复原", tone="warn")
+        )
     elif r == "saving":
         step = 3
         steps[0].state = steps[1].state = "done"

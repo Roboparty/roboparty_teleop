@@ -80,12 +80,14 @@ class CaptureController:
             self._engine.append_log("系统", f"{DEVICE_LABELS.get(teleop.device or '', '遥操')} 已启动并就绪", "ok")
         elif status == "failed":
             st.teleop.phase = "standby"
+            st.teleop.restore_required = False
             self._engine.readiness.invalidate("robotReady", "previewOk")
             if teleop.device == "pico":
                 self._engine.readiness.invalidate("calibrated")
             self._engine.append_log("系统", str(data.get("error") or "遥操进程异常退出"), "error")
         elif status == "stopped":
             st.teleop.phase = "standby"
+            st.teleop.restore_required = False
             if teleop.run_id:
                 self._engine.store.record_run_end(teleop.run_id)
         if status in ("failed", "stopped") and st.recording.seg is not None:
@@ -122,7 +124,7 @@ class CaptureController:
             return
 
         if action == "A" and data.get("mode") == "follow":
-            if source != "keyboard" and teleop_st.phase == "standby" and not self.hardware_controls_should_be_unlocked():
+            if source != "keyboard" and not self.hardware_controls_should_be_unlocked():
                 self._engine.append_log(who, "准备清单未通过或批次未开始, 已忽略跟随按键", "warn")
                 self._schedule_guard_restore()
             else:
@@ -139,6 +141,7 @@ class CaptureController:
                 source != "keyboard"
                 and rec.seg is None
                 and rec.review is None
+                and not teleop_st.restore_required
                 and st.batch.batch["state"] == "open"
                 and not st.batch.trial_done()
             ):
@@ -170,6 +173,11 @@ class CaptureController:
             self._engine.readiness.invalidate("robotReady")
             self._engine.append_log("系统", "机器人链路已重连, 请重新确认机器人已就绪", "warn")
         act.prev_link_ok = link_ok
+        if fact.state in ("saving", "unknown"):
+            if rec.frozen_elapsed_s is None or rec.fact.state != fact.state:
+                rec.frozen_elapsed_s = rec.current_elapsed_s()
+        else:
+            rec.frozen_elapsed_s = None
         rec.fact = fact
 
         teleop = self._engine.teleop
@@ -209,6 +217,7 @@ class CaptureController:
                 self._cancel_start_timeout()
                 rec.result_unknown = False
                 rec.seg = None
+                st.teleop.restore_required = st.teleop.phase != "standby"
                 self.persist_active_segment()
                 self._engine.append_log("系统", fact.error or "录制已结束, 板端未返回保存结果.", "warn")
             elif rec.seg is not None and rec.was_recording:
@@ -428,6 +437,7 @@ class CaptureController:
         teleop_st = st.teleop
         was_hold = teleop_st.phase == "hold"
         teleop_st.phase = "following"
+        teleop_st.restore_required = False
         margin_ms = 300 if not self._engine.config.mock_mode else 40
         duration_s = (self._engine.teleop.transition_ms + margin_ms) / 1000.0
         teleop_st.transition_until_mono = time.monotonic() + duration_s
@@ -466,6 +476,7 @@ class CaptureController:
             await asyncio.sleep(max(0.01, delay_s))
             if teleop_st.phase == "restoring":
                 teleop_st.phase = "standby"
+                teleop_st.restore_required = False
                 self._engine.append_log("系统", "目标已回站姿", "ok")
                 self.check_readiness_transition()
                 self._engine.sync_alerts()
@@ -623,6 +634,7 @@ class CaptureController:
             rec.result_unknown
             and rec.seg is not None
             and fact.state == "idle"
+            and fact.probe_available
             and not rec.was_recording
             and not rec.seg.session_id
             and fact.received_mono is not None
@@ -630,6 +642,8 @@ class CaptureController:
         ):
             rec.result_unknown = False
             rec.seg = None
+            teleop_st = self._engine.state.teleop
+            teleop_st.restore_required = teleop_st.phase != "standby"
             rec.was_recording = False
             self._cancel_start_timeout()
             self.persist_active_segment()

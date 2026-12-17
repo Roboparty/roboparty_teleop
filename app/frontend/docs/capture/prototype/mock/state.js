@@ -43,8 +43,11 @@ export function initialState() {
     publish: true,
     teleop: "standby", // standby | following | restoring | hold
     followAt: 0,
+    segmentActive: false, // 当前段从跟随开始, 验收处理后结束; 上一段遗留的跟随不算新段.
     inputFault: null, // { ch, at }
-    rec: { state: "idle", startedAt: 0, frozenAt: 0, wasRecording: false, sessionId: null },
+    rec: { state: "idle", startedAt: 0, stoppedAt: null, frozenAt: 0, wasRecording: false, sessionId: null },
+    // 模拟板端事实独立于页面已确认状态, 用于开录超时后的核对.
+    boardRecording: { state: "idle", startedAt: 0, sessionId: null },
     seg: null, // 进行中的段
     resultUnknown: false,
     // 批次: { name, state: draft | open, taskId, task, trial, target (本批次计划段数), wearer, segments }.
@@ -72,7 +75,7 @@ export function initialState() {
     batchApplying: null,
     // 应用外壳顶部状态 (对应 AppShell.tsx: 后端连接态, 只读租约, 模拟模式徽标).
     shell: { connection: "connected", readOnly: false, mockMode: false },
-    demo: { startTimeout: false, nextResult: "saved", calibFail: false, orphanTakeover: true, boardStopFail: false },
+    demo: { startTimeout: false, startResult: "recording", nextResult: "saved", calibFail: false, orphanTakeover: true, boardStopFail: false },
   };
 }
 

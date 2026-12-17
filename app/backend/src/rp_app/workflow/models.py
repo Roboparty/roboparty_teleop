@@ -177,6 +177,7 @@ class TeleopState:
     """Teleoperation phase, transition timers, input fault, and hardware gate tasks."""
 
     phase: str = "standby"  # standby | following | restoring | hold
+    restore_required: bool = False  # The next segment requires a return to standby.
     transition_until_mono: float = 0.0
     transition_timer: asyncio.Task[None] | None = None
     input_fault_channel: str | None = None
@@ -195,6 +196,7 @@ class RecordingState:
 
     fact: RecordingStatusFact = field(default_factory=RecordingStatusFact)
     was_recording: bool = False
+    frozen_elapsed_s: float | None = None
     last_finished_session_id: str = ""
     orphan: OrphanRecording | None = None
     seg: ActiveSegment | None = None
@@ -233,6 +235,8 @@ class RecordingState:
     def current_elapsed_s(self) -> float:
         if self.fact.state in ("recording", "saving") and self.fact.elapsed_seconds > 0:
             return self.fact.elapsed_seconds
+        if self.fact.state in ("saving", "unknown") and self.frozen_elapsed_s is not None:
+            return self.frozen_elapsed_s
         if self.seg is not None:
             return max(0.0, time.monotonic() - self.seg.started_mono)
         return 0.0

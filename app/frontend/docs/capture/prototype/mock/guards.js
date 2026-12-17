@@ -45,6 +45,7 @@ export function guard(state, cmd, args = {}) {
     case "record_start": {
       if (state.review) return hard("请先确认上一段", "PENDING_ACCEPT");
       if (state.resultUnknown) return hard("开录结果未知, 只能刷新状态", "RESULT_UNKNOWN");
+      if (!state.segmentActive && state.teleop !== "standby") return hard("上一段尚未复原, 请先复原再开始下一段", "NOT_STANDBY");
       if (r === "unknown") return hard("无法读取录制状态, 请检查机器人连接", "RECORD_UNKNOWN");
       if (!state.orphan) {
         if (r === "starting") return hard("正在开始录制");
@@ -104,6 +105,8 @@ export function guard(state, cmd, args = {}) {
       return null;
     }
     case "follow": {
+      if (state.resultUnknown) return hard("请先刷新板端录制状态", "RESULT_UNKNOWN");
+      if (!state.segmentActive && state.teleop !== "standby") return hard("上一段尚未复原, 请先复原再开始下一段", "NOT_STANDBY");
       if (state.orphan) return hard("请先处理板端进行中的录制", "ORPHAN_RECORDING");
       if (state.deviceState !== "connected") return hard("尚未连接输入设备");
       if (state.inputFault) return hard(`${CHANNELS[state.inputFault.ch]}输入已超时, 无法开始跟随`, "NO_FRESH_INPUT");
@@ -125,11 +128,13 @@ export function guard(state, cmd, args = {}) {
       return null;
     }
     case "restore": {
+      if (state.pending.wrap_up) return hard("正在一键收尾, 请等待结果", "BUSY");
       if (state.teleop === "restoring") return hard("正在复原");
       if (state.teleop === "standby") return hard("目标已在站姿");
       return null;
     }
     case "stop_save": {
+      if (state.pending.wrap_up) return hard("正在一键收尾, 请等待结果", "BUSY");
       if (state.orphan && r === "unknown") return hard("无法读取录制状态, 请检查机器人连接", "RECORD_UNKNOWN");
       if (state.orphan && (r === "starting" || r === "recording")) return orphanResolve(state, "继续");
       if (r === "starting") return hard("正在开始录制, 请等待确认");
@@ -138,6 +143,7 @@ export function guard(state, cmd, args = {}) {
       return null;
     }
     case "wrap_up": {
+      if (state.pending.stop_save || state.pending.restore) return hard("正在停止录制或复原, 请等待结果", "BUSY");
       if (state.orphan) return hard("请先单独确认并停止板端录制", "ORPHAN_RECORDING");
       if (r === "saving") return hard("正在保存, 请等待最终结果");
       if (!recordingLike(state)) return hard("当前没有进行中的录制");
@@ -164,6 +170,7 @@ export function guard(state, cmd, args = {}) {
       if (state.pending.accept || state.pending.defer || state.pending.redo) return hard("处理中, 请等待结果");
       return null;
     case "select_device":
+      if (["start", "stop"].includes(state.boardServices.busyAction)) return hard("板端服务正在启停, 请等待结果", "BUSY");
       if (state.orphan && state.batch?.state === "draft") return orphanResolve(state, "选择输入设备");
       return orphanHard(state, "处理后才能更换输入设备");
     // 任务只能在草稿批次中选择 / 改选; 开始本批次 (或开始体验) 后锁定.

@@ -18,7 +18,8 @@ export function keysOf(state, cmd) {
 }
 export function elapsed(state) {
   const r = state.rec;
-  if (r.state === "recording" || r.state === "saving") return (now() - r.startedAt) / 1000;
+  if (r.state === "recording") return (now() - r.startedAt) / 1000;
+  if (r.state === "saving") return ((r.stoppedAt ?? r.frozenAt) - r.startedAt) / 1000;
   if (r.state === "unknown" && (r.wasRecording || state.orphan)) return (r.frozenAt - r.startedAt) / 1000;
   return 0;
 }
