@@ -31,6 +31,7 @@ export function mountDemoPanel(host, { backend, collapsed, onPreset }) {
       ${chk("mockMode", "模拟模式徽标", d.mockMode)}
       <h5>下一次</h5>
       ${chk("startTimeout", "开录超时 (结果未知)", d.startTimeout)}
+      ${select("startResult", "超时后板端", d.startResult, [["recording", "已开始录制"], ["idle", "空闲, 未开录"], ["starting", "仍在开始中"]])}
       ${chk("calibFail", "标定失败", d.calibFail)}
       ${chk("boardStopFail", "停止板端服务失败", d.boardStopFail)}
       <div>保存结果:</div>
@@ -64,7 +65,7 @@ export function mountDemoPanel(host, { backend, collapsed, onPreset }) {
     if (k === "inputFault") return backend.demo.inputFault(t.checked);
     if (k === "dj06") return backend.demo.dj06(!t.checked);
     if (k === "diskLow") return backend.demo.diskLow(t.checked);
-    if (k === "nextResult") return backend.demo.set("nextResult", t.value);
+    if (k === "nextResult" || k === "startResult") return backend.demo.set(k, t.value);
     backend.demo.set(k, t.checked);
   }
 

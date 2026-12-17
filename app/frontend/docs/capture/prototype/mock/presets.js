@@ -123,4 +123,9 @@ export const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.
 export function applyPreset(state, id) {
   const preset = Object.hasOwn(PRESETS, id) ? PRESETS[id] : PRESETS.initial;
   preset.apply(state);
+  state.segmentActive = !!state.seg || !!state.review || state.teleop !== "standby";
+  state.boardRecording = {
+    state: state.rec.state === "unknown" ? "idle" : state.rec.state,
+    startedAt: state.rec.startedAt, sessionId: state.rec.sessionId,
+  };
 }

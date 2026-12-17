@@ -188,7 +188,7 @@ def build_readiness_facts(
         else "none"
     )
     in_seg = (
-        st.teleop.phase != "standby"
+        (st.teleop.phase != "standby" and not st.teleop.restore_required)
         or rec.is_recording_like(teleop_status=teleop.status, teleop_run_id=teleop.run_id)
         or rec.fact.state in ("starting", "saving")
     )

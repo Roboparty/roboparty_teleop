@@ -2099,6 +2099,11 @@
       ${chk("mockMode", "模拟模式徽标", d.mockMode)}
       <h5>下一次</h5>
       ${chk("startTimeout", "开录超时 (结果未知)", d.startTimeout)}
+      ${select("startResult", "超时后板端", d.startResult, [
+				["recording", "已开始录制"],
+				["idle", "空闲, 未开录"],
+				["starting", "仍在开始中"]
+			])}
       ${chk("calibFail", "标定失败", d.calibFail)}
       ${chk("boardStopFail", "停止板端服务失败", d.boardStopFail)}
       <div>保存结果:</div>
@@ -2139,7 +2144,7 @@
 			if (k === "inputFault") return backend.demo.inputFault(t.checked);
 			if (k === "dj06") return backend.demo.dj06(!t.checked);
 			if (k === "diskLow") return backend.demo.diskLow(t.checked);
-			if (k === "nextResult") return backend.demo.set("nextResult", t.value);
+			if (k === "nextResult" || k === "startResult") return backend.demo.set(k, t.value);
 			backend.demo.set(k, t.checked);
 		}
 		host.addEventListener("click", onDemo);
@@ -2359,12 +2364,19 @@
 			publish: true,
 			teleop: "standby",
 			followAt: 0,
+			segmentActive: false,
 			inputFault: null,
 			rec: {
 				state: "idle",
 				startedAt: 0,
+				stoppedAt: null,
 				frozenAt: 0,
 				wasRecording: false,
+				sessionId: null
+			},
+			boardRecording: {
+				state: "idle",
+				startedAt: 0,
 				sessionId: null
 			},
 			seg: null,
@@ -2424,6 +2436,7 @@
 			},
 			demo: {
 				startTimeout: false,
+				startResult: "recording",
 				nextResult: "saved",
 				calibFail: false,
 				orphanTakeover: true,
@@ -2467,7 +2480,8 @@
 	}
 	function elapsed(state) {
 		const r = state.rec;
-		if (r.state === "recording" || r.state === "saving") return (now() - r.startedAt) / 1e3;
+		if (r.state === "recording") return (now() - r.startedAt) / 1e3;
+		if (r.state === "saving") return ((r.stoppedAt ?? r.frozenAt) - r.startedAt) / 1e3;
 		if (r.state === "unknown" && (r.wasRecording || state.orphan)) return (r.frozenAt - r.startedAt) / 1e3;
 		return 0;
 	}
@@ -2683,14 +2697,7 @@
 		else if (bs.state === "running") startReason = "4 个板端 screen 会话已在运行, 拒绝重复启动";
 		else if (bs.state === "partial") startReason = "检测到残留板端 screen 会话, 拒绝重复启动; 请先停止板端服务";
 		else if (bs.state === "unknown") startReason = "板端 SSH/screen 状态未知, 请先点击重新检查";
-		let stopReason = null;
-		if (bs.busyAction) stopReason = "板端服务操作正在进行, 请等待完成";
-		else if (bs.state === "stopped" && !probeConnected) stopReason = "当前未发现运行中的板端会话";
-		else if (bs.state === "unknown" && !probeConnected) stopReason = "板端 SSH/screen 状态未知, 请先点击重新检查";
-		else if (recordingLike(state) || r === "starting" || r === "saving" || state.seg || state.orphan) stopReason = "录制或保存期间不可停止板端服务";
-		else if (state.review) stopReason = "上一段尚未验收, 请先完成验收";
-		else if (state.teleop !== "standby") stopReason = "遥操仍在跟随或复原, 请先复原并退出遥操";
-		else if (state.batch && state.batch.state === "open" && !(state.wizard && state.wizard.exited)) stopReason = "请先在结束批次向导中退出本机遥操";
+		const stopReason = boardStopReason(state);
 		return {
 			state: bs.state,
 			sessions,
@@ -2707,6 +2714,25 @@
 			defaultEgo: bs.defaultEgo,
 			lastResult: bs.lastResult ? { ...bs.lastResult } : null
 		};
+	}
+	function boardStopReason(state, { ignoreBusy = false } = {}) {
+		const bs = state.boardServices;
+		const r = state.rec.state;
+		const idle = state.robotLink && r === "idle";
+		if (bs.busyAction && !ignoreBusy) return "板端服务操作正在进行, 请等待完成";
+		if (state.robotControlBusyAction) return "板端控制操作正在进行, 请等待完成";
+		if (["connecting", "connected"].includes(state.deviceState) || state.pending.select_device || state.pending.exit_teleop || state.batchApplying) return "请先在结束批次向导中退出本机遥操";
+		if (recordingLike(state) || [
+			"starting",
+			"recording",
+			"saving"
+		].includes(r) || state.seg || state.orphan || state.pending.record_start) return "录制或保存期间不可停止板端服务";
+		if (state.review) return "上一段尚未验收, 请先完成验收";
+		if (state.teleop !== "standby") return "遥操仍在跟随或复原, 请先复原并退出遥操";
+		const captureExited = bs.state !== "unknown" && bs.sessions.capture_session === false;
+		if (!idle && !captureExited) return "无法确认板端空闲, 请重新检查录制状态与采集会话";
+		if (bs.state === "stopped" && !idle) return "当前未发现运行中的板端会话";
+		return null;
 	}
 	function picoServiceView(state) {
 		if (state.device !== "pico") return null;
@@ -2919,8 +2945,7 @@
 			}];
 		}
 		items.push(previewItem);
-		const inSegment = state.teleop !== "standby" || recordingLike(state) || state.rec.state === "starting" || state.rec.state === "saving";
-		const stance = state.teleop === "standby" || inSegment;
+		const stance = state.teleop === "standby" || state.segmentActive;
 		const pubOk = state.publish && stance;
 		const pubItem = {
 			id: "publish",
@@ -3023,6 +3048,7 @@
 			case "record_start": {
 				if (state.review) return hard("请先确认上一段", "PENDING_ACCEPT");
 				if (state.resultUnknown) return hard("开录结果未知, 只能刷新状态", "RESULT_UNKNOWN");
+				if (!state.segmentActive && state.teleop !== "standby") return hard("上一段尚未复原, 请先复原再开始下一段", "NOT_STANDBY");
 				if (r === "unknown") return hard("无法读取录制状态, 请检查机器人连接", "RECORD_UNKNOWN");
 				if (!state.orphan) {
 					if (r === "starting") return hard("正在开始录制");
@@ -3071,6 +3097,8 @@
 				if (cmd === "pico_service_start" && state.picoService.state === "not_installed") return hard("本机未安装 XRoboToolkit PC Service");
 				return null;
 			case "follow":
+				if (state.resultUnknown) return hard("请先刷新板端录制状态", "RESULT_UNKNOWN");
+				if (!state.segmentActive && state.teleop !== "standby") return hard("上一段尚未复原, 请先复原再开始下一段", "NOT_STANDBY");
 				if (state.orphan) return hard("请先处理板端进行中的录制", "ORPHAN_RECORDING");
 				if (state.deviceState !== "connected") return hard("尚未连接输入设备");
 				if (state.inputFault) return hard(`${CHANNELS[state.inputFault.ch]}输入已超时, 无法开始跟随`, "NO_FRESH_INPUT");
@@ -3090,10 +3118,12 @@
 				if (!state.publish) return soft("PUBLISH_OFF", "发布许可已关闭", "发布许可已关闭, 目标不会发给机器人. 仍要跟随?", "仍要跟随");
 				return null;
 			case "restore":
+				if (state.pending.wrap_up) return hard("正在一键收尾, 请等待结果", "BUSY");
 				if (state.teleop === "restoring") return hard("正在复原");
 				if (state.teleop === "standby") return hard("目标已在站姿");
 				return null;
 			case "stop_save":
+				if (state.pending.wrap_up) return hard("正在一键收尾, 请等待结果", "BUSY");
 				if (state.orphan && r === "unknown") return hard("无法读取录制状态, 请检查机器人连接", "RECORD_UNKNOWN");
 				if (state.orphan && (r === "starting" || r === "recording")) return orphanResolve(state, "继续");
 				if (r === "starting") return hard("正在开始录制, 请等待确认");
@@ -3101,6 +3131,7 @@
 				if (!recordingLike(state)) return hard("当前没有进行中的录制");
 				return null;
 			case "wrap_up":
+				if (state.pending.stop_save || state.pending.restore) return hard("正在停止录制或复原, 请等待结果", "BUSY");
 				if (state.orphan) return hard("请先单独确认并停止板端录制", "ORPHAN_RECORDING");
 				if (r === "saving") return hard("正在保存, 请等待最终结果");
 				if (!recordingLike(state)) return hard("当前没有进行中的录制");
@@ -3124,6 +3155,7 @@
 				if (state.pending.accept || state.pending.defer || state.pending.redo) return hard("处理中, 请等待结果");
 				return null;
 			case "select_device":
+				if (["start", "stop"].includes(state.boardServices.busyAction)) return hard("板端服务正在启停, 请等待结果", "BUSY");
 				if (state.orphan && state.batch?.state === "draft") return orphanResolve(state, "选择输入设备");
 				return orphanHard(state, "处理后才能更换输入设备");
 			case "task_select":
@@ -3218,8 +3250,10 @@
 	}
 	function beginStarting(state, later, who) {
 		state.rec.state = "starting";
+		state.rec.stoppedAt = null;
+		state.segmentActive = true;
 		const seq = state.batch.segments.length + 1;
-		state.seg = {
+		const seg = state.seg = {
 			seq,
 			trial: seq === 1,
 			followed: state.teleop === "following",
@@ -3227,34 +3261,77 @@
 			startedAt: now(),
 			origin: who
 		};
+		const timeout = state.demo.startTimeout;
+		const result = timeout ? state.demo.startResult : "recording";
+		state.demo.startTimeout = false;
+		state.boardRecording = {
+			state: "starting",
+			startedAt: seg.startedAt,
+			sessionId: null
+		};
 		log(state, who, "开始录制");
 		if (state.teleop === "standby") log(state, "系统", "尚未跟随, 当前录到的是站姿静止数据, 请尽快开始跟随", "warn");
-		if (state.demo.startTimeout) {
-			state.demo.startTimeout = false;
-			const startedAt = now();
-			later(T.resultUnknown, () => {
-				if (state.rec.state !== "starting") return;
-				state.resultUnknown = true;
-				state.seg.startedAt = startedAt;
-				log(state, "系统", "开录请求 45 秒无结果, 结果未知: 请穿戴者保持站稳, 不要重试开录; 请点击「刷新状态」确认板端状态, 或直接复原", "warn");
-			});
-			return;
-		}
 		later(T.startConfirm, () => {
-			if (state.rec.state !== "starting") return;
-			confirmRecording(state);
+			if (state.seg !== seg) return;
+			state.boardRecording = {
+				state: result,
+				startedAt: result === "idle" ? 0 : seg.startedAt,
+				sessionId: result === "recording" ? sessionId(seg.startedAt) : null
+			};
+			if (!timeout && state.robotLink) confirmRecording(state);
+		});
+		later(T.resultUnknown, () => {
+			if (state.seg !== seg || state.rec.wasRecording || state.rec.state === "saving") return;
+			state.resultUnknown = true;
+			log(state, "系统", "开录请求 45 秒无结果, 结果未知: 请穿戴者保持站稳, 不要重试开录; 请点击「刷新状态」确认板端状态, 或直接复原", "warn");
 		});
 	}
 	function confirmRecording(state) {
 		state.rec.state = "recording";
-		state.rec.startedAt = state.seg.startedAt;
-		state.rec.sessionId = sessionId(state.seg.startedAt);
+		state.rec.startedAt = state.boardRecording.startedAt;
+		state.rec.sessionId = state.boardRecording.sessionId;
 		state.rec.wasRecording = true;
 		state.resultUnknown = false;
+	}
+	function refreshRecording(state) {
+		if (!state.robotLink) {
+			log(state, "系统", "无法读取板端录制状态, 请检查机器人连接后重新刷新", "warn");
+			return {
+				error: "无法读取板端录制状态, 请检查机器人连接",
+				code: "RECORD_UNKNOWN"
+			};
+		}
+		if (!state.resultUnknown) return { ok: true };
+		if (state.boardRecording.state === "recording" && state.seg) {
+			confirmRecording(state);
+			log(state, "系统", "刷新状态: 已确认开始录制", "ok");
+			return { ok: true };
+		}
+		if (state.boardRecording.state === "idle") {
+			Object.assign(state.rec, {
+				state: "idle",
+				startedAt: 0,
+				stoppedAt: null,
+				frozenAt: 0,
+				wasRecording: false,
+				sessionId: null
+			});
+			state.seg = null;
+			state.segmentActive = false;
+			state.resultUnknown = false;
+			log(state, "系统", "刷新状态: 已确认板端空闲, 已清理未确认的开录请求; 下一段请先复原再跟随", "ok");
+			return { ok: true };
+		}
+		log(state, "系统", "板端尚未给出最终开录状态, 请保持站稳并稍后刷新", "warn");
+		return {
+			error: "开录结果仍未知, 请稍后刷新状态",
+			code: "RESULT_UNKNOWN"
+		};
 	}
 	function doFollow(state, who) {
 		const again = state.teleop === "hold";
 		state.teleop = "following";
+		state.segmentActive = true;
 		state.followAt = now();
 		if (state.seg && recordingLike(state)) state.seg.followed = true;
 		log(state, who, `${again ? "重新跟随" : "开始跟随"} (过渡约 2 s, 请保持站稳)`);
@@ -3265,11 +3342,17 @@
 		later(T.transition, () => {
 			if (state.teleop !== "restoring") return;
 			state.teleop = "standby";
+			if (!state.seg && !state.review) state.segmentActive = false;
 			log(state, "系统", "目标已回站姿", "ok");
 			then && then();
 		});
 	}
 	function doStop(state, later, who) {
+		const seg = state.seg;
+		if (!seg || state.rec.state === "saving") return;
+		state.rec.stoppedAt = now();
+		const duration = (state.rec.stoppedAt - state.rec.startedAt) / 1e3;
+		state.boardRecording.state = "saving";
 		state.rec.state = "saving";
 		state.rec.wasRecording = false;
 		log(state, who, "停止并保存");
@@ -3278,15 +3361,19 @@
 		const result = state.demo.nextResult;
 		state.demo.nextResult = "saved";
 		later(T.saving, () => {
-			const seg = state.seg;
-			const dur = (now() - state.rec.startedAt) / 1e3;
+			if (state.seg !== seg) return;
+			state.boardRecording = {
+				state: "idle",
+				startedAt: 0,
+				sessionId: null
+			};
 			state.rec.state = "idle";
 			state.review = {
 				seq: seg.seq,
 				trial: seg.trial,
 				sessionId: state.rec.sessionId,
 				path: `/home/rp/recordings/${state.rec.sessionId}`,
-				duration: dur,
+				duration,
 				result: result === "incomplete" ? "incomplete" : "saved",
 				countsFinal: result !== "incomplete",
 				missingTopics: result === "missing" ? ["/dexhand_right/cmd"] : [],
@@ -3349,8 +3436,7 @@
 			emit();
 			later(ms, () => {
 				delete state.pending[cmd];
-				fn();
-				resolve({ ok: true });
+				resolve(fn() ?? { ok: true });
 			});
 		});
 		switch (cmd) {
@@ -3371,12 +3457,7 @@
 				else if (state.teleop === "following" || state.teleop === "hold") log(state, "系统", "机器人仍在跟随, 建议复原 (可按 X 或在右上角「更多」菜单复原). 复原只让目标回站姿, 不等于停机.", "warn");
 				emit();
 				return Promise.resolve({ ok: true });
-			case "refresh_status": return ack(() => {
-				if (state.resultUnknown) {
-					confirmRecording(state);
-					log(state, "系统", "刷新状态: 已确认开始录制", "ok");
-				}
-			}, T.refresh);
+			case "refresh_status": return ack(() => refreshRecording(state), T.refresh);
 			case "publish_toggle": return ack(() => {
 				state.publish = !state.publish;
 				log(state, who, state.publish ? "打开发布许可" : "关闭发布许可", state.publish ? "info" : "warn");
@@ -3520,7 +3601,22 @@
 				log(state, who, "停止板端服务");
 				emit();
 				return new Promise((resolve) => later(T.boardStop, () => {
+					const reason = boardStopReason(state, { ignoreBusy: true });
 					bs.busyAction = null;
+					if (reason) {
+						bs.lastResult = {
+							action: "stop",
+							label: "停止板端服务",
+							status: "failed",
+							message: reason
+						};
+						log(state, "系统", `未停止板端服务: ${reason}`, "warn");
+						resolve({
+							error: reason,
+							code: "BOARD_STOP_BLOCKED"
+						});
+						return;
+					}
 					if (state.demo.boardStopFail) {
 						state.demo.boardStopFail = false;
 						bs.lastResult = {
@@ -3578,7 +3674,7 @@
 					if (state.device === "pico" && state.deviceState !== "connected") {
 						state.deviceState = "connecting";
 						later(T.connect, () => {
-							if (state.device !== "pico") return;
+							if (state.device !== "pico" || state.deviceState !== "connecting") return;
 							state.deviceState = "connected";
 							later(T.picoHands, () => {
 								if (state.device === "pico") state.picoHands = true;
@@ -3605,7 +3701,7 @@
 				state.deviceState = "connecting";
 				emit();
 				later(T.connect, () => {
-					if (state.device !== args.device) return;
+					if (state.device !== args.device || state.deviceState !== "connecting") return;
 					state.deviceState = "connected";
 					if (state.device === "pico") later(T.picoHands, () => {
 						if (state.device === "pico") state.picoHands = true;
@@ -3747,6 +3843,7 @@
 					marks: args.marks || []
 				});
 				state.review = null;
+				state.segmentActive = false;
 				log(state, who, {
 					accept: `确认第 ${r.seq} 段`,
 					defer: `第 ${r.seq} 段稍后补记`,
@@ -3769,6 +3866,9 @@
 			case "exit_teleop": return ack(() => {
 				state.wizard.exited = true;
 				state.teleop = "standby";
+				state.deviceState = "none";
+				state.picoHands = false;
+				state.segmentActive = false;
 				log(state, who, "退出遥操");
 			}, T.exitTeleop);
 			case "wizard_close": {
@@ -3803,10 +3903,16 @@
 				Object.assign(state.rec, {
 					state: "idle",
 					startedAt: 0,
+					stoppedAt: null,
 					frozenAt: 0,
 					wasRecording: false,
 					sessionId: null
 				});
+				state.boardRecording = {
+					state: "idle",
+					startedAt: 0,
+					sessionId: null
+				};
 				log(state, "系统", cmd === "orphan_stop" ? "该录制已保存, 请在数据页补记" : "刷新状态: 板端已无进行中的录制", "ok");
 			}, cmd === "orphan_stop" ? T.saving : T.refresh);
 			default: return Promise.resolve({ error: "未知命令" });
@@ -3917,6 +4023,11 @@
 				primaryFirst = true;
 				steps[3].tone = "warn";
 			}
+		} else if (!rv && !seg && r === "idle" && !state.segmentActive && state.teleop !== "standby") {
+			step = 4;
+			steps[3].state = state.teleop === "restoring" ? "processing" : "next";
+			steps[3].meta = state.teleop === "restoring" ? "复原中…" : "下一段开始前请先复原";
+			primary = state.teleop === "restoring" ? busy("复原中…", "请等待目标回到站姿") : primaryAction(state, "restore", "复原", { tone: "warn" });
 		} else if (r === "saving") {
 			step = 3;
 			steps[0].state = "done";
@@ -4050,7 +4161,7 @@
 				} else if (state.rec.wasRecording || state.orphan) {
 					state.rec.state = "recording";
 					log(state, "系统", "连接已恢复, 板端仍在录制", "ok");
-				} else {
+				} else if (!state.resultUnknown && !state.seg) {
 					state.rec.state = "idle";
 					if (state.robotReady) {
 						state.robotReady = false;
@@ -4107,6 +4218,11 @@
 					sessionId: id,
 					wasRecording: false
 				});
+				state.boardRecording = {
+					state: "recording",
+					startedAt,
+					sessionId: id
+				};
 				state.resultUnknown = false;
 				emit();
 			},
@@ -4118,7 +4234,7 @@
 				if (next === "running") {
 					for (const s of BOARD_SESSIONS) bs.sessions[s.name] = true;
 					state.robotLink = true;
-					if (state.rec.state === "unknown") state.rec.state = state.orphan || state.rec.wasRecording ? "recording" : "idle";
+					if (state.rec.state === "unknown" && !state.resultUnknown && (!state.seg || state.rec.wasRecording)) state.rec.state = state.orphan || state.rec.wasRecording ? "recording" : "idle";
 					bs.message = "";
 				} else if (next === "stopped") {
 					for (const s of BOARD_SESSIONS) bs.sessions[s.name] = false;
@@ -4731,6 +4847,12 @@
 	}));
 	function applyPreset(state, id) {
 		(Object.hasOwn(PRESETS, id) ? PRESETS[id] : PRESETS.initial).apply(state);
+		state.segmentActive = !!state.seg || !!state.review || state.teleop !== "standby";
+		state.boardRecording = {
+			state: state.rec.state === "unknown" ? "idle" : state.rec.state,
+			startedAt: state.rec.startedAt,
+			sessionId: state.rec.sessionId
+		};
 	}
 	// app/frontend/docs/capture/prototype/mock/telemetry.js
 	function telemetryView(state) {

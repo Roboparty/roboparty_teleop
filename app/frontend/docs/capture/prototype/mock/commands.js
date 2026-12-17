@@ -2,8 +2,9 @@ import { newCalibration, startCalibration } from "./calibration.js";
 import { BOARD_SESSIONS, DEVICES, ROBOT_CONTROL_BY_ID, T } from "./config.js";
 import { guard } from "./guards.js";
 import { resetChecks } from "./readiness-transitions.js";
-import { beginStarting, confirmRecording, doFollow, doRestore, doStop } from "./recording.js";
+import { beginStarting, doFollow, doRestore, doStop, refreshRecording } from "./recording.js";
 import { log } from "./state.js";
+import { boardStopReason } from "./readiness.js";
 import { diskCheck, settleBatch, taskById, trialTaskName } from "./tasks.js";
 import { elapsed } from "./teleop-state.js";
 import { mmss } from "./time.js";
@@ -40,7 +41,7 @@ export function executeCommand(runtime, cmd, args = {}) {
   const ack = (fn, ms = T.ack) => new Promise((resolve) => {
     state.pending[cmd] = true;
     emit();
-    later(ms, () => { delete state.pending[cmd]; fn(); resolve({ ok: true }); });
+    later(ms, () => { delete state.pending[cmd]; resolve(fn() ?? { ok: true }); });
   });
 
   switch (cmd) {
@@ -68,9 +69,7 @@ export function executeCommand(runtime, cmd, args = {}) {
       emit();
       return Promise.resolve({ ok: true });
     case "refresh_status":
-      return ack(() => {
-        if (state.resultUnknown) { confirmRecording(state); log(state, "系统", "刷新状态: 已确认开始录制", "ok"); }
-      }, T.refresh);
+      return ack(() => refreshRecording(state), T.refresh);
     case "publish_toggle":
       return ack(() => { state.publish = !state.publish; log(state, who, state.publish ? "打开发布许可" : "关闭发布许可", state.publish ? "info" : "warn"); });
     // 标记异常: 标签是多选 — 同一个标签每段只记一次 (再点即取消), 自动带上录制内时刻.
@@ -181,7 +180,15 @@ export function executeCommand(runtime, cmd, args = {}) {
       log(state, who, "停止板端服务");
       emit();
       return new Promise((resolve) => later(T.boardStop, () => {
+        // 确认弹窗和等待期间的状态变化不能绕过真正停止前的核对.
+        const reason = boardStopReason(state, { ignoreBusy: true });
         bs.busyAction = null;
+        if (reason) {
+          bs.lastResult = { action: "stop", label: "停止板端服务", status: "failed", message: reason };
+          log(state, "系统", `未停止板端服务: ${reason}`, "warn");
+          resolve({ error: reason, code: "BOARD_STOP_BLOCKED" });
+          return;
+        }
         if (state.demo.boardStopFail) {
           state.demo.boardStopFail = false;
           bs.lastResult = {
@@ -236,7 +243,7 @@ export function executeCommand(runtime, cmd, args = {}) {
         if (state.device === "pico" && state.deviceState !== "connected") {
           state.deviceState = "connecting";
           later(T.connect, () => {
-            if (state.device !== "pico") return;
+            if (state.device !== "pico" || state.deviceState !== "connecting") return;
             state.deviceState = "connected";
             later(T.picoHands, () => { if (state.device === "pico") state.picoHands = true; });
           });
@@ -261,7 +268,7 @@ export function executeCommand(runtime, cmd, args = {}) {
       state.deviceState = "connecting";
       emit();
       later(T.connect, () => {
-        if (state.device !== args.device) return;
+        if (state.device !== args.device || state.deviceState !== "connecting") return;
         state.deviceState = "connected";
         if (state.device === "pico") later(T.picoHands, () => { if (state.device === "pico") state.picoHands = true; });
       });
@@ -358,6 +365,7 @@ export function executeCommand(runtime, cmd, args = {}) {
         // 穿戴者在段验收中只读: 记录为当前穿戴者.
         state.batch.segments.push({ seq: r.seq, id: r.sessionId, trial: r.trial, result: r.result, missing: r.missingTopics.length, status, completion: args.completion || null, wearer: state.lastWearer, note: args.note || "", tags: args.tags || [], marks: args.marks || [] });
         state.review = null;
+        state.segmentActive = false;
         log(state, who, { accept: `确认第 ${r.seq} 段`, defer: `第 ${r.seq} 段稍后补记`, redo: `第 ${r.seq} 段标记需重采` }[cmd], { accept: "ok", defer: "info", redo: "warn" }[cmd]);
         // 体验批次只含一段: 验收后直接打开结束批次向导, 不回到下一段的"开始跟随".
         if (state.batch.trial) openWizard(state);
@@ -365,7 +373,7 @@ export function executeCommand(runtime, cmd, args = {}) {
     case "wizard_open": openWizard(state); emit(); return Promise.resolve({ ok: true });
     case "wizard_set": state.wizard[args.field] = args.value; emit(); return Promise.resolve({ ok: true });
     case "exit_teleop":
-      return ack(() => { state.wizard.exited = true; state.teleop = "standby"; log(state, who, "退出遥操"); }, T.exitTeleop);
+      return ack(() => { state.wizard.exited = true; state.teleop = "standby"; state.deviceState = "none"; state.picoHands = false; state.segmentActive = false; log(state, who, "退出遥操"); }, T.exitTeleop);
     case "wizard_close": {
       const done = state.wizard && state.wizard.exited;
       if (done) {
@@ -388,7 +396,8 @@ export function executeCommand(runtime, cmd, args = {}) {
       return ack(() => {
         if (cmd === "orphan_stop") log(state, who, `接管并停止录制 ${state.orphan.id}`);
         state.orphan = null;
-        Object.assign(state.rec, { state: "idle", startedAt: 0, frozenAt: 0, wasRecording: false, sessionId: null });
+        Object.assign(state.rec, { state: "idle", startedAt: 0, stoppedAt: null, frozenAt: 0, wasRecording: false, sessionId: null });
+        state.boardRecording = { state: "idle", startedAt: 0, sessionId: null };
         log(state, "系统", cmd === "orphan_stop" ? "该录制已保存, 请在数据页补记" : "刷新状态: 板端已无进行中的录制", "ok");
       }, cmd === "orphan_stop" ? T.saving : T.refresh);
     default:

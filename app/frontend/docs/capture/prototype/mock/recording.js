@@ -13,39 +13,68 @@ export function saveIssue(result, missingTopics) {
 
 export function beginStarting(state, later, who) {
   state.rec.state = "starting";
+  state.rec.stoppedAt = null;
+  state.segmentActive = true;
   const seq = state.batch.segments.length + 1;
-  state.seg = { seq, trial: seq === 1, followed: state.teleop === "following", marks: [], startedAt: now(), origin: who };
+  const seg = state.seg = { seq, trial: seq === 1, followed: state.teleop === "following", marks: [], startedAt: now(), origin: who };
+  const timeout = state.demo.startTimeout;
+  const result = timeout ? state.demo.startResult : "recording";
+  state.demo.startTimeout = false;
+  state.boardRecording = { state: "starting", startedAt: seg.startedAt, sessionId: null };
   log(state, who, "开始录制");
   if (state.teleop === "standby") {
     log(state, "系统", "尚未跟随, 当前录到的是站姿静止数据, 请尽快开始跟随", "warn");
   }
-  if (state.demo.startTimeout) {
-    state.demo.startTimeout = false;
-    const startedAt = now();
-    later(T.resultUnknown, () => {
-      if (state.rec.state !== "starting") return;
-      state.resultUnknown = true;
-      state.seg.startedAt = startedAt;
-      log(state, "系统", "开录请求 45 秒无结果, 结果未知: 请穿戴者保持站稳, 不要重试开录; 请点击「刷新状态」确认板端状态, 或直接复原", "warn");
-    });
-    return;
-  }
+  // 板端可能已执行, 即使开录确认丢失也保留独立事实供后续刷新核对.
   later(T.startConfirm, () => {
-    if (state.rec.state !== "starting") return;
-    confirmRecording(state);
+    if (state.seg !== seg) return;
+    state.boardRecording = {
+      state: result, startedAt: result === "idle" ? 0 : seg.startedAt,
+      sessionId: result === "recording" ? sessionId(seg.startedAt) : null,
+    };
+    if (!timeout && state.robotLink) confirmRecording(state);
+  });
+  later(T.resultUnknown, () => {
+    if (state.seg !== seg || state.rec.wasRecording || state.rec.state === "saving") return;
+    state.resultUnknown = true;
+    log(state, "系统", "开录请求 45 秒无结果, 结果未知: 请穿戴者保持站稳, 不要重试开录; 请点击「刷新状态」确认板端状态, 或直接复原", "warn");
   });
 }
 export function confirmRecording(state) {
   state.rec.state = "recording";
-  state.rec.startedAt = state.seg.startedAt;
-  state.rec.sessionId = sessionId(state.seg.startedAt);
+  state.rec.startedAt = state.boardRecording.startedAt;
+  state.rec.sessionId = state.boardRecording.sessionId;
   state.rec.wasRecording = true;
   state.resultUnknown = false;
+}
+
+export function refreshRecording(state) {
+  if (!state.robotLink) {
+    log(state, "系统", "无法读取板端录制状态, 请检查机器人连接后重新刷新", "warn");
+    return { error: "无法读取板端录制状态, 请检查机器人连接", code: "RECORD_UNKNOWN" };
+  }
+  if (!state.resultUnknown) return { ok: true };
+  if (state.boardRecording.state === "recording" && state.seg) {
+    confirmRecording(state);
+    log(state, "系统", "刷新状态: 已确认开始录制", "ok");
+    return { ok: true };
+  }
+  if (state.boardRecording.state === "idle") {
+    Object.assign(state.rec, { state: "idle", startedAt: 0, stoppedAt: null, frozenAt: 0, wasRecording: false, sessionId: null });
+    state.seg = null;
+    state.segmentActive = false;
+    state.resultUnknown = false;
+    log(state, "系统", "刷新状态: 已确认板端空闲, 已清理未确认的开录请求; 下一段请先复原再跟随", "ok");
+    return { ok: true };
+  }
+  log(state, "系统", "板端尚未给出最终开录状态, 请保持站稳并稍后刷新", "warn");
+  return { error: "开录结果仍未知, 请稍后刷新状态", code: "RESULT_UNKNOWN" };
 }
 
 export function doFollow(state, who) {
   const again = state.teleop === "hold";
   state.teleop = "following";
+  state.segmentActive = true;
   state.followAt = now();
   if (state.seg && recordingLike(state)) {
     state.seg.followed = true;
@@ -58,11 +87,17 @@ export function doRestore(state, later, who, then) {
   later(T.transition, () => {
     if (state.teleop !== "restoring") return;
     state.teleop = "standby";
+    if (!state.seg && !state.review) state.segmentActive = false;
     log(state, "系统", "目标已回站姿", "ok");
     then && then();
   });
 }
 export function doStop(state, later, who) {
+  const seg = state.seg;
+  if (!seg || state.rec.state === "saving") return;
+  state.rec.stoppedAt = now();
+  const duration = (state.rec.stoppedAt - state.rec.startedAt) / 1000;
+  state.boardRecording.state = "saving";
   state.rec.state = "saving";
   state.rec.wasRecording = false;
   log(state, who, "停止并保存");
@@ -74,13 +109,13 @@ export function doStop(state, later, who) {
   const result = state.demo.nextResult;
   state.demo.nextResult = "saved";
   later(T.saving, () => {
-    const seg = state.seg;
-    const dur = (now() - state.rec.startedAt) / 1000;
+    if (state.seg !== seg) return;
+    state.boardRecording = { state: "idle", startedAt: 0, sessionId: null };
     state.rec.state = "idle";
     state.review = {
       seq: seg.seq, trial: seg.trial, sessionId: state.rec.sessionId,
       path: `/home/rp/recordings/${state.rec.sessionId}`,
-      duration: dur,
+      duration,
       result: result === "incomplete" ? "incomplete" : "saved",
       countsFinal: result !== "incomplete",
       missingTopics: result === "missing" ? ["/dexhand_right/cmd"] : [],
