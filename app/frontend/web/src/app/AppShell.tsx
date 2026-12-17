@@ -7,7 +7,7 @@ import { APP_NAME } from "../shared/lib/appName";
 import { useAppStore } from "../shared/store/appStore";
 import { CommandConfirmDialog } from "./CommandConfirmDialog";
 import { HeaderStatus } from "./HeaderStatus";
-import { SectionLink, useCurrentSection, useHomeSection } from "./sections";
+import { SectionLink, TASKS_SECTION, useCurrentSection } from "./sections";
 import { SideNav } from "./SideNav";
 import styles from "./AppShell.module.css";
 
@@ -17,7 +17,6 @@ export function AppShell(): React.ReactElement {
   const applySession = useAuthStore((s) => s.applySession);
   const leaveFor = useAuthStore((s) => s.leaveFor);
   const section = useCurrentSection();
-  const home = useHomeSection();
 
   useEffect(() => connect({ onSession: applySession, onSessionClosed: leaveFor }), [connect, applySession, leaveFor]);
 
@@ -28,7 +27,11 @@ export function AppShell(): React.ReactElement {
   return (
     <div className={styles.app}>
       <header className={styles.header}>
-        <SectionLink section={home} className={styles.brandLink} aria-label={`RoboParty, 返回${home.label}`}>
+        <SectionLink
+          section={TASKS_SECTION}
+          className={styles.brandLink}
+          aria-label={`RoboParty, 返回${TASKS_SECTION.label}`}
+        >
           <img className={styles.brandLogo} src={brandLogoBlue} alt="" />
         </SectionLink>
         <div className={styles.headerEnd}>

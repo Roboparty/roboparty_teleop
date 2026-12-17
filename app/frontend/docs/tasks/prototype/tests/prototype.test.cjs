@@ -9,6 +9,7 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
   const nodes = new Map();
   const handlers = new Map();
   const listeners = new Map();
+  let brandOptions;
   const media = { matches: false, addEventListener(type, fn) { listeners.set(`media:${type}`, fn); } };
   let current = new URL(url);
   const location = {
@@ -46,7 +47,7 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
     matchMedia: () => media,
     CSS: { escape: (value) => value },
     addEventListener(type, handler) { listeners.set(type, handler); },
-    createBrand() {}, createSideNav() { return { setCurrent() {} }; },
+    createBrand(_root, options) { brandOptions = options; }, createSideNav() { return { setCurrent() {} }; },
   });
   context.window = context;
   const run = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
@@ -55,7 +56,7 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
     const target = { dataset: { act, ...data }, closest(selector) { return selector === '[data-act]' ? this : null; } };
     handlers.get('click')({ target, preventDefault() {} });
   }
-  return { context, run, nodes, handlers, listeners, location, media, click, backend: context.TasksMock };
+  return { context, run, nodes, handlers, listeners, location, media, click, backend: context.TasksMock, get brandOptions() { return brandOptions; } };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 const detailHtml = (app) => app.nodes.get('tk-detail').innerHTML;
@@ -225,6 +226,16 @@ test('scene and home resolve before initial mount, preserving explicit routes', 
     assert.equal(app.location.hash, expected);
     assert.equal(app.nodes.get('tk').hidden, expected === '#/capture');
   }
+});
+
+test('brand always navigates to tasks during an active batch', () => {
+  const app = load('http://prototype.test/index.html?scene=in_batch&demo=0#/capture');
+  app.run('view.js');
+  app.run('main.js');
+  assert.equal(app.brandOptions.href, '#/tasks');
+  assert.equal(app.brandOptions.label, '任务');
+  app.brandOptions.onNavigate();
+  assert.equal(app.location.hash, '#/tasks');
 });
 
 test('read-only and active batches cannot select another task', async () => {

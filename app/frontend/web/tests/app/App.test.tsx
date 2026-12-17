@@ -71,12 +71,15 @@ describe("app sections", () => {
     },
   );
 
-  it("sends home and the brand back to capture while a batch is running", () => {
+  it("routes the root to capture during a batch while the brand always goes to tasks", () => {
     const snap = makeBaseSnapshot();
     useAppStore.setState({ snapshot: { ...snap, tasks: { ...snap.tasks, home: "capture" } } });
     renderAt("/");
     expect(location()).toBe("/capture");
-    expect(screen.getByRole("link", { name: "RoboParty, 返回采集" })).toHaveAttribute("href", "/capture");
+    const brand = screen.getByRole("link", { name: "RoboParty, 返回任务" });
+    expect(brand).toHaveAttribute("href", "/tasks");
+    fireEvent.click(brand);
+    expect(location()).toBe("/tasks");
   });
 
   it("waits for the first snapshot before choosing home", () => {

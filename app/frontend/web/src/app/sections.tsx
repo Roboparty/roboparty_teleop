@@ -21,7 +21,7 @@ export const SECTIONS = [
 export type Section = (typeof SECTIONS)[number];
 export type SectionId = Section["id"];
 
-const TASKS_SECTION: Section = SECTIONS[0];
+export const TASKS_SECTION: Section = SECTIONS[0];
 const CAPTURE_SECTION: Section = SECTIONS[1];
 
 /**

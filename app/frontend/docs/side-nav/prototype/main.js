@@ -26,12 +26,13 @@ const PAGES = [
 
 const idFromHash = () => PAGES.find((p) => location.hash === p.href)?.id ?? "tasks";
 
-// 标识在页面顶部栏左侧, 侧栏在其下方.
+// 品牌标识始终回到任务页, 不受批次状态影响.
+const TASKS_PAGE = PAGES.find((page) => page.id === "tasks");
 createBrand(document.getElementById("brand"), {
   logoSrc: "../../../assets/logo/logo矢量_蓝色.svg",
-  href: PAGES[0].href,
-  label: PAGES[0].label,
-  onNavigate: () => { location.hash = PAGES[0].href; },
+  href: TASKS_PAGE.href,
+  label: TASKS_PAGE.label,
+  onNavigate: () => { location.hash = TASKS_PAGE.href; },
 });
 
 const nav = createSideNav(document.getElementById("side-nav"), {

@@ -1,5 +1,5 @@
 /* 任务页 prototype 入口: 页面外壳 (复用 side-nav 原型组件), hash 路由, 演示面板.
- * 正式实现中路由由 react-router 接管, 首页去向由后端快照的 tasks.home 决定 (design.md §2.2). */
+ * 根路由去向由后端快照的 tasks.home 决定, 品牌标识始终导航到任务页 (design.md §2.2). */
 (function () {
   "use strict";
 
@@ -29,14 +29,15 @@
   ];
 
   const pageOf = () => (PAGES.find((p) => location.hash.startsWith(p.href)) || PAGES[0]).id;
-  // 首页: 当前批次已开始时回到采集, 否则去任务 (后端下发 home).
+  // 根路由: 当前批次已开始时进入采集, 否则进入任务 (后端下发 home).
   const homeHref = () => (TasksMock.summary().home === "capture" ? "#/capture" : "#/tasks");
+  const tasksHref = PAGES.find((page) => page.id === "tasks").href;
 
   createBrand(document.getElementById("brand"), {
     logoSrc: "../../../assets/logo/logo矢量_蓝色.svg",
-    href: "#/",
-    label: "首页",
-    onNavigate: () => { location.hash = homeHref(); },
+    href: tasksHref,
+    label: "任务",
+    onNavigate: () => { location.hash = tasksHref; },
   });
 
   // 先载入场景并解析首页, 避免 mount 首次渲染提前把空 hash 写成任务详情.
