@@ -43,6 +43,10 @@
   .dp-dr__back { display: inline-flex; }
   .dp-dr__bar { flex-wrap: wrap; }
   .dp-dr__title { flex-basis: 100%; order: 2; font-size: 16px; }
+  /* 窄屏抽屉占满整屏: "更多"菜单改为以整行操作区为定位基准, 左右与内容区对齐, 不会越出屏幕. */
+  .dp-dr__actions { position: relative; }
+  .dp-dr__actions .menu { position: static; }
+  .dp-dr__actions .menu__pop { left: 0; right: 0; min-width: 0; max-width: none; }
   .dp-tiles, .dp-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dp-tiles { padding: 0; }
   .dp-tile { padding-block: 8px; }

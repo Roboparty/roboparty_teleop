@@ -373,6 +373,9 @@
 .dp-dr__actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .dp-dr__actions > .btn { min-width: 132px; }
 .dp-dr__actions .dp-job { max-width: 260px; }
+/* "更多"菜单在抽屉左半部: 通用 .menu__pop 右对齐会向左越出抽屉, 被抽屉的 overflow: hidden 裁掉.
+   这里改为与按钮左缘对齐向右展开, 宽度不超过抽屉内容区. */
+.dp-dr__actions .menu__pop { left: 0; right: auto; max-width: min(320px, calc(100vw - 2 * var(--dp-inset))); }
 .dp-dr__body { flex: 1; overflow: auto; padding: 2px var(--dp-inset) 24px; outline: none; }
 /* 分区: 采集页 .sec — 标题 (图标块 + 小标题 + 说明), 分区之间一条浅色细线; 内容与图标左缘对齐, 不缩进. */
 .dp-sec { padding: 14px 0; scroll-margin-top: 8px; }
@@ -689,6 +692,10 @@
   .dp-dr__back { display: inline-flex; }
   .dp-dr__bar { flex-wrap: wrap; }
   .dp-dr__title { flex-basis: 100%; order: 2; font-size: 16px; }
+  /* 窄屏抽屉占满整屏: "更多"菜单改为以整行操作区为定位基准, 左右与内容区对齐, 不会越出屏幕. */
+  .dp-dr__actions { position: relative; }
+  .dp-dr__actions .menu { position: static; }
+  .dp-dr__actions .menu__pop { left: 0; right: 0; min-width: 0; max-width: none; }
   .dp-tiles, .dp-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dp-tiles { padding: 0; }
   .dp-tile { padding-block: 8px; }
