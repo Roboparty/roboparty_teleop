@@ -29,6 +29,33 @@ class Api:
     def headers(self, client_id: str | None = None) -> dict[str, str]:
         return {"X-RP-Client-Id": client_id or self.client_id}
 
+    # -- login session (auth.md §4.2) -----------------------------------------------
+
+    def login(self, username: str = "admin", password: str = "admin") -> httpx.Response:
+        return self.client.post("/api/v1/auth/login", json={"username": username, "password": password})
+
+    def logout(self) -> httpx.Response:
+        return self.client.post("/api/v1/auth/logout")
+
+    def session(self) -> httpx.Response:
+        return self.client.get("/api/v1/auth/session")
+
+    def occupy(self, client_id: str | None = None) -> httpx.Response:
+        return self.client.post("/api/v1/auth/occupy", headers=self.headers(client_id))
+
+    def _admin(self) -> TestClient:
+        """A loopback peer on the same app, as the `rp-app auth` CLI is: shares the runtime, not the cookie jar."""
+        # No `with`: entering a second TestClient would run the app lifespan (and the runtime) twice.
+        admin = TestClient(self.client.app, client=("127.0.0.1", 50001))
+        admin.headers["Authorization"] = f"Bearer {self.runtime.admin_token}"
+        return admin
+
+    def admin_sessions(self) -> httpx.Response:
+        return self._admin().get("/api/v1/admin/auth/sessions")
+
+    def admin_kick(self, **target: str) -> httpx.Response:
+        return self._admin().post("/api/v1/admin/auth/kick", json=target)
+
     def claim(self, client_id: str | None = None) -> httpx.Response:
         return self.client.post("/api/v1/operator/claim", headers=self.headers(client_id))
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
+from .records import DataRecords
 from .schema import DEFAULT_DEMO_TASKS
 from .sqlite import SQLiteEngine, Statement, utc_now_iso
 from .tasks import TaskStoreMixin, batch_upsert_statement
@@ -18,6 +19,7 @@ class AppStore(TaskStoreMixin):
     def __init__(self, db_path: Path, *, seed_demo_tasks: bool = False) -> None:
         self.db_path = Path(db_path)
         self._db = SQLiteEngine(self.db_path)
+        self.records = DataRecords(self._db)
         if seed_demo_tasks:
             self.seed_tasks_if_empty(DEFAULT_DEMO_TASKS)
 
@@ -119,7 +121,7 @@ class AppStore(TaskStoreMixin):
     def get_latest_closed_batch(self) -> dict[str, Any] | None:
         with self._db.lock:
             row = self._db.fetchone(
-                "SELECT * FROM batches WHERE state = 'closed' ORDER BY ended_at DESC, started_at DESC LIMIT 1"
+                "SELECT * FROM batches WHERE state = 'closed' AND id != 'imported' ORDER BY ended_at DESC, started_at DESC LIMIT 1"
             )
             if row is None:
                 return None
@@ -396,3 +398,80 @@ class AppStore(TaskStoreMixin):
             """,
             (key, json.dumps(value, ensure_ascii=False), utc_now_iso()),
         )
+
+    # -- auth sessions & account seats -------------------------------------------
+
+    def insert_auth_session(self, record: dict[str, Any]) -> bool:
+        """Persist a newly issued login session; False means it was NOT stored (caller must not issue it)."""
+        return self._db.try_writes(
+            (
+                (
+                    """
+                    INSERT INTO auth_sessions (session_id, token_hash, account, display_name, created_at,
+                                               expires_at, revoked_at, revoked_reason, client_ip, agent, last_seen_at)
+                    VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+                    """,
+                    (
+                        record["session_id"],
+                        record["token_hash"],
+                        record["account"],
+                        record["display_name"],
+                        record["created_at"],
+                        record["expires_at"],
+                        record.get("client_ip", ""),
+                        record.get("agent", ""),
+                        record["last_seen_at"],
+                    ),
+                ),
+            )
+        )
+
+    def revoke_auth_session(self, session_id: str, *, revoked_at: str, reason: str) -> None:
+        self._db.execute_write(
+            "UPDATE auth_sessions SET revoked_at = ?, revoked_reason = ? WHERE session_id = ? AND revoked_at IS NULL",
+            (revoked_at, reason, session_id),
+        )
+
+    def touch_auth_session(self, session_id: str, last_seen_at: str) -> None:
+        self._db.execute_write(
+            "UPDATE auth_sessions SET last_seen_at = ? WHERE session_id = ?",
+            (last_seen_at, session_id),
+        )
+
+    def list_auth_sessions(self) -> list[dict[str, Any]]:
+        rows = self._db.fetchall("SELECT * FROM auth_sessions ORDER BY created_at ASC, session_id ASC")
+        return [dict(row) for row in rows]
+
+    def purge_auth_sessions(self, before_iso: str) -> None:
+        """Delete sessions that expired or were revoked before ``before_iso``."""
+        self._db.execute_write(
+            "DELETE FROM auth_sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)",
+            (before_iso, before_iso),
+        )
+
+    def save_auth_seat(
+        self,
+        account: str,
+        *,
+        session_id: str | None,
+        last_holder: str | None,
+        release_reason: str | None,
+        grace_expires_at: str | None = None,
+    ) -> None:
+        self._db.execute_write(
+            """
+            INSERT INTO auth_seats (account, session_id, last_holder, release_reason, updated_at, grace_expires_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(account) DO UPDATE SET
+                session_id=excluded.session_id,
+                last_holder=excluded.last_holder,
+                release_reason=excluded.release_reason,
+                updated_at=excluded.updated_at,
+                grace_expires_at=excluded.grace_expires_at
+            """,
+            (account, session_id, last_holder, release_reason, utc_now_iso(), grace_expires_at),
+        )
+
+    def list_auth_seats(self) -> list[dict[str, Any]]:
+        rows = self._db.fetchall("SELECT account, session_id, last_holder, release_reason, grace_expires_at FROM auth_seats")
+        return [dict(row) for row in rows]

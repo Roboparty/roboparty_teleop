@@ -1,0 +1,33 @@
+/* 登录原型补充的设计变量. 外壳变量 (--rp-primary, --rp-text 等) 来自 side-nav/prototype/styles/tokens.css,
+   字体来自 assets/fonts/fonts.css. 命名与正式工程 web/src/shared/styles/tokens.css 一致, 取值与 DESIGN.md 及 capture.css 一致. */
+:root {
+  --rp-primary-active: #062b66;
+  --rp-brand-100: #ccddf3;
+  --rp-brand-200: #a3c1e8;
+  --rp-control-border: #64748b;
+  --rp-subtle-bg: #f8fafc;
+  --rp-disabled-bg: #e5e9f0;
+  --rp-ok: #166534;
+  --rp-ok-bg: #f0fdf4;
+  --rp-ok-line: #bbf7d0;
+  --rp-warn: #92400e;
+  --rp-warn-bg: #fffbeb;
+  --rp-warn-line: #fde68a;
+  --rp-err: #991b1b;
+  --rp-err-bg: #fef2f2;
+  --rp-err-line: #fecaca;
+
+  /* 状态圆点: 比状态文字亮一档, 仅用于小面积圆点与色条 */
+  --rp-dot-ok: #16a34a;
+  --rp-dot-warn: #d97706;
+  --rp-dot-err: #dc2626;
+  --rp-dot-idle: #94a3b8;
+
+  /* 层级与表面: 圆角按容器层级递减 (布局栏 16 > 内嵌项 12 > 控件 8) */
+  --rp-radius-lg: 16px;
+  --rp-radius-md: 12px;
+  --rp-radius-sm: 8px;
+  --rp-line: #e5eaf1;
+  --rp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
+  --rp-ring: 0 0 0 3px rgba(10, 60, 150, 0.12);
+}

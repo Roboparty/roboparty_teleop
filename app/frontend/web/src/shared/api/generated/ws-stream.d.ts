@@ -10,6 +10,8 @@ export type ServerTimeMs = number;
 export type MockMode = boolean;
 export type HolderId = string | null;
 export type ConnectedClients = number;
+export type HolderAccount = string | null;
+export type HolderSessionId = string | null;
 export type Mode = "not_ready" | "ready" | "capturing" | "saving" | "review";
 export type Id = string;
 export type No = number;
@@ -304,8 +306,20 @@ export type ReportIssue = boolean;
 export type CurrentTaskId = string | null;
 export type Home = "capture" | "tasks";
 export type Rev1 = number;
+export type Transfer = number;
+export type Qc = number;
+export type Deferred2 = number;
+export type Cleanup = number;
+export type Total1 = number;
+export type RobotOnline = boolean;
+export type RecordingGateActive = boolean;
+export type ActiveJobs = number;
+export type LibraryRev = number;
 export type Message6 =
-  StreamSnapshotMessage | (CaptureDeltaMessage | OperatorDeltaMessage | TasksDeltaMessage) | StreamEventMessage;
+  | StreamSnapshotMessage
+  | (CaptureDeltaMessage | OperatorDeltaMessage | TasksDeltaMessage | DataDeltaMessage)
+  | StreamEventMessage
+  | SessionMessage;
 export type Type = "snapshot";
 export type Rev2 = number;
 export type Type1 = "delta";
@@ -317,16 +331,36 @@ export type Rev4 = number;
 export type Type3 = "delta";
 export type Topic2 = "tasks";
 export type Rev5 = number;
-export type Type4 = "event";
-export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
+export type Type4 = "delta";
+export type Topic3 = "data";
 export type Rev6 = number;
+export type Type5 = "event";
+export type Event = "control_event" | "recording_finished" | "command_receipt" | "notice";
+export type Rev7 = number;
+export type Type6 = "session";
+export type SessionId2 = string;
+export type Account = string;
+export type DisplayName1 = string;
+export type CreatedAt = string;
+export type ExpiresAt = string;
+export type Mode1 = "active" | "watch";
+export type AccountFree = boolean;
+export type ReleaseReason = ("logout" | "expired" | "offline" | "kicked") | null;
+export type GraceS = number;
+export type SessionId3 = string;
+export type Ip = string;
+export type Agent = string;
+export type CreatedAt1 = string;
+export type Online = boolean;
+export type LastSeenAt = string;
+export type Others = PlaceView[];
 export type CommandId = string | null;
 export type ConfirmToken = string | null;
 export type Who1 = string | null;
 export type CommandId1 = string;
 export type Command = string;
 export type Status3 = "accepted" | "confirmed" | "failed" | "unknown";
-export type Rev7 = number;
+export type Rev8 = number;
 export type Code = string;
 export type Object1 = string;
 export type Problem = string;
@@ -337,7 +371,7 @@ export type Title4 = string;
 export type Text7 = string;
 export type ConfirmLabel = string;
 export type Token = string;
-export type Rev8 = number;
+export type Rev9 = number;
 export type ResolveCmd = string | null;
 export type Id4 = string;
 export type Source1 = "local" | "platform";
@@ -374,7 +408,7 @@ export type All = string[];
 export type Todo3 = number;
 export type Done5 = number;
 export type All1 = number;
-export type Rev9 = number;
+export type Rev10 = number;
 export type Id7 = string;
 export type Source2 = "local" | "platform";
 export type Code4 = string;
@@ -430,10 +464,10 @@ export type Platform1 = string;
 export type Pending3 = string;
 export type ProgressHelp = string;
 export type State11 = "ok" | "syncing" | "offline" | "error" | "stale" | "signed_out" | "expired";
-export type Rev10 = number;
+export type Rev11 = number;
 export type ReportId1 = string;
 export type State12 = "current" | "draft" | "pending" | "sending" | "failed" | "acked" | "rejected" | "local" | "none";
-export type Rev11 = number;
+export type Rev12 = number;
 
 /**
  * Root envelope exported as JSON Schema for frontend TypeScript generation.
@@ -450,6 +484,7 @@ export interface StreamSchemaBundle {
   task_detail: TaskDetailView;
   task_sync_result: TaskSyncResultView;
   task_report_retry: TaskReportRetryView;
+  session: SessionView;
   [k: string]: unknown;
 }
 export interface AppSnapshot {
@@ -459,11 +494,14 @@ export interface AppSnapshot {
   operator: OperatorView;
   capture: CaptureStateView;
   tasks: TasksSummaryView;
+  data?: DataSummaryView | null;
   [k: string]: unknown;
 }
 export interface OperatorView {
   holder_id?: HolderId;
   connected_clients?: ConnectedClients;
+  holder_account?: HolderAccount;
+  holder_session_id?: HolderSessionId;
   [k: string]: unknown;
 }
 export interface CaptureStateView {
@@ -955,6 +993,25 @@ export interface TaskCountsView {
   report_issue: ReportIssue;
   [k: string]: unknown;
 }
+/**
+ * Pushed over WS (`delta` topic `data`) so pages refresh lists when `library_rev` changes.
+ */
+export interface DataSummaryView {
+  counts: TodoCountsView;
+  robot_online: RobotOnline;
+  recording_gate_active: RecordingGateActive;
+  active_jobs?: ActiveJobs;
+  library_rev?: LibraryRev;
+  [k: string]: unknown;
+}
+export interface TodoCountsView {
+  transfer?: Transfer;
+  qc?: Qc;
+  deferred?: Deferred2;
+  cleanup?: Cleanup;
+  total?: Total1;
+  [k: string]: unknown;
+}
 export interface StreamSnapshotMessage {
   type: Type;
   rev: Rev2;
@@ -982,14 +1039,61 @@ export interface TasksDeltaMessage {
   data: TasksSummaryView;
   [k: string]: unknown;
 }
-export interface StreamEventMessage {
+/**
+ * Data page change signal: refresh lists when `library_rev` moves (data.md §2.3).
+ */
+export interface DataDeltaMessage {
   type: Type4;
-  event: Event;
+  topic: Topic3;
   rev: Rev6;
+  data: DataSummaryView;
+  [k: string]: unknown;
+}
+export interface StreamEventMessage {
+  type: Type5;
+  event: Event;
+  rev: Rev7;
   data: Data;
   [k: string]: unknown;
 }
 export interface Data {
+  [k: string]: unknown;
+}
+/**
+ * Per-connection stream message; not part of the `rev` sequence or the replay history.
+ */
+export interface SessionMessage {
+  type: Type6;
+  data: SessionView;
+  [k: string]: unknown;
+}
+/**
+ * The caller's own login session; every field is derived by the backend (the frontend only renders).
+ */
+export interface SessionView {
+  session_id: SessionId2;
+  account: Account;
+  display_name: DisplayName1;
+  created_at: CreatedAt;
+  expires_at: ExpiresAt;
+  mode: Mode1;
+  account_free: AccountFree;
+  release_reason?: ReleaseReason;
+  grace_s: GraceS;
+  occupied_by?: PlaceView | null;
+  others?: Others;
+  [k: string]: unknown;
+}
+/**
+ * Where another session of the same account is (shown in the "已在另一处登录" dialog and hints).
+ */
+export interface PlaceView {
+  session_id: SessionId3;
+  ip: Ip;
+  agent: Agent;
+  created_at: CreatedAt1;
+  online: Online;
+  last_seen_at: LastSeenAt;
   [k: string]: unknown;
 }
 export interface CommandRequest {
@@ -1006,7 +1110,7 @@ export interface CommandReceipt {
   command_id: CommandId1;
   command: Command;
   status: Status3;
-  rev: Rev7;
+  rev: Rev8;
   data?: Data1;
   error?: ErrorDetail | null;
   [k: string]: unknown;
@@ -1032,7 +1136,7 @@ export interface ConfirmPrompt {
   text: Text7;
   confirm_label?: ConfirmLabel;
   token: Token;
-  rev: Rev8;
+  rev: Rev9;
   resolve_cmd?: ResolveCmd;
   [k: string]: unknown;
 }
@@ -1042,7 +1146,7 @@ export interface TaskListView {
   counts: TaskTabCountsView;
   sync: SyncView;
   account: AccountView;
-  rev: Rev9;
+  rev: Rev10;
   [k: string]: unknown;
 }
 export interface TaskCardView {
@@ -1196,12 +1300,12 @@ export interface TaskProgressLabelsView {
 }
 export interface TaskSyncResultView {
   state: State11;
-  rev: Rev10;
+  rev: Rev11;
   [k: string]: unknown;
 }
 export interface TaskReportRetryView {
   report_id: ReportId1;
   state: State12;
-  rev: Rev11;
+  rev: Rev12;
   [k: string]: unknown;
 }

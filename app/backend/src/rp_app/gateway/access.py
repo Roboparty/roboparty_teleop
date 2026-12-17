@@ -1,19 +1,24 @@
-"""B1 access control: local-only peer guard (HTTP + WS) and the operator-lease dependency."""
+"""B1 access control: local-only peer guard (HTTP + WS), login session, local admin and operator-lease dependencies."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+import hmac
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
+from ..auth import AuthError, AuthService, AuthSession, watch_only
 from ..contracts import ErrorDetail
 from ..hub.state_hub import StateHub
+from .cookies import SessionCookies
 
 LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "testclient", ""})
+# The admin channel is stricter than the local-only guard: real loopback addresses only, LAN mode or not.
+LOOPBACK_ADMIN_CLIENTS = frozenset({"127.0.0.1", "::1"})
 
 
 class LocalOnlyMiddleware:
@@ -52,7 +57,7 @@ class AccessDenied(Exception):
 
 
 async def access_denied_handler(_request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, AccessDenied)
+    assert isinstance(exc, (AccessDenied, AuthError))
     return JSONResponse(status_code=exc.status_code, content=exc.detail.model_dump())
 
 
@@ -79,10 +84,38 @@ def require_client_id(client_id: ClientId) -> str:
     return client_id
 
 
-def operator_dependency(hub: StateHub) -> Callable[[str], str]:
-    """Build a dependency that admits only the current operator-lease holder."""
+def session_dependency(auth: AuthService, cookies: SessionCookies) -> Callable[..., AuthSession]:
+    """Build the dependency that admits only requests carrying a valid login-session cookie."""
 
-    def require_operator(client_id: ClientId) -> str:
+    def require_session(request: Request, response: Response) -> AuthSession:
+        token = cookies.token(request.cookies)
+        session = auth.resolve(token)
+        if cookies.name not in request.cookies:
+            # Only a token validated by this database can migrate from the legacy cookie.
+            assert token is not None
+            cookies.set(response, token, auth.remaining_ttl_s(session))
+        auth.touch(session)
+        return session
+
+    return require_session
+
+
+def active_session_dependency(auth: AuthService, require_session: Callable[..., AuthSession]) -> Callable[..., AuthSession]:
+    """Valid session that also holds its account seat (`watch` sessions get 403 ACCOUNT_WATCH_ONLY)."""
+
+    def require_active(client_id: ClientId, session: AuthSession = Depends(require_session)) -> AuthSession:
+        if not auth.is_active(session):
+            raise watch_only(session.account)
+        auth.bind_client(session, client_id)
+        return session
+
+    return require_active
+
+
+def operator_dependency(hub: StateHub, require_active: Callable[..., AuthSession]) -> Callable[..., str]:
+    """Build a dependency that admits only the operator-lease holder of an active session."""
+
+    def require_operator(client_id: ClientId, _session: AuthSession = Depends(require_active)) -> str:
         if not hub.is_operator(client_id):
             raise AccessDenied(
                 403,
@@ -96,3 +129,32 @@ def operator_dependency(hub: StateHub) -> Callable[[str], str]:
         return client_id
 
     return require_operator
+
+
+def local_admin_dependency(admin_token: Callable[[], str]) -> Callable[..., None]:
+    """Admit only loopback peers presenting the local admin token (`<data_dir>/admin.token`)."""
+
+    def require_local_admin(
+        request: Request,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> None:
+        peer = request.client.host if request.client else ""
+        scheme, _, presented = (authorization or "").partition(" ")
+        expected = admin_token()
+        token_ok = (
+            scheme.lower() == "bearer"
+            and bool(expected)
+            and hmac.compare_digest(presented.strip().encode("utf-8"), expected.encode("utf-8"))
+        )
+        if peer not in LOOPBACK_ADMIN_CLIENTS or not token_ok:
+            raise AccessDenied(
+                403,
+                ErrorDetail(
+                    code="ADMIN_LOCAL_ONLY",
+                    object="管理接口",
+                    problem="仅允许服务端本机调用并需携带有效管理令牌.",
+                    next_step="请在服务端本机使用 `rp-app auth` 命令操作.",
+                ),
+            )
+
+    return require_local_admin

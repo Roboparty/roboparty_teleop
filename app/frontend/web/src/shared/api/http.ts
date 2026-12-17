@@ -5,6 +5,7 @@ import type {
   ConfirmRequiredResponse,
   ErrorDetail,
   OperatorView,
+  SessionView,
   TaskDetailView,
   TaskListView,
   TaskReportRetryView,
@@ -35,6 +36,16 @@ export type ApiResult<T> =
   | { kind: "error"; detail: ErrorDetail; status: number };
 
 export type CommandCallResult = ApiResult<CommandReceipt> | { kind: "confirm"; prompt: ConfirmPrompt };
+
+/** 401 codes meaning the login session is gone (auth.md §4.4); the session owner decides where to go. */
+export const SESSION_LOST_CODES = ["AUTH_REQUIRED", "AUTH_SESSION_EXPIRED", "AUTH_SESSION_KICKED"] as const;
+
+let onSessionLost: ((code: string) => void) | null = null;
+
+/** Register the single listener told whenever a request is refused because the session is gone. */
+export function setSessionLostHandler(handler: ((code: string) => void) | null): void {
+  onSessionLost = handler;
+}
 
 /** `crypto.randomUUID` only exists in secure contexts; plain-http LAN access needs the fallback. */
 function randomId(prefix: string): string {
@@ -88,12 +99,15 @@ interface HttpReply {
   body: unknown;
 }
 
-/** Resolves to null on network failure; HTTP error statuses are returned, not thrown. */
+/**
+ * Resolves to null on network failure; HTTP error statuses are returned, not thrown. A 401 is also
+ * reported to the session-lost listener, except for the auth calls that interpret their own 401.
+ */
 async function send(
   path: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   payload?: unknown,
-  extraHeaders: Record<string, string> = {},
+  { reportSessionLost = true, headers: extraHeaders = {} }: { reportSessionLost?: boolean; headers?: Record<string, string> } = {},
 ): Promise<HttpReply | null> {
   const headers: Record<string, string> = { [CLIENT_ID_HEADER]: getClientId(), ...extraHeaders };
   if (payload !== undefined) headers["Content-Type"] = "application/json";
@@ -103,7 +117,9 @@ async function send(
       headers,
       body: payload === undefined ? undefined : JSON.stringify(payload),
     });
-    return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+    const reply = { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+    if (reply.status === 401 && reportSessionLost) onSessionLost?.(parseErrorDetail(reply.body, 401).code);
+    return reply;
   } catch {
     return null;
   }
@@ -114,6 +130,43 @@ function toResult<T>(reply: HttpReply | null): ApiResult<T> {
   if (!reply.ok) return { kind: "error", status: reply.status, detail: parseErrorDetail(reply.body, reply.status) };
   if (reply.body === null) return { kind: "error", status: reply.status, detail: INVALID_RESPONSE };
   return { kind: "ok", data: reply.body as T };
+}
+
+// -- Login session (auth.md §4.2) ------------------------------------------------------------------
+
+/** Current session; its 401 means "not logged in" and is returned, not reported. */
+export async function fetchSession(): Promise<ApiResult<SessionView>> {
+  return toResult(await send("/auth/session", "GET", undefined, { reportSessionLost: false }));
+}
+
+/** Its 401 is a wrong account or password, not a lost session. */
+export async function login(username: string, password: string): Promise<ApiResult<SessionView>> {
+  return toResult(await send("/auth/login", "POST", { username, password }, { reportSessionLost: false }));
+}
+
+/** Idempotent; answers 204 without a body. */
+export async function logout(): Promise<ApiResult<null>> {
+  const reply = await send("/auth/logout", "POST");
+  if (reply?.ok) return { kind: "ok", data: null };
+  return toResult<null>(reply);
+}
+
+/** 「在此处操作」: take the account seat for this browser; the tab's client id lets the lease follow. */
+export async function occupySeat(): Promise<ApiResult<SessionView>> {
+  return toResult(await send("/auth/occupy", "POST"));
+}
+
+// -- State, lease and commands ----------------------------------------------------------------------
+
+/** Generic JSON request against `/api/v1`; HTTP errors come back as `{kind: "error"}` with the ErrorDetail body. */
+export async function apiRequest<T>(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+  payload?: unknown,
+): Promise<ApiResult<T> & { body?: unknown }> {
+  const reply = await send(path, method, payload);
+  const result = toResult<T>(reply);
+  return result.kind === "error" ? { ...result, body: reply?.body } : result;
 }
 
 export async function fetchSnapshot(): Promise<ApiResult<AppSnapshot>> {
@@ -157,7 +210,7 @@ export async function requestTaskSync(): Promise<ApiResult<TaskSyncResultView>> 
 export async function retryTaskReport(reportId: string): Promise<ApiResult<TaskReportRetryView>> {
   return toResult(
     await send(`/tasks/reports/${encodeURIComponent(reportId)}/retry`, "POST", undefined, {
-      "X-RP-Command-Id": randomId("cmd"),
+      headers: { "X-RP-Command-Id": randomId("cmd") },
     }),
   );
 }

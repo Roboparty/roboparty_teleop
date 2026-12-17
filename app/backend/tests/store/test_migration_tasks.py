@@ -1,4 +1,4 @@
-"""Migration v3 (tasks.md §9.3): legacy tasks stay local, keep their totals, and never merge with platform rows."""
+"""Tasks migration v6 (tasks.md §9.3): legacy tasks stay local, keep their totals, and never merge with platform rows."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 
 from rp_app.store.database import AppStore
-from rp_app.store.schema import MIGRATIONS
+from rp_app.store.schema import MIGRATIONS, TASKS_MIGRATION
 from support.tasks import Harness
 
 
@@ -37,7 +37,7 @@ def _legacy_v2_db(path: Path) -> None:
         conn.commit()
 
 
-def test_v2_to_v3_keeps_local_identity_and_total(tmp_path: Path) -> None:
+def test_v2_upgrade_keeps_local_identity_and_total(tmp_path: Path) -> None:
     db = tmp_path / "app.db"
     _legacy_v2_db(db)
     store = AppStore(db)
@@ -50,7 +50,7 @@ def test_v2_to_v3_keeps_local_identity_and_total(tmp_path: Path) -> None:
     finally:
         store.close()
     with closing(sqlite3.connect(str(db))) as check:
-        assert {r[0] for r in check.execute("SELECT version FROM schema_migrations")} == {1, 2, 3}
+        assert {r[0] for r in check.execute("SELECT version FROM schema_migrations")} == {v for v, _ in MIGRATIONS}
         assert check.execute("SELECT COUNT(*) FROM task_reports").fetchone()[0] == 0
 
 
@@ -76,7 +76,7 @@ async def test_first_platform_sync_after_upgrade_keeps_28_and_separate_rows(tmp_
         h.close()
 
 
-def test_new_database_is_created_at_v3_without_task_seed(tmp_path: Path) -> None:
+def test_new_database_is_created_with_tasks_migration_and_no_task_seed(tmp_path: Path) -> None:
     store = AppStore(tmp_path / "fresh.db")
     try:
         assert store.task_progress_rows("anyone") == []
@@ -85,3 +85,24 @@ def test_new_database_is_created_at_v3_without_task_seed(tmp_path: Path) -> None
     with closing(sqlite3.connect(str(tmp_path / "fresh.db"))) as check:
         indexes = {r[0] for r in check.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert {"idx_task_reports_batch", "idx_task_reports_state", "idx_tasks_account", "idx_tasks_platform_identity"} <= indexes
+
+
+def test_database_from_the_pre_merge_task_branch_gets_auth_and_data(tmp_path: Path) -> None:
+    """That branch stored the task migration as v3 (now auth); the store must still add auth and data."""
+    db = tmp_path / "app.db"
+    _legacy_v2_db(db)
+    tasks_sql = dict(MIGRATIONS)[TASKS_MIGRATION]
+    with closing(sqlite3.connect(str(db))) as conn:
+        conn.executescript(tasks_sql)
+        conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (3, '2026-12-15T00:00:00+00:00')")
+        conn.commit()
+    store = AppStore(db)
+    try:
+        assert store.list_tasks() == [{"id": "t_pick_cup", "name": "pick_cup", "target": 60, "done": 28}]
+    finally:
+        store.close()
+    with closing(sqlite3.connect(str(db))) as check:
+        versions = {r[0] for r in check.execute("SELECT version FROM schema_migrations")}
+        tables = {r[0] for r in check.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert versions == {v for v, _ in MIGRATIONS}
+    assert {"auth_sessions", "auth_seats", "qc_records", "task_reports"} <= tables

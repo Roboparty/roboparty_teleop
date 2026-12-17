@@ -152,6 +152,7 @@ flowchart LR
 | 安装后端依赖 | `app/backend` | `uv sync --locked` | 按 `uv.lock` 创建独立 `.venv` |
 | 模拟模式启动 | `app/backend` | `uv run rp-app --mock --port 8090` | 启用无硬件 B3/B4 模拟适配器, 并托管 `web/dist` |
 | 真机模式启动 | `app/backend` | `uv run rp-app --port 8090` | 默认仅监听 `127.0.0.1`; 局域网访问需显式加 `--host 0.0.0.0 --allow-lan`, 写操作仍受单操作端租约控制 |
+| 查看 / 踢出登录会话 | `app/backend` | `uv run rp-app auth sessions` · `uv run rp-app auth kick --account admin` | 仅限服务端本机, 经本机管理令牌调用运行中的后端; 参数与输出见 [auth.md §5.2](../backend/docs/auth.md#52-服务端踢出入口-仅本机管理通道--cli) |
 | 后端测试 | `app/backend` | `uv run pytest -v` | 运行日志契约, 假遥操, SSH Trigger, 覆盖层, SQLite 与工作流测试 |
 | 安装前端依赖 | `app/frontend/web` | `pnpm install --frozen-lockfile` | 按 `pnpm-lock.yaml` 安装 (需 Node.js 24 LTS) |
 | 导出并生成 TS 类型 | `app/frontend/web` | `pnpm run gen:types` | 导出 `openapi.json` 与 `ws-stream.schema.json` 并生成 `.d.ts` (使用临时目录, 不污染 `backend/data`) |
@@ -160,7 +161,9 @@ flowchart LR
 | 前端组件测试 | `app/frontend/web` | `pnpm test` | 执行 `vitest run` |
 | 前端生产构建 | `app/frontend/web` | `pnpm run build` | 先 `tsc --noEmit`, 再打包纯静态产物到 `app/frontend/web/dist/` |
 
-`rp-app` 支持的 CLI 参数: `--host`, `--port`, `--mock`, `--allow-lan`, `--data-dir`.
+`rp-app` 支持的 CLI 参数: `--host`, `--port`, `--mock`, `--allow-lan`, `--data-dir`. 子命令 `rp-app auth sessions` / `rp-app auth kick (--session <id> | --account <name> [--all])` 用 `--port`, `--mock`, `--data-dir` 定位运行中的后端.
+
+登录: 网页需先登录 (本期内置账号 `admin` / `admin`, 模拟模式同样要求登录), 会话 12 小时; 详见 [auth.md](../backend/docs/auth.md).
 
 #### 环境变量参考
 
@@ -170,6 +173,8 @@ flowchart LR
 | `RP_APP_MOCK` | 未启用 | 设为 `1` / `true` / `yes` 时启用模拟模式 |
 | `RP_APP_ALLOW_LAN` | 未启用 | 设为 `1` / `true` / `yes` 时允许非回环地址访问 (仍保持单操作端租约) |
 | `RP_APP_DATA_DIR` | 真机 `app/backend/data/production`，模拟 `app/backend/data/mock` | SQLite (`app.db`), 配置覆盖层与运行日志目录. 如需继续使用旧数据，先核对其来源，再以 `--data-dir` 或本变量显式指定原目录 |
+| `RP_APP_AUTH_SESSION_TTL_H` / `RP_APP_AUTH_SEAT_GRACE_S` | `12` / `300` | 登录会话有效期 (小时, 不滑动) / 占用者全部断线后保留账号占用的秒数 (`0` 立即释放) |
+| `RP_APP_ADMIN_PASSWORD` / `RP_APP_ADMIN_TOKEN` | `admin` / 自动生成 | 内置 `admin` 密码 / 固定本机管理令牌 (默认每次启动随机生成并写入 `<data_dir>/admin.token`, `0600`) |
 | `RP_APP_TAKEOVER_STOP` | 未启用 | 验证板端支持按 `session_id` 停止非本客户端发起的录制后，设为 `1` 启用真机网页接管停止 |
 | `RP_TELEOP_DIR` | `<repo>/rp_teleop` | `rp_teleop` 目录路径 |
 | `CAPTURE_SETUP` | 空 (由 `ros_environment.sh` 自动查找) | 本机 ROS 2 Humble `capture_recorder` 接口 `setup.bash` 路径 |

@@ -1,0 +1,83 @@
+/* Session facts: key-value grid and status markers (auth/design.md §5, §6.1). */
+
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.facts dt {
+  color: var(--rp-text-secondary);
+  white-space: nowrap;
+}
+
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.boxed {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--rp-line);
+  border-radius: var(--rp-radius-md);
+  background: var(--rp-subtle-bg);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.ok {
+  color: var(--rp-ok);
+}
+
+.ok .dot {
+  background: var(--rp-dot-ok);
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16);
+}
+
+.warn {
+  color: var(--rp-warn);
+}
+
+.warn .dot {
+  background: var(--rp-dot-warn);
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.16);
+}
+
+.tag {
+  box-sizing: border-box;
+  height: 22px;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.tag.ok {
+  background: var(--rp-ok-bg);
+  border-color: var(--rp-ok-line);
+}
+
+.tag.warn {
+  background: var(--rp-warn-bg);
+  border-color: var(--rp-warn-line);
+}

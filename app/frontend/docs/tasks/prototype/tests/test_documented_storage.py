@@ -14,6 +14,7 @@ SCHEMA = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SCHEMA)
 BLOCKS = re.findall(r"```sql\n(.*?)```", (ROOT / "app/backend/docs/tasks.md").read_text(), re.S)
 MIGRATION, PROGRESS = BLOCKS
+TASKS = SCHEMA.TASKS_MIGRATION
 
 
 class DocumentedStorageTests(unittest.TestCase):
@@ -21,9 +22,9 @@ class DocumentedStorageTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
-        # Production now ships the documented migration as v3; start from v2 so the doc SQL is what gets tested.
+        # Production ships the documented migration as v6; apply everything before it so the doc SQL is what gets tested.
         for version, sql in SCHEMA.MIGRATIONS:
-            if version < 3:
+            if version < TASKS:
                 self.db.executescript(sql)
         self.db.execute("INSERT INTO tasks(id,name,target,base_done,created_at) VALUES('t_pick_cup','pick_cup',60,24,'2026-12-14')")
         self.db.execute("INSERT INTO batches(id,name,task_id,state,started_at) VALUES('legacy_batch','旧批次','t_pick_cup','closed','2026-12-14')")
@@ -105,7 +106,7 @@ class DocumentedStorageTests(unittest.TestCase):
         fresh = sqlite3.connect(":memory:")
         try:
             for version, sql in SCHEMA.MIGRATIONS:
-                if version < 3:
+                if version < TASKS:
                     fresh.executescript(sql)
             fresh.executescript(MIGRATION)
             self.assertEqual(fresh.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
@@ -115,12 +116,12 @@ class DocumentedStorageTests(unittest.TestCase):
             fresh.close()
 
 
-    def test_production_v3_matches_documented_schema(self):
+    def test_production_tasks_migration_matches_documented_schema(self):
         def shape(apply_v3):
             db = sqlite3.connect(":memory:")
             try:
                 for version, sql in SCHEMA.MIGRATIONS:
-                    if version < 3:
+                    if version < TASKS:
                         db.executescript(sql)
                 apply_v3(db)
                 tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
@@ -128,7 +129,7 @@ class DocumentedStorageTests(unittest.TestCase):
             finally:
                 db.close()
 
-        production = dict(SCHEMA.MIGRATIONS)[3]
+        production = dict(SCHEMA.MIGRATIONS)[TASKS]
         self.assertEqual(shape(lambda db: db.executescript(production)), shape(lambda db: db.executescript(MIGRATION)))
 
 if __name__ == "__main__":

@@ -596,7 +596,7 @@ erDiagram
 
 - **表清单 (共 11 张)**: 上述 10 张业务表 + `schema_migrations(version, applied_at)`.
 - **演示任务种子**: 仅在 `--mock` 模式且 `tasks` 表为空时写入 3 条演示任务 (`pick_cup`, `fold_towel`, `pour_water`); 真机模式不自动注入假任务.
-- **任务累计进度口径 (`list_tasks`)**: `done = base_done + COUNT(已关闭非体验批次中 origin != 'external' 且 status IN ('accepted', 'deferred') 的段)`, 批次条实时展示叠加当前未关闭批次的 `done` (上限封顶 `target`). 任务模块落地后改为 `平台已结算 + 本机未被平台确认的有效段`, 本地任务的结果与本公式一致, 见 [tasks.md §2.2](./tasks.md#22-进度口径) 与 [§9 Migration v3](./tasks.md#9-存储-migration-v3-storeschemapy).
+- **任务累计进度口径 (`list_tasks`)**: `done = base_done + COUNT(已关闭非体验批次中 origin != 'external' 且 status IN ('accepted', 'deferred') 的段)`, 批次条实时展示叠加当前未关闭批次的 `done` (上限封顶 `target`). 任务模块落地后改为 `平台已结算 + 本机未被平台确认的有效段`, 本地任务的结果与本公式一致, 见 [tasks.md §2.2](./tasks.md#22-进度口径) 与 [§9 Migration v6](./tasks.md#9-存储-migration-v6-storeschemapy).
 - **写失败降级缓冲**: 遇到 `sqlite3.Error` 不抛出中断录制, 而是回滚事务、置 `write_degraded=True` 并将原子语句组按严格 FIFO 写入最多 512 组的内存缓冲; 缓冲未清空前新写入排入队尾, 在下次写入或优雅停机时自动 `flush_buffered_writes()`. 缓冲满时保留已有队列并拒绝新写入, 累计记录溢出组数, 经 `_sync_alerts` 明确提示可能丢失记录, 不静默淘汰旧写入.
 
 ### 7.2 不可变运行覆盖层 (`store/overlays.py`)

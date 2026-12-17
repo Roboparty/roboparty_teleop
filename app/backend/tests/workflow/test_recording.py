@@ -41,6 +41,7 @@ def test_restart_restores_pending_review_and_ignores_saved_replay(tmp_path: Path
 
     with TestClient(create_app(cfg, fast_mock=True)) as client:
         api = Api(client)
+        assert api.login().status_code == 200
         rt = api.runtime
         for session_id in ("accepted", "pending_accept", "accepted"):
             rt.workflow.on_robot_status(RecordingStatusFact(

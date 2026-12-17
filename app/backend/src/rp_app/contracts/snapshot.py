@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from .common import DeviceId, PageMode, RobotMode
+from .data import DataSummaryView
 from .checklist import BoardServiceView, ChecklistItemView
 from .capture import (
     BatchView,
@@ -24,6 +25,9 @@ from .tasks import TasksSummaryView
 class OperatorView(BaseModel):
     holder_id: str | None = None
     connected_clients: int = 0
+    # Login session behind the lease holder: tells "another tab" apart from "another account" (auth.md §6).
+    holder_account: str | None = None
+    holder_session_id: str | None = None
 
 
 class CaptureStateView(BaseModel):
@@ -66,3 +70,4 @@ class AppSnapshot(BaseModel):
     operator: OperatorView
     capture: CaptureStateView
     tasks: TasksSummaryView
+    data: DataSummaryView | None = None

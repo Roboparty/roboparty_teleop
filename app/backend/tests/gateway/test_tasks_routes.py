@@ -70,9 +70,17 @@ def test_sync_is_allowed_read_only_and_retry_requires_operator(client: TestClien
     assert missing.status_code == 404 and missing.json()["code"] == "REPORT_NOT_FOUND"
 
 
-def test_auth_endpoints_are_reserved(client: TestClient) -> None:
-    res = client.post("/api/v1/auth/login")
-    assert res.status_code == 501 and res.json()["code"] == "NOT_AVAILABLE"
+def test_task_routes_need_a_login(anon_client: TestClient) -> None:
+    # Like every other /api/v1 route (auth.md §4): no session, no task data.
+    for method, path in (
+        ("GET", "/api/v1/me"),
+        ("GET", "/api/v1/tasks/mine"),
+        ("POST", "/api/v1/tasks/sync"),
+        ("GET", "/api/v1/tasks/anything"),
+        ("POST", "/api/v1/tasks/reports/x/retry"),
+    ):
+        res = anon_client.request(method, path, headers={"X-RP-Client-Id": "anon"})
+        assert res.status_code == 401, path
 
 
 def test_legacy_task_endpoints(client: TestClient, api: Api) -> None:

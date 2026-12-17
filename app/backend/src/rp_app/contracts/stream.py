@@ -6,8 +6,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .auth import SessionMessage, SessionView
 from .common import ErrorDetail
 from .commands import CommandReceipt, CommandRequest, ConfirmRequiredResponse
+from .data import DataSummaryView
 from .snapshot import AppSnapshot, CaptureStateView, OperatorView
 from .tasks import (
     AccountView,
@@ -53,10 +55,19 @@ class TasksDeltaMessage(_Envelope):
     data: TasksSummaryView
 
 
+class DataDeltaMessage(_Envelope):
+    """Data page change signal: refresh lists when `library_rev` moves (data.md §2.3)."""
+
+    type: Literal["delta"] = "delta"
+    topic: Literal["data"]
+    rev: int
+    data: DataSummaryView
+
+
 StreamDeltaMessage = Annotated[
-    CaptureDeltaMessage | OperatorDeltaMessage | TasksDeltaMessage, Field(discriminator="topic")
+    CaptureDeltaMessage | OperatorDeltaMessage | TasksDeltaMessage | DataDeltaMessage, Field(discriminator="topic")
 ]
-StateTopic = Literal["capture", "operator", "tasks"]
+StateTopic = Literal["capture", "operator", "tasks", "data"]
 
 
 class StreamEventMessage(_Envelope):
@@ -66,7 +77,7 @@ class StreamEventMessage(_Envelope):
     data: dict[str, Any]
 
 
-StreamMessage = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage
+StreamMessage = StreamSnapshotMessage | StreamDeltaMessage | StreamEventMessage | SessionMessage
 
 
 class StreamSchemaBundle(BaseModel):
@@ -83,3 +94,4 @@ class StreamSchemaBundle(BaseModel):
     task_detail: TaskDetailView
     task_sync_result: TaskSyncResultView
     task_report_retry: TaskReportRetryView
+    session: SessionView

@@ -49,6 +49,7 @@ def test_select_pico_failure_surfaces_retry_and_manual_start_recovers_teleop(moc
 
     with TestClient(create_app(mock_cfg, runtime=rt)) as client:
         api = Api(client)
+        assert api.login().status_code == 200
         assert api.claim().status_code == 200
 
         # Select PICO while PC Service fails -> 500, but PICO stays selected with pico_service panel visible.

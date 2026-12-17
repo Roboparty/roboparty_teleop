@@ -341,8 +341,8 @@ B10 保存**只有人才知道**的业务信息, 取代 3.3.2 的人工记录单
 
 > **模块落点**:
 > - **采集侧 (已实现)**: `store/database.py` 已实现 Migration v1 的 **11 张表** (`schema_migrations`, `tasks`, `batches`, `runs`, `segments`, `acceptances`, `marks`, `acks`, `segment_events`, `settings`, `wizard_state`) 以及 512 条写失败内存缓冲队列, 详见 **[采集模块后端设计 §7.1](../backend/docs/capture.md#71-sqlite-wal-存储模型-storedatabasepy)**.
-> - **任务侧 (设计待审阅)**: Migration v3 扩展 `tasks` 为任务平台镜像并新增 `task_reports` 上报队列, 详见 **[任务模块后端开发文档 §9](../backend/docs/tasks.md#9-存储-migration-v3-storeschemapy)**. 版本号与数据侧迁移按实际合入顺序顺延.
-> - **数据侧 (设计待审阅)**: Migration v2 新增的 5 张表 (`qc_records`, `archive_marks`, `derived_sessions`, `jobs`, `job_items`), 补记修订规则与 CSV 记录单导出详见 **[数据模块后端开发文档 §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)**. 下图为覆盖全系统的概念模型.
+> - **任务侧 (已实现)**: Migration v6 扩展 `tasks` 为任务平台镜像并新增 `task_reports` 上报队列 (v3 / v4 已用于登录认证, v5 已用于数据侧), 详见 **[任务模块后端开发文档 §9](../backend/docs/tasks.md#9-存储-migration-v6-storeschemapy)**.
+> - **数据侧 (设计待审阅)**: Migration v5 新增的 6 张表 (v2 已用于索引, v3 / v4 已用于登录认证) (`qc_records`, `archive_marks`, `derived_sessions`, `redo_requests`, `jobs`, `job_items`), 补记修订规则与 CSV 记录单导出详见 **[数据模块后端开发文档 §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)**. 下图为覆盖全系统的概念模型.
 
 ```mermaid
 erDiagram
@@ -586,6 +586,7 @@ flowchart TB
 ```text
 app/backend/
   docs/
+    auth.md          登录与会话后端设计 (以生产代码为准)
     capture.md       采集模块后端详细设计 (以生产代码为准)
     data.md          数据模块后端开发文档 (设计待审阅)
     tasks.md         任务模块后端开发文档 (设计待审阅)
@@ -593,14 +594,16 @@ app/backend/
     config.py        运行时路径、环境变量与阈值配置
     contracts/      Pydantic v2 REST/WS 与视图模型契约 (按视图树分模块, 包级统一导出)
     export_schemas.py 导出 OpenAPI 与 WS JSON Schema
-    main.py          CLI 入口 (rp-app)
+    main.py          CLI 入口 (rp-app; `rp-app auth ...` 见 auth_cli.py)
+    auth_cli.py      `rp-app auth sessions|kick`: 经本机管理通道查看 / 踢出登录会话
+    auth/            B1  [已实现] 登录会话, 账号占用 (单处操作, 离线宽限), 到期与服务端踢出 (见 auth.md)
     gateway/         B1  [已实现采集侧] REST, WebSocket, 操作端租约, /preview 反代, dist 托管 (数据路由与 /replay 反代见 data.md)
     hub/             B2  [已实现] StateHub 状态中枢 (data_summary/jobs 扩展见 data.md)
     teleop/          B3  [已实现] 档位 A 遥操桥, 日志解析, 遥测, 待机 3D 预览, PICO PC Service
     robotlink/       B4  [已实现采集侧] 独立 ROS 探针, SSH 板端启停, 白名单 Trigger, df (数据侧 SSH 清单见 data.md)
     readiness/       B5  [已实现采集侧] 7 项就绪评估与人工确认 (设置页诊断修复待补)
     workflow/        B6  [已实现] 批次, 段状态机, 节拍步骤, 守卫与确认令牌, 标定与结束向导
-    store/           B10 [已实现采集侧] SQLite WAL (v1 11 表) + 写缓冲, 不可变覆盖层 (v2 5 表与 CSV 导出见 data.md)
+    store/           B10 [已实现采集侧] SQLite WAL (v1 11 表) + 写缓冲, 不可变覆盖层 (v2 5 表与 CSV 导出见 data.md), 登录会话与账号占用 (v3 `auth_sessions` / `auth_seats`, 见 auth.md), 任务镜像与上报队列 (v6 `task_reports`, 见 tasks.md)
     library/         B7  [设计待审阅, 见 data.md] 录制数据适配器, 合并, 阶段, 动作可用性与时间线
     qc/              B8  [设计待审阅, 见 data.md] L1–L4 清单, 结论校验, Rerun 回放查看器托管
     jobs/            B9  [设计待审阅, 见 data.md] 队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)
@@ -647,7 +650,7 @@ app/backend/
 | :-: | --- | :-: | --- | --- |
 | P0 + P3 | **底座与采集页后端**: B1, B2, B3(档位 A + 待机预览 + PICO PC Service), B4(ROS 探针 + 板端 SSH 启停/Trigger), B5(7 项就绪), B6, B10(11 表 + 覆盖层) | **已实现** ([capture.md](../backend/docs/capture.md)) | 现场环境与 `rp_teleop` | 取代启动命令, 键盘控制, 板端启停/分步使能与记录单的采集部分 |
 | P1 | **数据页后端**: B4(SSH 录制清单), B7, B8, B9, B10(质检/归档/导出) | 设计待审阅 ([data.md](../backend/docs/data.md)) | **不需要遥操和 ROS** | 取代 `./record` 菜单, 回放工具和记录单的质检部分 |
-| T | **任务模块**: B11, 任务平台适配器 (模拟), B6 守卫与预填, B10 Migration v3; 接入真实平台依赖账号与任务平台上线 | 设计待审阅 ([tasks.md](../backend/docs/tasks.md)) | P0 + P3 | 采集人员登录后直接看到分配的任务, 进度自动回报 |
+| T | **任务模块**: B11, 任务平台适配器 (模拟), B6 守卫与预填, B10 Migration v6; 接入真实平台依赖账号与任务平台上线 | T1 / T2 已实现 ([tasks.md](../backend/docs/tasks.md)) | P0 + P3 | 采集人员登录后直接看到分配的任务, 进度自动回报 |
 | P2 | **设置与诊断**: B5(设置页自检与一键修复), 设置页配置应用 | 规划中 | B10 覆盖层与存储 | 取代 YAML, 环境变量和 `ip` 命令排查 |
 | P4 | **增强**: 档位 B 控制接口, 孤立录制接管强化, 抽检提醒, 回放按时刻跳转 | 规划中 | P1–P3 | 提高稳定性, 补足体验 |
 
@@ -676,7 +679,7 @@ B11 让本系统成为外部**账号与任务平台**的客户端: 维护当前�
 - **与 B6 协作**: `task_select` 与 `batch_start` 的任务守卫 (暂停, 取消, 已采完, 设备要求) 与任务页主按钮共用同一判定; `wizard_close` 通过一次 B10 事务关闭批次并插入报告; 草稿在同步后刷新, 开始前重新校验, 已开始批次保留快照.
 - **降级**: 平台不可达或登录过期时使用缓存, 上报排队退避重试, 现场采集不受影响.
 
-完整的进度口径, 同步与合并规则, 上报状态机, 接口与视图模型, Migration v3 及测试计划见 **[任务模块后端开发文档](../backend/docs/tasks.md)** (前端交互见 [任务页设计](../frontend/docs/tasks/design.md)).
+完整的进度口径, 同步与合并规则, 上报状态机, 接口与视图模型, Migration v6 及测试计划见 **[任务模块后端开发文档](../backend/docs/tasks.md)** (前端交互见 [任务页设计](../frontend/docs/tasks/design.md)).
 
 
 [← 返回总览](../README.md)

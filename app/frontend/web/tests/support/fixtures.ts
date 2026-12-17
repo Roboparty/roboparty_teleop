@@ -9,12 +9,51 @@ import type {
   PrecheckView,
   PreviewView,
   ReviewView,
+  SessionView,
   TaskCardView,
   TaskDetailView,
   TaskListView,
   TasksSummaryView,
   WizardView,
 } from "@src/shared/api/generated/ws-stream";
+
+const HOUR_MS = 3_600_000;
+
+/** An active `admin` session logged in an hour ago, expiring in eleven hours. */
+export function makeSession(patch: Partial<SessionView> = {}): SessionView {
+  const now = Date.now();
+  return {
+    session_id: "ses_000000000001",
+    account: "admin",
+    display_name: "管理员",
+    created_at: new Date(now - HOUR_MS).toISOString(),
+    expires_at: new Date(now + 11 * HOUR_MS).toISOString(),
+    mode: "active",
+    account_free: false,
+    release_reason: null,
+    grace_s: 300,
+    occupied_by: null,
+    others: [],
+    ...patch,
+  };
+}
+
+/** The read-only view of the same account while another place (192.168.1.23) operates it. */
+export function makeWatchSession(patch: Partial<SessionView> = {}): SessionView {
+  const now = Date.now();
+  return makeSession({
+    mode: "watch",
+    occupied_by: {
+      session_id: "ses_00000000000a",
+      ip: "192.168.1.23",
+      agent: "Chrome · Windows",
+      created_at: new Date(now - 2 * HOUR_MS).toISOString(),
+      online: true,
+      last_seen_at: new Date(now).toISOString(),
+    },
+    ...patch,
+  });
+}
 
 export function makeBaseSnapshot(): AppSnapshot {
   return {

@@ -145,6 +145,123 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
     ),
     (
         3,
+        """
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            session_id     TEXT PRIMARY KEY,
+            token_hash     TEXT NOT NULL UNIQUE,
+            account        TEXT NOT NULL,
+            display_name   TEXT NOT NULL,
+            created_at     TEXT NOT NULL,
+            expires_at     TEXT NOT NULL,
+            revoked_at     TEXT,
+            revoked_reason TEXT,
+            client_ip      TEXT NOT NULL DEFAULT '',
+            agent          TEXT NOT NULL DEFAULT '',
+            last_seen_at   TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_account ON auth_sessions(account);
+
+        CREATE TABLE IF NOT EXISTS auth_seats (
+            account        TEXT PRIMARY KEY,
+            session_id     TEXT,
+            last_holder    TEXT,
+            release_reason TEXT,
+            updated_at     TEXT NOT NULL
+        );
+        """,
+    ),
+    (
+        4,
+        "ALTER TABLE auth_seats ADD COLUMN grace_expires_at TEXT;",
+    ),
+    (
+        5,
+        # Data module (backend/docs/data.md §7.1). Business facts only, keyed by session_id;
+        # machine metrics stay in session.json / report.json. No hard FK to segments so
+        # command-line and legacy recordings can be inspected, archived and processed too.
+        """
+        CREATE TABLE IF NOT EXISTS qc_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            conclusion TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            ranges_json TEXT NOT NULL DEFAULT '[]',
+            l3_checks_json TEXT NOT NULL DEFAULT '{}',
+            acked_warnings_json TEXT NOT NULL DEFAULT '[]',
+            operator TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (session_id, revision)
+        );
+
+        CREATE TABLE IF NOT EXISTS archive_marks (
+            session_id TEXT PRIMARY KEY,
+            location TEXT NOT NULL DEFAULT '',
+            operator TEXT NOT NULL,
+            archived_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS derived_sessions (
+            derived_id TEXT PRIMARY KEY,
+            source_session_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            rel_path TEXT NOT NULL,
+            params_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS redo_requests (
+            session_id TEXT PRIMARY KEY,
+            batch_id TEXT NOT NULL,
+            qc_revision INTEGER NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (batch_id) REFERENCES batches(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            state TEXT NOT NULL,
+            options_json TEXT NOT NULL DEFAULT '{}',
+            total_items INTEGER NOT NULL DEFAULT 0,
+            succeeded_items INTEGER NOT NULL DEFAULT 0,
+            failed_items INTEGER NOT NULL DEFAULT 0,
+            error_json TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS job_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            state TEXT NOT NULL,
+            stage TEXT NOT NULL DEFAULT '',
+            progress REAL NOT NULL DEFAULT 0,
+            resumable INTEGER NOT NULL DEFAULT 0,
+            error_json TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (job_id) REFERENCES jobs(id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_qc_records_session_rev ON qc_records(session_id, revision DESC);
+        CREATE INDEX IF NOT EXISTS idx_derived_source ON derived_sessions(source_session_id);
+        CREATE INDEX IF NOT EXISTS idx_redo_requests_batch ON redo_requests(batch_id);
+        CREATE INDEX IF NOT EXISTS idx_job_items_job ON job_items(job_id);
+        CREATE INDEX IF NOT EXISTS idx_job_items_session ON job_items(session_id);
+        CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state, updated_at DESC);
+
+        -- Anchor batch for sheets filled in on the data page for recordings without one.
+        INSERT OR IGNORE INTO batches (id, name, task_id, task_name, trial, device, target_count, wearer, meta_json, state, started_at)
+        VALUES ('imported', '无记录单 (导入)', NULL, NULL, 0, NULL, NULL, '', '{"imported": true}', 'closed',
+                strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'));
+        """,
+    ),
+    (
+        6,
         # B11 tasks: platform task mirror + report outbox (backend/docs/tasks.md §9).
         # Legacy rows stay `source='local'`; `base_done` is kept (dropping a column rebuilds the table).
         """
@@ -197,6 +314,8 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
     ),
 )
 
+IMPORTED_BATCH_ID = "imported"
+
 DEFAULT_DEMO_TASKS: tuple[dict[str, Any], ...] = (
     {"id": "t_pick_cup", "name": "pick_cup", "target": 60, "base_done": 24},
     {"id": "t_fold_towel", "name": "fold_towel", "target": 40, "base_done": 15},
@@ -206,6 +325,23 @@ DEFAULT_DEMO_TASKS: tuple[dict[str, Any], ...] = (
 
 def _default_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+TASKS_MIGRATION = 6
+
+
+def _relabel_pre_merge_tasks_migration(conn: sqlite3.Connection, applied: set[int]) -> set[int]:
+    """Databases created by the task-module branch before it merged auth/data recorded the task migration as
+    v3, a number auth now uses. Recognise them (task tables present, auth tables absent) and move that record
+    to v6, so auth (v3) and data (v4, v5) are applied next instead of being skipped."""
+    if 3 not in applied or TASKS_MIGRATION in applied:
+        return applied
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "task_reports" not in tables or "auth_sessions" in tables:
+        return applied
+    conn.execute("UPDATE schema_migrations SET version = ? WHERE version = 3", (TASKS_MIGRATION,))
+    conn.commit()
+    return (applied - {3}) | {TASKS_MIGRATION}
 
 
 def apply_migrations(
@@ -221,6 +357,7 @@ def apply_migrations(
         int(row["version"])
         for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
     }
+    applied = _relabel_pre_merge_tasks_migration(conn, applied)
     latest_supported = max((version for version, _ in MIGRATIONS), default=0)
     if applied and max(applied) > latest_supported:
         raise RuntimeError(

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · RoboParty 数采平台</title>
+  <link rel="stylesheet" href="../../../assets/fonts/fonts.css">
+  <!-- 页面外壳与侧边导航栏直接复用 side-nav 原型, 不复制. -->
+  <link rel="stylesheet" href="../../side-nav/prototype/side-nav.css">
+  <link rel="stylesheet" href="login.css">
+  <!-- 原型演示面板样式, 不属于设计 -->
+  <link rel="stylesheet" href="styles/demo.css">
+</head>
+<body>
+  <!-- 登录页: 不显示顶部栏和侧边导航栏 -->
+  <main class="login" id="login-view" hidden>
+    <div class="login__card">
+      <header class="login__head">
+        <img class="login__logo" src="../../../assets/logo/logo矢量_蓝色.svg" alt="RoboParty">
+        <h1 class="login__title">RoboParty 数采平台</h1>
+        <p class="login__subtitle">使用分配给你的账号登录</p>
+      </header>
+      <p class="login__notice" id="login-notice" role="status" hidden></p>
+
+      <form class="login__form" id="login-form" novalidate>
+        <div class="field">
+          <label class="field__label" for="login-username">账号</label>
+          <input class="field__input" id="login-username" name="username" autocomplete="username"
+                 autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-username-error">
+          <p class="field__error" id="login-username-error"></p>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="login-password">密码</label>
+          <div class="field__control">
+            <input class="field__input field__input--with-btn" id="login-password" name="password" type="password"
+                   autocomplete="current-password" aria-describedby="login-password-error login-caps">
+            <button class="field__toggle" id="login-password-toggle" type="button" aria-label="显示密码" aria-pressed="false" title="显示密码">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" id="login-password-icon"></svg>
+            </button>
+          </div>
+          <p class="field__help" id="login-caps" hidden>大写锁定已开启</p>
+          <p class="field__error" id="login-password-error"></p>
+        </div>
+
+        <p class="login__error" id="login-error" role="alert"></p>
+        <button class="btn btn--primary btn--block" id="login-submit" type="submit">登录</button>
+      </form>
+
+      <p class="login__foot">账号由管理员统一分配. 忘记密码或需要新账号, 请联系管理员.</p>
+    </div>
+  </main>
+
+  <!-- 登录后的页面外壳 -->
+  <div class="app" id="app-view" hidden>
+    <header class="app-header">
+      <div id="brand"></div>
+      <div class="app-header__right">
+        <div class="header-status" id="header-status">
+          <span class="pill" id="conn-pill" role="status" hidden>
+            <span class="sb-dot sb-dot--warn" aria-hidden="true"></span>
+            <span class="pill__msg">后端连接中断, 正在重连…</span>
+          </span>
+          <span class="pill" id="watch-pill" role="status" hidden>
+            <span class="sb-dot sb-dot--warn" aria-hidden="true"></span>
+            <span class="pill__msg">只读观看<span class="pill__detail"> (本账号已在另一处登录)</span></span>
+            <button class="btn btn--primary btn--xs" id="occupy-btn" type="button">在此处操作</button>
+          </span>
+        </div>
+        <div class="account" id="account">
+          <button class="account__btn" id="account-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
+            <span class="account__avatar" id="account-avatar" aria-hidden="true"></span>
+            <span class="account__busy" id="account-busy" aria-hidden="true" hidden><span class="spin"></span></span>
+            <span class="account__name" id="account-name"></span>
+            <svg class="ico ico--sm account__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="account__menu" id="account-menu" role="menu" aria-labelledby="account-btn" hidden>
+            <div class="account__head">
+              <span class="account__avatar account__avatar--lg" id="account-menu-avatar" aria-hidden="true"></span>
+              <div class="account__ident">
+                <div class="account__title" id="account-menu-name"></div>
+                <div class="account__sub" id="account-menu-display"></div>
+              </div>
+            </div>
+            <dl class="kv account__facts" id="account-facts"></dl>
+            <div class="account__sep" role="separator"></div>
+            <button class="account__item" id="account-logout" type="button" role="menuitem">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>
+              退出登录
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="app__row">
+      <aside id="side-nav"></aside>
+      <div class="app__body">
+        <div class="page">
+          <!-- 页面内容示意: 只用来演示只读时写操作置灰, 不属于登录设计 -->
+          <section class="card">
+            <header class="card__head">
+              <h1 class="card__title" id="page-title"></h1>
+            </header>
+            <p class="card__desc" id="page-desc"></p>
+            <div class="card__actions">
+              <button class="btn btn--primary" id="demo-action" type="button" aria-describedby="demo-action-reason">开始任务 (示意)</button>
+              <p class="help" id="demo-action-reason"></p>
+            </div>
+          </section>
+          <!-- 最近操作: 沿用 capture 原型的 .cp-log 组件结构与视觉规范 -->
+          <section class="cp-log" id="cp-log" aria-label="最近操作">
+            <header class="lg-head">
+              <h2 class="lg-title" id="lg-title">最近操作</h2>
+              <span class="lg-sum tnum"></span>
+              <div class="lg-filter" role="radiogroup" aria-label="筛选"></div>
+            </header>
+            <ol class="lg-list" role="log" aria-labelledby="lg-title" tabindex="0"></ol>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 账号已在另一处登录 (沿用 capture 弹窗规范: 标题栏含右上角关闭叉号, 底部通栏主按钮 + 居中次按钮) -->
+  <dialog class="modal" id="in-use-dialog" aria-labelledby="in-use-title">
+    <header class="modal__head">
+      <h2 class="modal__title" id="in-use-title">账号 <span class="tag tag--seg" id="in-use-account"></span> 已在另一处登录</h2>
+      <span class="spacer"></span>
+      <button class="head-btn" id="in-use-close" type="button" aria-label="换个账号" title="换个账号">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </header>
+    <p class="modal__text">本处只能只读观看, 不能修改设置或开始任务. 对方退出登录, 被服务端下线或离线 <span id="in-use-grace">5 分钟</span>后, 可在顶部栏点「在此处操作」.</p>
+    <dl class="kv" id="in-use-facts"></dl>
+    <div class="modal__foot">
+      <button class="btn btn--primary" id="in-use-watch" type="button">只读进入</button>
+      <button class="btn btn--secondary" id="in-use-switch" type="button">换个账号</button>
+    </div>
+  </dialog>
+
+  <!-- 退出登录确认 (仅本处正在操作时; 沿用 capture 确认弹窗规范: 取消只在右上角叉号, 底部仅主按钮, 初始焦点在叉号) -->
+  <dialog class="modal" id="logout-dialog" aria-labelledby="logout-title" aria-describedby="logout-text">
+    <header class="modal__head">
+      <h2 class="modal__title" id="logout-title">退出登录?</h2>
+      <span class="spacer"></span>
+      <button class="head-btn" id="logout-close" type="button" aria-label="取消" title="取消">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </header>
+    <p class="modal__text" id="logout-text">退出后此处不能再操作, 账号可以在其他地方登录并操作. 板端录制与遥操不会因此停止.</p>
+    <div class="modal__foot">
+      <button class="btn btn--primary" id="logout-confirm" type="button">退出登录</button>
+    </div>
+  </dialog>
+
+  <!-- 原型演示面板: 沿用 capture 紫色虚线演示面板样式, 默认折叠避免遮挡主界面, 不属于设计 -->
+  <aside class="demo" id="demo-panel" data-collapsed="true" aria-label="原型演示">
+    <button class="demo__toggle" id="demo-toggle" type="button" aria-expanded="false">
+      <span id="demo-toggle-label">演示面板</span>
+    </button>
+    <div class="demo__body" id="demo-body">
+      <p class="demo__note">账号 <code>admin</code> 密码 <code>admin</code>. 另开标签页可作真实两处演示.</p>
+      <h5>另一处 (192.168.1.23) <span class="demo__state" id="demo-sim-state"></span></h5>
+      <div class="demo__btns">
+        <button class="btn" type="button" data-demo="simLogin">登录 / 恢复在线</button>
+        <button class="btn" type="button" data-demo="simTakeover">接手操作</button>
+        <button class="btn" type="button" data-demo="simOffline">离线超过宽限</button>
+        <button class="btn" type="button" data-demo="simLogout">退出登录</button>
+        <button class="btn" type="button" data-demo="kickSim">服务端踢出另一处</button>
+      </div>
+      <h5>本处会话</h5>
+      <div class="demo__btns">
+        <button class="btn" type="button" data-demo="expireSoon">剩 10 分钟</button>
+        <button class="btn" type="button" data-demo="expireNow">立即到期</button>
+        <button class="btn" type="button" data-demo="kickSelf">服务端踢出本处</button>
+      </div>
+      <h5>后端与配置</h5>
+      <label><input type="checkbox" id="demo-backend-down"> 后端不可达</label>
+      <label><input type="checkbox" id="demo-short-grace"> 离线宽限改为 5 秒 (默认 5 分钟)</label>
+      <button class="btn demo__reset" type="button" data-demo="reset">重置原型数据</button>
+    </div>
+  </aside>
+
+  <script src="../../side-nav/prototype/side-nav.js"></script>
+  <script src="mock-backend.js"></script>
+  <!-- 普通脚本按依赖顺序加载, 直接打开 file:// 即可运行; 模块统一挂在 window.LoginPrototype 下. -->
+  <script src="src/config.js"></script>
+  <script src="src/format.js"></script>
+  <script src="src/dom.js"></script>
+  <script src="src/auth.js"></script>
+  <script src="src/activity-log.js"></script>
+  <script src="src/login-view.js"></script>
+  <script src="src/header.js"></script>
+  <script src="src/demo-panel.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

@@ -1,8 +1,9 @@
 import { act } from "@testing-library/react";
 import { afterEach, beforeEach, vi, type Mock } from "vitest";
+import { useAuthStore } from "@src/features/auth/authStore";
 import type { CaptureStateView } from "@src/shared/api/generated/ws-stream";
 import { useAppStore } from "@src/shared/store/appStore";
-import { makeBaseSnapshot } from "./fixtures";
+import { makeBaseSnapshot, makeSession } from "./fixtures";
 
 type AppState = ReturnType<typeof useAppStore.getState>;
 
@@ -14,10 +15,12 @@ export interface StoreMocks {
 }
 
 const initialState = useAppStore.getState();
+const initialAuthState = useAuthStore.getState();
 
 /**
- * Seed every test with a connected operator, the base snapshot and mocked store actions, then
- * restore the pristine store. Mocks are rebuilt per test so queued `*Once` behaviour cannot leak.
+ * Seed every test with a logged-in, connected operator (active `admin` session), the base snapshot
+ * and mocked store actions, then restore the pristine stores. Mocks are rebuilt per test so queued
+ * `*Once` behaviour cannot leak.
  *
  * Opt-in rather than global: suites that mock the transport must load the store after their mocks.
  */
@@ -37,8 +40,12 @@ export function setupAppStore(): StoreMocks {
       connection: "connected",
       snapshot: makeBaseSnapshot(),
     });
+    useAuthStore.setState({ ...initialAuthState, status: "authenticated", session: makeSession() });
   });
-  afterEach(() => useAppStore.setState(initialState, true));
+  afterEach(() => {
+    useAppStore.setState(initialState, true);
+    useAuthStore.setState(initialAuthState, true);
+  });
   return mocks;
 }
 

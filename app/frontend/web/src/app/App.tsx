@@ -1,20 +1,29 @@
-import React from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useAuthStore } from "../features/auth/authStore";
 import { CapturePage } from "../features/capture/CapturePage";
 import { TasksPage } from "../features/tasks/TasksPage";
 import { useAppStore } from "../shared/store/appStore";
 import { AppShell } from "./AppShell";
+import { LOGIN_PATH, LoginRoute, RequireAuth } from "./authRoutes";
 import { FeaturePendingPage } from "./FeaturePendingPage";
 import { SECTIONS, useHomeSection, type SectionId } from "./sections";
+
+// The data pages load on first visit, keeping the capture page's initial bundle small.
+const DataPage = lazy(() => import("../features/data/DataPage").then((m) => ({ default: m.DataPage })));
+const QcPage = lazy(() => import("../features/data/QcPage").then((m) => ({ default: m.QcPage })));
+
+function Loading(): React.ReactElement {
+  return <p className="help" role="status" style={{ padding: 24 }}>正在加载…</p>;
+}
 
 const PAGES: Record<SectionId, React.ReactElement> = {
   tasks: <TasksPage />,
   capture: <CapturePage />,
   data: (
-    <FeaturePendingPage
-      title="数据管理"
-      summary="回传录制数据, 质检, 标记归档, 两阶段清理, 以及数据的追溯时间线."
-    />
+    <Suspense fallback={<Loading />}>
+      <DataPage />
+    </Suspense>
   ),
   settings: (
     <FeaturePendingPage
@@ -43,11 +52,27 @@ function HomeRedirect(): React.ReactElement {
 export function AppRoutes(): React.ReactElement {
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route path={LOGIN_PATH} element={<LoginRoute />} />
+      <Route
+        element={
+          <RequireAuth>
+            <AppShell />
+          </RequireAuth>
+        }
+      >
         {SECTIONS.map((s) => (
           <Route key={s.id} path={s.path} element={PAGES[s.id]} />
         ))}
         <Route path="/tasks/:taskId" element={PAGES.tasks} />
+        <Route
+          path="/data/:sessionId/qc"
+          element={
+            <Suspense fallback={<Loading />}>
+              <QcPage />
+            </Suspense>
+          }
+        />
+        {/* "/" and unknown paths alike: home follows the backend (task page, or capture while a batch runs). */}
         <Route path="*" element={<HomeRedirect />} />
       </Route>
     </Routes>
@@ -55,6 +80,9 @@ export function AppRoutes(): React.ReactElement {
 }
 
 export function App(): React.ReactElement {
+  const restore = useAuthStore((s) => s.restore);
+  useEffect(() => void restore(), [restore]);
+
   return (
     <BrowserRouter>
       <AppRoutes />

@@ -1,0 +1,73 @@
+/* 响应式 (设计 §7.3): 各断点下页面区域之间的布局关系. 最后引入, 覆盖前面各文件的默认布局. */
+
+@media (max-width: 1439px) {
+  :root { --qc-panel-w: 420px; --dp-cols: 36px minmax(176px, 1.2fr) minmax(206px, 1.4fr) minmax(140px, 1fr) 112px minmax(112px, 0.8fr) 200px; }
+  .dp-search { width: 240px; }
+}
+/* 小于 1280 时收窄列并隐藏位置列。 */
+@media (max-width: 1279px) {
+  :root { --dp-cols: 28px minmax(0, 1.2fr) minmax(0, 1.3fr) 112px 100px 156px; }
+  .dp-hide-md, .dp-hide-md + span::before { display: none; }
+  .dp-search { width: 200px; }
+  .dp-c--loc { display: none; }
+}
+/* ≤ 1100 时质检工作区上下堆叠。 */
+@media (max-width: 1100px) {
+  .qc-grid { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .qc-view { aspect-ratio: 16 / 9; min-height: 360px; }
+  .qc-panel { overflow: visible; }
+  .qc-panel__body { overflow: visible; }
+  .qc-panel__foot { position: sticky; bottom: 0; border-radius: 0 0 var(--dp-radius-lg) var(--dp-radius-lg); }
+}
+/* ≤ 760: 列表转为卡片行, 详情抽屉全屏并带顶部返回栏 */
+@media (max-width: 760px) {
+  :root { --dp-pad: 16px; --dp-inset: 16px; } /* 同采集页窄屏: 页面与卡片内边距 16 px */
+  /* 窄屏下概览与工具栏换行后所剩高度过小, 列表随页面滚动. */
+  .dp:not(.is-qc) { height: auto; }
+  .dp-list { flex: none; min-height: 0; overflow: visible; }
+  .dp-tbody { overflow: visible; }
+  .dp-thead { display: none; }
+  .dp-row { grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "sel id prog" ". meta meta" ". concl concl" ". act act"; row-gap: 6px; padding: 12px; }
+  .dp-c--sel { grid-area: sel; align-self: start; padding-top: 2px; }
+  .dp-c--id { grid-area: id; }
+  .dp-c--meta { grid-area: meta; }
+  .dp-c--prog { grid-area: prog; text-align: right; }
+  .dp-cells { width: 80px; }
+  .dp-c--concl { grid-area: concl; display: flex; align-items: center; gap: 8px; }
+  .dp-c--concl .dp-l2 { margin: 0; }
+  .dp-c--act { grid-area: act; justify-content: flex-start; }
+  .dp-c--act > .btn, .dp-job { max-width: none; }
+  .dp-row--derived { grid-template-areas: "sel id id" ". meta meta" ". act act"; }
+  .dp-row--derived :is(.dp-c--loc, .dp-c--prog, .dp-c--concl) { display: none !important; }
+  .dp-drawer { left: 0; width: 100%; border-width: 0; border-radius: 0; box-shadow: none; }
+  .dp-dr__back { display: inline-flex; }
+  .dp-dr__bar { flex-wrap: wrap; }
+  .dp-dr__title { flex-basis: 100%; order: 2; font-size: 16px; }
+  /* 窄屏抽屉占满整屏: "更多"菜单改为以整行操作区为定位基准, 左右与内容区对齐, 不会越出屏幕. */
+  .dp-dr__actions { position: relative; }
+  .dp-dr__actions .menu { position: static; }
+  .dp-dr__actions .menu__pop { left: 0; right: 0; min-width: 0; max-width: none; }
+  .dp-tiles, .dp-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dp-tiles { padding: 0; }
+  .dp-tile { padding-block: 8px; }
+  .dp-tile:nth-child(odd) { border-left: 0; }
+  .dp-tile:nth-child(n+3) { border-top: 1px solid var(--dp-line); }
+  .dp-tl { grid-template-columns: minmax(0, 1fr); }
+  .dp-tl__node::after { display: none; }
+  .dp-tl__btn { flex-direction: row; flex-wrap: wrap; text-align: left; column-gap: 8px; }
+  .dp-search { width: 100%; flex: 1 1 100%; }
+  /* 概览条: 标题独占一行, 不画竖线; 存储项之间不画竖线 (同采集页窄屏批次条). */
+  .bar-title { width: 100%; margin-right: 0; }
+  .bar-title::after { display: none; }
+  .dp-ov__store { gap: 10px 16px; }
+  .dp-ov__store > .res + .res { margin-left: 0; padding-left: 0; border-left: 0; }
+  .dp-loc { flex: 1 1 100%; }
+  .dp-tabs { flex: 1 1 100%; min-height: 44px; gap: 0; }
+  .dp-tab { flex: 1; justify-content: center; padding: 0 4px; }
+  .dp-tb__sep { display: none; }
+  .dp-legend__sep { display: none; }
+  .dp-paths li { grid-template-columns: minmax(0, 1fr) auto; }
+  .dp-paths__k { grid-column: 1 / -1; }
+  .app-header { padding: 0 12px; }
+  .operator-pill__detail { display: none; }
+}

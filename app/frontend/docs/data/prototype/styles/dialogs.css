@@ -1,0 +1,84 @@
+/* 独立确认层 (设计 §6) 与底部轻提示. */
+
+/* 对话框: 与采集页 .modal-backdrop / .modal 逐项相同 — 深石板色压暗 + 轻微虚化, 窗口阴影与展开过渡;
+   标题栏右侧为关闭叉号 (.head-btn), 底部主按钮占满整行 (40 px), 取消只在叉号 / Esc / 点遮罩. */
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 23, 42, 0.62); -webkit-backdrop-filter: blur(3px) saturate(0.85); backdrop-filter: blur(3px) saturate(0.85); transition: opacity 180ms ease; }
+.modal { box-sizing: border-box; width: min(520px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; background: var(--rp-surface); border-radius: var(--dp-radius-lg); box-shadow: 0 32px 72px -16px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); transition: scale 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.modal-backdrop.modal--enter { opacity: 0; }
+.modal-backdrop.modal--enter .modal { scale: 0.96; }
+@media (max-width: 760px) { .modal-backdrop { padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .modal-backdrop, .modal { transition: none; } }
+.modal--wide { width: min(640px, 100%); }
+.modal__head { display: flex; align-items: center; gap: 8px; margin: -4px -8px 8px 0; }
+.modal__head .spacer { flex: 1; }
+.modal__head .modal__title { margin: 0; }
+.modal__title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 8px; font-size: 18px; line-height: 26px; font-weight: 600; }
+.modal__text { margin: 0 0 12px; }
+.modal__foot { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 20px; }
+.modal__foot > .btn--block { height: 40px; }
+
+.dp-note { display: flex; gap: 10px; margin: 0 0 14px; padding: 10px 12px; border-radius: var(--dp-radius-md); background: var(--rp-subtle-bg); box-shadow: inset 0 0 0 1px var(--dp-line); font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.dp-note p { margin: 0; }
+.dp-note code { color: var(--rp-text); }
+.dp-note > .ico { margin-top: 1px; color: var(--rp-primary); }
+/* 清理范围: 单选卡片, 与采集页输入设备卡 (.dev) 同一形态 — 一层描边, 选中为品牌色描边 + 浅蓝底 + 实心单选点. */
+.dp-scopes { display: grid; gap: 8px; margin-bottom: 12px; }
+.dp-scope { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; box-sizing: border-box; border: 1px solid var(--dp-line); border-radius: var(--dp-radius-md); background: var(--rp-surface); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); cursor: pointer; transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease; }
+.dp-scope:hover:not(.is-off):not(.is-on) { border-color: var(--rp-divider); box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.16); }
+.dp-scope.is-on { border-color: var(--rp-primary); background: #f5f8fd; box-shadow: 0 0 0 1px var(--rp-primary), 0 6px 16px -10px rgba(10, 60, 150, 0.5); }
+.dp-scope.is-on:hover { background: #edf3fc; }
+.dp-scope.is-on b { color: var(--rp-primary); }
+.dp-scope.is-off { cursor: not-allowed; background: var(--rp-subtle-bg); box-shadow: none; }
+.dp-scope.is-off b { color: var(--rp-text-secondary); }
+.dp-scope:has(.dp-radio:focus-visible) { outline: 2px solid var(--rp-primary); outline-offset: 2px; }
+/* 单选点 (同采集页 .dev__radio): 18 px 圆, 选中为 5 px 品牌色实心环. */
+.dp-radio { appearance: none; flex: none; box-sizing: border-box; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--rp-divider); border-radius: 50%; background: var(--rp-surface); cursor: pointer; transition: border-color 120ms ease, border-width 120ms ease; }
+.dp-radio:checked { border: 5px solid var(--rp-primary); }
+.dp-radio:disabled { cursor: not-allowed; background: var(--rp-subtle-bg); }
+.dp-radio:focus-visible { outline: none; }
+.dp-scope__main { display: flex; flex-direction: column; min-width: 0; }
+.dp-scope__main b { font-weight: 600; }
+.dp-scope__main span { font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.dp-scope__n { font-size: 12px; line-height: 18px; max-width: 200px; text-align: right; }
+/* 清理计划概要: 采集页结束批次向导的汇总格 (.wz-sum). */
+.dp-plan { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.dp-plan > div { display: flex; flex-direction: column; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--rp-subtle-bg); }
+.dp-plan span { font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.dp-plan b { font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.dp-plan__items { margin: 8px 0; padding: 8px 10px 8px 28px; border-radius: var(--dp-radius-md); border: 1px solid var(--dp-line); display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 18px; max-height: 200px; overflow: auto; }
+.dp-plan__items > li > span { margin-right: 8px; }
+.dp-plan__items ul { margin: 2px 0 0; padding: 0; list-style: none; }
+.dp-plan__items ul li { display: flex; gap: 8px; justify-content: space-between; }
+.dp-blocked { margin: 10px 0; padding: 8px 12px; border-radius: var(--dp-radius-md); background: var(--rp-subtle-bg); font-size: 12px; line-height: 18px; }
+.dp-blocked h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 14px; line-height: 22px; font-weight: 600; }
+.dp-blocked ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.dp-blocked li { display: flex; gap: 8px; flex-wrap: wrap; }
+.dp-blocked li span:last-child { color: var(--rp-text-secondary); }
+/* 风险确认: 18 px 复选框 + 14 px 确认句 + 12 px 说明; 危险项红色浅底, 警告项橙色浅底. */
+.dp-risks { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.dp-risk { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; border-radius: var(--dp-radius-md); border: 1px solid var(--dp-line); line-height: 22px; cursor: pointer; }
+.dp-risk .dp-check { accent-color: var(--rp-err); }
+.dp-risk > span { display: flex; flex-direction: column; }
+.dp-risk > span > span { font-size: 12px; line-height: 18px; color: var(--rp-text-secondary); }
+.dp-risk.is-danger { border-color: var(--rp-err-line); background: var(--rp-err-bg); }
+.dp-risk.is-danger b { color: var(--rp-err); }
+.dp-risk.is-warn { border-color: var(--rp-warn-line); background: var(--rp-warn-bg); }
+.dp-risk.is-warn b { color: var(--rp-warn); }
+.dp-risk.is-fixed { cursor: default; color: var(--rp-err); border-color: var(--rp-err-line); }
+.dp-risk.is-fixed .ico { margin-top: 4px; }
+.dp-run { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 18px; }
+.dp-run li { display: grid; grid-template-columns: 18px auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.dp-run__st { color: var(--rp-text-secondary); }
+.dp-run li.is-succeeded .dp-run__ico { color: var(--rp-ok); }
+.dp-run li.is-failed .dp-run__ico, .dp-run li.is-failed .dp-run__st { color: var(--rp-err); }
+.dp-result { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 16px; line-height: 24px; }
+.dp-result b { font-weight: 600; }
+
+/* 轻提示 (数据页独有, 设计 §7.4): 采集页把操作反馈写进"最近操作", 数据页没有日志区, 改为浮在页面底部的轻提示, 不挤压列表.
+   深石板色底 (与对话框遮罩同色相) + 白字 14 px, 12 px 圆角 (内嵌项层级), 状态只由图标颜色表达. */
+.toast-region { position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translateX(-50%); pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 8px; max-width: min(640px, calc(100vw - 48px)); padding: 10px 16px; border-radius: var(--dp-radius-md); background: #0f172a; color: #fff; font-size: 14px; line-height: 22px; box-shadow: 0 12px 32px -8px rgba(2, 6, 23, 0.45); animation: dp-toast 160ms ease-out; }
+.toast.is-ok .ico { color: #4ade80; }
+.toast.is-warn .ico { color: #fbbf24; }
+.toast.is-error .ico { color: #f87171; }
+@keyframes dp-toast { from { transform: translateY(8px); opacity: 0; } }

@@ -1,0 +1,1583 @@
+{
+ "list": {
+  "rows": [
+   {
+    "session_id": "20261216_153400_a02c",
+    "started_at": 1797406440000,
+    "duration_s": 38.5,
+    "total_bytes": 15992134,
+    "task_name": "pick_cup",
+    "batch_id": "b_pm",
+    "batch_name": "1216 下午场",
+    "trial": false,
+    "has_sheet": true,
+    "wearer": "张三",
+    "device": "PN-Link",
+    "ego_enabled": true,
+    "mark_count": 0,
+    "robot_state": "saved",
+    "last_known_robot_state": "saved",
+    "schema_version": 6,
+    "legacy_schema": false,
+    "segment_status": "accepted",
+    "local_state": "none",
+    "local_verified": false,
+    "location": {
+     "main": "仅板端",
+     "sub": "已保存 (saved)",
+     "tone": "neutral"
+    },
+    "replay_state": "none",
+    "capture_outcome": "成功",
+    "qc_conclusion": null,
+    "qc_text": "待质检",
+    "qc_tone": "neutral",
+    "archived": false,
+    "stage": "pending_transfer",
+    "stage_pill": {
+     "text": "待回传",
+     "tone": "neutral"
+    },
+    "progress_cells": [
+     {
+      "state": "done",
+      "label": "已保存",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未回传",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未质检",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未归档",
+      "tone": null,
+      "progress": null
+     }
+    ],
+    "flags": [],
+    "next_action": {
+     "id": "transfer",
+     "label": "回传",
+     "primary": true,
+     "enabled": true,
+     "disabled_reason": null,
+     "diagnostic_target": null,
+     "placeholder": false
+    },
+    "actions": [
+     {
+      "id": "detail",
+      "label": "查看详情",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "cleanup",
+      "label": "清理…",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     }
+    ],
+    "active_job": null,
+    "derived": [],
+    "selectable_for_batch": true,
+    "select_disabled_reason": null
+   },
+   {
+    "session_id": "20261216_145100_931f78f7",
+    "started_at": 1797403860000,
+    "duration_s": 42.3,
+    "total_bytes": 17827154,
+    "task_name": "pick_cup",
+    "batch_id": "b_pm",
+    "batch_name": "1216 下午场",
+    "trial": false,
+    "has_sheet": true,
+    "wearer": "张三",
+    "device": "PN-Link",
+    "ego_enabled": true,
+    "mark_count": 1,
+    "robot_state": "saved",
+    "last_known_robot_state": "saved",
+    "schema_version": 6,
+    "legacy_schema": false,
+    "segment_status": "accepted",
+    "local_state": "present",
+    "local_verified": true,
+    "location": {
+     "main": "本机 · 下载时已校验",
+     "sub": "板端保留",
+     "tone": "ok"
+    },
+    "replay_state": "complete",
+    "capture_outcome": "成功",
+    "qc_conclusion": null,
+    "qc_text": "待质检",
+    "qc_tone": "neutral",
+    "archived": false,
+    "stage": "pending_qc",
+    "stage_pill": {
+     "text": "待质检",
+     "tone": "neutral"
+    },
+    "progress_cells": [
+     {
+      "state": "done",
+      "label": "已保存",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "done",
+      "label": "下载时已校验",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未质检",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未归档",
+      "tone": null,
+      "progress": null
+     }
+    ],
+    "flags": [],
+    "next_action": {
+     "id": "qc",
+     "label": "回放质检",
+     "primary": true,
+     "enabled": true,
+     "disabled_reason": null,
+     "diagnostic_target": null,
+     "placeholder": false
+    },
+    "actions": [
+     {
+      "id": "supplement",
+      "label": "修订记录单",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "cleanup_cache",
+      "label": "清理回放缓存",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "smooth",
+      "label": "生成平滑版本",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "cleanup",
+      "label": "清理…",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "detail",
+      "label": "查看详情",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     }
+    ],
+    "active_job": null,
+    "derived": [],
+    "selectable_for_batch": true,
+    "select_disabled_reason": null
+   },
+   {
+    "session_id": "20261216_141800_77c2a",
+    "started_at": 1797401880000,
+    "duration_s": 18.0,
+    "total_bytes": 6817048,
+    "task_name": "pick_cup",
+    "batch_id": "b_pm",
+    "batch_name": "1216 下午场",
+    "trial": false,
+    "has_sheet": true,
+    "wearer": "张三",
+    "device": "PN-Link",
+    "ego_enabled": true,
+    "mark_count": 0,
+    "robot_state": "unfinalized",
+    "last_known_robot_state": "unfinalized",
+    "schema_version": 6,
+    "legacy_schema": false,
+    "segment_status": "accepted",
+    "local_state": "none",
+    "local_verified": false,
+    "location": {
+     "main": "仅板端",
+     "sub": "未正常收尾",
+     "tone": "err"
+    },
+    "replay_state": "none",
+    "capture_outcome": "中断",
+    "qc_conclusion": null,
+    "qc_text": "—",
+    "qc_tone": "neutral",
+    "archived": false,
+    "stage": "abnormal",
+    "stage_pill": {
+     "text": "未正常收尾",
+     "tone": "err"
+    },
+    "progress_cells": [
+     {
+      "state": "error",
+      "label": "未收尾",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未回传",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未质检",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未归档",
+      "tone": null,
+      "progress": null
+     }
+    ],
+    "flags": [],
+    "next_action": {
+     "id": "forensic",
+     "label": "查看原因与取证指引",
+     "primary": true,
+     "enabled": true,
+     "disabled_reason": null,
+     "diagnostic_target": null,
+     "placeholder": false
+    },
+    "actions": [
+     {
+      "id": "detail",
+      "label": "查看详情",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "cleanup",
+      "label": "清理…",
+      "primary": false,
+      "enabled": false,
+      "disabled_reason": "录制未正常收尾, 系统不删除未收尾数据, 请按取证指引人工处理",
+      "diagnostic_target": null,
+      "placeholder": false
+     }
+    ],
+    "active_job": null,
+    "derived": [],
+    "selectable_for_batch": true,
+    "select_disabled_reason": null
+   },
+   {
+    "session_id": "20261216_112500_c03",
+    "started_at": 1797391500000,
+    "duration_s": 39.6,
+    "total_bytes": 16254275,
+    "task_name": "pick_cup",
+    "batch_id": "b_am",
+    "batch_name": "1216 上午场",
+    "trial": false,
+    "has_sheet": true,
+    "wearer": "张三",
+    "device": "PN-Link",
+    "ego_enabled": true,
+    "mark_count": 0,
+    "robot_state": "saved",
+    "last_known_robot_state": "saved",
+    "schema_version": 6,
+    "legacy_schema": false,
+    "segment_status": "accepted",
+    "local_state": "present",
+    "local_verified": true,
+    "location": {
+     "main": "本机 · 下载时已校验",
+     "sub": "板端保留",
+     "tone": "ok"
+    },
+    "replay_state": "complete",
+    "capture_outcome": "成功",
+    "qc_conclusion": "passed",
+    "qc_text": "合格",
+    "qc_tone": "ok",
+    "archived": false,
+    "stage": "pending_archive",
+    "stage_pill": {
+     "text": "待归档",
+     "tone": "ok"
+    },
+    "progress_cells": [
+     {
+      "state": "done",
+      "label": "已保存",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "done",
+      "label": "下载时已校验",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "done",
+      "label": "合格",
+      "tone": null,
+      "progress": null
+     },
+     {
+      "state": "pending",
+      "label": "未归档",
+      "tone": null,
+      "progress": null
+     }
+    ],
+    "flags": [],
+    "next_action": {
+     "id": "archive",
+     "label": "标记已归档",
+     "primary": true,
+     "enabled": true,
+     "disabled_reason": null,
+     "diagnostic_target": null,
+     "placeholder": false
+    },
+    "actions": [
+     {
+      "id": "qc",
+      "label": "回放质检",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "smooth",
+      "label": "生成平滑版本",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "cleanup",
+      "label": "清理…",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "detail",
+      "label": "查看详情",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     }
+    ],
+    "active_job": null,
+    "derived": [
+     {
+      "derived_id": "20261216_112500_c03_upper_gaussian60ms",
+      "source_session_id": "20261216_112500_c03",
+      "label": "派生 · 上半身平滑 60ms",
+      "bytes": 16260299,
+      "created_at": 1797401739000,
+      "sigma_ms": 60.0,
+      "gap_ms": 100.0,
+      "actions": [
+       {
+        "id": "derived_detail",
+        "label": "查看指标",
+        "primary": false,
+        "enabled": true,
+        "disabled_reason": null,
+        "diagnostic_target": null,
+        "placeholder": false
+       },
+       {
+        "id": "cleanup_processed",
+        "label": "清理派生",
+        "primary": false,
+        "enabled": true,
+        "disabled_reason": null,
+        "diagnostic_target": null,
+        "placeholder": false
+       }
+      ],
+      "pending": false,
+      "stage_text": null,
+      "progress": null,
+      "job_id": null
+     }
+    ],
+    "selectable_for_batch": true,
+    "select_disabled_reason": null
+   }
+  ],
+  "counts": {
+   "transfer": 6,
+   "qc": 3,
+   "deferred": 4,
+   "cleanup": 4,
+   "total": 17
+  },
+  "tab_counts": {
+   "pending": 14,
+   "all": 21,
+   "abnormal": 6
+  },
+  "storage": {
+   "local": {
+    "online": true,
+    "free_gb": 40.4,
+    "free_text": "40 GB",
+    "pct": 41,
+    "segments": 67,
+    "low": false
+   },
+   "robot": {
+    "online": true,
+    "free_gb": 18.4,
+    "free_text": "18 GB",
+    "pct": null,
+    "segments": 30,
+    "low": false
+   }
+  },
+  "batches": [
+   {
+    "id": "b_pm",
+    "name": "1216 下午场",
+    "task": "pick_cup",
+    "trial": false,
+    "redo": 1
+   },
+   {
+    "id": "b_4f4f9b5b",
+    "name": "20261216-下午",
+    "task": null,
+    "trial": false,
+    "redo": 0
+   },
+   {
+    "id": "b_am",
+    "name": "1216 上午场",
+    "task": "pick_cup",
+    "trial": false,
+    "redo": 0
+   },
+   {
+    "id": "trial_am",
+    "name": "1216 体验段",
+    "task": "pick_cup",
+    "trial": true,
+    "redo": 0
+   },
+   {
+    "id": "b_prev",
+    "name": "1215 昨日下午场",
+    "task": "pour_water",
+    "trial": false,
+    "redo": 0
+   }
+  ],
+  "robot_online": true,
+  "robot_error": null,
+  "recording_gate": {
+   "active": false,
+   "state": "idle"
+  },
+  "mock_mode": true,
+  "notices": [],
+  "last_operator": "",
+  "library_rev": 1
+ },
+ "detail": {
+  "session_id": "20261216_112500_c03",
+  "started_at": 1797391500000,
+  "duration_s": 39.6,
+  "total_bytes": 16254275,
+  "task_name": "pick_cup",
+  "batch_id": "b_am",
+  "batch_name": "1216 上午场",
+  "trial": false,
+  "has_sheet": true,
+  "wearer": "张三",
+  "device": "PN-Link",
+  "ego_enabled": true,
+  "mark_count": 0,
+  "robot_state": "saved",
+  "last_known_robot_state": "saved",
+  "schema_version": 6,
+  "legacy_schema": false,
+  "segment_status": "accepted",
+  "local_state": "present",
+  "local_verified": true,
+  "location": {
+   "main": "本机 · 下载时已校验",
+   "sub": "板端保留",
+   "tone": "ok"
+  },
+  "replay_state": "complete",
+  "capture_outcome": "成功",
+  "qc_conclusion": "passed",
+  "qc_text": "合格",
+  "qc_tone": "ok",
+  "archived": false,
+  "stage": "pending_archive",
+  "stage_pill": {
+   "text": "待归档",
+   "tone": "ok"
+  },
+  "progress_cells": [
+   {
+    "state": "done",
+    "label": "已保存",
+    "tone": null,
+    "progress": null
+   },
+   {
+    "state": "done",
+    "label": "下载时已校验",
+    "tone": null,
+    "progress": null
+   },
+   {
+    "state": "done",
+    "label": "合格",
+    "tone": null,
+    "progress": null
+   },
+   {
+    "state": "pending",
+    "label": "未归档",
+    "tone": null,
+    "progress": null
+   }
+  ],
+  "flags": [],
+  "next_action": {
+   "id": "archive",
+   "label": "标记已归档",
+   "primary": true,
+   "enabled": true,
+   "disabled_reason": null,
+   "diagnostic_target": null,
+   "placeholder": false
+  },
+  "actions": [
+   {
+    "id": "qc",
+    "label": "回放质检",
+    "primary": false,
+    "enabled": true,
+    "disabled_reason": null,
+    "diagnostic_target": null,
+    "placeholder": false
+   },
+   {
+    "id": "smooth",
+    "label": "生成平滑版本",
+    "primary": false,
+    "enabled": true,
+    "disabled_reason": null,
+    "diagnostic_target": null,
+    "placeholder": false
+   },
+   {
+    "id": "cleanup",
+    "label": "清理…",
+    "primary": false,
+    "enabled": true,
+    "disabled_reason": null,
+    "diagnostic_target": null,
+    "placeholder": false
+   },
+   {
+    "id": "detail",
+    "label": "查看详情",
+    "primary": false,
+    "enabled": true,
+    "disabled_reason": null,
+    "diagnostic_target": null,
+    "placeholder": false
+   }
+  ],
+  "active_job": null,
+  "derived": [
+   {
+    "derived_id": "20261216_112500_c03_upper_gaussian60ms",
+    "source_session_id": "20261216_112500_c03",
+    "label": "派生 · 上半身平滑 60ms",
+    "bytes": 16260299,
+    "created_at": 1797401739000,
+    "sigma_ms": 60.0,
+    "gap_ms": 100.0,
+    "actions": [
+     {
+      "id": "derived_detail",
+      "label": "查看指标",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "cleanup_processed",
+      "label": "清理派生",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     }
+    ],
+    "pending": false,
+    "stage_text": null,
+    "progress": null,
+    "job_id": null
+   }
+  ],
+  "selectable_for_batch": true,
+  "select_disabled_reason": null,
+  "started_text": "2026-12-16 11:25:00",
+  "timeline": [
+   {
+    "key": "capture",
+    "title": "采集",
+    "state": "done",
+    "time": "12-16 11:25",
+    "person": "穿戴者 张三",
+    "summary": "成功",
+    "optional": false,
+    "history": [
+     {
+      "time": "2026-12-16 11:25:00",
+      "text": "开始录制 · 1216 上午场 第 2 段"
+     },
+     {
+      "time": "2026-12-16 11:25:39",
+      "text": "录制收尾 · saved"
+     },
+     {
+      "time": "2026-12-16 11:26:03",
+      "text": "记录单第 1 版 · 采集结论 成功 · 穿戴者 张三"
+     }
+    ]
+   },
+   {
+    "key": "transfer",
+    "title": "回传",
+    "state": "done",
+    "time": "12-16 11:33",
+    "person": "",
+    "summary": "下载时已校验",
+    "optional": false,
+    "history": [
+     {
+      "time": "2026-12-16 11:31:39",
+      "text": "开始回传 · 来源 robo@192.168.137.250"
+     },
+     {
+      "time": "2026-12-16 11:33:09",
+      "text": "回传完成 · 3 个文件下载时已校验"
+     }
+    ]
+   },
+   {
+    "key": "qc",
+    "title": "质检",
+    "state": "done",
+    "time": "12-16 14:05",
+    "person": "质检人 赵质检",
+    "summary": "合格",
+    "optional": false,
+    "history": [
+     {
+      "time": "2026-12-16 14:05:39",
+      "text": "第 1 次质检 · 合格 · 质检人 赵质检"
+     }
+    ]
+   },
+   {
+    "key": "post",
+    "title": "后处理",
+    "state": "done",
+    "time": "12-16 14:15",
+    "person": "",
+    "summary": "平滑 60ms",
+    "optional": true,
+    "history": [
+     {
+      "time": "2026-12-16 14:15:39",
+      "text": "生成派生 20261216_112500_c03_upper_gaussian60ms · sigma 60 ms, gap 100 ms"
+     }
+    ]
+   },
+   {
+    "key": "archive",
+    "title": "归档 / 清理",
+    "state": "pending",
+    "time": "",
+    "person": "",
+    "summary": "未归档",
+    "optional": false,
+    "history": []
+   }
+  ],
+  "forensic": null,
+  "machine": {
+   "schema_version": 6,
+   "started_at": "2026-12-16 11:25:00.000",
+   "closed_at": "2026-12-16 11:25:39.600",
+   "start_time_ns": "1797391500000000000",
+   "closed_time_ns": "1797391539600000000",
+   "duration_s": 39.6,
+   "total_bytes": 16254275,
+   "ego_enabled": true,
+   "ego": {
+    "serial": "EGO-2406-0187",
+    "name": "RP Ego Stereo",
+    "firmware": "1.4.2",
+    "width": 1280,
+    "height": 720,
+    "codec": "h264",
+    "fps": 30.0,
+    "imu_rate": 200.0
+   },
+   "queue_dropped": 0,
+   "counts_final": true,
+   "status": "saved",
+   "error": null,
+   "missing_topics": [],
+   "expected": 10,
+   "topic_counts": [
+    {
+     "topic": "/ego/left/video",
+     "count": 1183,
+     "missing": false,
+     "ego": true
+    },
+    {
+     "topic": "/ego/right/video",
+     "count": 1182,
+     "missing": false,
+     "ego": true
+    },
+    {
+     "topic": "/ego/accel",
+     "count": 7882,
+     "missing": false,
+     "ego": true
+    },
+    {
+     "topic": "/ego/gyro",
+     "count": 7890,
+     "missing": false,
+     "ego": true
+    },
+    {
+     "topic": "/joint_states",
+     "count": 1973,
+     "missing": false,
+     "ego": false
+    },
+    {
+     "topic": "/imu",
+     "count": 7902,
+     "missing": false,
+     "ego": false
+    },
+    {
+     "topic": "/action",
+     "count": 1973,
+     "missing": false,
+     "ego": false
+    },
+    {
+     "topic": "/tracking/current_reference",
+     "count": 1977,
+     "missing": false,
+     "ego": false
+    },
+    {
+     "topic": "/dexhand_left/cmd",
+     "count": 1186,
+     "missing": false,
+     "ego": false
+    },
+    {
+     "topic": "/dexhand_right/cmd",
+     "count": 1186,
+     "missing": false,
+     "ego": false
+    }
+   ],
+   "timezone": "Asia/Shanghai",
+   "timestamp_source": "host_receive_time"
+  },
+  "machine_missing_reason": null,
+  "transfer_info": {
+   "status": "complete",
+   "status_text": "下载时已校验",
+   "source_host": "robo@192.168.137.250",
+   "remote_root": "/tmp/tmpb0i8_eh8/mock_robot_raw",
+   "completed_at": "2026-12-16 11:33:09",
+   "file_count": 3,
+   "files": [
+    {
+     "path": "bag/bag_0.mcap",
+     "bytes": 16252928,
+     "sha256": "15b1881601594c8631de66e6334619dc2dd87fcb5e011bade74df2eb196476cc"
+    },
+    {
+     "path": "bag/metadata.yaml",
+     "bytes": 147,
+     "sha256": "944bf76d6e14497e9abe531cda8aeaeb9bdd93d84807c9e75bf90a669ee44b37"
+    },
+    {
+     "path": "session.json",
+     "bytes": 1200,
+     "sha256": "47f246e94475b5a8d315a266b133426620b6c81dc04661365491b269232b2bf1"
+    }
+   ]
+  },
+  "replay_summary": {
+   "status": "complete",
+   "status_text": "已生成",
+   "built_at": "2026-12-16 12:19:27",
+   "rrd_bytes": 77024,
+   "warnings": [],
+   "brief": [
+    {
+     "topic": "/ego/left/video",
+     "hz": 29.9,
+     "max_gap": 54.8
+    },
+    {
+     "topic": "/ego/right/video",
+     "hz": 29.9,
+     "max_gap": 84.9
+    },
+    {
+     "topic": "/ego/accel",
+     "hz": 199.0,
+     "max_gap": 9.6
+    },
+    {
+     "topic": "/ego/gyro",
+     "hz": 199.2,
+     "max_gap": 12.5
+    },
+    {
+     "topic": "/joint_states",
+     "hz": 49.8,
+     "max_gap": 44.2
+    },
+    {
+     "topic": "/imu",
+     "hz": 199.6,
+     "max_gap": 11.9
+    },
+    {
+     "topic": "/action",
+     "hz": 49.8,
+     "max_gap": 32.3
+    },
+    {
+     "topic": "/tracking/current_reference",
+     "hz": 49.9,
+     "max_gap": 40.7
+    },
+    {
+     "topic": "/dexhand_left/cmd",
+     "hz": 29.9,
+     "max_gap": 53.5
+    },
+    {
+     "topic": "/dexhand_right/cmd",
+     "hz": 29.9,
+     "max_gap": 83.2
+    }
+   ]
+  },
+  "sheet": {
+   "has_sheet": true,
+   "batch": "1216 上午场",
+   "task": "pick_cup",
+   "trial": false,
+   "wearer": "张三",
+   "device": "PN-Link",
+   "run_id": "r_am3",
+   "config_hash": "9f3c1a7e",
+   "outcome": "成功",
+   "note": "",
+   "field_redo": false,
+   "marks": [],
+   "revisions": [
+    {
+     "revision": 1,
+     "outcome": "成功",
+     "wearer": "张三",
+     "note": "",
+     "time": "2026-12-16 11:26:03"
+    }
+   ],
+   "mode": "revise",
+   "blocked_reason": null,
+   "defaults": {
+    "outcome": "成功",
+    "wearer": "张三",
+    "note": ""
+   },
+   "outcomes": [
+    "成功",
+    "失败",
+    "中断"
+   ]
+  },
+  "derived_details": [
+   {
+    "id": "20261216_112500_c03_upper_gaussian60ms",
+    "sigma_ms": 60.0,
+    "gap_ms": 100.0,
+    "bytes": 16260299,
+    "created_at": "2026-12-16 14:15:39",
+    "joints": [
+     {
+      "joint": "waist_roll_joint",
+      "rms_change_rad": 0.009154844899910964,
+      "max_change_rad": 0.03135760767899617,
+      "raw_max_step_rad": 0.08122145171122531,
+      "smooth_max_step_rad": 0.04061072585561266,
+      "raw_rms_step_rad": 0.027073817237075106,
+      "smooth_rms_step_rad": 0.01310185989700573
+     },
+     {
+      "joint": "waist_yaw_joint",
+      "rms_change_rad": 0.00706373947785593,
+      "max_change_rad": 0.035685993309540615,
+      "raw_max_step_rad": 0.1341915045977049,
+      "smooth_max_step_rad": 0.06709575229885245,
+      "raw_rms_step_rad": 0.0447305015325683,
+      "smooth_rms_step_rad": 0.015486690602451721
+     },
+     {
+      "joint": "left_shoulder_pitch_joint",
+      "rms_change_rad": 0.005542871679643094,
+      "max_change_rad": 0.020605983893648573,
+      "raw_max_step_rad": 0.1495667559231649,
+      "smooth_max_step_rad": 0.07478337796158245,
+      "raw_rms_step_rad": 0.049855585307721634,
+      "smooth_rms_step_rad": 0.018283158840626867
+     },
+     {
+      "joint": "left_shoulder_roll_joint",
+      "rms_change_rad": 0.009641548304490967,
+      "max_change_rad": 0.02147946002066908,
+      "raw_max_step_rad": 0.12769778845865726,
+      "smooth_max_step_rad": 0.06384889422932863,
+      "raw_rms_step_rad": 0.04256592948621908,
+      "smooth_rms_step_rad": 0.01585527811586744
+     },
+     {
+      "joint": "left_shoulder_yaw_joint",
+      "rms_change_rad": 0.0052247093311995375,
+      "max_change_rad": 0.030196078451173315,
+      "raw_max_step_rad": 0.07032044920710537,
+      "smooth_max_step_rad": 0.035160224603552684,
+      "raw_rms_step_rad": 0.023440149735701788,
+      "smooth_rms_step_rad": 0.008468466561674257
+     },
+     {
+      "joint": "left_elbow_joint",
+      "rms_change_rad": 0.009780582943522121,
+      "max_change_rad": 0.03238889687383681,
+      "raw_max_step_rad": 0.14088129391282816,
+      "smooth_max_step_rad": 0.07044064695641408,
+      "raw_rms_step_rad": 0.04696043130427606,
+      "smooth_rms_step_rad": 0.01867813890870949
+     },
+     {
+      "joint": "left_wrist_roll_joint",
+      "rms_change_rad": 0.008781988563595997,
+      "max_change_rad": 0.03987392545978773,
+      "raw_max_step_rad": 0.09220301833145059,
+      "smooth_max_step_rad": 0.04610150916572529,
+      "raw_rms_step_rad": 0.03073433944381686,
+      "smooth_rms_step_rad": 0.009945884243727589
+     },
+     {
+      "joint": "left_wrist_yaw_joint",
+      "rms_change_rad": 0.005175522769612708,
+      "max_change_rad": 0.02361550460592099,
+      "raw_max_step_rad": 0.09768946220501012,
+      "smooth_max_step_rad": 0.04884473110250506,
+      "raw_rms_step_rad": 0.03256315406833671,
+      "smooth_rms_step_rad": 0.014723741243620062
+     },
+     {
+      "joint": "left_wrist_pitch_joint",
+      "rms_change_rad": 0.007321589590366339,
+      "max_change_rad": 0.02532754339238047,
+      "raw_max_step_rad": 0.0674983280807418,
+      "smooth_max_step_rad": 0.0337491640403709,
+      "raw_rms_step_rad": 0.0224994426935806,
+      "smooth_rms_step_rad": 0.010737141074041662
+     },
+     {
+      "joint": "right_shoulder_pitch_joint",
+      "rms_change_rad": 0.010511358873612684,
+      "max_change_rad": 0.028154217754609287,
+      "raw_max_step_rad": 0.10013090493113015,
+      "smooth_max_step_rad": 0.050065452465565076,
+      "raw_rms_step_rad": 0.03337696831037672,
+      "smooth_rms_step_rad": 0.015161651872473125
+     },
+     {
+      "joint": "right_shoulder_roll_joint",
+      "rms_change_rad": 0.006764676413148404,
+      "max_change_rad": 0.026830625995505033,
+      "raw_max_step_rad": 0.13027481036712765,
+      "smooth_max_step_rad": 0.06513740518356383,
+      "raw_rms_step_rad": 0.04342493678904255,
+      "smooth_rms_step_rad": 0.018220507827391406
+     },
+     {
+      "joint": "right_shoulder_yaw_joint",
+      "rms_change_rad": 0.006408189338147058,
+      "max_change_rad": 0.024250880807999357,
+      "raw_max_step_rad": 0.11276083244521226,
+      "smooth_max_step_rad": 0.05638041622260613,
+      "raw_rms_step_rad": 0.037586944148404085,
+      "smooth_rms_step_rad": 0.014233498896153397
+     },
+     {
+      "joint": "right_elbow_joint",
+      "rms_change_rad": 0.005370155168414131,
+      "max_change_rad": 0.03400604559524738,
+      "raw_max_step_rad": 0.07461641310592958,
+      "smooth_max_step_rad": 0.03730820655296479,
+      "raw_rms_step_rad": 0.024872137701976525,
+      "smooth_rms_step_rad": 0.011104613160047606
+     },
+     {
+      "joint": "right_wrist_roll_joint",
+      "rms_change_rad": 0.006177004235115389,
+      "max_change_rad": 0.03749934518664231,
+      "raw_max_step_rad": 0.06747384206786042,
+      "smooth_max_step_rad": 0.03373692103393021,
+      "raw_rms_step_rad": 0.022491280689286804,
+      "smooth_rms_step_rad": 0.007809045354889258
+     },
+     {
+      "joint": "right_wrist_yaw_joint",
+      "rms_change_rad": 0.007668962120482282,
+      "max_change_rad": 0.029502888655897664,
+      "raw_max_step_rad": 0.1143633595212557,
+      "smooth_max_step_rad": 0.05718167976062785,
+      "raw_rms_step_rad": 0.03812111984041857,
+      "smooth_rms_step_rad": 0.015996399360534066
+     },
+     {
+      "joint": "right_wrist_pitch_joint",
+      "rms_change_rad": 0.010478076423274692,
+      "max_change_rad": 0.022382641637473645,
+      "raw_max_step_rad": 0.09869655994696058,
+      "smooth_max_step_rad": 0.04934827997348029,
+      "raw_rms_step_rad": 0.03289885331565353,
+      "smooth_rms_step_rad": 0.011653078268594465
+     }
+    ],
+    "path": "/tmp/tmpb0i8_eh8/mock_recordings/processed/20261216_112500_c03_upper_gaussian60ms",
+    "actions": [
+     {
+      "id": "derived_detail",
+      "label": "查看指标",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     },
+     {
+      "id": "cleanup_processed",
+      "label": "清理派生",
+      "primary": false,
+      "enabled": true,
+      "disabled_reason": null,
+      "diagnostic_target": null,
+      "placeholder": false
+     }
+    ]
+   }
+  ],
+  "paths": [
+   {
+    "key": "robot",
+    "label": "板端",
+    "path": "/tmp/tmpb0i8_eh8/mock_robot_raw/20261216_112500_c03",
+    "bytes": 16254275
+   },
+   {
+    "key": "raw",
+    "label": "本机 raw/",
+    "path": "/tmp/tmpb0i8_eh8/mock_recordings/raw/20261216_112500_c03",
+    "bytes": 16254275
+   },
+   {
+    "key": "replay",
+    "label": "回放缓存",
+    "path": "/tmp/tmpb0i8_eh8/mock_recordings/replay/20261216_112500_c03",
+    "bytes": 77024
+   },
+   {
+    "key": "transfer",
+    "label": "传输记录",
+    "path": "/tmp/tmpb0i8_eh8/mock_recordings/transfers/20261216_112500_c03.json",
+    "bytes": 2206
+   },
+   {
+    "key": "derived-20261216_112500_c03_upper_gaussian60ms",
+    "label": "派生",
+    "path": "/tmp/tmpb0i8_eh8/mock_recordings/processed/20261216_112500_c03_upper_gaussian60ms",
+    "bytes": 16260299
+   }
+  ]
+ },
+ "qc": {
+  "session_id": "20261216_145100_931f78f7",
+  "task": "pick_cup",
+  "batch": "1216 下午场",
+  "duration_s": 42.3,
+  "ego_applicable": true,
+  "replay": {
+   "state": "ready",
+   "viewer_id": "v1",
+   "rrd_url": "/replay/v1/recording.rrd",
+   "mock": true,
+   "iframe_url": null,
+   "message": null,
+   "stage_text": null,
+   "progress": null,
+   "job_id": null
+  },
+  "viewer": {
+   "seed": "20261216_145100_931f78f7",
+   "duration": 42.3,
+   "ego": true,
+   "marks": [
+    {
+     "tag": "抖动",
+     "note": "",
+     "elapsed_s": 14.2,
+     "at": "00:14.2"
+    }
+   ],
+   "video_frames": [
+    {
+     "topic": "/ego/left/video",
+     "label": "左目",
+     "frames": 1263,
+     "duration_s": 42.2
+    },
+    {
+     "topic": "/ego/right/video",
+     "label": "右目",
+     "frames": 1265,
+     "duration_s": 42.2
+    }
+   ]
+  },
+  "l1": {
+   "items": [
+    {
+     "key": "verified",
+     "label": "下载校验通过",
+     "passed": true,
+     "detail": "下载时已校验 · 来源 robo@192.168.137.250"
+    },
+    {
+     "key": "saved",
+     "label": "板端结果为已保存 (saved)",
+     "passed": true,
+     "detail": "session.json status = saved"
+    },
+    {
+     "key": "topics",
+     "label": "预期话题齐全且消息数 > 0 (10 路)",
+     "passed": true,
+     "detail": "全部话题有消息"
+    },
+    {
+     "key": "report",
+     "label": "回放报告生成完整 (complete)",
+     "passed": true,
+     "detail": "report.json status = complete, 源签名与 replay.rrd 校验通过"
+    }
+   ],
+   "passed": true,
+   "warnings": [
+    {
+     "key": "1-0dea32eb",
+     "en": "Timing/sequence gaps: /dexhand_right/cmd",
+     "zh": "右手命令 (/dexhand_right/cmd) 存在超过新鲜度阈值的间隔, 重复接收时间或序号缺失",
+     "acked": false
+    }
+   ]
+  },
+  "l2": {
+   "rows": [
+    {
+     "topic": "/ego/left/video",
+     "label": "左目视频",
+     "ego": true,
+     "count": 1263,
+     "hz": 29.86,
+     "max_gap": 86.3,
+     "stale": 0,
+     "seq": 0,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/ego/right/video",
+     "label": "右目视频",
+     "ego": true,
+     "count": 1265,
+     "hz": 29.91,
+     "max_gap": 54.7,
+     "stale": 0,
+     "seq": 0,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/ego/accel",
+     "label": "EGO 加速度",
+     "ego": true,
+     "count": 8426,
+     "hz": 199.2,
+     "max_gap": 12.3,
+     "stale": 0,
+     "seq": 0,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/ego/gyro",
+     "label": "EGO 陀螺仪",
+     "ego": true,
+     "count": 8437,
+     "hz": 199.46,
+     "max_gap": 9.9,
+     "stale": 0,
+     "seq": 0,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/joint_states",
+     "label": "关节状态",
+     "ego": false,
+     "count": 2107,
+     "hz": 49.81,
+     "max_gap": 32.9,
+     "stale": 0,
+     "seq": null,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/imu",
+     "label": "IMU",
+     "ego": false,
+     "count": 8431,
+     "hz": 199.31,
+     "max_gap": 10.5,
+     "stale": 0,
+     "seq": null,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/action",
+     "label": "动作",
+     "ego": false,
+     "count": 2112,
+     "hz": 49.93,
+     "max_gap": 44.6,
+     "stale": 0,
+     "seq": null,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/tracking/current_reference",
+     "label": "跟踪参考",
+     "ego": false,
+     "count": 2107,
+     "hz": 49.81,
+     "max_gap": 38.2,
+     "stale": 0,
+     "seq": null,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/dexhand_left/cmd",
+     "label": "左手命令",
+     "ego": false,
+     "count": 1267,
+     "hz": 29.95,
+     "max_gap": 85.1,
+     "stale": 0,
+     "seq": null,
+     "nonfinite": 0
+    },
+    {
+     "topic": "/dexhand_right/cmd",
+     "label": "右手命令",
+     "ego": false,
+     "count": 1266,
+     "hz": 29.93,
+     "max_gap": 412.0,
+     "stale": 3,
+     "seq": null,
+     "nonfinite": 0
+    }
+   ],
+   "videos": [
+    {
+     "topic": "/ego/left/video",
+     "label": "左目",
+     "frames": 1263,
+     "duration_s": 42.2
+    },
+    {
+     "topic": "/ego/right/video",
+     "label": "右目",
+     "frames": 1265,
+     "duration_s": 42.2
+    }
+   ],
+   "has_ego": true
+  },
+  "l3": [
+   {
+    "key": "continuous",
+    "label": "身体与双手曲线连续",
+    "checked": false
+   },
+   {
+    "key": "follow",
+    "label": "reference 与 actual 基本跟随, 无明显发散",
+    "checked": false
+   },
+   {
+    "key": "endpoints",
+    "label": "段头已处于跟随状态, 段尾回到站姿",
+    "checked": false
+   },
+   {
+    "key": "video",
+    "label": "双目视频连续清晰",
+    "checked": false
+   }
+  ],
+  "l4": {
+   "outcome": "成功",
+   "wearer": "张三",
+   "note": "抓取瞬间右手轻微抖动",
+   "field_redo": false,
+   "marks": [
+    {
+     "tag": "抖动",
+     "note": "",
+     "elapsed_s": 14.2,
+     "at": "00:14.2"
+    }
+   ],
+   "failed_hint": null
+  },
+  "conclusions": [
+   {
+    "id": "passed",
+    "label": "合格",
+    "tone": "ok"
+   },
+   {
+    "id": "conditional",
+    "label": "有条件可用",
+    "tone": "warn"
+   },
+   {
+    "id": "rejected",
+    "label": "不合格",
+    "tone": "err"
+   }
+  ],
+  "suggested": "conditional",
+  "suggested_text": "有条件可用",
+  "history": [],
+  "latest": null,
+  "archived": false,
+  "redo_action": {
+   "id": "redo",
+   "label": "安排重采",
+   "primary": true,
+   "enabled": true,
+   "disabled_reason": null,
+   "diagnostic_target": null,
+   "placeholder": false
+  },
+  "operator_default": "",
+  "seek_supported": false
+ },
+ "scopes": [
+  {
+   "id": "robot",
+   "label": "删除板端副本",
+   "desc": "板端释放空间, 本机不受影响",
+   "location": "板端",
+   "available": 1,
+   "total": 1,
+   "reason": null
+  },
+  {
+   "id": "cache",
+   "label": "仅清理回放缓存",
+   "desc": "可随时重新生成",
+   "location": "本机",
+   "available": 1,
+   "total": 1,
+   "reason": null
+  },
+  {
+   "id": "local",
+   "label": "删除本机录制及缓存",
+   "desc": "清理本机原始数据, 回放缓存, 暂存与传输记录; 板端不受影响",
+   "location": "本机",
+   "available": 1,
+   "total": 1,
+   "reason": null
+  }
+ ],
+ "plan": {
+  "plan_id": "plan_467ec0f429",
+  "scope": "robot",
+  "scope_label": "删除板端副本",
+  "target_location": "板端",
+  "remote_root": "/tmp/tmpb0i8_eh8/mock_robot_raw",
+  "robot_host": "robo@192.168.137.250",
+  "created_at": 1797394767251,
+  "expires_at": 4102444800000,
+  "items": [
+   {
+    "session_id": "20261216_153400_a02c",
+    "source_session_id": null,
+    "objects": [
+     {
+      "path": "/tmp/tmpb0i8_eh8/mock_robot_raw/20261216_153400_a02c",
+      "bytes": 15992134
+     }
+    ],
+    "bytes": 15992134
+   }
+  ],
+  "blocked": [],
+  "risks": [
+   {
+    "code": "NO_LOCAL_COPY",
+    "level": "danger",
+    "requires_ack": true,
+    "session_ids": [
+     "20261216_153400_a02c"
+    ],
+    "message": "本机没有副本: 删除板端副本后, 系统内将不再有这些录制",
+    "ack": "我已知晓这是该录制唯一的副本"
+   },
+   {
+    "code": "NOT_ARCHIVED",
+    "level": "warn",
+    "requires_ack": true,
+    "session_ids": [
+     "20261216_153400_a02c"
+    ],
+    "message": "尚未标记已归档 (推荐顺序: 回传 → 质检 → 归档 → 清理)",
+    "ack": "我确认在归档前删除"
+   },
+   {
+    "code": "NOT_INSPECTED",
+    "level": "warn",
+    "requires_ack": true,
+    "session_ids": [
+     "20261216_153400_a02c"
+    ],
+    "message": "尚未完成回放质检",
+    "ack": "我确认在质检前删除"
+   },
+   {
+    "code": "PERMANENT_DELETE",
+    "level": "info",
+    "requires_ack": false,
+    "session_ids": [],
+    "message": "下载时已校验不是备份. 删除永久, 没有回收站",
+    "ack": null
+   }
+  ],
+  "total_bytes": 15992134
+ }
+}

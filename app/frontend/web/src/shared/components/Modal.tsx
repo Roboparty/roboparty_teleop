@@ -14,8 +14,18 @@ export interface ModalProps {
   showClose?: boolean;
   closeLabel?: string;
   focusCloseOnOpen?: boolean;
+  /** For pointer activation: keep focus but hide its ring until a key press or blur. */
+  hideInitialCloseRing?: boolean;
   restoreOpenerFocus?: boolean;
+  /** Element to focus on close instead of the opener, e.g. when a menu item that opened the dialog is gone. */
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
   role?: "dialog" | "alertdialog";
+  /** Extra class on the dialog surface (feature-scoped styles). */
+  className?: string;
+}
+
+function restoreCloseRing(ev: React.SyntheticEvent<HTMLButtonElement>): void {
+  delete ev.currentTarget.dataset.pointerInitial;
 }
 
 /**
@@ -35,8 +45,11 @@ export function Modal({
   showClose = true,
   closeLabel = "取消",
   focusCloseOnOpen = true,
+  hideInitialCloseRing = false,
   restoreOpenerFocus = false,
+  returnFocusRef,
   role = "dialog",
+  className,
 }: ModalProps): React.ReactElement {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -46,7 +59,7 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="modal-backdrop">
           <Dialog.Content
-            className={`modal${wide ? " modal--wide" : ""}`}
+            className={`modal${wide ? " modal--wide" : ""}${className ? ` ${className}` : ""}`}
             role={role}
             onOpenAutoFocus={(ev) => {
               if (restoreOpenerFocus && document.activeElement instanceof HTMLElement) {
@@ -54,11 +67,12 @@ export function Modal({
               }
               if (focusCloseOnOpen && closeRef.current) {
                 ev.preventDefault();
+                if (hideInitialCloseRing) closeRef.current.dataset.pointerInitial = "";
                 closeRef.current.focus();
               }
             }}
             onCloseAutoFocus={(ev) => {
-              const opener = openerRef.current;
+              const opener = returnFocusRef?.current ?? openerRef.current;
               openerRef.current = null;
               if (!opener?.isConnected || opener.matches(":disabled")) return;
               opener.focus({ preventScroll: true });
@@ -84,6 +98,8 @@ export function Modal({
                   className="head-btn"
                   aria-label={dismissible ? `${closeLabel} (Esc)` : closeLabel}
                   title={dismissible ? `${closeLabel} (Esc)` : closeLabel}
+                  onKeyDown={restoreCloseRing}
+                  onBlur={restoreCloseRing}
                   onClick={() => onOpenChange(false)}
                 >
                   <Icon name="close" />

@@ -36,9 +36,17 @@ async def started_runtime(runtime: AppRuntime) -> AppRuntime:
 
 
 @pytest.fixture
-def client(mock_cfg: AppConfig) -> Iterator[TestClient]:
+def anon_client(mock_cfg: AppConfig) -> Iterator[TestClient]:
+    """A browser that has not logged in."""
     with TestClient(create_app(mock_cfg, fast_mock=True)) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def client(anon_client: TestClient) -> TestClient:
+    """A browser logged in as ``admin`` (holding the account seat); its cookie rides on every request."""
+    assert Api(anon_client).login().status_code == 200
+    return anon_client
 
 
 @pytest.fixture

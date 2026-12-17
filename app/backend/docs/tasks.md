@@ -3,8 +3,8 @@
 [← 返回 Part V 后端总览](../../docs/05-backend.md) \| [任务页前端设计](../../frontend/docs/tasks/design.md) \| [采集模块后端设计](./capture.md) \| [数据模块后端开发文档](./data.md) \| [Part III 业务流程](../../docs/03-workflow.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
 - **定位**: 任务模块后端的权威设计与开发文档, 与 [任务页前端设计](../../frontend/docs/tasks/design.md) 一一对应.
-- **当前状态**: **T1 / T2 已实现** (`rp_app/platform/`, `rp_app/tasks/`, Migration v3, `/api/v1/me` 与 `/api/v1/tasks/*`, B6 绑定与关闭入队), 测试见 `app/backend/tests/tasks/` 等 ([§12.3](#123-测试矩阵-appbackendteststasks)). T3 (接入真实平台, 登录) 待平台上线. 前端交互原型见 `app/frontend/docs/tasks/prototype/`.
-- **边界**: 本文覆盖 **B11 任务与身份** (领域层: 当前账号, 任务镜像, 进度推导, 视图模型, 进度上报队列), **任务平台适配器** (适配层: 上游账号与任务平台客户端, 本期为模拟实现), 以及在已有 **B1 / B2 / B6 / B10** 上的扩展 (路由, 快照, 采集编排守卫, Migration v3).
+- **当前状态**: **T1 / T2 已实现** (`rp_app/platform/`, `rp_app/tasks/`, Migration v6, `/api/v1/me` 与 `/api/v1/tasks/*`, B6 绑定与关闭入队), 测试见 `app/backend/tests/tasks/` 等 ([§12.3](#123-测试矩阵-appbackendteststasks)). T3 (接入真实任务平台, 并把任务平台账号与登录模块的账号对应) 待平台上线; 登录与会话已由登录模块实现 ([auth.md](./auth.md)), 任务路由与其他 `/api/v1` 路由一样要求有效会话, 写操作另需操作端租约. 当前任务平台账号仍来自模拟平台, 与登录账号独立. 前端交互原型见 `app/frontend/docs/tasks/prototype/`.
+- **边界**: 本文覆盖 **B11 任务与身份** (领域层: 当前账号, 任务镜像, 进度推导, 视图模型, 进度上报队列), **任务平台适配器** (适配层: 上游账号与任务平台客户端, 本期为模拟实现), 以及在已有 **B1 / B2 / B6 / B10** 上的扩展 (路由, 快照, 采集编排守卫, Migration v6).
 - **核心约束**:
   1. **平台是任务定义的权威, 本机是段数据的权威**. 本机只缓存任务 (只读镜像), 不改任务; 平台只接收本机上报的批次结果, 不改本机的段.
   2. **现场采集不依赖网络与登录**. 平台不可达, 登录过期时, 已缓存的任务照常可选可采, 上报排队.
@@ -67,7 +67,7 @@ flowchart TB
 
 启动与停止 (挂入 `AppRuntime.start` / `stop`):
 
-1. **启动**: B10 迁移到 v3 (保留本地任务身份与历史累计, §9.3) → 构造平台适配器 (按 `RP_TASK_SOURCE`) → `AccountSession.restore()` 读取上次账号 → 发布初始 `tasks` 快照 (来自缓存, 不等网络) → 后台启动同步循环与上报循环. 适配器或网络失败只记告警日志, **不阻塞启动**.
+1. **启动**: B10 迁移到 v6 (保留本地任务身份与历史累计, §9.3) → 构造平台适配器 (按 `RP_TASK_SOURCE`) → `AccountSession.restore()` 读取上次账号 → 发布初始 `tasks` 快照 (来自缓存, 不等网络) → 后台启动同步循环与上报循环. 适配器或网络失败只记告警日志, **不阻塞启动**.
 2. **停止**: 取消同步循环与上报循环; 进行中的上报请求最多等待 3 s, 超时放弃 (状态留在 `sending`, 重启后按 `pending` 重发, 平台按幂等键去重).
 
 ### 1.2 生产代码目录与模块映射
@@ -83,7 +83,7 @@ flowchart TB
 | 契约 | `contracts/tasks.py` | `AccountView`, `TaskCardView`, `TaskDetailView`, `TaskListView`, `TasksSummaryView`, `TaskPrimaryView`, `TaskBatchRowView` 等 Pydantic v2 模型; 导出进 `openapi.json` 与 `ws-stream.schema.json` |
 | B1 路由 | `gateway/app.py` | 新增 `/api/v1/me`, `/api/v1/tasks/*` 路由 (见 §7.1) |
 | B6 扩展 | `workflow/batch.py`, `workflow/snapshot.py`, `workflow/queries.py` | 守卫, 任务要求预填, 下拉过滤, 批次结束钩子 (见 §8) |
-| B10 扩展 | `store/schema.py`, `store/database.py`, `store/sqlite.py` | Migration v3, 任务镜像与上报队列的存取方法, `close_batch_with_report` 原子写入 (见 §9) |
+| B10 扩展 | `store/schema.py`, `store/database.py`, `store/sqlite.py` | Migration v6, 任务镜像与上报队列的存取方法, `close_batch_with_report` 原子写入 (见 §9) |
 
 ### 1.3 运行参数 (`config.py`)
 
@@ -134,7 +134,7 @@ flowchart TB
 - **响应丢失仍能恢复**. 平台从 20 段接收 4 段, 响应丢失后本机暂时仍显示 `20 + 4 = 24`. 下一次同步返回 `platform_done=24` 和该报告的确认, 一次合并成为 `24 + 0 = 24`. 即使分配列表没有变化, 同步仍返回请求中各任务的 checkpoint, 包括已经撤回分配但有待确认报告的任务.
 - **版本与并发**. `task.revision` 是平台对该任务定义、累计数和已接收报告集合共同维护的单调递增整数. B11 同步与上报共用 `platform_lock`, 锁覆盖读取未确认 ID、平台请求和本地合并, 网络等待期间不持有 B6 采集编排锁. 低于镜像 `remote_revision` 的 checkpoint 整体丢弃, 包括其中的报告确认, 对应报告保持原状态并重新对账. 同步响应中存在旧版本时不提交本次同步的镜像或游标, 重新查询以免漏掉变化. 同版本的任务内容必须一致, 否则按协议错误拒绝整个响应. 不用 `max(platform_done)` 代替版本校验, 平台可能合法下调累计数.
 - **校验范围**. B11 校验查询 ID 完整回显、确认集合为查询集合的子集、报告归属一致及响应版本. 缺少 checkpoint 或缺少查询结果时不覆盖该次同步镜像和游标, 不把未返回的报告解释为未接收. 原子合并后才唤醒后续上报并发布视图.
-- **本地任务 (`source = 'local'`) 兼容**: Migration v3 把原 `base_done` 迁入 `platform_done`, 且本地任务没有上报记录; 此时 `pending` 定义改为 "全部已关闭批次的有效段" (即 `report(b)` 不存在也计入), 结果与现有 `list_tasks` 公式完全一致.
+- **本地任务 (`source = 'local'`) 兼容**: Migration v6 把原 `base_done` 迁入 `platform_done`, 且本地任务没有上报记录; 此时 `pending` 定义改为 "全部已关闭批次的有效段" (即 `report(b)` 不存在也计入), 结果与现有 `list_tasks` 公式完全一致.
 - **多台电脑**: 其他电脑的段只通过 `platform` 进入. 本机按 checkpoint 排除已被平台计入的报告后, 只叠加其余未确认报告. 两台电脑同时采集仍可能超出目标, 本机不做全局采集锁.
 
 ### 2.3 显示状态, 标记与排序
@@ -509,11 +509,11 @@ stateDiagram-v2
 
 ---
 
-## 9. 存储: Migration v3 (`store/schema.py`)
+## 9. 存储: Migration v6 (`store/schema.py`)
 
 ### 9.1 表结构
 
-当前生产代码迁移版本为 v2 (二级索引). 任务模块新增 **v3**; 若数据模块的建表迁移先合入, 两者按合入顺序顺延编号, 内容互不依赖.
+迁移按合入顺序编号: v2 二级索引, v3 / v4 登录认证 (auth.md), v5 数据域 (data.md), 任务模块为 **v6**, 内容互不依赖. 任务模块分支合入前曾把本迁移记为 v3 (与认证冲突): `apply_migrations` 识别 "有 `task_reports`, 无 `auth_sessions`" 的库, 把该记录改为 v6 后再补齐 v3 - v5, 这类本地开发库无需手工处理.
 
 ```sql
 -- tasks: 扩展为平台任务镜像. name 继续作为录制代号, 保持 B6 现有引用不变.
@@ -685,7 +685,7 @@ sequenceDiagram
 
 | 期 | 内容 | 完成标志 |
 | --- | --- | --- |
-| **T1 镜像与页面** | `platform/` (模拟, 含版本与对账契约), B11 身份 / 同步 / 视图, Migration v3 与旧任务隔离, `/me` 与 `/tasks/*` 只读接口, 快照扩展, B6 下拉过滤与 `task_select` 校验, 前端 `features/tasks/` 与侧栏改动 (T1 验收仅验证列表与选择, 批次进度闭环随 T2 一起交付) | 模拟模式下任务页与原型一致, 去采集可用, 采集页回归通过 |
+| **T1 镜像与页面** | `platform/` (模拟, 含版本与对账契约), B11 身份 / 同步 / 视图, Migration v6 与旧任务隔离, `/me` 与 `/tasks/*` 只读接口, 快照扩展, B6 下拉过滤与 `task_select` 校验, 前端 `features/tasks/` 与侧栏改动 (T1 验收仅验证列表与选择, 批次进度闭环随 T2 一起交付) | 模拟模式下任务页与原型一致, 去采集可用, 采集页回归通过 |
 | **T2 要求预填与上报** | 草稿同步刷新与开始最终校验, 批次元数据预填与锁定, `TASK_DEVICE_MISMATCH`, `ReportOutbox` 与关闭入队原子事务, 重新上报接口, 向导摘要 | 离线结束批次 → 恢复后自动上报, 进度不跳动 |
 | **T3 接入真实平台** | `HttpTaskPlatform`, 登录 / 退出 / 切换, 令牌存储, 与平台联调契约差异 | 依赖账号与任务平台上线 |
 
@@ -705,7 +705,7 @@ T1 / T2 是内部开发拆分, 平台任务的采集与进度闭环一起交付.
 | `test_sync.py` | 全量 / 增量合并, `removed[]`, 撤回保留与删除, 代号变化, 草稿解绑, 并发同步合并, 10 s 合并窗口, 离线 / 协议错误 / 过期判定 |
 | `test_reports.py` | 入队条件 (体验, 本地任务不入队), 状态机全部迁移, 退避序列, 确认与 `platform_done` 同事务, 拒收不重试, 重新上报保持 `report_id`, 重启后 `sending → pending` |
 | `test_mock_platform.py` | 夹具生成, 幂等累加, 重复请求返回当前 checkpoint, 接收成功后响应丢失, 拒收后原 ID 可再校验, 版本递增, 离线开关, 损坏文件 |
-| `tests/store/test_migration_v3.py` | v2 → v3 及首次平台同步保留旧任务 24+4=28, 同外部 ID / 代号不覆盖 local, 不补报旧批次, 新库直接建到 v3 |
+| `tests/store/test_migration_tasks.py` | v2 → 最新及首次平台同步保留旧任务 24+4=28, 同外部 ID / 代号不覆盖 local, 不补报旧批次, 新库直接建到最新版本, 合入前分支的 "v3 = 任务" 库补齐认证与数据表 |
 | `tests/gateway/test_tasks_routes.py` | 端点权限 (只读 / 操作端), 404 归属, 错误码, 快照与 delta 字段 |
 | `tests/workflow/test_task_binding.py` | `task_select` 新守卫, 预填与锁定, `TASK_DEVICE_MISMATCH`, `wizard_close` 原子关闭入队 (提交前 / 后崩溃, 整组缓冲和缓冲满), 草稿要求 / 代号刷新与解除旧锁定, 达到目标解绑, 异步开始期间版本变化, 已开始快照不变, 同步变化写入采集日志 |
 
