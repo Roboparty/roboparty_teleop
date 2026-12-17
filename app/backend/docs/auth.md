@@ -2,7 +2,7 @@
 
 [← 返回 Part V 后端总览](../../docs/05-backend.md) \| [登录前端设计](../../frontend/docs/auth/design.md) \| [采集模块后端设计](./capture.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
-- **定位**: RoboParty 数采平台的账号登录, 登录会话, "同一账号只能在一处操作" 与服务端踢出会话的后端开发文档. 界面与交互以 [auth/design.md](../../frontend/docs/auth/design.md) 为准, 原型入口与使用说明见 [auth/design.md 第 13 节](../../frontend/docs/auth/design.md#13-原型说明).
+- **定位**: RoboParty 数采平台的账号登录, 登录会话, "同一账号只能在一处操作" 与服务端踢出会话的后端开发文档. 界面与交互以 [auth/design.md](../../frontend/docs/auth/design.md) 为准, 交互原型见 [auth/prototype/index.html](../../frontend/docs/auth/prototype/index.html).
 - **状态**: 已实现. 后端位于 `app/backend/src/rp_app/auth/` (及 `auth_cli.py`), 前端位于 `app/frontend/web/src/features/auth/`. 代码事实以 `app/backend/src/rp_app/` 为准.
 - **边界**: 账号的创建, 停用, 改密由外部账号管理平台负责 (尚未开发). 本系统只做客户端登录: 校验账号密码, 签发本机会话, 约束同一账号的操作位置. 本期内置唯一账号 `admin` / `admin`.
 
