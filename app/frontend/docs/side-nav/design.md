@@ -1,6 +1,6 @@
 # 侧边导航栏 (Side Nav) 设计
 
-本文是侧边导航栏与页面外壳 (顶部栏 + 侧栏) 的详细设计, 由 [Part IV (04-frontend.md)](../../../docs/04-frontend.md) 4.2, 4.3 引用. 视觉规范沿用 [DESIGN.md](../../DESIGN.md), 整体信息架构与页面间关联见 [Part IV 4.2](../../../docs/04-frontend.md). 原型的目录, 启动方式与组件接口见同目录 [README.md](./README.md).
+本文是侧边导航栏与页面外壳 (顶部栏 + 侧栏) 的详细设计, 由 [Part IV (04-frontend.md)](../../../docs/04-frontend.md) 4.2, 4.3 引用. 视觉规范沿用 [DESIGN.md](../../DESIGN.md), 整体信息架构与页面间关联见 [Part IV 4.2](../../../docs/04-frontend.md).
 
 ## 1. 职责
 
