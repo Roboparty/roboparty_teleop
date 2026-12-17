@@ -1,6 +1,7 @@
 // /data/:sessionId/qc — full-screen QC workspace (frontend design §5.2): does this segment pass?
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import type { IconName } from "../../shared/components/Icon";
 import { cx } from "../../shared/lib/cx";
 import { useAppStore } from "../../shared/store/appStore";
 import { dataApi, errText, fieldErrors, type Qc } from "./api";
@@ -36,6 +37,20 @@ function validate(q: Qc, f: Form): Record<string, string> {
   }
   if (!f.operator.trim()) err.operator = "请填写质检人";
   return err;
+}
+
+/** Checklist section: the capture page's section heading (.sec) — icon tile + small title, status tag and in-section actions on the right. */
+function QcSec({ id, icon, title, aside, children }: { id: string; icon: IconName; title: string; aside?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <section className="qc-sec sec" aria-labelledby={`qc-${id}`}>
+      <div className="sec__head">
+        <span className="sec__ico" aria-hidden="true"><Ico name={icon} /></span>
+        <div className="sec__hd"><h3 className="sec__title" id={`qc-${id}`}>{title}</h3></div>
+        {aside && <div className="sec__aside">{aside}</div>}
+      </div>
+      <div className="qc-sec__body">{children}</div>
+    </section>
+  );
 }
 
 const L2_COLS = ["话题", { label: "消息数", num: true }, { label: "频率 Hz", num: true }, { label: "最大间隔 ms", num: true },
@@ -182,7 +197,7 @@ function QcWorkspace({ id }: { id: string }) {
           <h1 className="qc-top__title">质检 <span className="tnum">{q.session_id}</span></h1>
           <span className="qc-top__meta">{[q.task, q.batch, fmtDur(q.duration_s), q.ego_applicable ? "含 EGO" : "纯关节"].filter(Boolean).join(" · ")}</span>
           <span className="spacer" />
-          <span className="tag tag--primary qc-top__bound"><Ico name="lock" className="ico--sm" />离线回放 · 不向机器人发送指令</span>
+          <span className="tag tag--primary"><Ico name="lock" className="ico--sm" />离线回放 · 不向机器人发送指令</span>
         </header>
         <p className="qc-boundary" role="note">校验通过只代表复制一致, 回放生成完整只代表缓存完整, 都不代表适合训练</p>
         <div className="qc-grid">
@@ -194,8 +209,7 @@ function QcWorkspace({ id }: { id: string }) {
           </section>
           <aside className="qc-panel" aria-label="检查清单与结论">
             <div className="qc-panel__body">
-              <section className="qc-sec" aria-labelledby="qc-l1">
-                <div className="qc-sec__head"><h3 id="qc-l1">L1 完整性</h3>{pending ? <Tag tone="primary">生成中</Tag> : l1.passed ? <Tag tone="ok">通过</Tag> : <Tag tone="err">未通过</Tag>}</div>
+              <QcSec id="l1" icon="shield" title="L1 完整性" aside={pending ? <Tag tone="primary">生成中</Tag> : l1.passed ? <Tag tone="ok">通过</Tag> : <Tag tone="err">未通过</Tag>}>
                 <ul className="qc-chk">
                   {l1.items.map((i) => (
                     <li key={i.key} className={i.passed == null ? "is-pending" : i.passed ? "is-ok" : "is-err"}>
@@ -212,11 +226,11 @@ function QcWorkspace({ id }: { id: string }) {
                       {l1.warnings.map((w) => (
                         <li key={w.key}>
                           <span className="qc-warns__t">{w.zh}
-                            <button type="button" className="btn btn--link btn--xs" aria-expanded={!!open[`en-${w.key}`]} onClick={() => setOpen((o) => ({ ...o, [`en-${w.key}`]: !o[`en-${w.key}`] }))}>原文</button>
+                            <button type="button" className="btn btn--link btn--sm" aria-expanded={!!open[`en-${w.key}`]} onClick={() => setOpen((o) => ({ ...o, [`en-${w.key}`]: !o[`en-${w.key}`] }))}>原文</button>
                             {open[`en-${w.key}`] && <code className="dp-warns__en">{w.en}</code>}
                           </span>
                           <label className="qc-ack">
-                            <input type="checkbox" checked={w.acked} disabled={busy(`ack-${w.key}`)} onChange={(ev) => void toggleDraft(`ack-${w.key}`, () => dataApi.qcAck(q.session_id, w.key, ev.target.checked))} />
+                            <input type="checkbox" className="dp-check" checked={w.acked} disabled={busy(`ack-${w.key}`)} onChange={(ev) => void toggleDraft(`ack-${w.key}`, () => dataApi.qcAck(q.session_id, w.key, ev.target.checked))} />
                             <span>已确认无影响</span>
                           </label>
                         </li>
@@ -225,12 +239,10 @@ function QcWorkspace({ id }: { id: string }) {
                     <p className="help">报告告警不含时刻, 不提供定位. 缓存重建后需重新确认.</p>
                   </div>
                 )}
-              </section>
+              </QcSec>
 
-              <section className="qc-sec" aria-labelledby="qc-l2">
-                <div className="qc-sec__head"><h3 id="qc-l2">L2 信号质量</h3>
-                  <Toggle open={!!open.l2} label={open.l2 ? "收起" : `查看各路数值 (${q.l2.rows.length} 路)`} onClick={() => setOpen((o) => ({ ...o, l2: !o.l2 }))} />
-                </div>
+              <QcSec id="l2" icon="activity" title="L2 信号质量"
+                aside={<Toggle open={!!open.l2} label={open.l2 ? "收起" : `查看各路数值 (${q.l2.rows.length} 路)`} onClick={() => setOpen((o) => ({ ...o, l2: !o.l2 }))} />}>
                 {open.l2 && (q.l2.rows.length ? (
                   <>
                     <div className="qc-table-wrap">
@@ -244,25 +256,24 @@ function QcWorkspace({ id }: { id: string }) {
                     {q.l2.has_ego && <p className="help">机器人时钟与 EGO 时钟未自动跨设备同步, 请勿据此评判跨设备同步精度.</p>}
                   </>
                 ) : <p className="help">回放报告生成后显示.</p>)}
-              </section>
+              </QcSec>
 
-              <section className="qc-sec" aria-labelledby="qc-l3">
-                <div className="qc-sec__head"><h3 id="qc-l3">L3 内容目检</h3><span className="muted tnum">{l3done} / {q.l3.length}</span><span className="spacer" />
-                  <button type="button" className="btn btn--secondary btn--xs" disabled={l3done === q.l3.length}
-                    onClick={() => void run("l3-all", () => dataApi.qcL3(q.session_id, { all: q.l3.map((i) => i.key) }))}>全部正常</button>
-                </div>
+              <QcSec id="l3" icon="film" title="L3 内容目检" aside={<>
+                <span className="muted tnum">{l3done} / {q.l3.length}</span>
+                <button type="button" className="btn btn--secondary btn--sm" disabled={l3done === q.l3.length}
+                  onClick={() => void run("l3-all", () => dataApi.qcL3(q.session_id, { all: q.l3.map((i) => i.key) }))}>全部正常</button>
+              </>}>
                 <div className="qc-l3">
                   {q.l3.map((i) => (
-                    <label key={i.key} className="dp-check-row">
+                    <label key={i.key} className="check">
                       <input type="checkbox" checked={i.checked} onChange={(ev) => void toggleDraft(`l3-${i.key}`, () => dataApi.qcL3(q.session_id, { key: i.key, checked: ev.target.checked }))} />
                       <span>{i.label}</span>
                     </label>
                   ))}
                 </div>
-              </section>
+              </QcSec>
 
-              <section className="qc-sec" aria-labelledby="qc-l4">
-                <div className="qc-sec__head"><h3 id="qc-l4">L4 任务结果</h3><span className="muted">来自采集页段验收 (只读)</span></div>
+              <QcSec id="l4" icon="flag" title="L4 任务结果" aside={<span className="help">来自采集页段验收 (只读)</span>}>
                 <dl className="dp-kv">
                   <dt>采集结论</dt><dd><OutcomeTag outcome={q.l4.outcome} fieldRedo={q.l4.field_redo} /></dd>
                   <dt>穿戴者</dt><dd>{q.l4.wearer || "—"}</dd>
@@ -284,17 +295,16 @@ function QcWorkspace({ id }: { id: string }) {
                     {seekHint && <p className="help" role="status">{seekHint}</p>}
                   </dd>
                 </dl>
-              </section>
+              </QcSec>
 
               {q.history.length > 0 && (
-                <section className="qc-sec" aria-labelledby="qc-hist">
-                  <div className="qc-sec__head"><h3 id="qc-hist">历史质检记录</h3><span className="muted">只追加, 不覆盖</span></div>
+                <QcSec id="hist" icon="history" title="历史质检记录" aside={<span className="help">只追加, 不覆盖</span>}>
                   <ol className="dp-revs">
                     {q.history.map((h) => (
                       <li key={h.revision}><b>#{h.revision}</b> <Tag tone={h.tone}>{h.text}</Tag> <span className="tnum muted">{h.time}</span> · 质检人 {h.operator}{h.ranges.length ? ` · ${h.ranges.join(", ")}` : ""}{h.reason ? ` · ${h.reason}` : ""}</li>
                     ))}
                   </ol>
-                </section>
+                </QcSec>
               )}
             </div>
 
@@ -304,51 +314,49 @@ function QcWorkspace({ id }: { id: string }) {
                   <Ico name="okCircle" className="ico--sm" /><span>已保存第 {saved.revision} 次质检记录 · {savedLabel}</span>
                   <span className="qc-saved__acts">
                     {saved.conclusion === "passed" && !q.archived && (
-                      <button type="button" className="btn btn--primary btn--xs" onClick={() => setDialog({ type: "archive", id: q.session_id, legacy: false, operator: form.operator })}>标记已归档</button>
+                      <button type="button" className="btn btn--primary btn--sm" onClick={() => setDialog({ type: "archive", id: q.session_id, legacy: false, operator: form.operator })}>标记已归档</button>
                     )}
-                    {saved.conclusion === "rejected" && <ActionButton action={q.redo_action} variant="primary" size="btn--xs" onAction={(a) => (a.enabled ? redo() : toast(a.disabled_reason ?? "当前不可用", "warn"))} />}
-                    <button type="button" className="btn btn--secondary btn--xs" onClick={nextSegment}>返回列表检查下一段</button>
+                    {saved.conclusion === "rejected" && <ActionButton action={q.redo_action} variant="primary" size="btn--sm" onAction={(a) => (a.enabled ? redo() : toast(a.disabled_reason ?? "当前不可用", "warn"))} />}
+                    <button type="button" className="btn btn--secondary btn--sm" onClick={nextSegment}>返回列表检查下一段</button>
                   </span>
                 </div>
               )}
               <form className="dp-form qc-form" noValidate onSubmit={save}>
-                <fieldset className="dp-field">
-                  <legend>结论{q.suggested && <span className="muted"> · 建议: {q.suggested_text}</span>}</legend>
-                  <div className="qc-concls" role="radiogroup">
-                    {q.conclusions.map((c) => (
-                      <label key={c.id} className={cx("dp-radio qc-concl", form.conclusion === c.id && "is-on")}>
-                        <input type="radio" name="qc-concl" value={c.id} checked={form.conclusion === c.id}
-                          onChange={() => { setForm((f) => ({ ...f, conclusion: c.id, touched: true })); setErrors({}); setSaved(null); }} />
-                        <span>{c.label}</span>
-                        {q.suggested === c.id && <span className="tag tag--primary qc-sugg" title="L1 不通过 → 不合格; 通过但有告警 → 有条件可用; 否则合格">建议</span>}
-                      </label>
-                    ))}
-                  </div>
-                  <FieldError msg={errors.conclusion} />
-                  {q.l4.failed_hint && form.conclusion !== "rejected" && <p className="help tone-warn">{q.l4.failed_hint}</p>}
-                </fieldset>
-                {form.conclusion === "conditional" && (
-                  <label className="dp-field"><span>问题时间段</span>
-                    <input className="input input--sm tnum" placeholder="如 00:12-00:18, 多段用逗号分隔" value={form.ranges} autoComplete="off"
-                      onChange={(ev) => { setForm((f) => ({ ...f, ranges: ev.target.value })); setErrors(({ ranges: _r, ...e }) => e); }} />
-                    <FieldError msg={errors.ranges} />
-                  </label>
-                )}
-                <label className="dp-field"><span>原因{!needReason && <span className="muted"> (可选)</span>}</span>
-                  <textarea className="input" rows={2} placeholder={needReason ? "必填: 写明不可用或需注意的原因" : "可选"} value={form.reason}
-                    onChange={(ev) => { setForm((f) => ({ ...f, reason: ev.target.value })); setErrors(({ reason: _r, ...e }) => e); }} />
-                  <FieldError msg={errors.reason} />
-                </label>
-                <div className="qc-form__row">
-                  <label className="dp-field qc-op"><span>质检人</span>
-                    <input className="input input--sm" placeholder="填写姓名" value={form.operator} autoComplete="off" onChange={(ev) => setForm((f) => ({ ...f, operator: ev.target.value }))} />
-                  </label>
-                  <button type="submit" className={cx("btn btn--primary", saving && "is-busy")} disabled={saving || noOperator || readOnly}
-                    title={readOnly ? "只读观看, 请先接管操作" : noOperator ? "请先填写质检人" : ""}>
-                    {saving && <Spin />}保存质检结论
-                  </button>
+                <p className="ios-list__head" id="qc-concl-k">结论{q.suggested ? ` · 建议: ${q.suggested_text}` : ""}</p>
+                <div className="ios-seg qc-concls" role="radiogroup" aria-labelledby="qc-concl-k">
+                  {q.conclusions.map((c) => (
+                    <label key={c.id} className="ios-seg__opt" title={q.suggested === c.id ? "建议结论: L1 不通过 → 不合格; 通过但有告警 → 有条件可用; 否则合格" : undefined}>
+                      <input type="radio" name="qc-concl" value={c.id} checked={form.conclusion === c.id}
+                        onChange={() => { setForm((f) => ({ ...f, conclusion: c.id, touched: true })); setErrors({}); setSaved(null); }} />
+                      <span>{c.label}</span>
+                      {q.suggested === c.id && <span className="qc-sugg">建议</span>}
+                    </label>
+                  ))}
                 </div>
+                <FieldError msg={errors.conclusion} />
+                {q.l4.failed_hint && form.conclusion !== "rejected" && <p className="help tone-warn">{q.l4.failed_hint}</p>}
+                <div className="ios-group">
+                  {form.conclusion === "conditional" && (
+                    <label className="ios-row"><span className="ios-row__k">时间段<span className="req">*</span></span>
+                      <input className="ios-input tnum" placeholder="如 00:12-00:18, 多段用逗号分隔" value={form.ranges} autoComplete="off"
+                        onChange={(ev) => { setForm((f) => ({ ...f, ranges: ev.target.value })); setErrors(({ ranges: _r, ...e }) => e); }} />
+                    </label>
+                  )}
+                  <label className="ios-row ios-row--top"><span className="ios-row__k">原因{needReason && <span className="req">*</span>}</span>
+                    <textarea className="ios-input" rows={2} placeholder={needReason ? "必填: 写明不可用或需注意的原因" : "可选"} value={form.reason}
+                      onChange={(ev) => { setForm((f) => ({ ...f, reason: ev.target.value })); setErrors(({ reason: _r, ...e }) => e); }} />
+                  </label>
+                  <label className="ios-row"><span className="ios-row__k">质检人<span className="req">*</span></span>
+                    <input className="ios-input" placeholder="填写姓名" value={form.operator} autoComplete="off" onChange={(ev) => setForm((f) => ({ ...f, operator: ev.target.value }))} />
+                  </label>
+                </div>
+                <FieldError msg={errors.ranges} />
+                <FieldError msg={errors.reason} />
                 {noOperator ? <p className="help">请填写质检人后保存 (系统无账号体系, 默认填入上次输入).</p> : <FieldError msg={errors.operator} />}
+                <button type="submit" className={cx("btn btn--primary btn--block qc-save", saving && "is-busy")} disabled={saving || noOperator || readOnly}
+                  title={readOnly ? "只读观看, 请先接管操作" : noOperator ? "请先填写质检人" : ""}>
+                  {saving && <Spin />}保存质检结论
+                </button>
                 <FieldError msg={errors.form} alert />
               </form>
             </div>

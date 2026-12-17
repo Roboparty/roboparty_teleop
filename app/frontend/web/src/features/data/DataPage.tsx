@@ -1,7 +1,6 @@
 // /data — overview, filters, recording list and the detail drawer (frontend design §3–§4).
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { cx } from "../../shared/lib/cx";
 import { dataApi, errText, exportUrl, type Action, type Detail, type ListParams, type Row } from "./api";
 import { DataProvider, useData, useReadOnly } from "./context";
 import { DialogHost, type DialogState } from "./Dialogs";
@@ -11,18 +10,48 @@ import { DerivedRowView, EmptyState, Legend, ListHead, Overview, RecordingRow, T
 import type { ActionHandler } from "./ui";
 import "./data.css";
 
-const NARROW = "(max-width: 760px)";
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function useMedia(query: string): boolean {
-  const [hit, setHit] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia?.(query);
-    if (!mq) return;
-    const on = () => setHit(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, [query]);
-  return hit;
+/**
+ * The detail drawer is a modal side sheet at every width (design §4): the page behind it (header, side nav, list) is
+ * inert and greyed by the scrim, Tab cycles inside the drawer and the page does not scroll. The toast region stays live
+ * so results of drawer actions are still announced.
+ */
+function useModalDrawer(drawer: React.RefObject<HTMLElement | null>, open: boolean) {
+  useLayoutEffect(() => {
+    const el = drawer.current;
+    if (!open || !el) return;
+    const inerted: HTMLElement[] = [];
+    for (let node: HTMLElement | null = el; node && node.parentElement && node.parentElement !== document.body; node = node.parentElement) {
+      for (const sib of node.parentElement.children) {
+        if (sib === node || !(sib instanceof HTMLElement) || sib.inert || sib.querySelector(".toast-region") || sib.classList.contains("dp-scrim")) continue;
+        sib.inert = true;
+        inerted.push(sib);
+      }
+    }
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      for (const sib of inerted) sib.inert = false;
+      root.style.overflow = overflow;
+    };
+  }, [drawer, open]);
+}
+
+function trapTab(ev: React.KeyboardEvent<HTMLElement>) {
+  if (ev.key !== "Tab") return;
+  const items = [...ev.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length || x === document.activeElement);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (ev.shiftKey && (document.activeElement === first || !ev.currentTarget.contains(document.activeElement))) {
+    ev.preventDefault();
+    last.focus();
+  } else if (!ev.shiftKey && document.activeElement === last) {
+    ev.preventDefault();
+    first.focus();
+  }
 }
 
 export const qcPath = (id: string) => `/data/${encodeURIComponent(id)}/qc`;
@@ -85,7 +114,6 @@ function DataList() {
   const { run, toast, busy, bump } = useData();
   const readOnly = useReadOnly();
   const navigate = useNavigate();
-  const narrow = useMedia(NARROW);
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [focusId, setFocusId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState<DrawerOpen>({});
@@ -94,6 +122,7 @@ function DataList() {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const headRef = useRef<HTMLDivElement | null>(null);
   const rowsRef = useRef<HTMLDivElement | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
 
   const detail = useLive<Detail>(drawerId ? () => dataApi.detail(drawerId) : null, [drawerId]);
   const drawerData = detail.data && detail.data.session_id === drawerId ? detail.data : null;
@@ -114,10 +143,11 @@ function DataList() {
     setFocusId(id);
     update({ id });
   }, [update]);
+  // Closing returns focus to the drawer's row once the drawer is gone and the list is no longer inert.
+  const restoreRow = useRef<string | null>(null);
   const closeDrawer = useCallback(() => {
-    const id = drawerId;
+    restoreRow.current = drawerId;
     update({ id: null });
-    if (id) requestAnimationFrame(() => (document.querySelector(`[data-row="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus());
   }, [drawerId, update]);
 
   const handlerFor = useActionHandler({ openDrawer, setDialog, lastOperator: () => v?.last_operator ?? "" });
@@ -158,12 +188,13 @@ function DataList() {
     return () => document.removeEventListener("keydown", onKey);
   }, [dialog, drawerId, closeDrawer]);
 
-  // Narrow screens: the drawer is a modal sheet over the list.
-  const modalDrawer = narrow && !!drawerId;
+  useModalDrawer(drawerRef, !!drawerId);
   useEffect(() => {
-    document.documentElement.classList.toggle("is-modal-open", modalDrawer);
-    return () => document.documentElement.classList.remove("is-modal-open");
-  }, [modalDrawer]);
+    const id = restoreRow.current;
+    if (drawerId || !id) return;
+    restoreRow.current = null;
+    (document.querySelector(`[data-row="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
+  }, [drawerId]);
 
   const onRowKey = (r: Row) => (ev: React.KeyboardEvent<HTMLDivElement>) => {
     if (ev.target !== ev.currentTarget) return;
@@ -229,11 +260,10 @@ function DataList() {
   }
 
   return (
-    <main className={cx("dp rp-data", drawerId && "has-drawer")} aria-label="数据">
-      <div className="dp-main" inert={modalDrawer || undefined}>
+    <main className="dp rp-data" aria-label="数据">
+      <div className="dp-main">
         <Overview v={v} params={params}
           onSub={(k) => setParams({ tab: "pending", subfilter: params.tab === "pending" && params.subfilter === k ? null : k })}
-          onSuggest={() => setParams({ tab: "pending", subfilter: "cleanup" })}
           onDiag={() => navigate("/settings")}
           onGate={() => navigate("/capture")} />
         <Toolbar v={v} params={params} selected={selected.length} refreshing={refreshing} busyBulk={busy("bulk-transfer")} searchRef={searchRef}
@@ -249,7 +279,11 @@ function DataList() {
           onNoticeRetry={(n) => void run("retry", () => dataApi.retryNotice(n.id), { onOk: (r) => toast(`已重新提交 ${r.accepted} 段回传`, "ok"), onError: (e) => toast(errText(e), "warn") })}
           onNoticeDismiss={(n) => void run(`dismiss-${n.id}`, () => dataApi.dismissNotice(n.id))}
           onOpen={(id) => openDrawer(id)} />
-        <section className="dp-list" aria-label="已录制数据">
+        <section className="dp-list" aria-labelledby="dp-list-title">
+          <header className="dp-list__head card__head">
+            <h2 className="card__title" id="dp-list-title">已录制数据</h2>
+            <span className="help">按开始时间倒序 · 点击行查看详情</span>
+          </header>
           <div className="dp-table-grid" role="table" aria-label="已录制数据">
             <div role="rowgroup" className="dp-thead" ref={headRef}>{rows.length > 0 && <ListHead />}</div>
             <div role="rowgroup" className="dp-tbody" ref={rowsRef} onScroll={syncTable}>
@@ -286,9 +320,10 @@ function DataList() {
         </section>
         {readOnly && <p className="help dp-ro-note" role="note">只读观看: 回传, 质检, 归档与清理需先在顶部栏点击"接管操作".</p>}
       </div>
+      {drawerId && <div className="dp-scrim" aria-hidden="true" onClick={closeDrawer} />}
       {drawerId && (
-        <div className="dp-drawer" role={modalDrawer ? "dialog" : "complementary"} aria-modal={modalDrawer || undefined} aria-labelledby="dp-dr-title">
-          <DrawerView d={drawerData} missing={detail.error?.code === "NOT_FOUND"} open={drawerOpen} modal={modalDrawer} onClose={closeDrawer}
+        <div className="dp-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-labelledby="dp-dr-title" onKeyDown={trapTab}>
+          <DrawerView d={drawerData} missing={detail.error?.code === "NOT_FOUND"} open={drawerOpen} onClose={closeDrawer}
             onAction={drawerData ? handlerFor(drawerData.session_id, drawerData.legacy_schema) : () => undefined}
             onCancelJob={cancelFor(drawerId)} onSaved={() => void detail.reload()} />
         </div>

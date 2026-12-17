@@ -55,18 +55,20 @@ export function ArchiveDialog({ d, onClose }: { d: Extract<DialogState, { type: 
       footer={<button type="button" className={cx("btn btn--primary btn--block", saving && "is-busy")} disabled={saving} onClick={submit}>{saving && <Spin />}确认标记已归档</button>}>
       <p className="modal__text">录制 <span className="dp-code">{d.id}</span>{d.legacy ? " (旧格式, 不要求质检)" : ""}</p>
       <form className="dp-form" noValidate onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
-        <label className="dp-check-row">
+        <label className="check">
           <input type="checkbox" checked={confirmed} autoFocus onChange={(ev) => setConfirmed(ev.target.checked)} />
           <span>我已将该数据留存到团队存储 <span className="muted">(系统仅记录归档状态, 不会拷贝或上传文件)</span></span>
         </label>
         <FieldError msg={errors.confirmed} alert />
-        <label className="dp-field"><span>归档人</span>
-          <input className="input" value={operator} placeholder="填写姓名" autoComplete="off" onChange={(ev) => setOperator(ev.target.value)} />
-          <FieldError msg={errors.operator} alert />
-        </label>
-        <label className="dp-field"><span>存放位置 / 备注 <span className="muted">(可选)</span></span>
-          <input className="input" value={location} placeholder="如 NAS 路径, 硬盘编号" autoComplete="off" onChange={(ev) => setLocation(ev.target.value)} />
-        </label>
+        <div className="ios-group">
+          <label className="ios-row"><span className="ios-row__k">归档人<span className="req">*</span></span>
+            <input className="ios-input" value={operator} placeholder="填写姓名" autoComplete="off" onChange={(ev) => setOperator(ev.target.value)} />
+          </label>
+          <label className="ios-row"><span className="ios-row__k">存放位置</span>
+            <input className="ios-input" value={location} placeholder="可选, 如 NAS 路径, 硬盘编号" autoComplete="off" onChange={(ev) => setLocation(ev.target.value)} />
+          </label>
+        </div>
+        <FieldError msg={errors.operator} alert />
         <FieldError msg={errors.form} alert />
       </form>
     </Frame>
@@ -99,15 +101,19 @@ export function SmoothDialog({ d, onClose }: { d: Extract<DialogState, { type: "
         <p>离线处理, 使用未来样本, 不能用于实时控制; 原始数据不变; 平滑会同时抑制快速动作, 请对比后再决定是否采用.
           处理后的 <code>/joint_states</code> 和 <code>/action</code> 仍描述原始执行, 不是机器人对平滑目标的响应.</p>
       </div>
-      <form className="dp-form dp-form--row" noValidate onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
-        <label className="dp-field"><span>sigma_ms</span>
-          <input className="input tnum" type="number" min={1} step={1} inputMode="numeric" value={sigma} autoFocus onChange={(ev) => setSigma(ev.target.value)} />
-          <FieldError msg={errors.sigma} alert />
-        </label>
-        <label className="dp-field"><span>gap_ms</span>
-          <input className="input tnum" type="number" min={1} step={1} inputMode="numeric" value={gap} onChange={(ev) => setGap(ev.target.value)} />
-          <FieldError msg={errors.gap} alert />
-        </label>
+      <form className="dp-form" noValidate onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
+        <div className="ios-group">
+          <label className="ios-row"><span className="ios-row__k">sigma</span>
+            <input className="ios-input tnum" type="number" min={1} step={1} inputMode="numeric" value={sigma} autoFocus onChange={(ev) => setSigma(ev.target.value)} />
+            <span className="ios-unit">ms</span>
+          </label>
+          <label className="ios-row"><span className="ios-row__k">gap</span>
+            <input className="ios-input tnum" type="number" min={1} step={1} inputMode="numeric" value={gap} onChange={(ev) => setGap(ev.target.value)} />
+            <span className="ios-unit">ms</span>
+          </label>
+        </div>
+        <FieldError msg={errors.sigma} alert />
+        <FieldError msg={errors.gap} alert />
       </form>
       <p className="help">输出到 <code>processed/{d.id}_upper_gaussian{s > 0 ? s : "…"}ms</code>, 只平滑腰部与双臂的跟踪参考. 完成后在原录制下方以派生子行展示.</p>
       <FieldError msg={errors.form} alert />
@@ -140,7 +146,7 @@ function ScopeStep({ d, scopes, scope, setScope, error, busy, onNext, onClose }:
           const on = scope === s.id;
           return (
             <label key={s.id} className={cx("dp-scope", on && "is-on", off && "is-off")}>
-              <input type="radio" name="cl-scope" value={s.id} checked={on} disabled={off} autoFocus={on} onChange={() => setScope(s.id)} />
+              <input type="radio" className="dp-radio" name="cl-scope" value={s.id} checked={on} disabled={off} autoFocus={on} onChange={() => setScope(s.id)} />
               <span className="dp-scope__main"><b>{s.label}</b><span>{s.desc}</span></span>
               <span className={cx("dp-scope__n tnum", off && "muted")} title={s.reason ?? ""}>{off ? s.reason || "不适用" : `可执行 ${s.available} / ${s.total} 段`}</span>
             </label>
@@ -190,7 +196,7 @@ function ConfirmStep({ plan, busy, error, onRun, onClose }: { plan: Plan; busy: 
             <div><span>预计释放</span><b className="tnum">{fmtBytes(plan.total_bytes)}</b></div>
             <div><span>计划有效期</span><b className={cx("tnum", left < 60 && "tone-err")}>{left ? `至 ${fmtClock(plan.expires_at)}` : "已过期"}</b></div>
           </div>
-          <button type="button" className="btn btn--link btn--xs" aria-expanded={showItems} onClick={() => setShowItems((x) => !x)}>
+          <button type="button" className="btn btn--link btn--sm" aria-expanded={showItems} onClick={() => setShowItems((x) => !x)}>
             {showItems ? "收起" : "展开"}核对每段录制编号与完整路径 <Ico name={showItems ? "chevron" : "chevronRight"} className="ico--sm" />
           </button>
           {showItems && (
@@ -207,7 +213,7 @@ function ConfirmStep({ plan, busy, error, onRun, onClose }: { plan: Plan; busy: 
           <div className="dp-risks" role="group" aria-label="风险确认">
             {plan.risks.map((r) => r.requires_ack ? (
               <label key={r.code} className={`dp-risk is-${r.level}`}>
-                <input type="checkbox" checked={ack.includes(r.code)}
+                <input type="checkbox" className="dp-check" checked={ack.includes(r.code)}
                   onChange={(ev) => setAck(ev.target.checked ? [...new Set([...ack, r.code])] : ack.filter((c) => c !== r.code))} />
                 <span><b>{r.ack}</b><span>{r.message}: {r.session_ids.map(shortId).join(", ")}</span></span>
               </label>
@@ -215,9 +221,12 @@ function ConfirmStep({ plan, busy, error, onRun, onClose }: { plan: Plan; busy: 
               <div key={r.code} className="dp-risk is-fixed"><Ico name="lock" className="ico--sm" /><span><b>{r.message}</b></span></div>
             ))}
           </div>
-          <label className="dp-field"><span>输入 <b>删除</b> 以确认</span>
-            <input className="input" value={text} autoComplete="off" spellCheck={false} placeholder="删除" onChange={(ev) => setText(ev.target.value)} />
-          </label>
+          <p className="ios-list__head">输入"删除"两字以确认</p>
+          <div className="ios-group">
+            <label className="ios-row"><span className="ios-row__k">确认</span>
+              <input className="ios-input" value={text} autoComplete="off" spellCheck={false} placeholder="删除" onChange={(ev) => setText(ev.target.value)} />
+            </label>
+          </div>
           <FieldError msg={error} alert />
         </>
       ) : (

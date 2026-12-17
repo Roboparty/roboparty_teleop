@@ -4,7 +4,7 @@
 
 本文是数据模块 (`/data` 数据页与 `/data/:sessionId/qc` 质检工作区) 的完整前端交互与界面设计, 由 [Part IV (04-frontend.md)](../../../docs/04-frontend.md#45-数据页) 引用. 视觉规范沿用 [DESIGN.md](../../DESIGN.md), 全局组件与跨页规则见 [Part IV 4.1 - 4.3](../../../docs/04-frontend.md), 业务语义以 [Part III 3.5](../../../docs/03-workflow.md#35-数据管理与回溯流程) 为准, 页面外壳 (顶部栏, 侧栏) 见 [side-nav/design.md](../side-nav/design.md), 对应的后端模块, 接口契约与状态推导见 [数据模块后端开发文档](../../../backend/docs/data.md).
 
-> **当前状态**: 设计待审阅 (尚未进入编码阶段). 生产代码规划落点为 `app/frontend/web/src/features/data/`.
+> **当前状态**: 已实现于生产代码 `app/frontend/web/src/features/data/` (后端见 [数据模块后端开发文档](../../../backend/docs/data.md)), 与 [原型](prototype/) 同步至"以采集页为准的设计语言" (§2.3). 生产样式 `data.css` 由 `node tools/scope-data-css.mjs` 从原型 `prototype/styles/` 生成 (`--check` 校验同步), 原型改动后须重新生成并同步 TSX 结构.
 >
 > **录制数据核对**: 本文展示项已按板端 v6 录制器与 `rp_teleop` 离线工具的实际产出逐项核对 (2026-12-14), 依据与缺口方案见 [数据模块后端开发文档 §10](../../../backend/docs/data.md#10-录制数据可满足性核对); 本次据此修订了异常类型 (新增"未正常收尾", "旧格式"), 采集结论取值, L2 列, 告警定位范围与"操作人"输入.
 
@@ -418,7 +418,7 @@ flowchart LR
 1. **按时刻跳转回放**: 点击 L4 现场异常标记 (唯一带录制内时刻的对象; 回放报告告警不含时刻) 自动将 Rerun Web 查看器定位到对应时刻依赖查看器 URL 参数能力 (见 [Part V §5.18](../../../docs/05-backend.md#待验证事项) #2); 若真机验证不支持, 自动回退为高亮展示录制内秒数并提供一键复制时刻, 提示在时间轴手动定位.
 2. **默认首屏定位**: 默认打开"待处理"标签 (按时间倒序); 当所有待办清零时, 空态卡片不显示死寂空白, 而是给出"当前没有待处理数据"并附一键切换 **"查看全部已录制数据"** 按钮.
 3. **体验段 (`trial_HHMMSS`) 展示**: 体验段正常进入列表与待办, 在归属列加 `"体验"` 中性标签, 便于数据管理员快速识别是试采体验还是正式任务数据.
-4. **后续工程原型**: 本文档经审阅定稿后, 将按 [数据模块后端开发文档 §9](../../../backend/docs/data.md#9-分期实施模拟模式与测试验证计划) 分期落地前后端生产代码 (`app/frontend/web/src/features/data/`).
+4. **原型与生产同步**: 前后端生产代码已按 [数据模块后端开发文档 §9](../../../backend/docs/data.md#9-分期实施模拟模式与测试验证计划) 落地 (`app/frontend/web/src/features/data/`, `app/backend/src/rp_app/library/` 等); 此后先改原型与本文档, 再同步生产代码与 `data.css`.
 
 ---
 

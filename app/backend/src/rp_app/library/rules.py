@@ -366,7 +366,9 @@ def stage_pill(x: Facts, stage: str) -> PillView:
     return PillView(text="副本已清理", tone="neutral")
 
 
-def progress_cells(x: Facts, stage: str) -> list[ProgressCellView]:
+def progress_cells(x: Facts) -> list[ProgressCellView]:
+    """Four cells [保存, 回传, 质检, 归档]. Tone is sent only as "warn" for "done but needs attention"
+    (local copy unverified, conditional QC, interrupted transfer); otherwise the state sets the colour."""
     def cell(state: str, label: str, **extra: Any) -> ProgressCellView:
         return ProgressCellView(state=state, label=label, **extra)  # type: ignore[arg-type]
 
@@ -400,12 +402,10 @@ def progress_cells(x: Facts, stage: str) -> list[ProgressCellView]:
 
     c = x.qc_latest["conclusion"] if x.qc_latest else None
     if c:
-        qc = cell("error" if c == "rejected" else "done", qc_text(c), tone=qc_tone(c))
+        qc = cell("error" if c == "rejected" else "done", qc_text(c), **({"tone": "warn"} if c == "conditional" else {}))
     else:
         qc = cell("pending", "不适用" if x.legacy else "未质检")
     arch = cell("done", "已归档") if x.archived else cell("pending", "未归档")
-    if stage in ("archived", "gone"):
-        arch.tone = "ok"
     return [saved, transferred, qc, arch]
 
 

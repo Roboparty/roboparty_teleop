@@ -12,11 +12,26 @@ export interface DrawerOpen {
   sheet?: boolean;
 }
 
-function Sec({ id, title, extra, cls, children }: { id: string; title: React.ReactNode; extra?: React.ReactNode; cls?: string; children: React.ReactNode }) {
+// Sections use the capture page's section heading (.sec): icon tile + small title (14 px / 600) + one-line note (12 px),
+// in-section actions on the right; content is not indented.
+const SEC_ICON = { forensic: "alert", timeline: "history", machine: "shield", sheet: "clipboard", derived: "layers", paths: "folder" } as const;
+
+function Sec({ id, title, extra, sub, cls, children }: {
+  id: keyof typeof SEC_ICON;
+  title: React.ReactNode;
+  extra?: React.ReactNode;
+  sub?: React.ReactNode;
+  cls?: string;
+  children?: React.ReactNode;
+}) {
   return (
-    <section className={cx("dp-sec", cls)} id={`dp-sec-${id}`} aria-labelledby={`dp-sec-${id}-t`}>
-      <div className="dp-sec__head"><h3 className="dp-sec__title" id={`dp-sec-${id}-t`}>{title}</h3>{extra}</div>
-      {children}
+    <section className={cx("dp-sec sec", cls)} id={`dp-sec-${id}`} aria-labelledby={`dp-sec-${id}-t`}>
+      <div className="sec__head">
+        <span className="sec__ico" aria-hidden="true"><Ico name={SEC_ICON[id]} /></span>
+        <div className="sec__hd"><h3 className="sec__title" id={`dp-sec-${id}-t`}>{title}</h3>{sub && <p className="sec__sub">{sub}</p>}</div>
+        {extra && <div className="sec__aside">{extra}</div>}
+      </div>
+      {children && <div className="dp-sec__body">{children}</div>}
     </section>
   );
 }
@@ -34,16 +49,16 @@ function Kv({ pairs }: { pairs: ([string, React.ReactNode] | false | null | unde
 function Timeline({ d, openKey, setOpenKey }: { d: Detail; openKey: string | null; setOpenKey: (k: string | null) => void }) {
   const cur = d.timeline.find((s) => s.key === openKey);
   return (
-    <Sec id="timeline" title="生命周期时间线" extra={<span className="help">点击阶段查看修订与事件</span>}>
+    <Sec id="timeline" title="生命周期时间线" sub="点击阶段查看修订与事件">
       <ol className="dp-tl">
         {d.timeline.map((s, i) => (
           <li key={s.key} className={`dp-tl__node is-${s.state}`}>
             <button type="button" className="dp-tl__btn" aria-expanded={openKey === s.key} title={s.history.length ? "查看该阶段的修订与事件记录" : "暂无记录"}
               onClick={() => setOpenKey(openKey === s.key ? null : s.key)}>
               <span className="dp-tl__dot" aria-hidden="true">
-                {s.state === "done" ? <Ico name="check" className="ico--sm" /> : s.state === "error" ? "!" : s.state === "current" ? <i /> : null}
+                {s.state === "done" ? <Ico name="check" /> : s.state === "error" ? "!" : i + 1}
               </span>
-              <span className="dp-tl__title">{i + 1}. {s.title}</span>
+              <span className="dp-tl__title">{s.title}</span>
               <span className="dp-tl__meta tnum">{[s.time, s.person].filter(Boolean).join(" · ") || "—"}</span>
               <span className="dp-tl__sum">{s.summary}</span>
             </button>
@@ -66,7 +81,7 @@ function Forensic({ d }: { d: Detail }) {
   const g = d.forensic;
   if (!g) return null;
   return (
-    <Sec id="forensic" cls="dp-sec--alert" title={<><Ico name="alert" className="ico--sm" />异常原因与取证指引</>}>
+    <Sec id="forensic" cls="is-alert" title="异常原因与取证指引">
       <div className="dp-forensic">
         <p className="dp-forensic__title">{g.title}</p>
         <p>{g.note}</p>
@@ -101,7 +116,7 @@ function Machine({ d, open, toggle }: { d: Detail; open: Record<string, boolean>
     <Sec id="machine" title="完整性与机器元数据">
       <div className="dp-tiles">
         {tiles.map(([k, v, sub, tone]) => (
-          <div key={k} className={`dp-tile tone-${tone}`}><span className="dp-tile__k">{k}</span><b className="tnum">{v}</b><span className="dp-tile__sub" title={sub}>{sub}</span></div>
+          <div key={k} className={`dp-tile is-${tone}`}><span className="dp-tile__k">{k}</span><b className="tnum">{v}</b><span className="dp-tile__sub" title={sub}>{sub}</span></div>
         ))}
       </div>
       <Kv pairs={[
@@ -190,10 +205,10 @@ function Sheet({ d, startEdit, onSaved }: { d: Detail; startEdit: boolean; onSav
     form ? null : s.mode === "fill"
       ? <button type="button" className="btn btn--primary btn--sm" onClick={() => { setForm({ ...s.defaults }); requestAnimationFrame(() => wearerRef.current?.focus()); }}>补填记录单</button>
       : <button type="button" className="btn btn--secondary btn--sm" onClick={() => { setForm({ ...s.defaults }); requestAnimationFrame(() => wearerRef.current?.focus()); }}>修订</button>
-  ) : <span className="help" title={s.blocked_reason ?? ""}>{s.blocked_reason}</span>;
+  ) : null;
   const saving = busy("supplement");
   return (
-    <Sec id="sheet" title="采集记录单与补记" extra={head}>
+    <Sec id="sheet" title="采集记录单与补记" extra={head} sub={s.mode ? undefined : s.blocked_reason}>
       <Kv pairs={[
         ["批次", s.batch ?? <span className="muted">无记录单 (历史/命令行数据)</span>],
         ["任务", s.task || "—"],
@@ -207,25 +222,27 @@ function Sheet({ d, startEdit, onSaved }: { d: Detail; startEdit: boolean; onSav
       {form && (
         <form className="dp-form" onSubmit={submit} noValidate>
           <p className="help">{s.mode === "fill" ? "补填后该段不再计入待补记." : "修订不覆盖原记录, 每次保存追加一个新版本."}</p>
-          <fieldset className="dp-field">
-            <legend>采集结论</legend>
-            <div className="dp-radios" role="radiogroup">
-              {s.outcomes.map((o) => (
-                <label key={o} className="dp-radio">
-                  <input type="radio" name="sh-outcome" value={o} checked={form.outcome === o} onChange={() => setForm({ ...form, outcome: o })} />
-                  <span>{o}</span>
-                </label>
-              ))}
+          <div className="ios-group">
+            <div className="ios-row" role="radiogroup" aria-labelledby="sh-outcome-k">
+              <span className="ios-row__k" id="sh-outcome-k">采集结论<span className="req">*</span></span>
+              <div className="ios-seg">
+                {s.outcomes.map((o) => (
+                  <label key={o} className="ios-seg__opt">
+                    <input type="radio" name="sh-outcome" value={o} checked={form.outcome === o} onChange={() => setForm({ ...form, outcome: o })} />
+                    <span>{o}</span>
+                  </label>
+                ))}
+              </div>
             </div>
-            <FieldError msg={errors.outcome} />
-          </fieldset>
-          <label className="dp-field"><span>穿戴者</span>
-            <input ref={wearerRef} className="input input--sm" value={form.wearer} autoComplete="off" onChange={(ev) => setForm({ ...form, wearer: ev.target.value })} />
-            <FieldError msg={errors.wearer} />
-          </label>
-          <label className="dp-field"><span>现场备注 <span className="muted">(可选)</span></span>
-            <textarea className="input" rows={2} value={form.note} onChange={(ev) => setForm({ ...form, note: ev.target.value })} />
-          </label>
+            <label className="ios-row"><span className="ios-row__k">穿戴者<span className="req">*</span></span>
+              <input ref={wearerRef} className="ios-input" value={form.wearer} placeholder="填写姓名" autoComplete="off" onChange={(ev) => setForm({ ...form, wearer: ev.target.value })} />
+            </label>
+            <label className="ios-row ios-row--top"><span className="ios-row__k">现场备注</span>
+              <textarea className="ios-input" rows={2} placeholder="可选" value={form.note} onChange={(ev) => setForm({ ...form, note: ev.target.value })} />
+            </label>
+          </div>
+          <FieldError msg={errors.outcome} />
+          <FieldError msg={errors.wearer} />
           <FieldError msg={errors.form} />
           <div className="dp-form__foot">
             <button type="submit" className={cx("btn btn--primary btn--sm", saving && "is-busy")} disabled={saving}>{saving && <Spin />}{s.mode === "fill" ? "保存记录单" : "保存修订"}</button>
@@ -252,7 +269,7 @@ function Sheet({ d, startEdit, onSaved }: { d: Detail; startEdit: boolean; onSav
 function Derived({ d, onAction }: { d: Detail; onAction: ActionHandler }) {
   if (!d.derived_details.length) return null;
   return (
-    <Sec id="derived" title="后处理派生" extra={<span className="help">平滑同时抑制快速动作, 请对比后再决定是否采用</span>}>
+    <Sec id="derived" title="后处理派生" sub="平滑同时抑制快速动作, 请对比后再决定是否采用">
       {d.derived_details.map((x) => (
         <div key={x.id} className="dp-derived">
           <div className="dp-derived__head">
@@ -288,7 +305,7 @@ function Paths({ d, open, toggle }: { d: Detail; open: boolean; toggle: () => vo
   );
 }
 
-export function DrawerView({ d, missing, open, onClose, onAction, onCancelJob, onSaved, modal }: {
+export function DrawerView({ d, missing, open, onClose, onAction, onCancelJob, onSaved }: {
   d: Detail | null;
   missing: boolean;
   open: DrawerOpen;
@@ -296,7 +313,6 @@ export function DrawerView({ d, missing, open, onClose, onAction, onCancelJob, o
   onAction: ActionHandler;
   onCancelJob: () => void;
   onSaved: () => void;
-  modal: boolean;
 }) {
   const [toggles, setToggles] = useState<Record<string, boolean>>({});
   const [tl, setTl] = useState<string | null>(open.tl ?? null);
@@ -313,13 +329,14 @@ export function DrawerView({ d, missing, open, onClose, onAction, onCancelJob, o
     if (!open.section || !d) return;
     requestAnimationFrame(() => document.getElementById(`dp-sec-${open.section}`)?.scrollIntoView({ block: "start" }));
   }, [open, d?.session_id]);
+  // The drawer is modal: focus starts on its close button (the record-sheet form then takes it when opened for editing).
   useEffect(() => {
-    if (modal) closeRef.current?.focus({ preventScroll: true });
-  }, [modal, id]);
+    closeRef.current?.focus({ preventScroll: true });
+  }, [id]);
 
   const toggle = (k: string) => setToggles((t) => ({ ...t, [k]: !t[k] }));
   const closeBtn = (
-    <button ref={closeRef} type="button" className="icon-btn" aria-label="收起详情" title="收起详情 (Esc)" onClick={onClose}>
+    <button ref={closeRef} type="button" className="head-btn" aria-label="收起详情" title="收起详情 (Esc)" onClick={onClose}>
       <Ico name="close" />
     </button>
   );

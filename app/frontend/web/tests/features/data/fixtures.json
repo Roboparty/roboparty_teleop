@@ -375,7 +375,7 @@
      {
       "state": "done",
       "label": "合格",
-      "tone": "ok",
+      "tone": null,
       "progress": null
      },
      {
@@ -604,7 +604,7 @@
    {
     "state": "done",
     "label": "合格",
-    "tone": "ok",
+    "tone": null,
     "progress": null
    },
    {

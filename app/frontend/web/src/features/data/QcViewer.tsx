@@ -39,7 +39,7 @@ export function StagePage({ replay, openError, opening, onReopen, onClaim, onCan
         <Stage>
           <Spin />
           <p><b>{replay.stage_text || "正在生成离线回放缓存"}</b></p>
-          <span className="dp-job__bar qc-stage__bar"><i style={{ width: `${pct}%` }} /></span>
+          <span className="bar qc-stage__bar"><i style={{ width: `${pct}%` }} /></span>
           <p className="help">本机尚无该段的有效离线回放缓存, 已自动生成 (replay_recording.sh --save-only). 完成后自动加载查看器; 离开工作区不会中断生成.</p>
           <button type="button" className="btn btn--secondary btn--sm" onClick={onCancelBuild}>取消生成</button>
         </Stage>
@@ -151,7 +151,7 @@ export function ViewerSketch({ q, ui, set, onTogglePlay }: { q: Qc; ui: ViewerUi
         </div>
       )}
       <div className="rr__time">
-        <button type="button" className="icon-btn icon-btn--dark" aria-label={ui.playing ? "暂停" : "播放"} onClick={onTogglePlay}>
+        <button type="button" className="head-btn head-btn--dark" aria-label={ui.playing ? "暂停" : "播放"} onClick={onTogglePlay}>
           <Ico name={ui.playing ? "pause" : "play"} className="ico--sm" />
         </button>
         <div className="rr__track">

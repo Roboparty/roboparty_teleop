@@ -112,10 +112,59 @@ describe("DataPage", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("id="));
   });
 
+  it("opens the drawer as a modal sheet: background inert, focus on close, scrim click closes", async () => {
+    mockFetch();
+    renderAt();
+    await waitFor(() => expect(row("c03")).toBeInTheDocument());
+    fireEvent.click(row("c03"));
+    const drawer = await screen.findByRole("dialog", { name: fixtures.detail.session_id });
+    expect(drawer).toHaveAttribute("aria-modal", "true");
+    await waitFor(() => expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: "收起详情" })));
+    expect((document.querySelector(".dp-main") as HTMLElement).inert).toBe(true);
+    expect((document.querySelector(".toast-region")?.parentElement as HTMLElement).inert).toBeFalsy();
+    fireEvent.click(document.querySelector(".dp-scrim") as HTMLElement);
+    await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("id="));
+    expect((document.querySelector(".dp-main") as HTMLElement).inert).toBe(false);
+  });
+
+  it("filters by batch through the pop-up menu and moves the location control with arrow keys", async () => {
+    const fetchMock = mockFetch();
+    renderAt();
+    await waitFor(() => expect(row("a02c")).toBeInTheDocument());
+    const trigger = screen.getByRole("button", { name: /批次\s*全部批次/ });
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu", { name: "批次筛选" });
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: /全部批次/ }));
+    expect(within(menu).getByRole("menuitemradio", { name: /全部批次/ })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /1216 上午场/ }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toContain("batch=b_am"));
+    await waitFor(() => expect(calls(fetchMock, "batch=b_am").length).toBeGreaterThan(0));
+    expect(screen.queryByRole("menu", { name: "批次筛选" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /批次\s*1216 上午场/ })).toBeInTheDocument();
+
+    const all = screen.getByRole("radio", { name: "全部" });
+    fireEvent.keyDown(all, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toContain("loc=local"));
+  });
+
+  it("shows counts as fixed-width badges capped at 99+ and no separate cleanup-suggestion button", async () => {
+    const list = { ...fixtures.list, tab_counts: { ...fixtures.list.tab_counts, all: 128 },
+      storage: { ...fixtures.list.storage, local: { ...fixtures.list.storage.local, low: true } } };
+    mockFetch((url) => (url.includes("/recordings?") ? { body: list } : undefined));
+    renderAt();
+    await waitFor(() => expect(row("a02c")).toBeInTheDocument());
+    const allTab = screen.getByRole("tab", { name: /全部/ });
+    expect(allTab.querySelector(".dp-num")?.textContent).toBe("99+128");
+    expect(allTab.querySelector(".dp-num")).toHaveAttribute("title", "128");
+    const cleanup = screen.getByRole("button", { name: /可清理/ });
+    expect(cleanup).toHaveClass("sb-pill", "is-warn");
+    expect(screen.queryByRole("button", { name: /清理建议/ })).not.toBeInTheDocument();
+  });
+
   it("validates the archive dialog locally, then posts the archive mark", async () => {
     const fetchMock = mockFetch();
     renderAt(`/data?tab=all&id=${fixtures.detail.session_id}`);
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog", { name: fixtures.detail.session_id });
     fireEvent.click(await within(drawer).findByRole("button", { name: "标记已归档" }));
     const dialog = await screen.findByRole("dialog", { name: "标记已归档" });
     fireEvent.click(within(dialog).getByRole("button", { name: "确认标记已归档" }));

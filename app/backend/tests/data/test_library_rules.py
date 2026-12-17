@@ -126,3 +126,16 @@ def test_tab_and_search_filters(tmp_path: Path) -> None:
     assert views.matches(x, row, {"tab": "all", "q": "张三"})
     assert not views.matches(x, row, {"tab": "all", "location": "remote"})
     assert views.matches(x, row, {"tab": "all", "batch": "b1"})
+
+
+def test_progress_cells_tone_only_flags_done_but_needs_attention(tmp_path: Path) -> None:
+    write_session(tmp_path / "raw" / "local")
+    write_transfer(tmp_path, "local")
+    qc = lambda c: ({"revision": 1, "conclusion": c, "reason": "", "operator": "a", "at": ""},)  # noqa: E731
+    passed = build(tmp_path, "local", qc=qc("passed"))
+    conditional = build(tmp_path, "local", qc=qc("conditional"))
+    archived = build(tmp_path, "local", qc=passed.src.qc, archive={"location": "", "operator": "a", "at": ""})
+
+    assert [c.tone for c in rules.progress_cells(passed)] == [None, None, None, None]
+    assert rules.progress_cells(conditional)[2].tone == "warn"
+    assert [(c.state, c.tone) for c in rules.progress_cells(archived)][3] == ("done", None)

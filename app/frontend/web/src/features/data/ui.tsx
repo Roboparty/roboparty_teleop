@@ -78,7 +78,7 @@ export function MoreMenu({
 
   useLayoutEffect(() => {
     if (!open || !pop.current) return;
-    pop.current.querySelector<HTMLElement>("[role='menuitem']")?.focus({ preventScroll: true });
+    pop.current.querySelector<HTMLElement>("[role^='menuitem']")?.focus({ preventScroll: true });
     pop.current.scrollIntoView?.({ block: "nearest" });
   }, [open]);
 
@@ -106,7 +106,7 @@ export function MoreMenu({
       <button
         ref={trigger}
         type="button"
-        className={text ? "btn btn--secondary btn--sm" : "icon-btn icon-btn--more"}
+        className={text ? "btn btn--secondary btn--sm" : "head-btn"}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
@@ -140,24 +140,41 @@ export function MoreMenu({
   );
 }
 
-const CELL_NAMES = ["已保存", "已回传", "已质检", "已归档"];
+/** The step each progress cell stands for. Position is the step (the list head labels each cell); colour is only its state. */
+export const CELL_STEPS = ["保存", "回传", "质检", "归档"];
 
-/** Progress cells: 已保存 → 已回传 → 已质检 → 已归档, each with a readable label. */
-export function ProgressCells({ cells, withLabels = false }: { cells: ProgressCell[]; withLabels?: boolean }) {
-  const desc = cells.map((c, i) => `${CELL_NAMES[i]}: ${c.label}`).join("; ");
+/** Progress cells: 保存 → 回传 → 质检 → 归档, each with a readable label (screen readers and hover). */
+export function ProgressCells({ cells }: { cells: ProgressCell[] }) {
+  const desc = cells.map((c, i) => `${CELL_STEPS[i]}: ${c.label}`).join("; ");
   return (
     <span className="dp-cells" role="img" aria-label={desc} title={desc}>
       {cells.map((c, i) => (
         <span
-          key={CELL_NAMES[i]}
+          key={CELL_STEPS[i]}
           className={cx("dp-cell-seg", `is-${c.state}`, c.tone && `tone-${c.tone}`)}
           style={c.state === "active" && c.progress != null ? ({ "--p": `${Math.round(c.progress * 100)}%` } as React.CSSProperties) : undefined}
-        >
-          {withLabels && <em>{CELL_NAMES[i]}</em>}
-        </span>
+        />
       ))}
     </span>
   );
+}
+
+/** Progress column header: the four step names line up with the cells below. */
+export function ProgressHead() {
+  return (
+    <>
+      <span className="sr-only">进度: {CELL_STEPS.join(", ")}</span>
+      <span className="dp-cells dp-cells--head" aria-hidden="true">{CELL_STEPS.map((n) => <em key={n}>{n}</em>)}</span>
+    </>
+  );
+}
+
+/** Fixed-width count badge: above 99 shows "99+", the full number goes to the title and screen-reader text.
+ *  tone: "" (neutral grey) | "primary" (solid brand blue, like the capture page todo count) | "warn" (solid warning). */
+export function CountBadge({ n, tone = "" }: { n: number; tone?: "" | "primary" | "warn" }) {
+  const cls = cx("dp-num tnum", tone && `dp-num--${tone}`);
+  if (n <= 99) return <span className={cls}>{n}</span>;
+  return <span className={cls} title={String(n)}><span aria-hidden="true">99+</span><span className="sr-only">{n}</span></span>;
 }
 
 /** Inline job progress (bar + stage + cancel) in place of the primary button. */
@@ -167,7 +184,7 @@ export function InlineJob({ job, onCancel }: { job: RowJob; onCancel?: () => voi
   return (
     <div className={cx("dp-job", job.state === "waiting" && "is-waiting")} role="status" aria-label={job.stage_text}>
       <div className="dp-job__main">
-        <span className={cx("dp-job__bar", pct == null && "is-indeterminate")}><i style={{ width: `${pct ?? 100}%` }} /></span>
+        <span className={cx("bar dp-job__bar", pct == null && "is-indeterminate")}><i style={{ width: `${pct ?? 100}%` }} /></span>
         <span className="dp-job__text tnum">{text}</span>
       </div>
       {job.cancellable && onCancel && (
@@ -254,13 +271,13 @@ export function CopyButton({ text, label = "复制", icon = false, onFail }: { t
   };
   if (icon) {
     return (
-      <button type="button" className={cx("icon-btn icon-btn--xs", done && "is-done")} aria-label={`复制录制编号 ${text}`} title={done ? "已复制" : "复制完整编号"} onClick={click}>
+      <button type="button" className={cx("copy-btn", done && "is-done")} aria-label={`复制录制编号 ${text}`} title={done ? "已复制" : "复制完整编号"} onClick={click}>
         <Ico name={done ? "check" : "copy"} className="ico--sm" />
       </button>
     );
   }
   return (
-    <button type="button" className={cx("btn btn--secondary btn--xs", done && "is-done")} aria-label={`${label} ${text}`} onClick={click}>
+    <button type="button" className={cx("btn btn--secondary btn--sm", done && "is-done")} aria-label={`${label} ${text}`} onClick={click}>
       {done ? (<><Ico name="check" className="ico--sm" />已复制</>) : label}
     </button>
   );
@@ -273,7 +290,7 @@ export function FieldError({ msg, alert = false }: { msg?: string | null; alert?
 /** Toggle link `收起 ▾` / `展开 ▸`. */
 export function Toggle({ open, label, onClick }: { open: boolean; label: string; onClick: () => void }) {
   return (
-    <button type="button" className="btn btn--link btn--xs" aria-expanded={open} onClick={onClick}>
+    <button type="button" className="btn btn--link btn--sm" aria-expanded={open} onClick={onClick}>
       {label} <Ico name={open ? "chevron" : "chevronRight"} className="ico--sm" />
     </button>
   );

@@ -216,7 +216,7 @@ def summarize(x: Facts, ctx: Context) -> RecordingSummaryView:
         archived=x.archived,
         stage=stage,  # type: ignore[arg-type]
         stage_pill=stage_pill(x, stage),
-        progress_cells=progress_cells(x, stage),
+        progress_cells=progress_cells(x),
         flags=[f for f in ("field_redo" if (x.sheet or {}).get("status") == "redo" else None,
                            "status_unknown" if x.status_unknown else None) if f],
         next_action=primary,
