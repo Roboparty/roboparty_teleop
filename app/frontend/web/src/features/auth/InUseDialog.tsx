@@ -14,6 +14,7 @@ export function InUseDialog({
   session,
   onEnter,
   error,
+  busy = false,
   onSwitchAccount,
   returnFocusRef,
 }: {
@@ -21,6 +22,7 @@ export function InUseDialog({
   session: SessionView | null;
   onEnter: () => void;
   error?: string;
+  busy?: boolean;
   onSwitchAccount: () => void;
   returnFocusRef: React.RefObject<HTMLElement | null>;
 }): React.ReactElement | null {
@@ -37,7 +39,9 @@ export function InUseDialog({
   return (
     <Modal
       open
-      onOpenChange={(open) => !open && onSwitchAccount()}
+      onOpenChange={(open) => !open && !busy && onSwitchAccount()}
+      dismissible={!busy}
+      showClose={!busy}
       title={
         <>
           账号 <span className={styles.accountTag}>{session.account}</span> {title}
@@ -49,14 +53,14 @@ export function InUseDialog({
       returnFocusRef={returnFocusRef}
       footer={
         <>
-          <Button variant="primary" autoFocus onClick={onEnter}>
+          <Button variant="primary" autoFocus disabled={busy} onClick={onEnter}>
             {session.account_free ? "进入页面" : "只读进入"}
           </Button>
-          <Button onClick={onSwitchAccount}>换个账号</Button>
+          <Button busy={busy} onClick={onSwitchAccount}>{busy ? "退出中…" : "换个账号"}</Button>
         </>
       }
     >
-      {error && <p role="alert">{error}</p>}
+      {error && <p className={styles.formError} role="alert">{error}</p>}
       {other && (
         <Facts
           boxed

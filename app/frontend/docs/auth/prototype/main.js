@@ -57,7 +57,7 @@
     if (!s) return;
     header.render();
     // 页面内容示意: 只读时写操作置灰并就近无框说明原因 (DESIGN.md §5 / §6.2).
-    const reason = s.mode === "watch" ? `只读观看: 账号 ${s.account} 已在另一处操作.` : "";
+    const reason = s.mode === "watch" ? format.readOnlyReason(s) : "";
     $("demo-action").disabled = Boolean(reason);
     $("demo-action").title = reason;
     $("demo-action-reason").textContent = reason;

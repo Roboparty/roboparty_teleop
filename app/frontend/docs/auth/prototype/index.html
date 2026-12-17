@@ -63,7 +63,7 @@
           </span>
           <span class="pill" id="watch-pill" role="status" hidden>
             <span class="sb-dot sb-dot--warn" aria-hidden="true"></span>
-            <span class="pill__msg">只读观看<span class="pill__detail"> (本账号已在另一处登录)</span></span>
+            <span class="pill__msg">只读观看<span class="pill__detail" id="watch-detail"> (本账号已在另一处登录)</span></span>
             <button class="btn btn--primary btn--xs" id="occupy-btn" type="button">在此处操作</button>
           </span>
         </div>
@@ -122,15 +122,16 @@
   </div>
 
   <!-- 账号已在另一处登录 (沿用 capture 弹窗规范: 标题栏含右上角关闭叉号, 底部通栏主按钮 + 居中次按钮) -->
-  <dialog class="modal" id="in-use-dialog" aria-labelledby="in-use-title">
+  <dialog class="modal" id="in-use-dialog" aria-labelledby="in-use-title" aria-describedby="in-use-description">
     <header class="modal__head">
-      <h2 class="modal__title" id="in-use-title">账号 <span class="tag tag--seg" id="in-use-account"></span> 已在另一处登录</h2>
+      <h2 class="modal__title" id="in-use-title">账号 <span class="tag tag--seg" id="in-use-account"></span> <span id="in-use-state">已在另一处登录</span></h2>
       <span class="spacer"></span>
       <button class="head-btn" id="in-use-close" type="button" aria-label="换个账号" title="换个账号">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </header>
-    <p class="modal__text">本处只能只读观看, 不能修改设置或开始任务. 对方退出登录, 被服务端下线或离线 <span id="in-use-grace">5 分钟</span>后, 可在顶部栏点「在此处操作」.</p>
+    <p class="modal__text" id="in-use-description"></p>
+    <p class="login__error" id="in-use-error" role="alert"></p>
     <dl class="kv" id="in-use-facts"></dl>
     <div class="modal__foot">
       <button class="btn btn--primary" id="in-use-watch" type="button">只读进入</button>

@@ -132,3 +132,33 @@ test("logout without a token sends no request", async () => {
   assert.equal(s.calls.length, 0);
   assert.equal(s.auth.loggingOut, false);
 });
+
+test("inspecting a pending login uses its token without adopting it", async () => {
+  const s = setup();
+  await s.auth.restore();
+  const pendingSession = { account: "admin", mode: "watch" };
+  s.api.session = async (token) => {
+    assert.equal(token, "pending-token");
+    return { session: pendingSession };
+  };
+  const result = await s.auth.inspect({ token: "pending-token" });
+  assert.equal(result.session, pendingSession);
+  assert.equal(s.auth.session, s.session);
+  assert.equal(s.auth.token, "saved-token");
+  assert.equal(s.changes.length, 0);
+});
+
+test("discard returns the logout promise and preserves failure for the caller", async () => {
+  const s = setup();
+  const pending = deferred();
+  s.api.logout = (token) => {
+    assert.equal(token, "pending-token");
+    return pending.promise;
+  };
+  const result = s.auth.discard({ token: "pending-token" });
+  assert.equal(result, pending.promise);
+  pending.reject(new Error("offline"));
+  await assert.rejects(result, /offline/);
+  assert.equal(s.auth.token, "saved-token");
+  assert.equal(s.leaves.length, 0);
+});

@@ -8,7 +8,7 @@ import { APP_NAME } from "../../shared/lib/appName";
 import { cx } from "../../shared/lib/cx";
 import { rememberedAccount, useAuthStore } from "./authStore";
 import { InUseDialog } from "./InUseDialog";
-import type { LeaveReason } from "./sessionEvents";
+import { leaveReasonFor, type LeaveReason } from "./sessionEvents";
 import styles from "./LoginPage.module.css";
 
 /** One-line notice for how the user got here (auth/design.md §4.3). */
@@ -30,6 +30,10 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
   const adopt = useAuthStore((s) => s.adopt);
   const userRef = useRef<HTMLInputElement | null>(null);
   const passRef = useRef<HTMLInputElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const mounted = useRef(false);
+  const inFlight = useRef(false);
+  const pendingVersion = useRef(0);
   const [username, setUsername] = useState(rememberedAccount);
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<Field, string>>>({});
@@ -39,42 +43,52 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
   const [capsLock, setCapsLock] = useState(false);
   const [pending, setPending] = useState<SessionView | null>(null);
   const [pendingError, setPendingError] = useState("");
+  const [exitError, setExitError] = useState("");
+  const [pendingReason, setPendingReason] = useState<LeaveReason | null>(null);
   const pendingId = pending?.session_id;
-  const notice = reason ? NOTICES[reason] : null;
+  const pendingExpiresAt = pending?.expires_at;
+  const noticeReason = pendingReason ?? reason;
+  const notice = noticeReason ? NOTICES[noticeReason] : null;
 
   useEffect(() => {
+    mounted.current = true;
     document.title = `登录 · ${APP_NAME}`;
     // A remembered account goes straight to the password.
     (userRef.current?.value ? passRef : userRef).current?.focus();
+    return () => {
+      mounted.current = false;
+      pendingVersion.current += 1;
+    };
   }, []);
 
   useEffect(() => {
-    if (!pendingId) return;
+    if (!pendingId || busy) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
+      const version = pendingVersion.current;
       const res = await fetchSession();
-      if (!active) return;
+      if (!active || version !== pendingVersion.current || inFlight.current) return;
       if (res.kind === "ok" && res.data.session_id === pendingId) {
         setPending(res.data);
         setPendingError("");
       } else if (res.kind === "ok" || res.status === 401) {
+        returnFocusRef.current = passRef.current;
         setPending(null);
         setPassword("");
-        setFormError("登录状态已变化，请重新登录。");
+        setPendingReason(res.kind === "error" ? leaveReasonFor(res.detail.code, { expiresAt: pendingExpiresAt }) : "invalid");
         return;
       } else {
         setPendingError("无法更新账号占用状态，请确认后端连接。");
       }
       timer = setTimeout(() => void refresh(), 1000);
     };
-    setPendingError("");
     timer = setTimeout(() => void refresh(), 1000);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [pendingId]);
+  }, [pendingId, pendingExpiresAt, busy]);
 
   const edit = (field: Field, value: string) => {
     (field === "username" ? setUsername : setPassword)(value);
@@ -84,7 +98,7 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
 
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
-    if (busy) return;
+    if (inFlight.current || pending) return;
     const account = username.trim();
     if (!account) {
       setFieldErrors({ username: "请输入账号" });
@@ -96,13 +110,20 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
     }
     setFieldErrors({});
     setFormError("");
+    inFlight.current = true;
     setBusy(true);
     const res = await login(account, password);
+    if (!mounted.current) return;
+    inFlight.current = false;
     setBusy(false);
 
     if (res.kind === "ok") {
-      if (res.data.mode === "watch") setPending(res.data);
-      else adopt(res.data);
+      if (res.data.mode === "watch") {
+        returnFocusRef.current = userRef.current;
+        setPendingError("");
+        setExitError("");
+        setPending(res.data);
+      } else adopt(res.data);
       return;
     }
     if (res.status === 0) {
@@ -118,20 +139,31 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
   };
 
   const enterReadOnly = () => {
+    if (!pending || inFlight.current) return;
+    pendingVersion.current += 1;
     const session = pending;
     setPending(null);
-    if (session) adopt(session);
+    adopt(session);
   };
 
-  /** Drop the read-only session just created and go back to the form for another account. */
+  /** Keep the pending session until its cookie has been cleared, so failures can be retried. */
   const switchAccount = async () => {
-    setPending(null);
-    setPassword("");
-    // Finish clearing the old cookie before another login can set a new one.
+    if (!pending || inFlight.current) return;
+    inFlight.current = true;
+    pendingVersion.current += 1;
     setBusy(true);
+    setPassword("");
+    setPendingError("");
+    setExitError("");
     const res = await logout();
+    if (!mounted.current) return;
+    inFlight.current = false;
     setBusy(false);
-    if (res.kind === "error") setFormError("退出此前登录失败，请确认后端连接后重试。");
+    if (res.kind === "error") {
+      setExitError("退出此前登录失败，请确认后端连接后重试「换个账号」。");
+    } else {
+      setPending(null);
+    }
   };
 
   const capsId = "login-caps";
@@ -236,7 +268,14 @@ export function LoginPage({ reason }: { reason: LeaveReason | null }): React.Rea
         <p className={styles.foot}>账号由管理员统一分配. 忘记密码或需要新账号, 请联系管理员.</p>
       </div>
 
-      <InUseDialog session={pending} error={pendingError} onEnter={enterReadOnly} onSwitchAccount={switchAccount} returnFocusRef={userRef} />
+      <InUseDialog
+        session={pending}
+        error={pendingError || exitError}
+        busy={busy}
+        onEnter={enterReadOnly}
+        onSwitchAccount={switchAccount}
+        returnFocusRef={returnFocusRef}
+      />
     </main>
   );
 }
