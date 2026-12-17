@@ -105,11 +105,12 @@ export function TasksPage(): React.ReactElement {
         setFilter((f) => (f && !hasFlag(routed, f) ? null : f));
         setTab((t) => tabShowing(list, routeId, t));
         setSelected(routeId);
+        setDrawerOpen(narrow);
         return;
       }
     }
     setSelected((cur) => keepSelection(items, cur));
-  }, [list, items, pathname, routeId, resetSearch]);
+  }, [list, items, pathname, routeId, resetSearch, narrow]);
 
   useEffect(() => {
     if (!list) return;
@@ -145,8 +146,10 @@ export function TasksPage(): React.ReactElement {
   useModalDrawer(detailRef, drawer);
 
   useEffect(() => {
-    if (drawer) requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
-  }, [drawer, selected]);
+    if (!drawer) return;
+    const frame = requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [drawer, selected, detail?.id]);
 
   const pick = useCallback(
     (id: string) => {
@@ -252,6 +255,7 @@ export function TasksPage(): React.ReactElement {
   };
 
   const runRetry = async (reportId: string) => {
+    if (!connected || !isOperator || retryBusy) return;
     setRetryBusy(reportId);
     setRetryError(null);
     const res = await retryTaskReport(reportId);

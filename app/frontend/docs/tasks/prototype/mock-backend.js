@@ -464,6 +464,7 @@
   // POST /api/v1/commands/trial_select
   async function selectTrial() {
     await delay(350);
+    if (!state.connected) { emit(); return { ok: false, error: "后端连接中断, 正在重连…" }; }
     if (!state.operator || state.batch.state !== "draft") { emit(); return { ok: false, error: "当前不能体验一段." }; }
     Object.assign(state.batch, { taskId: null, trial: true, taskSnapshot: null, taskRevision: null, metaLocked: [], code: null, targetCount: 1 });
     captureLog(`体验一段: 本批次不绑定任务, 任务名 trial_${pad(now().getHours())}${pad(now().getMinutes())}${pad(now().getSeconds())}.`, "ok");
@@ -626,7 +627,10 @@
         const ids = unresolvedIds(sel.id);
         previousCheckpoint = checkpointFor(sel.id, ids);
         if (id === "pause_selected") remote.task.status = "paused";
-        if (id === "complete_selected") remote.task.status = "completed";
+        if (id === "complete_selected") {
+          if (remote.task.status !== "completed") remote.task.completedAt = now();
+          remote.task.status = "completed";
+        }
         if (id === "target_selected") remote.task.target += 20;
         if (id === "requirements_selected") {
           remote.task.code += "_v2";

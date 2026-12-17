@@ -24,7 +24,7 @@ const REQ_ICON: Record<TaskRequirementView["key"], IconName> = {
 const REF_ICON: Record<string, IconName> = { video: "video", image: "image", doc: "fileText", link: "fileText" };
 
 export interface DetailActions {
-  /** Why the primary action is unavailable for reasons the backend cannot see (connection). */
+  /** Why write actions are unavailable for reasons the backend cannot see (connection). */
   blockedReason: string | null;
   busy: boolean;
   error: string | null;
@@ -252,8 +252,8 @@ export function TaskDetail({
                               <Button
                                 size="sm"
                                 disabled={Boolean(actions.retryBusy)}
-                                unavailable={!b.retry_enabled}
-                                title={b.retry_enabled ? undefined : "只读观看: 接管操作后可重新上报"}
+                                unavailable={Boolean(actions.blockedReason) || !b.retry_enabled}
+                                title={actions.blockedReason ?? (b.retry_enabled ? undefined : "只读观看: 接管操作后可重新上报")}
                                 onClick={() => actions.onRetry(b.report.report_id!)}
                               >
                                 重新上报

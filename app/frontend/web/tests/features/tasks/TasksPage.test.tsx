@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskDetailView, TaskListView } from "@src/shared/api/generated/ws-stream";
 import { useAppStore } from "@src/shared/store/appStore";
@@ -45,7 +45,7 @@ function Probe() {
   return <output data-testid="path">{pathname}</output>;
 }
 
-function renderPage(path = "/tasks") {
+function renderPage(path = "/tasks", navigation = false) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -53,6 +53,8 @@ function renderPage(path = "/tasks") {
         <Route path="/tasks/:taskId" element={<TasksPage />} />
         <Route path="*" element={<p>其他页面</p>} />
       </Routes>
+      {navigation && <Link to="/capture">测试采集入口</Link>}
+      {navigation && <Link to="/tasks/fold">测试任务链接</Link>}
       <Probe />
     </MemoryRouter>,
   );
@@ -132,7 +134,7 @@ describe("TasksPage", () => {
     expect(primary).toHaveAccessibleDescription("当前批次 B 正在采集 fold_towel. 结束该批次后才能换任务.");
     fireEvent.click(primary);
     expect(store.sendCommand).not.toHaveBeenCalled();
-    expect(path()).toBe("/tasks/pick");
+    await waitFor(() => expect(path()).toBe("/tasks/pick"));
     expect(screen.getByText("当前批次 B 正在采集 fold_towel. 结束该批次后才能换任务.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "回到采集" }));
     expect(path()).toBe("/capture");
@@ -380,5 +382,113 @@ describe("TasksPage", () => {
     renderPage();
     expect(detailTitle()).toHaveTextContent("任务详情");
     expect(screen.getByLabelText("正在获取任务…")).toHaveAttribute("aria-busy", "true");
+  });
+
+  it.each(["fold", "done"])("opens a narrow task link directly for %s", async (id) => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    renderPage(`/tasks/${id}`);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("heading", { level: 2, name: details[id].title })).toHaveFocus());
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(document.querySelector(".tk-col")).toHaveAttribute("inert");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    act(() => useAppStore.setState((state) => ({ snapshot: { ...state.snapshot!, tasks: { ...state.snapshot!.tasks!, rev: state.snapshot!.tasks!.rev + 1 } } })));
+    await waitFor(() => expect(http.fetchMyTasks).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("opens the same narrow task again when returning from capture", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    renderPage("/tasks/fold", true);
+    await screen.findByRole("heading", { name: "折叠毛巾", level: 2 });
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("link", { name: "测试采集入口" }));
+    await waitFor(() => expect(path()).toBe("/capture"));
+    fireEvent.click(screen.getByRole("link", { name: "测试任务链接" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("heading", { name: "折叠毛巾" })).toHaveFocus());
+    expect(path()).toBe("/tasks/fold");
+  });
+
+  it("focuses the loaded title when a narrow task detail arrives after the list", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    let resolveDetail!: (value: { kind: "ok"; data: TaskDetailView }) => void;
+    http.fetchTaskDetail.mockImplementation(() => new Promise((resolve) => { resolveDetail = resolve; }));
+    renderPage("/tasks/fold");
+    await screen.findByRole("dialog");
+    await act(async () => resolveDetail({ kind: "ok", data: details.fold }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "折叠毛巾", level: 2 })).toHaveFocus());
+  });
+
+  it.each([false, true])("blocks trial while disconnected and restores it on reconnect (signed out %s)", async (signedOut) => {
+    list = makeTaskList(signedOut ? [] : [done]);
+    if (signedOut) {
+      const snap = makeBaseSnapshot();
+      useAppStore.setState({ snapshot: { ...snap, tasks: makeTasksSummary({ account: { state: "signed_out", account: null, station_id: "s", mock: true } }) } });
+    }
+    renderPage();
+    const trial = await screen.findByRole("button", { name: "体验一段" });
+    act(() => useAppStore.setState({ connection: "reconnecting" }));
+    expect(trial).toHaveAttribute("aria-disabled", "true");
+    expect(trial).toHaveAttribute("title", "后端连接中断, 正在重连…");
+    expect(trial).not.toBeDisabled();
+    trial.focus();
+    expect(trial).toHaveFocus();
+    fireEvent.click(trial);
+    expect(store.sendCommand).not.toHaveBeenCalled();
+    expect(path()).toBe("/tasks");
+    act(() => useAppStore.setState({ connection: "connected" }));
+    fireEvent.click(screen.getByRole("button", { name: "体验一段" }));
+    await waitFor(() => expect(store.sendCommand).toHaveBeenCalledWith("trial_select", {}));
+    await waitFor(() => expect(path()).toBe("/capture"));
+  });
+
+  it("blocks a cached report retry while disconnected and restores it on reconnect", async () => {
+    details.pick = makeTaskDetail(pick, {
+      batches: [{
+        batch_id: "b1", name: "20261214-上午", current: false, live: false, started_at: "12-14 09:20", wearer: "李明", valid: 4,
+        report: { state: "rejected", label: "平台拒收", tone: "err", title: "任务平台拒收.", report_id: "r1" },
+        retry_enabled: true, data_href: null,
+      }],
+    });
+    renderPage();
+    const retry = await screen.findByRole("button", { name: "重新上报" });
+    act(() => useAppStore.setState({ connection: "reconnecting" }));
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(retry).toHaveAttribute("title", "后端连接中断, 正在重连…");
+    expect(retry).not.toBeDisabled();
+    retry.focus();
+    expect(retry).toHaveFocus();
+    fireEvent.click(retry);
+    expect(http.retryTaskReport).not.toHaveBeenCalled();
+    act(() => useAppStore.setState({ connection: "connected" }));
+    fireEvent.click(screen.getByRole("button", { name: "重新上报" }));
+    await waitFor(() => expect(http.retryTaskReport).toHaveBeenCalledWith("r1"));
+  });
+
+  it("renders newly completed tasks in the refreshed backend order", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: pick.title, level: 2 });
+    const completedPick = makeTaskCard("pick", { ...pick, tab: "done", status: { id: "completed", label: "已采完" } });
+    list = makeTaskList([done, fold, completedPick]);
+    list.order.done = ["pick", "done"];
+    list.order.all = ["fold", "pick", "done"];
+    details.pick = makeTaskDetail(completedPick);
+    act(() => useAppStore.setState((state) => ({ snapshot: { ...state.snapshot!, tasks: { ...state.snapshot!.tasks!, rev: state.snapshot!.tasks!.rev + 1 } } })));
+    await waitFor(() => expect(path()).toBe("/tasks/fold"));
+    fireEvent.click(screen.getByRole("tab", { name: /已完成/ }));
+    await waitFor(() => expect(screen.getAllByRole("option").map((o) => o.getAttribute("data-task-id"))).toEqual(["pick", "done"]));
+  });
+
+  it("opens another explicit narrow task link without restoring the previous URL", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    renderPage("/tasks/pick", true);
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("link", { name: "测试任务链接" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("heading", { name: "折叠毛巾" })).toHaveFocus());
+    expect(path()).toBe("/tasks/fold");
   });
 });
