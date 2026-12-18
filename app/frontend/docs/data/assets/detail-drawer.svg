@@ -14,7 +14,7 @@
   <rect x="0" y="0" width="580" height="690" fill="url(#grid19d)"/>
 
   <!-- Left Side: Master List stays visible & scrollable -->
-  <text x="20" y="30" font-size="13" font-weight="700" fill="#475569">总 · 首页列表 (保持可见与可滚动, 点击其他行无缝切换抽屉)</text>
+  <text x="20" y="30" font-size="13" font-weight="700" fill="#475569">总 · 首页列表 (抽屉打开时背景置灰并暂停交互)</text>
 
   <!-- Compact overview & toolbar preview -->
   <rect x="20" y="44" width="540" height="40" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
@@ -97,13 +97,13 @@
 
   <!-- Keyboard navigation tip on left bottom -->
   <rect x="20" y="642" width="540" height="32" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-  <text x="36" y="662" font-size="11.5" fill="#475569">键盘联动: <tspan font-weight="700" fill="#1F2937">↑ / ↓</tspan> 切换高亮行并实时更新右侧抽屉 · <tspan font-weight="700" fill="#1F2937">Esc</tspan> 收起抽屉</text>
+  <text x="36" y="662" font-size="11.5" fill="#475569">模态抽屉: <tspan font-weight="700" fill="#1F2937">Tab</tspan> 在抽屉内移动 · <tspan font-weight="700" fill="#1F2937">Esc</tspan> 收起抽屉</text>
 
   <!-- Connector arrow from selected row to drawer -->
   <path d="M 558 216 H 584" stroke="#0A3C96" stroke-width="2"/>
   <polygon points="582,211 592,216 582,221" fill="#0A3C96"/>
 
-  <!-- Right Side: 520px Slide-Over Detail Drawer -->
+  <!-- Right Side: 560px Modal Detail Drawer -->
   <g filter="url(#drawerShadow)">
     <rect x="592" y="16" width="512" height="658" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
   </g>
