@@ -1,0 +1,12 @@
+/**:
+  ros__parameters:
+    output_dir: recordings/raw
+    ego_enabled: false
+    serial: ""
+    topics:
+      - /joint_states
+      - /imu
+      - /action
+      - /tracking/current_reference
+      - /dexhand_left/cmd
+      - /dexhand_right/cmd

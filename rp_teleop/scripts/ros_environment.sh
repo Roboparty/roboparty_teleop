@@ -1,26 +1,34 @@
 #!/usr/bin/env bash
-# Source from launchers; all Python dependencies still come from the project uv environment.
+# Source from launchers. Interface checks never start a ROS node.
 rp_source_ros() {
-  local rp_project="$1" rp_capture_setup="${CAPTURE_SETUP:-}" rp_result=0
+  local rp_project="$1" rp_capture_mode="${2:-required}" rp_result=0 rp_nounset=false rp_root
+  [[ $- == *u* ]] && rp_nounset=true
   set +u
-  if [[ -f /opt/ros/humble/setup.bash ]]; then
-    source /opt/ros/humble/setup.bash || rp_result=$?
+  if [[ -f "/opt/ros/humble/setup.bash" ]]; then
+    source "/opt/ros/humble/setup.bash" || rp_result=$?
   fi
-  set -u
+  if [[ "$rp_nounset" == true ]]; then set -u; fi
   [[ "$rp_result" == 0 ]] || return "$rp_result"
-  if [[ -z "$rp_capture_setup" && -f "$rp_project/../../roboparty_capture/install/teleop_interfaces/setup.bash" ]]; then
-    rp_capture_setup="$rp_project/../../roboparty_capture/install/teleop_interfaces/setup.bash"
-  fi
-  if [[ -n "$rp_capture_setup" ]]; then
-    if [[ ! -f "$rp_capture_setup" ]]; then
-      printf '[recording] CAPTURE_SETUP not found: %s\n' "$rp_capture_setup" >&2
-      return 1
-    fi
-    unset AMENT_CURRENT_PREFIX COLCON_CURRENT_PREFIX
-    set +u
-    source "$rp_capture_setup" || rp_result=$?
-    set -u
-    [[ "$rp_result" == 0 ]] || return "$rp_result"
-  fi
   export PYTHONNOUSERSITE=1
+  case "$rp_capture_mode" in
+    disabled) return 0 ;;
+    required) ;;
+    *) printf 'Unknown capture environment mode: %s\n' "$rp_capture_mode" >&2; return 1 ;;
+  esac
+  rp_root="$(cd -- "$rp_project/.." && pwd)" || return 1
+  source "$rp_root/scripts/lib/capture_interfaces.sh" || return 1
+  load_capture_interfaces /usr/bin/python3 "$rp_root"
+}
+
+# Match argparse's last --[no-]recording flag. Teleop defaults to no recording.
+rp_source_teleop_ros() {
+  local rp_project="$1" rp_capture_mode=disabled rp_arg
+  shift
+  for rp_arg in "$@"; do
+    case "$rp_arg" in
+      --recording) rp_capture_mode=required ;;
+      --no-recording) rp_capture_mode=disabled ;;
+    esac
+  done
+  rp_source_ros "$rp_project" "$rp_capture_mode"
 }

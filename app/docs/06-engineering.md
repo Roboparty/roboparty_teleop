@@ -143,6 +143,26 @@ flowchart LR
 
 离线交付前, 在目标机按对应锁文件准备 `app/backend/.venv`, `rp_teleop/.venv` 和 `rp_teleop/.venv-replay`. 遥操环境包含现场所用设备的依赖, 回放环境包含 `replay` extra. 如果沿用会执行依赖同步的 `uv run` 启动脚本, 同步所需的解释器和依赖缓存也要随部署准备. 验收时保留机器人链路并断开外网, 以 `UV_OFFLINE=1` 启动后端和遥操, 用未生成缓存的本机录制验证首次回放.
 
+#### 本机录制接口安装
+
+板端录制使用 schema 6。本仓库的 `interfaces/capture_recorder` 只生成 ROS 消息与服务类型，包含 `RecordingStatus`、`VideoPacket`、`VectorSample`、`StartRecording` 和 `StopRecording`，不会构建或启动机器人控制、录制器或 EGO 驱动。接口定义快照固定来源见 `app/backend/tests/fixtures/wbc_v6/README.md`。
+
+采集电脑需安装 ROS 2 Humble、`rosidl` 生成依赖、CMake、C/C++ 编译器与 Python 3.10 ROS 环境。首次构建或接口定义更新后，从仓库根目录运行
+
+```bash
+bash scripts/build_capture_interfaces.sh
+```
+
+默认产物位于 `install/capture_interfaces/`，该路径已加入 Git 忽略。构建脚本结束前会在新安装环境中导入并检查五种接口的 ROS 类型支持。本构建固定针对 ROS 2 Humble 与系统 Python 3.10。更换采集电脑架构后需在目标电脑重新构建，不要复制机器人 ARM64 的安装产物。
+
+App ROS 探针和 `rp_teleop` 启动器会优先读取 `CAPTURE_SETUP`，再发现仓库内的默认安装，最后才接受当前进程已经加载的完整接口。五种接口任一缺失或类型支持加载失败都会报错。自定义安装可设置
+
+```bash
+export CAPTURE_SETUP=/absolute/path/to/install/capture_interfaces/setup.bash
+```
+
+只运行模拟模式、或明确禁用录制时，不要求安装采集接口。
+
 #### 常用命令
 
 以下命令在对应子目录执行 (`app/backend/` 或 `app/frontend/web/`):
@@ -174,10 +194,10 @@ flowchart LR
 | `RP_APP_ALLOW_LAN` | 未启用 | 设为 `1` / `true` / `yes` 时允许非回环地址访问 (仍保持单操作端租约) |
 | `RP_APP_DATA_DIR` | 真机 `app/backend/data/production`，模拟 `app/backend/data/mock` | SQLite (`app.db`), 配置覆盖层与运行日志目录. 如需继续使用旧数据，先核对其来源，再以 `--data-dir` 或本变量显式指定原目录 |
 | `RP_APP_AUTH_SESSION_TTL_H` / `RP_APP_AUTH_SEAT_GRACE_S` | `12` / `300` | 登录会话有效期 (小时, 不滑动) / 占用者全部断线后保留账号占用的秒数 (`0` 立即释放) |
-| `RP_APP_ADMIN_PASSWORD` / `RP_APP_ADMIN_TOKEN` | `admin` / 自动生成 | 内置 `admin` 密码 / 固定本机管理令牌 (默认每次启动随机生成并写入 `<data_dir>/admin.token`, `0600`) |
+| `RP_APP_ADMIN_PASSWORD` / `RP_APP_ADMIN_TOKEN` | `admin` / 自动生成 | 内置 `admin` 密码 / 固定本机管理令牌 (默认每次启动随机生成并写入 `<data_dir>/admin.token`, `0600`)。真机模式启用 LAN 时必须配置非空且不同于 `admin` 的密码，否则拒绝启动 |
 | `RP_APP_TAKEOVER_STOP` | 未启用 | 验证板端支持按 `session_id` 停止非本客户端发起的录制后，设为 `1` 启用真机网页接管停止 |
 | `RP_TELEOP_DIR` | `<repo>/rp_teleop` | `rp_teleop` 目录路径 |
-| `CAPTURE_SETUP` | 空 (由 `ros_environment.sh` 自动查找) | 本机 ROS 2 Humble `capture_recorder` 接口 `setup.bash` 路径 |
+| `CAPTURE_SETUP` | 空 (优先发现仓库 `install/capture_interfaces/setup.bash`，其次检查当前 ROS 环境) | 本机 ROS 2 Humble 完整 `capture_recorder` 接口 `setup.bash` 路径 |
 | `ROS_DOMAIN_ID` / `RMW_IMPLEMENTATION` | `0` / `rmw_fastrtps_cpp` | 遥操, ROS 探针与板端 Trigger 调用共用的 DDS 配置 |
 | `RP_ROBOT_USER` / `RP_ROBOT_HOST` / `RP_ROBOT_PORT` | 取自 `rp_teleop/configs/recording_transfer.json` | 覆盖板端 SSH 登录账号, 主机与端口 |
 | `RP_ROBOT_REMOTE_ROOT` | 取自 `recording_transfer.json` | 覆盖板端录制目录 (`df` 磁盘检查与录制库使用) |
@@ -185,7 +205,7 @@ flowchart LR
 | `RP_ROBOT_SESSIONS` | `inference_session,joy_session,dexhand_session,capture_session` | 板端服务启停/状态检查的目标 `screen` 会话列表 (逗号分隔) |
 | `RP_ROBOT_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | 板端 ROS 2 环境脚本路径 |
 | `RP_ROBOT_DDS_PROFILE` | `assets/rt_fastdds_profile.xml` | 板端 Trigger 调用使用的 Fast DDS profile (相对 `RP_ROBOT_DEPLOY_DIR` 或绝对路径) |
-| `RP_TASK_SOURCE` | `mock` | (任务模块, 设计中) 任务来源: `mock` 读写本机夹具, `platform` 连接账号与任务平台 (平台上线后启用). 其余任务模块参数 (`RP_PLATFORM_URL`, `RP_PLATFORM_FIXTURE`, `RP_PLATFORM_MOCK_OFFLINE`, `RP_STATION_ID`) 见 [tasks.md §1.3](../backend/docs/tasks.md#13-运行参数-configpy) |
+| `RP_TASK_SOURCE` | 真机 `disabled`，`--mock` 模式 `mock` | `disabled` 保留本地采集且不生成演示任务，`mock` 读写本机演示夹具，`platform` 预留给尚未接入的任务平台。真机使用演示任务需显式设置 `RP_TASK_SOURCE=mock`。其余参数见 [tasks.md §1.3](../backend/docs/tasks.md#13-运行参数-configpy) |
 | `RP_BACKEND_ORIGIN` | `http://127.0.0.1:8090` | 仅前端 Vite `pnpm dev` 使用, 指定后端代理目标 |
 
 ### 6.5 工程实施顺序

@@ -181,11 +181,10 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_DOMAIN_ID=0
 export ROS_LOCALHOST_ONLY=0
 export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/configs/ros/fastdds_robot_link.xml"
-export CAPTURE_SETUP=/home/wsy/data/cwl/code/roboparty_capture/install/teleop_interfaces/setup.bash
 ./scripts/run_pico_controller.sh --publish --recording
 ```
 
-`ros_humble` 退出默认 uv/conda 环境并加载系统 ROS，启动脚本再使用项目 uv / Python 3.10 环境。`CAPTURE_SETUP` 指向电脑本机编译的 Humble 录制接口，加载它不会启动采集节点；其他安装路径需替换，不能复制板端 ARM64 install 使用。
+启动脚本会检查并加载本仓库构建的完整 Humble 录制接口，接口缺失时按[安装说明](../../app/docs/06-engineering.md#本机录制接口安装)构建。自定义安装目录时再设置 `CAPTURE_SETUP`。接口加载不会启动采集节点，也不能复制板端 ARM64 install 到电脑使用。
 
 `--publish` **启动即允许向机器人发布 ROS 话题，并发送站姿目标**；右 A 才接入身体与双手跟随。发布的目标话题如下：
 

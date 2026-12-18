@@ -328,8 +328,16 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_DOMAIN_ID=0
 export ROS_LOCALHOST_ONLY=0
 export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/configs/ros/fastdds_robot_link.xml"
-export CAPTURE_SETUP=/home/wsy/data/cwl/code/roboparty_capture/install/teleop_interfaces/setup.bash
 ```
+
+首次部署前，另开终端进入本机仓库根目录，用 ROS 2 Humble / Python 3.10 构建接口：
+
+```bash
+cd /home/wsy/data/cwl/code/roboparty_teleop
+bash scripts/build_capture_interfaces.sh
+```
+
+默认安装会自动发现。仅自定义安装时，才在遥操终端设置 `CAPTURE_SETUP=/absolute/path/to/setup.bash`。
 
 然后按输入设备选择**一条**启动入口:
 

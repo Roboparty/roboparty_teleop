@@ -100,7 +100,7 @@ def main(argv=None):
     print(f"Hands: {settings['hands']}, mode: {settings['mode']}, capture client: {settings['capture']}", flush=True)
     print(f"Hand Python: {sys.executable}", flush=True)
     if settings["capture"]:
-        print(f"Capture setup: {settings['capture_setup'] or 'auto (current environment, then sibling roboparty_capture)'}", flush=True)
+        print(f"Capture setup: {settings['capture_setup'] or 'auto (repository install, then complete current environment)'}", flush=True)
     if args.dry_run:
         print(yaml.safe_dump(document, sort_keys=False))
         for name, command in commands.items():

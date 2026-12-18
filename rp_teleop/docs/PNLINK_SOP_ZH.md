@@ -158,7 +158,6 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_DOMAIN_ID=0
 export ROS_LOCALHOST_ONLY=0
 export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/configs/ros/fastdds_robot_link.xml"
-export CAPTURE_SETUP=/home/wsy/data/cwl/code/roboparty_capture/install/teleop_interfaces/setup.bash
 ./scripts/run_pnlink.sh --dj06 --publish --recording
 ```
 
@@ -172,11 +171,9 @@ export CAPTURE_SETUP=/home/wsy/data/cwl/code/roboparty_capture/install/teleop_in
 `--dj06` 启用 DJ06；`--publish` 在启动时打开发布许可并发送站姿目标；`--recording` 启用远端录制控制，右滑才开始录制。
 程序启动后默认开始 PN 动捕采集，按 A 后才进入跟随。PN 动捕采集与板端数据录制是两个独立状态。
 
-`CAPTURE_SETUP` 指向**电脑本机编译的 Humble 录制接口**，加载它不会启动采集节点。
-脚本也可自动发现上述同级路径，其他安装位置需显式指定；不能复制板端 ARM64 的 install 到电脑使用。
-当前本机 `roboparty_capture` 与 WBC 的 `StartRecording`、`StopRecording`、`RecordingStatus` 字段一致，更新后需保持一致。
-如果本机尚未构建接口，可在新终端 `ros_humble` 后进入 `/home/wsy/data/cwl/code/rp1_deploy_wbc`，执行 `./tools/setup_capture.sh`，再将 `CAPTURE_SETUP` 改为 `/home/wsy/data/cwl/code/rp1_deploy_wbc/install/setup.bash`。
-该安装会安装依赖和 SDK 并构建，不打开设备，也不启动 WBC，无需每次执行。
+录制接口由本仓库的 `interfaces/capture_recorder` 提供，与板端核对过 `RecordingStatus`、`VideoPacket`、`VectorSample`、`StartRecording` 和 `StopRecording` 五项定义。首次部署或接口定义更新后，在采集电脑仓库根目录按[接口安装说明](../../app/docs/06-engineering.md#本机录制接口安装)运行 `bash scripts/build_capture_interfaces.sh`。脚本仅构建通信类型，不启动采集节点。
+
+默认安装会被 `run_pnlink.sh` 自动发现。自定义安装位置时，设置 `CAPTURE_SETUP=/absolute/path/to/setup.bash`。接口构建固定使用 ROS 2 Humble 和系统 Python 3.10。更换电脑架构后需本机重建，不能复制板端 ARM64 install。
 
 任务名在启动前修改 [recording/rp1.yaml](../configs/recording/rp1.yaml) 的 `task`，默认 `teleop`。
 必须显式传入 `--recording`；只改 YAML 的 enabled 不会启用实时入口录制。

@@ -29,3 +29,6 @@ data/pico/npz/*
 /app/backend/.venv/
 /app/frontend/web/dist/
 /app/frontend/web/node_modules/
+
+# Workstation ROS interface installation
+/install/

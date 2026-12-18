@@ -184,14 +184,21 @@ PN 默认自动开始动捕采集，和机器人录制开关无关。
 
 公共配置为 [recording/rp1.yaml](../configs/recording/rp1.yaml)。
 机器人先启动 capture_recorder；两端 ROS domain、网络及消息定义需匹配。
-本机需安装兼容 Python 3.10 / ROS Humble 的录制服务接口。
-
-启动脚本可自动发现本工作区相邻的 roboparty_capture 接口安装目录。
-独立部署时显式指定本机接口环境：
+本机使用 ROS 2 Humble 和系统 Python 3.10，在仓库根目录构建与板端一致的接口：
 
 ```bash
-CAPTURE_SETUP=/path/to/local/interfaces/setup.bash ./scripts/run_pnlink.sh --dj06 --recording
+bash scripts/build_capture_interfaces.sh
 ```
+
+构建会验证三种消息、两种服务及其 ROS 类型支持。默认安装位于仓库的
+`install/capture_interfaces/`，PNLink、PICO 和 App 启动器会自动加载。
+自定义安装位置时，显式指定完整的本机 `setup.bash`：
+
+```bash
+CAPTURE_SETUP=/absolute/path/to/setup.bash ./rp_teleop/scripts/run_pnlink.sh --dj06 --recording
+```
+
+接口需按采集电脑本机的 ROS 发行版、Python ABI 与架构构建，不能直接复用板端 ARM64 安装目录。
 
 配置中的 task 指定任务名，start_service、stop_service、status_topic 指定服务及状态话题，
 默认是 /recording/start、/recording/stop、/recording/status。

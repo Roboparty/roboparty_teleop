@@ -101,11 +101,12 @@ ros_humble
 uv run --locked --no-sync python scripts/check_ros.py
 ```
 
-录制测试还需本机已构建的 teleop_interfaces，替换接口路径后执行：
+录制测试还需加载本仓库构建的 `capture_recorder` 接口：
 
 ```bash
+bash ../scripts/build_capture_interfaces.sh
 ros_humble
-source /path/to/local/interfaces/setup.bash
+source ../install/capture_interfaces/setup.bash
 ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=166 RP_TELEOP_TEST_ROS=1 \
   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --locked --no-sync python -m pytest -q tests/test_recording_ros.py
 ```

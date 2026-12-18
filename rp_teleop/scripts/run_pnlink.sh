@@ -7,7 +7,7 @@ PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_DIR"
 
 source "$SCRIPT_DIR/ros_environment.sh"
-rp_source_ros "$PROJECT_DIR"
+rp_source_teleop_ros "$PROJECT_DIR" "$@"
 
 # Preserve separately installed device SDKs when switching between PN and PICO.
 exec uv run --locked --inexact --extra pn --extra dexpilot python -m rp_teleop \

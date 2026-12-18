@@ -48,21 +48,21 @@ SOMA 标定默认使用本仓库 `configs/soma/rp1_28dof_retarget_calibration_sm
 capture 与原 `run_local_recording.sh` 一致，是 B/Y 录制客户端及现有状态显示，
 不负责启动远端 recorder。右 B 开始录制，左 Y 停止保存；关闭时不加载或检查 capture 接口。
 
-启用 capture 时，统一入口和原 `run_local_recording.sh` 都支持自动加载接口环境：
-若当前解释器已有可用接口则直接使用，否则尝试同级
-`../roboparty_capture/install/teleop_interfaces/setup.bash`。
-加载后会检查 `StartRecording`、`StopRecording`、`RecordingStatus` 的 ROS 类型支持。
-不存在或与本机 ROS / Python / 架构不兼容时停止启动，并打印路径与诊断。
+启用 capture 时，统一入口和 `run_local_recording.sh` 使用仓库共享加载器：
+优先采用 `CAPTURE_SETUP`，然后检查本仓库 `install/capture_interfaces/setup.bash`，
+最后查找当前 ROS 环境中的完整 `capture_recorder` 安装。加载后会检查三种消息、
+两种服务及 ROS 类型支持。首次使用时，按[本机录制接口安装说明](../app/docs/06-engineering.md#本机录制接口安装)
+在采集电脑构建。接口缺失或与本机 ROS / Python / 架构不兼容时停止启动，并打印诊断。
 
 可显式指定安装位置，优先级是 CLI > 环境变量 > YAML > 自动查找：
 
 ```bash
-./scripts/rp1_deploy/run_local_full.sh --capture-setup /path/to/capture/install/teleop_interfaces/setup.bash
-CAPTURE_SETUP=/path/to/setup.bash ./scripts/rp1_deploy/run_local_recording.sh
+./scripts/rp1_deploy/run_local_full.sh --capture-setup /absolute/path/to/setup.bash
+CAPTURE_SETUP=/absolute/path/to/setup.bash ./scripts/rp1_deploy/run_local_recording.sh
 ```
 
 也可以在总配置中设置 `capture.setup`，相对路径以该 YAML 为基准；`null` 表示自动查找。
-这只加载工作站接口，不启动 recorder 或硬件驱动；远端录制服务仍需单独启动。
+`capture.setup: null` 表示按上述规则自动发现。这只加载工作站接口，不启动 recorder 或硬件驱动；远端录制服务仍需单独启动。
 
 入口用临时 YAML 覆盖功能开关，然后调用原身体启动脚本，不修改原身体配置文件。
 禁用手部仅停止启动手部进程，保留身体配置原有的 PICO 采集/显示/录制设置。

@@ -1,6 +1,6 @@
 # RP1 全身 + 双手遥操 + 录制 SOP
 
-> 本页保留旧版 `unified_teleop` + 独立 `roboparty_capture` 的 PICO 流程。
+> 本页第 1–3 节保留旧版 `unified_teleop` + 独立 `roboparty_capture` 的历史 PICO 流程。当前接口部署请按第 4 节使用本仓库的完整接口包。
 > 当前 PICO + `rp_teleop` / WBC 流程请使用 [PICO 遥操与录制 SOP](../rp_teleop/docs/PICO_SOP_ZH.md)，包含头显连接、校准和 `run_pico_controller.sh --publish --recording` 启动步骤。
 > 当前 PN-Link 动捕 + `rp1_deploy_wbc` 的启动命令、DJ06 操作与 EGO 录制请使用[PN-Link 遥操与录制 SOP](../rp_teleop/docs/PNLINK_SOP_ZH.md)，不要混用两套启动入口。
 
@@ -64,39 +64,25 @@ ros2 launch capture_recorder ego_recording.launch.py \
 保持运行；这里只启动 EGO 和录制管理，按 PICO B 才开始录制。不要同时启动另一份 EGO 驱动。
 `all` 录九路：EGO 双目图像与 IMU、`/joint_states`、`/imu`、`/action`、`/tracking/current_reference`、左右 `/dexhand_*/cmd`。
 
-## 4. 本机：全身 teleop + B/Y 录制
+## 4. 本机：完整录制接口与 B/Y teleop
+
+板端 `rp1_deploy_wbc` 的录制器生成 schema 6。采集电脑只需构建消息和服务定义，不需要复制或运行板端 ARM64 安装包，也不会因此启动机器人服务。
+
+本仓库固定了与板端核对过的五项接口定义。采集电脑安装 ROS 2 Humble、CMake、C/C++ 编译器以及 ROS `rosidl` 生成依赖后，在仓库根目录运行
 
 ```bash
-source /opt/ros/humble/setup.bash
-source /home/wsy/data/cwl/code/roboparty_capture/install/teleop_interfaces/setup.bash
-export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-
-cd /home/wsy/data/cwl/code/roboparty_teleop
-unset RP1_DEPLOY_CONFIG
-./scripts/rp1_deploy/run_local_recording.sh
+bash scripts/build_capture_interfaces.sh
 ```
 
-这里 source 本机独立构建的 `teleop_interfaces` 环境，供 teleop 加载 `StartRecording`、`StopRecording` 和 `RecordingStatus` 接口；不会启动节点。实际录制服务运行在第 3 步的 RP1 上。不要复制板端 ARM64 install 来用。
+默认安装到仓库的 `install/capture_interfaces/`。构建完成时脚本会验证三种消息、两种服务及其 ROS 类型支持。更换 ROS、Python ABI 或电脑架构后需要本机重建。
 
-`run_local_recording.sh` 和 `run_local_full.sh` 现在也会在启用录制且当前环境没有可用接口时，
-自动加载同级 `roboparty_capture/install/teleop_interfaces/setup.bash`，因此同级安装可省略手动 source。
-其他位置可用 `CAPTURE_SETUP=/absolute/path/to/setup.bash` 指定。
-
-本机环境已构建。如需重新构建，在新终端执行以下命令，仅构建 `capture_recorder` 包，不构建 EGO 驱动；该包同时安装录制脚本与 launch 文件，但 source 不会运行它们：
+`run_local_recording.sh`、App 的 ROS 探针和 `rp_teleop` 录制入口会优先采用 `CAPTURE_SETUP`，再自动查找仓库内安装，最后检查已经加载的接口是否完整。自定义安装目录时设置绝对路径
 
 ```bash
-cd /home/wsy/data/cwl/code/roboparty_capture
-env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 bash --noprofile --norc -c '
-  source /opt/ros/humble/setup.bash &&
-  colcon --log-base log/teleop_interfaces build \
-    --paths src/capture_recorder \
-    --build-base build/teleop_interfaces \
-    --install-base install/teleop_interfaces \
-    --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3 -DPYTHON_EXECUTABLE=/usr/bin/python3
-'
+export CAPTURE_SETUP=/absolute/path/to/capture_interfaces/setup.bash
 ```
 
-网页：[http://localhost:8080](http://localhost:8080)。等录制面板显示“空闲”。任务名称在 `configs/rp1_deploy/teleop_ros2_28dof_recording.yaml` 的 `recording.task` 修改。
+随后按当前设备的遥操 SOP 启动。本节旧版手动 source 和同级 `roboparty_capture/install/teleop_interfaces` 构建说明已由仓库内的接口包取代。接口包只提供通信类型，不启动录制服务。
 
 ## 5. 本机：双手 teleop
 

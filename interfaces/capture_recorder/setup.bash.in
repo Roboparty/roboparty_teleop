@@ -1,0 +1,24 @@
+# Source this file in bash. It loads the build's ROS underlay and these interfaces.
+_capture_source_installed_environment() {
+  local capture_prefix capture_result=0 capture_nounset=false
+  capture_prefix="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || return 1
+  if [[ ! -f '@CAPTURE_ROS_SETUP@' ]]; then
+    printf 'Capture ROS setup not found: %s\n' '@CAPTURE_ROS_SETUP@' >&2
+    return 1
+  fi
+  [[ $- == *u* ]] && capture_nounset=true
+  set +u
+  source '@CAPTURE_ROS_SETUP@' || capture_result=$?
+  if [[ "$capture_result" == 0 ]]; then
+    unset AMENT_CURRENT_PREFIX COLCON_CURRENT_PREFIX
+    source "$capture_prefix/share/capture_recorder/local_setup.bash" || capture_result=$?
+  fi
+  if [[ "$capture_nounset" == true ]]; then set -u; fi
+  return "$capture_result"
+}
+if _capture_source_installed_environment; then
+  unset -f _capture_source_installed_environment
+else
+  unset -f _capture_source_installed_environment
+  return 1
+fi

@@ -6,6 +6,6 @@ hands:
   config: ../../dexhand/configs/teleop.yaml
 capture:
   enabled: true
-  # null: use loaded interfaces or ../roboparty_capture/install/teleop_interfaces/setup.bash
+  # null: use the repository install/capture_interfaces/setup.bash or a complete loaded capture_recorder overlay.
   # An explicit path is relative to this YAML. CLI --capture-setup / CAPTURE_SETUP override it.
   setup: null
