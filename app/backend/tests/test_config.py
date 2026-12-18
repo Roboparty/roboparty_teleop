@@ -46,10 +46,10 @@ def test_robot_sessions_override(monkeypatch: pytest.MonkeyPatch, raw: str, expe
     assert load_config().robot.sessions == expected
 
 
-def test_demo_tasks_require_mock_mode_or_explicit_source(tmp_path, monkeypatch):
+def test_task_source_defaults_to_local_and_respects_explicit_override(tmp_path, monkeypatch):
     monkeypatch.delenv("RP_TASK_SOURCE", raising=False)
-    assert load_config(mock_mode=False, data_dir=tmp_path).task_source == "disabled"
-    assert load_config(mock_mode=True, data_dir=tmp_path).task_source == "mock"
+    assert load_config(mock_mode=False, data_dir=tmp_path).task_source == "local"
+    assert load_config(mock_mode=True, data_dir=tmp_path).task_source == "local"
     monkeypatch.setenv("RP_TASK_SOURCE", "mock")
     assert load_config(mock_mode=False, data_dir=tmp_path).task_source == "mock"
 
@@ -69,9 +69,10 @@ def test_production_lan_accepts_configured_password(mock_cfg):
     app.state.runtime.store.close()
 
 
-async def test_unconfigured_platform_keeps_local_identity_without_demo_tasks(tmp_path, monkeypatch):
+async def test_explicit_disabled_platform_keeps_local_identity_without_demo_tasks(tmp_path, monkeypatch):
     from rp_app.platform import build_platform, PlatformUnavailable
     monkeypatch.delenv("RP_TASK_SOURCE", raising=False)
+    monkeypatch.setenv("RP_TASK_SOURCE", "disabled")
     cfg = load_config(mock_mode=False, data_dir=tmp_path)
     platform = build_platform(cfg)
     assert (await platform.get_me()).account_id.startswith("local:")

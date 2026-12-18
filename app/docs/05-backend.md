@@ -13,11 +13,14 @@
 
 本节面向**后端和前端开发者, 以及产品设计者**, 作为后端**总架构与交付概览**, 说明第 4 节四个页面背后的后端: 它由哪些模块组成, 各模块**负责什么, 不负责什么**, 模块之间如何协作, 以及如何**复用 `rp_teleop` 现有实现而不改变其行为**. 前端只渲染状态, 发送意图; 规则, 判定, 顺序, 防错和状态推导都在后端.
 
-各模块详细设计与开发文档按 `app/backend/docs/` 拆分, 本节保留总体架构, 跨模块协作, 尚未拆分的模块设计 (设置页诊断与配置) 以及部署交付方案:
+各模块详细设计与开发文档按 `app/backend/docs/` 拆分。本节维护总体架构、跨模块协作、尚未拆分的设置页诊断与配置设计，以及部署交付方案。接口全集、请求字段、状态机、精确超时和表结构由对应模块文档维护，本节保留职责、公共约束、实现状态与引用。
 
-- **采集模块后端 (已实现, 以 `app/backend/src/rp_app/` 生产代码为准)**: [capture.md](../backend/docs/capture.md)
-- **数据模块后端 (设计待审阅, B4 数据侧 / 录制数据适配器 / B7 / B8 / B9 / B10 数据侧)**: [data.md](../backend/docs/data.md)
-- **任务模块后端 (设计待审阅, B11 任务与身份 / 任务平台适配器 / B6 与 B10 扩展)**: [tasks.md](../backend/docs/tasks.md)
+- **[认证与会话后端](../backend/docs/auth.md)** 已实现，承接 B1 应用登录、会话、账号占用与服务端踢出。
+- **[采集模块后端](../backend/docs/capture.md)** 已实现，承接 B1/B2 采集契约、B3、采集侧 B4/B5、B6 与 B10 采集侧。
+- **[数据模块后端](../backend/docs/data.md)** M1–M4 已编码，待现场验收，承接数据侧 B4、录制数据适配器、B7/B8/B9 与 B10 数据侧。
+- **[任务模块后端](../backend/docs/tasks.md)** 已实现，真实 HTTP 平台待接入，承接 B11、任务平台适配器与 B6/B10 扩展。
+
+“已实现”与“已编码”描述代码落地情况，现场验收与外部平台接入状态另行说明。数据模块的现场限制由 [data.md §9.4](../backend/docs/data.md#94-现场待验证清单) 维护。
 
 > **本节起点**: 第 4.8 节"前端依赖后端提供的能力"中的 9 项清单.
 > **本节终点**: 每项能力都有明确的责任模块, 数据来源, 接口形态和降级方式. 前端不需要知道环境变量, ROS, SSH, 目录结构和命令行参数.
@@ -45,7 +48,7 @@
 | 急停, 停止机器人 | 当前没有软件急停, 软件开关也不等于停机(2.6) | 板端手柄 / 急停 |
 | 备份, 上传到团队存储 | 当前系统不提供(3.5.6) | 数据管理员, 后端只记录"已留存"标记 |
 | 质检阈值判定, 训练数据转换 | 阈值由数据使用方决定(3.5.3) | 数据使用方 |
-| 账号注册与登录认证, 任务的创建与分配 | 由外部的账号与任务平台负责(4.9); 本系统只作为客户端 | 账号与任务平台 (尚未开发). 本系统每台采集电脑同一时刻登录一个账号, 缓存分配给它的任务并回报进度 (B11, 见 [tasks.md](../backend/docs/tasks.md)) |
+| 平台账号注册、任务创建与分配 | 应用登录认证已实现 (见 [auth.md](../backend/docs/auth.md)); 平台任务由任务源提供 | B11 维护独立的任务平台身份, 缓存任务并回报进度; 真实 HTTP 平台待接入 (见 [tasks.md](../backend/docs/tasks.md)) |
 | 多账号同时操作, 远程多机部署 | 现场是单机单操作端(4.3) | 通过"操作端令牌"保证同一时刻一个操作端 |
 
 ### 5.2 总体架构
@@ -59,7 +62,8 @@ flowchart TB
     FE["<b>前端</b> 任务 / 采集 / 数据 / 设置<br/>只渲染状态, 发送意图"]
 
     subgraph ACC["接入层"]
-        B1["<b>B1 接入网关</b><br/>REST + WebSocket<br/>操作端令牌 · 命令回执 · 预览反代"]
+        B1["<b>B1 接入网关</b><br/>REST + WebSocket<br/>访问控制 · 命令回执 · 预览反代"]
+        AUTH["<b>应用认证 · auth/</b><br/>登录会话 · 账号占用 · 踢出"]
     end
 
     subgraph DOM["领域层 (业务规则在这里)"]
@@ -67,11 +71,11 @@ flowchart TB
         B6["<b>B6 采集编排</b><br/>批次 · 段 · 流程步骤 · 守卫 · 验收"]
         B7["<b>B7 录制库</b><br/>合并板端与本机 · 阶段 · 下一步动作"]
         B8["<b>B8 质检</b><br/>L1 - L4 · 结论 · 回放视图"]
-        B11["<b>B11 任务与身份</b><br/>账号 · 任务镜像 · 进度 · 上报队列"]
+        B11["<b>B11 任务与身份</b><br/>任务平台身份 · 任务镜像 · 进度 · 上报队列"]
     end
 
     subgraph PLAT["平台层 (无业务规则)"]
-        B2["<b>B2 状态中枢</b><br/>事实汇聚 · 增量推送"]
+        B2["<b>B2 状态中枢</b><br/>事实汇聚 · 操作端租约 · 增量推送"]
         B9["<b>B9 任务引擎</b><br/>队列 · 锁 · 进度 · 续传"]
         B10["<b>B10 存储与配置</b><br/>记录单库 · 设置 · 覆盖层"]
     end
@@ -80,7 +84,7 @@ flowchart TB
         B3["<b>B3 遥操服务</b><br/>进程 · 命令 · 设备 · 遥测"]
         B4["<b>B4 机器人链路</b><br/>ROS 探针 · SSH 通道"]
         ADP_DATA["<b>录制数据适配器</b><br/>目录 / JSON / repository 工具<br/>→ 规范化录制事实"]
-        ADP_PF["<b>任务平台适配器</b><br/>账号 · 任务 · 上报<br/>(本期为模拟平台)"]
+        ADP_PF["<b>任务平台适配器</b><br/>身份 · 任务 · 上报<br/>(默认本地任务源)"]
     end
 
     EXT1["rp_teleop 遥操进程<br/>(五个进程, 键盘 / 日志)"]
@@ -89,9 +93,12 @@ flowchart TB
     EXT3 --> ADP_DATA
     ADP_DATA --> B7 & B8
     EXT4["离线工具<br/>transfer · replay · smooth · rerun"]
-    EXT5[("账号与任务平台<br/>(外部, 尚未开发)")]
+    EXT5[("外部任务平台<br/>(真实 HTTP 待接入)")]
 
     FE <-->|"REST / WebSocket"| B1
+    B1 --> AUTH
+    AUTH --> B10
+    AUTH -.->|"租约资格"| B2
     B1 --> B5 & B6 & B7 & B8 & B9 & B10 & B11
     B6 -->|"任务可选性 · 批次结束"| B11
     B11 --> B10 & ADP_PF
@@ -118,22 +125,22 @@ flowchart TB
 
 | ID | 模块 | 负责 | **不**负责 | 数据主权(唯一写入者) | 服务的前端位置 |
 | :-: | --- | --- | --- | --- | --- |
-| B1 | 接入网关 | 协议适配, 操作端令牌, 命令回执, 统一错误, 预览反向代理 | 任何业务判断 | 操作端令牌, 命令回执表 | 全部 |
-| B2 | 状态中枢 | 汇聚各模块发布的事实和派生状态, 生成全量快照与增量推送 | 产生或改写状态 | 内存快照, 版本号 | 状态栏, 全部页面的实时更新 |
-| B3 | 遥操服务 | 遥操进程的启停与参数, 向遥操注入控制命令, 解析遥操输出为事实, 设备与遥测 | 业务顺序, 录制状态权威, 就绪判定 | 遥操进程, 设备事实, 运行状态, 遥测 | 状态栏, 采集页 |
-| B4 | 机器人链路 | 读取机器人录制状态, 板端文件与磁盘, 接管孤立录制 | 录制的发起(由遥操内的录制客户端完成, 见 5.3) | 录制状态镜像, 板端清单缓存 | 状态栏, 采集页, 数据页 |
+| B1 | 接入网关与认证 | 协议适配、应用登录、会话与账号占用、访问控制、命令回执、统一错误、预览反代 | 采集、数据与任务的业务判断 | `auth/` 持有会话与账号占用，网关持有命令回执 | 登录页、应用顶部栏、全部业务页面 |
+| B2 | 状态中枢 | 汇聚各模块事实与派生状态、生成快照与增量推送、管理操作端租约 | 改写领域模块的事实与业务规则 | 内存快照、版本号、操作端租约 | 应用顶部栏、各页面实时更新 |
+| B3 | 遥操服务 | 遥操进程的启停与参数, 向遥操注入控制命令, 解析遥操输出为事实, 设备与遥测 | 业务顺序, 录制状态权威, 就绪判定 | 遥操进程, 设备事实, 运行状态, 遥测 | 采集页状态栏与工作区 |
+| B4 | 机器人链路 | 读取机器人录制状态, 板端文件与磁盘, 接管孤立录制 | 录制的发起(由遥操内的录制客户端完成, 见 5.3) | 录制状态镜像, 板端清单缓存 | 采集页状态栏与工作区、数据页 |
 | B5 | 就绪与诊断 | 检查项注册与评估, 人工确认的有效期, 一键自检与修复 | 页面模式切换(由 B6 决定) | 检查结果, 人工确认记录 | 准备清单, 设置页 |
 | B6 | 采集编排 | 批次, 段, 流程步骤推导, 组合命令(一键收尾), 软 / 硬限制, 段验收 | 如何按键(B3), 如何读录制状态(B4) | 批次, 段, 验收, 标记 | 采集页 |
 | B7 | 录制库 | 合并板端与本机, 阶段推导, 下一步动作与可用性, 待办计数, 追溯时间线 | 执行回传, 清理(B9) | 无(纯派生, 只读视图) | 数据页, 详情抽屉 |
 | B8 | 质检 | L1 - L4 清单, 结论建议与校验, 回放视图服务 | 数据传输, 缓存生成(B9) | 质检结论(经 B10 持久化) | 质检工作区 |
 | B9 | 任务引擎 | 长任务的排队, 资源锁, 进度, 取消, 续传, 重启恢复; 清理的"计划 - 确认 - 执行" | 任务的业务含义 | 任务记录 | 数据页, 质检工作区 |
 | B10 | 存储与配置 | 记录单库, 设置, 配置覆盖层, 导出 | 业务规则 | 全部业务元数据, 设置 | 设置页, 各页面的持久化 |
-| B11 | 任务与身份 | 当前账号, 任务平台任务的本机镜像与同步, 进度拆分, 任务显示状态与 "去采集" 可用性, 批次结束后的进度上报队列 | 任务的创建与分配 (平台), 批次与段 (B6), 登录认证 (账号平台) | 任务镜像, 上报记录, 同步状态 (经 B10 持久化) | 任务页, 采集页任务下拉 |
+| B11 | 任务与身份 | 当前任务平台身份, 任务平台任务的本机镜像与同步, 进度拆分, 任务显示状态与 "去采集" 可用性, 批次结束后的进度上报队列 | 任务的创建与分配 (平台), 批次与段 (B6), 应用登录认证 (`auth/`) | 任务镜像, 上报记录, 同步状态 (经 B10 持久化) | 任务页, 采集页任务下拉 |
 
 #### 协作规则
 
 1. **事实走状态中枢, 命令走显式接口.** B6 要开始录制, 调 `B3.command("record.start")`, 不知道对应哪个按键; B7 要知道板端有哪些录制, 调 `B4.list_recordings()`, 不知道用了 SSH.
-2. **所有写操作带 `command_id`**, 重复提交返回同一回执, 不重复执行(对应 4.3 "同一动作不会重复提交").
+2. **重复提交保护按接口约定。** 统一采集命令入口按 `(client_id, command_id)` 去重，客户端重试需复用同一 `command_id`，细节见 [capture.md §2.3](../backend/docs/capture.md#23-命令幂等在途屏蔽与确认令牌协议)。数据写接口尚未统一接入幂等键，安排重采按来源段去重，其余重试边界见 [data.md §2.1](../backend/docs/data.md#21-访问控制幂等与错误处理)。
 3. **派生状态只由规则持有者计算, 且可重算.** 重启后端后, 由事实(状态中枢)加库(B10)重建全部派生状态, 不依赖进程内缓存.
 4. **适配层可替换.** B3 和 B4 各自定义接口, 实现可以更换(见 5.3 的两档实现), 上层不改.
 
@@ -208,18 +215,21 @@ flowchart LR
 
 #### 状态域
 
-B2 汇聚下表各域的事实或派生状态, 与 4.3 全局状态栏的维度一一对应:
+B2 汇聚公共业务状态与操作端租约。账号会话由 `auth/` 定向推送，应用顶部栏、采集页状态栏和数据页概览分别消费各自需要的状态。现行布局及跨页业务状态的规划边界见 [Part IV §4.3](./04-frontend.md#全局状态栏)。
 
-| 状态域 | 发布者 | 内容 | 状态栏维度(4.3) |
+| 状态域 | 发布者 | 内容 | 当前消费位置 |
 | --- | --- | --- | --- |
-| 连接 | B3, B4 | 机器人(ROS, SSH), 输入设备, 辅助设备(DJ06, Xbox), 遥操进程 | 连接 |
-| 遥操作控制 | B3 | 站姿 / 过渡接入 / 跟随 / 复原过渡 / 该路保持; 三路通道状态; 发布许可 | 遥操作控制, 发布许可 |
-| 录制 | B4 | `unknown / idle / starting / recording / saving / error`, 结果, 时长, 编号, 缺失话题 | 录制 |
-| 遥测 | B3 | 三路输入 Hz, 距今 ms, 发布 Hz, 本机发布延迟 | 遥测 |
-| 就绪 | B5 | 每个检查项结果, 总体是否就绪, 阻塞项 | 就绪标识 |
-| 采集流程 | B6 | 页面模式, 当前步骤, 批次, 当前段, 待补记 / 待重采 | 批次条, 单段采集流程进度轨 |
-| 任务 | B9 | 各长任务的状态与进度 | 数据页, 质检工作区 |
-| 库待办计数 | B7 | 待回传 / 待质检 / 待补记 / 可清理 | 状态栏待办计数 |
+| 应用会话与账号占用 | B1 `auth/` | 当前会话、账号占用、到期与释放原因，按会话定向发送 | 应用顶部栏、认证交互 |
+| 操作端租约 | B2 | 操作端持有者与当前标签页资格 | 应用顶部栏、各业务动作的权限呈现 |
+| 连接 | B3、B4 | 机器人、输入设备、辅助设备、遥操进程 | 采集页状态栏与准备清单 |
+| 遥操作控制 | B3 | 站姿、跟随、过渡、各路保持与发布许可 | 采集页状态栏与工作区 |
+| 录制 | B4 | 录制状态、结果、时长、编号与缺失话题 | 采集页状态栏与单段流程 |
+| 遥测 | B3 | 三路输入频率、数据年龄、发布频率与延迟 | 采集页状态栏与遥测区域 |
+| 就绪 | B5 | 检查结果、总体是否就绪与阻塞项 | 采集页准备清单 |
+| 采集流程 | B6 | 页面模式、批次、当前段、待补记与待重采 | 采集页批次条、单段流程与结束向导 |
+| 长任务 | B9 | 状态、进度、取消与恢复能力 | 数据页、质检工作区 |
+| 库待办计数 | B7 | 待回传、待质检、待补记、可清理 | 采集页状态栏 `todo`、数据页概览 |
+| 平台任务 | B11 | 任务同步、进度与上报摘要 | 任务页、采集页任务选择 |
 
 #### 录制状态的权威规则
 
@@ -232,17 +242,16 @@ B2 汇聚下表各域的事实或派生状态, 与 4.3 全局状态栏的维度�
 
 #### 推送协议
 
-`GET /api/v1/stream`(WebSocket). 连接后先发**全量快照**, 之后只发**增量**; 前端始终只是渲染.
+`WS /api/v1/stream?client_id=&since=` 要求有效应用会话。首次连接或历史缺口过大时发送 `snapshot`，可续传时补发历史消息，后续通过 `delta`、`event` 与定向 `session` 消息更新页面。
 
-| 消息 | 内容 |
-| --- | --- |
-| `snapshot` | 全量状态, 带版本号 `rev` |
-| `delta` | `{topic, rev, data}`, 只含变化的状态域 |
-| `event` | 一次性事件: `control_event`(含来源, 如"穿戴者(DJ06) 开始跟随"), `recording_finished`, `job_update`, `notice`(提示音, 完成提示) |
+| 消息 | 公共约定 | 详细契约 |
+| --- | --- | --- |
+| `snapshot` | `{type, rev, data: AppSnapshot}`，包含公共业务状态 | [capture.md §2.4](../backend/docs/capture.md#24-状态推送与前端视图模型-statehub--contracts) |
+| `delta` | `{type, topic, rev, data}`，生产主题为 `capture`、`operator`、`tasks`、`data` | 采集见 capture §2.4，任务见 [tasks.md §7](../backend/docs/tasks.md#7-接入契约)，数据见 [data.md §2.3](../backend/docs/data.md#23-websocket-增量推送与待办联动) |
+| `event` | `{type, event, rev, data}`，类型声明包含 `control_event`、`recording_finished`、`command_receipt`、`notice`，实际发送位置由对应模块维护 | capture §2.4 |
+| `session` | `{type, data: SessionView}`，按会话定向发送，独立于 `rev` 和历史回放 | [auth.md §7](../backend/docs/auth.md#7-实时推送) |
 
-B2 从实际用于序列化的 Pydantic 消息模型导出 WebSocket JSON Schema, 供前端生成类型. REST 契约由 FastAPI OpenAPI 导出, 见 [Part VI §6.2](./06-engineering.md#62-前端技术栈).
-
-断线重连携带 `since=rev`; 缺口过大时后端重发全量. 多个浏览器同时连接, 后端只对**操作端**接受命令, 其余为只读(见 5.14).
+B2 从生产 Pydantic 消息模型导出 WebSocket JSON Schema，REST 契约由 FastAPI OpenAPI 导出。前端类型生成见 [Part VI §6.2](./06-engineering.md#62-前端技术栈)。历史缓冲、推送合并与慢消费者处理由 capture §2.4 维护，认证资格与租约关系见 [auth.md §6](../backend/docs/auth.md#6-与操作端租约的整合)。
 
 #### 视图模型: 前端只渲染
 
@@ -250,31 +259,23 @@ B2 从实际用于序列化的 Pydantic 消息模型导出 WebSocket JSON Schema
 
 ### 5.5 遥操服务(B3)
 
-B3 是后端与 `rp_teleop` 之间**唯一**的接口, 同时负责**待机 3D 预览**与 **PICO PC Service (`RoboticsServiceProcess`)** 守护管理. 它只负责按所选设备启动/控制子进程并将日志与性能数据归一化为事实, 不关心业务流程语义.
+B3 是后端与 `rp_teleop` 之间的接口，负责遥操进程启停、控制命令适配、日志与遥测事实，以及待机 3D 预览和 PICO PC Service 管理。运行环境与遥操独立，发布许可由 B5 门控，采集业务顺序由 B6 决定。
 
-核心生产实现要点:
-- **进程与环境隔离**: 以干净环境加载 `ros_environment.sh` 并通过 `uv run --locked --inexact python -m rp_teleop --config <overlay>` 启动, 自动装配 `--recording --hardware-gate [--publish] [--dj06] [--gamepad]` (`--publish` 严格受 B5 `robotReady` 确认门控), `PR_SET_PDEATHSIG(SIGTERM)` 防止孤儿进程; 启动超时 60 s, 异常退出**不自动重启**, 录制中拒绝 `stop` (`RECORDING_ACTIVE`).
-- **档位 A 命令与硬件门禁**: 经 `stdin` 串行注入单字节 (`a x e b s c n f r { }` 与 `Esc`), 间隔 45 ms 并按 `source=keyboard seq=N` 匹配回执; 配合 `--hardware-gate` 由 B6 动态锁定/解锁采集手柄按键.
-- **日志契约、遥测与辅助服务**: 解析 `[worker] [control-received] [control] [state] [pn] [recording] [dj06] [gamepad] [pico]` 与 `RP1 preview:` (兼容旧版 PICO 手柄静止待机 `idle`), 从 `data/logs/performance/{body,left,right}.log` 读取实测频率与数据年龄 (2 s 过期); 启动时拉起 `configs/teleop/preview.yaml` 待机 3D 预览; 选择 PICO 时自动检测/启动 PC Service 并按 5 s 周期监控.
-
-完整的进程状态机, 启动参数, 命令表, 日志契约, 遥测, 待机预览与 PICO PC Service 详见 **[采集模块后端设计 §3](../backend/docs/capture.md#3-遥操服务待机预览与-pico-pc-service-b3)**.
+进程状态机、启动参数、命令字节、回执匹配、日志契约、精确超时和辅助服务策略统一由 [采集模块后端设计 §3](../backend/docs/capture.md#3-遥操服务待机预览与-pico-pc-service-b3) 维护。档位 A 与规划中的档位 B 的跨模块边界见 §5.3。
 
 ### 5.6 机器人链路(B4)
 
-B4 负责与机器人板端的所有通信, 并**把它们隐藏成与具体协议无关的接口**: 采集侧涵盖独立 ROS 2 Humble 探针 (`recording_status`, `takeover_stop`), 板端 SSH 服务启停 (`check_board_services`, `start_board_services`, `stop_board_services`), 白名单 `std_srvs/Trigger` 分步控制 (`execute_control`) 与磁盘检查 (`refresh_disk`); 数据页侧涵盖板端录制清单 (`list_recordings`), 元数据读取 (`read_session`) 与配合 B9 的下载/删除.
+B4 封装机器人通信，向领域模块提供录制事实、板端服务与控制能力、文件清单和磁盘信息。录制的正常发起仍通过 B3 对接遥操内的录制客户端，B4 负责事实确认与受限的孤立录制接管。
 
 #### 采集侧通信 (ROS 探针、板端启停、分步使能与孤立录制接管)
 
-采集侧 B4 生产实现 (`robotlink/service.py`, `probe_worker.py`, `board_services.py`, `control.py`) 已全部落地, 要点如下:
-- **独立 ROS 2 Humble 探针**: 使用系统 `/usr/bin/python3` 运行独立子进程, 经 JSON Lines IPC 向主后端上报 `/recording/status` (QoS `depth=1, RELIABLE, TRANSIENT_LOCAL`, 3 s 无更新判 `unknown`), 并内置网卡 `carrier_changes` / FastDDS 白名单 IP / 8 s 静默自愈重启机制.
-- **孤立录制接管**: 经 `RP_APP_TAKEOVER_STOP=1` 开关启用, 在主服务与探针内双重校验 `(session_id, request_id)` 后调用 `/recording/stop`, 超时不重试; 未启用或失败时引导操作员在板端处理并刷新状态.
-- **板端服务 SSH 启停与白名单 Trigger 控制**: 全部为固定白名单 SSH 操作 (`BatchMode=yes`, `StrictHostKeyChecking=yes`). 启动前新鲜复核 4 个 `screen` 会话拒绝重复启动, 仅在透传一次性 sudo 密码时使用 `ssh -tt` 且不落盘 PTY 输出; 停止前同步校验遥操已退出与录制空闲; 分步使能控制按 `normal` / `stop` / `disable` 三组锁与 `_epoch` 抢占执行, 超时一律判 `unknown` 永不自动重试.
+采集侧已实现独立 ROS 探针、板端 SSH 服务启停、白名单 Trigger 分步控制和磁盘检查。板端控制回执、录制状态与现场人工确认各有独立依据，未知结果需要显式呈现。
 
-完整协议, 探针自愈逻辑, 孤立录制接管时序, 5 个白名单 Trigger 动作表与能力边界详见 **[采集模块后端设计 §4](../backend/docs/capture.md#4-机器人链路板端服务与分步使能-b4)**.
+探针协议与自愈、SSH 白名单、孤立录制接管开关、请求关联与超时处理由 [采集模块后端设计 §4](../backend/docs/capture.md#4-机器人链路板端服务与分步使能-b4) 维护。
 
-#### 数据页侧 SSH 通道 (已拆分, 设计待审阅)
+#### 数据页侧 SSH 通道
 
-数据页所需的板端录制清单 (`Remote.query("list")`), 单段 `session.json` 读取与 15 秒缓存/离线回退机制直接复用 `rp_teleop/src/rp_teleop/recording/transfer.py` (`BatchMode=yes`, 非阻塞线程池执行), 完整契约与降级策略见 **[数据模块后端开发文档 §3.1](../backend/docs/data.md#31-板端-ssh-数据通道-b4-扩展--robotlinkrecordings_sshpy)**.
+数据侧清单与元数据读取已编码，真实 SSH 现场验收待完成。实现复用 `rp_teleop` 的录制传输工具，并向 B7/B9 提供缓存、离线回退和传输所需的板端事实。完整契约见 [数据模块后端开发文档 §3.1](../backend/docs/data.md#31-板端-ssh-数据通道-b4-扩展--robotlinkrecordings_sshpy)。
 
 ### 5.7 就绪与诊断(B5)
 
@@ -282,7 +283,7 @@ B5 分为两部分: **采集页就绪评估 (已实现)** 与 **设置页一键�
 
 #### 采集就绪评估 (已拆分)
 
-采集页的 7 项准备清单 (`task` 任务, `link` 机器人链路与录制服务, `robot` 机器人使能, `device` 输入设备, `calib` 标定, `preview` 预览核对, `publish` 发布许可与站姿), 人工确认持久化 (`acks` 表, `robotReady` 30 分钟 TTL 自动续期), 失效条件以及"采集中不退回未就绪"规则已在 `readiness/` (`acks.py` 人工确认, `checklist.py` 清单评估, `service.py` 门面) 实现, 详见 **[采集模块后端设计 §5](../backend/docs/capture.md#5-采集就绪评估-b5-采集侧)** (前端呈现见[采集页准备清单](../frontend/docs/capture/design.md#51-准备清单)).
+采集侧已实现任务、机器人链路、使能状态、输入设备、标定、预览和发布许可的就绪评估。B5 持有检查规则与人工确认，B6 消费结果并决定采集流程。检查项、确认有效期、失效条件及采集中保护规则由 [采集模块后端设计 §5](../backend/docs/capture.md#5-采集就绪评估-b5-采集侧) 维护，前端呈现见 [采集页准备清单](../frontend/docs/capture/design.md#51-准备清单)。
 
 #### 一键自检与修复(设置页)
 
@@ -303,46 +304,41 @@ B5 分为两部分: **采集页就绪评估 (已实现)** 与 **设置页一键�
 
 ### 5.8 采集编排(B6)
 
-B6 (`workflow/engine.py`) 是采集页的"大脑": 它把 B3 (遥操控制与硬件门禁), B4 (录制状态与板端控制), B5 (7 项就绪评估) 与 B10 (持久化) 组合成**批次 → 段 → 四步节拍流程 → 段验收 → 结束向导**的完整业务编排, 并持有全部**顺序规则, 软硬守卫与确认令牌**. 前端不维护状态机, 只渲染 B6 产出的 `CaptureStateView`.
+B6 组合 B3 遥操控制、B4 录制事实与板端控制、B5 就绪评估和 B10 持久化，编排批次、段、四步节拍、段验收、标定与结束向导。页面、键盘和采集设备按键共享业务状态与守卫，前端渲染后端下发的 `CaptureStateView`。
 
-核心生产实现要点:
-- **页面模式与段状态机**: 推导 `not_ready | ready | capturing | saving | review`; 保存完成后留在单段流程由操作员手动 `open_review` 进入验收; 支持 45 s 开录超时 (`result_unknown`), 早到保存竞态对账 (`_early_finish`), `settings["active_segment"]` 重启恢复, 以及外部/孤立录制归档为 `origin="external", status="deferred"`.
-- **四步节拍与多源协同**: 推导 `跟随 → 开录 → 保存 → 复原` 及过渡窗口 (`transition_ms + 300 ms`), 页面/键盘/采集设备按键 (DJ06 / Xbox / PICO) 共享同一套状态, 并经 `--hardware-gate` 在非采集期自动锁定硬件按键.
-- **守卫与确认令牌**: 硬限制直接拒绝 (`409 ErrorDetail`); 软限制 (`RECORD_BEFORE_FOLLOW`, `PUBLISH_OFF`), 孤立录制处置 (`ORPHAN_RECORDING`), 停止板端服务与板端分步使能控制返回 `409 confirm_required`, 下发单次有效, 60 秒 TTL, 绑定领域状态指纹的确认令牌.
-- **批次、体验与向导**: 自动创建 `draft` 批次, 支持任务绑定 / 体验一段 (`trial_HHMMSS`, 1 段, `TRIAL_DONE`), 三时机磁盘告警 (`< 3` 段或 `< 剩余计划段数`), 一键收尾 (`wrap_up`), 异常标记 (`mark`), PN-Link 5 阶段标定引导 (`calib_*`) 与持久化 5 步结束批次向导 (`wizard_*`).
-
-完整状态机, 节拍推导表, 守卫码清单, 全部 40 条采集命令目录与确认协议详见 **[采集模块后端设计 §6](../backend/docs/capture.md#6-采集编排状态机与命令清单-b6)** (前端交互见[采集页设计](../frontend/docs/capture/design.md)).
+B6 持有操作顺序、软硬守卫与二次确认规则，并与 B11 协作完成任务选择、要求预填和批次结束上报。完整状态机、命令清单、恢复规则和确认协议见 [采集模块后端设计 §6](../backend/docs/capture.md#6-采集编排状态机与命令清单-b6)，任务协作见 [tasks.md §8](../backend/docs/tasks.md#8-与采集编排-b6-的协作)。
 
 ### 5.9 录制库(B7)
 
-B7 把 `./record` 的"机器人录制"和"本机录制"两个入口合并为**一个列表** (4.5). 它是**纯派生**的只读视图: 不保存自己的数据, 不执行任何写操作, 按录制编号 `session_id` 合并 **B4 板端清单 + 本机录制数据适配器 (`raw/.incoming/transfers/replay/processed`) + B10 业务库 + B9 活跃任务**, 并支撑前端"总-分"架构:
+B7 按 `session_id` 合并 B4 板端清单、本机录制数据适配器、B10 业务元数据和 B9 活跃任务，推导录制阶段、动作可用性、待办与追溯视图。列表提供轻量摘要，详情按需加载机器事实与业务修订历史。板端离线时保留本机能力，损坏条目单独隔离。
 
-- **总 (列表视图)**: 输出轻量 `RecordingSummaryView`, 统一在后端推导 8 级阶段, 进度四格 (`已保存 → 已回传 → 已质检 → 已归档`), `next_action` 主按钮, 可用性守卫原因, 标签筛选与待办分项计数 (同步驱动顶部状态栏 `todo`).
-- **分 (详情视图)**: 按需读取机器文件事实与 B10 修订历史, 组装 5 阶段追溯时间线, 话题完整性明细, 记录单补记入口, `incomplete` 取证指引与物理路径.
-- **降级与隔离**: 板端离线时返回缓存并标 `offline`, 本机数据照常可用; 单条损坏 `session.json` 隔离为 `unreadable` 不影响整体列表.
+待办分项用于数据页概览，汇总计数同步至采集页自己的状态栏 `todo`。跨页常驻待办入口仍属 [Part IV §4.3](./04-frontend.md#全局状态栏) 的规划能力。
 
-完整合并模型, 阶段与守卫推导表, 总-分契约及本机录制数据适配器设计见 **[数据模块后端开发文档 §3–§4](../backend/docs/data.md#4-统一录制库-b7--library)** (前端交互见 [数据页设计](../frontend/docs/data/design.md)).
+合并与派生规则、阶段、守卫、列表与详情契约及本机适配器由 [数据模块后端开发文档 §3–§4](../backend/docs/data.md#4-统一录制库-b7--library) 维护，前端交互见 [数据页设计](../frontend/docs/data/design.md)。
 
 ### 5.10 任务引擎(B9)
 
-B9 统一调度 `transfer`, `replay_build`, `cleanup_*`, `smooth`, `prepare_replay_env` 等长任务, 负责排队, 批量父子隔离 (一段失败继续其他段), 进度解析, 资源锁 (`local-root` / `robot-ssh` / `session:<id>` / `viewer:<id>`), 录制闸门与重启恢复 (`running -> interrupted`), 且**强制执行不可逆清理的两阶段协议** (计划冻结路径/字节数/文件指纹与风险码 → 10 分钟内逐项确认并输入"删除" → 持锁复核指纹并逐项删除, 不回滚).
+B9 承接回传、回放生成、平滑和清理等长任务，负责排队、并发资源锁、进度、取消、恢复与批量失败隔离。业务模块决定任务是否可执行，B9 执行资源约束。不可逆清理采用计划、确认、执行的两阶段协议。
 
-完整任务状态机, 注册式执行体清单, 并发锁, 回传管线与两阶段清理协议见 **[数据模块后端开发文档 §5](../backend/docs/data.md#5-任务引擎与两阶段清理-b9--jobs)**.
+任务状态机、执行体、锁、回传管线、重启恢复和清理协议的精确字段与时限由 [数据模块后端开发文档 §5](../backend/docs/data.md#5-任务引擎与两阶段清理-b9--jobs) 维护。
 
 ### 5.11 质检(B8)
 
-B8 回答"**这一段能不能用**": 自动产出 L1 完整性核对与报告告警列表, 原样透传 L2 各路信号质量指标 (不替数据使用方判定阈值), 承载 L3 人工目检与 L4 采集结果引用; 计算建议结论并执行服务端强校验 (未确认告警禁选合格, 非合格必填原因, 有条件可用必填时间段), 追加写入质检记录并支持不合格段联动 B6 安排重采; 同时托管 `.venv-replay` Rerun Web 查看器, 经 B1 同源反代 `/replay/{viewer_id}/*` 提供离线回放视图并在查看器存活期间锁定缓存清理 (`locked_by_viewer`).
+B8 汇集 L1 完整性与告警、L2 信号指标、L3 人工目检和 L4 采集结果，给出建议结论并校验人工提交。质检记录经 B10 追加保存，不合格段可联动 B6 安排重采。离线回放由 B8 托管查看器、B9 生成缓存、B1 提供同源反代，查看器资源锁参与清理守卫。
 
-完整 L1–L4 规则, 结论校验与 Rerun 查看器托管/反代方案见 **[数据模块后端开发文档 §6](../backend/docs/data.md#6-质检与离线回放服务-b8--qc)** (前端呈现见 [质检工作区设计](../frontend/docs/data/design.md#52-全屏质检工作区-datasessionidqc)).
+L1–L4 规则、请求字段、结论校验与查看器生命周期由 [数据模块后端开发文档 §6](../backend/docs/data.md#6-质检与离线回放服务-b8--qc) 维护，前端呈现见 [质检工作区设计](../frontend/docs/data/design.md#52-全屏质检工作区-datasessionidqc)。
 
 ### 5.12 元数据存储(B10)
 
 B10 保存**只有人才知道**的业务信息, 取代 3.3.2 的人工记录单. 原则: **录制编号是唯一关联键; 修订追加不覆盖; 机器数据不进库**.
 
-> **模块落点**:
-> - **采集侧 (已实现)**: `store/database.py` 已实现 Migration v1 的 **11 张表** (`schema_migrations`, `tasks`, `batches`, `runs`, `segments`, `acceptances`, `marks`, `acks`, `segment_events`, `settings`, `wizard_state`) 以及 512 条写失败内存缓冲队列, 详见 **[采集模块后端设计 §7.1](../backend/docs/capture.md#71-sqlite-wal-存储模型-storedatabasepy)**.
-> - **任务侧 (已实现)**: Migration v6 扩展 `tasks` 为任务平台镜像并新增 `task_reports` 上报队列 (v3 / v4 已用于登录认证, v5 已用于数据侧), 详见 **[任务模块后端开发文档 §9](../backend/docs/tasks.md#9-存储-migration-v6-storeschemapy)**.
-> - **数据侧 (设计待审阅)**: Migration v5 新增的 6 张表 (v2 已用于索引, v3 / v4 已用于登录认证) (`qc_records`, `archive_marks`, `derived_sessions`, `redo_requests`, `jobs`, `job_items`), 补记修订规则与 CSV 记录单导出详见 **[数据模块后端开发文档 §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)**. 下图为覆盖全系统的概念模型.
+> **模块落点**
+> - **采集侧已实现**，基础表、写失败缓冲与不可变覆盖层见 [capture.md §7](../backend/docs/capture.md#7-采集元数据持久化与不可变覆盖层-b10-采集侧)。
+> - **认证侧已实现**，Migration v3 引入会话与账号占用，v4 扩展占用宽限，见 [auth.md §8](../backend/docs/auth.md#8-存储)。
+> - **数据侧已编码，待现场验收**，Migration v5 新增数据域六表，补记修订与 CSV 导出见 [data.md §7](../backend/docs/data.md#7-数据域元数据存储与导出-b10-扩展--store)。
+> - **任务侧已实现**，Migration v6 扩展任务镜像并新增上报队列，见 [tasks.md §9](../backend/docs/tasks.md#9-存储-migration-v6-storeschemapy)。
+>
+> v1 为基础表，v2 为索引，之后按认证、数据与任务依次增量迁移。下图表达业务实体与关联，物理表结构由上述模块文档及 `store/schema.py` 维护。
 
 ```mermaid
 erDiagram
@@ -469,6 +465,8 @@ flowchart BT
 
 #### 设置项如何生效
 
+本小节维护设置页配置应用的规划设计，相关 REST 接口尚未实现。现有运行覆盖层已落地，详细实现由 [capture.md §7.2](../backend/docs/capture.md#72-不可变运行覆盖层-storeoverlayspy) 维护。
+
 | 设置(4.6) | 落点 | 生效方式 | 守卫 |
 | --- | --- | --- | --- |
 | 默认输入设备, 键盘快捷键开关, 提示音, 抽检提醒间隔 | B10 设置 | 立即 | - |
@@ -479,7 +477,7 @@ flowchart BT
 | 输入设备地址(PN-Link 本机与主节点地址) | 覆盖层实时配置 | **重启遥操** | 同上 |
 | `ROS_DOMAIN_ID`, `CAPTURE_SETUP`(高级) | B3 环境装配 | 重启遥操与探针 | 同上 |
 
-所有修改统一用"应用"提交(4.6). 需要重启时, B3 按 5.5 的重启策略执行, 前端只展示"将中断当前输入, 约需数秒"的确认.
+规划中的设置修改统一通过“应用”提交，需要重启时先检查录制与保存守卫，再调用 B3 的进程生命周期接口。前端呈现中断影响与确认，B3 的现有启停规则见 [capture.md §3](../backend/docs/capture.md#3-遥操服务待机预览与-pico-pc-service-b3)。
 
 #### 覆盖层的生成
 
@@ -489,19 +487,21 @@ flowchart BT
 
 ### 5.14 对外接口(B1)
 
-B1 只做协议适配和通用能力, **不含业务判断**: 每个接口把请求转交给对应模块, 并把结果统一成同一种形态.
+B1 负责协议适配、应用认证与通用访问控制。采集、数据和任务的业务判断由对应领域模块持有，各接口的请求与响应模型由模块文档及导出的契约维护。
 
 #### 约定
 
 | 项 | 约定 |
 | --- | --- |
-| 形态 | REST(`/api/v1/...`)用于查询和命令, WebSocket(`/api/v1/stream?client_id=&since=`)用于推送(5.4) |
-| 命令 | `POST /api/v1/commands/{command_name}`, 携带 `X-RP-Client-Id` 与幂等键 `command_id` (按 `(client_id, command_id)` 去重并 `asyncio.shield` 保护在途任务). 返回 `CommandReceipt` (当前生产网关实际赋值为 `confirmed / failed / unknown`; `accepted` 仅保留在类型声明中, 机器人控制的“已受理”是子步骤状态), 状态变化同步推送 `delta` 与 `command_receipt` 事件 |
-| 二次确认 | `409 {code: "confirm_required", confirm: {code, title, text, confirm_label, token, rev, resolve_cmd}}`, 令牌单次有效 60 秒并绑定领域状态指纹, 带 `confirm_token` 重发(见 [capture.md §2.3](../backend/docs/capture.md#23-命令幂等在途屏蔽与确认令牌协议)) |
-| 错误 | `{code, object, problem, next_step}`, 与 4.3 的"对象 + 问题 + 下一步"一致, 前端直接展示 |
-| 操作端令牌 | 同一时刻只有**一个操作端**可发送网页写请求, 其余自动为只读观看, 可"接管"(4.3); 断连后保留 3 秒租约宽限. 未持有令牌返回 `403 NOT_OPERATOR`. 采集设备按键触发的状态变化推送给所有页面 |
-| 预览 | `/preview` 与 `/preview/*` (HTTP + WS) 反向代理到本机回环 Viser 页面(优先实时遥操, 未启动时回落待机 3D 预览); 前端不知道端口 |
-| 版本 | 路径带版本号 `/api/v1`; 状态快照带单调 `rev`, 后端导出 `openapi.json` 与 `ws-stream.schema.json` |
+| 形态 | REST 使用 `/api/v1/...`，WebSocket 使用 `/api/v1/stream?client_id=&since=`，公共消息见 §5.4 |
+| 应用会话 | 业务 REST、WebSocket 与预览要求有效应用会话，白名单及本机管理通道例外见 [auth.md §4](../backend/docs/auth.md#4-接口契约) |
+| 账号占用与操作端租约 | 采集命令与业务修改要求有效会话、该会话占用账号及标签页持有操作端租约。账号占用与租约的宽限、释放和恢复分别由 [auth.md §2](../backend/docs/auth.md#2-概念与状态模型) 与 [capture.md §2.1](../backend/docs/capture.md#21-访问控制与操作端租约) 维护 |
+| 拒绝与接管 | 无有效会话按认证错误处理，未占用账号返回 `403 ACCOUNT_WATCH_ONLY`，已占用但未持有租约返回 `403 NOT_OPERATOR`。接管租约要求先取得账号占用，见 [auth.md §6](../backend/docs/auth.md#6-与操作端租约的整合) |
+| 采集命令与确认 | `POST /api/v1/commands/{command_name}` 携带 `X-RP-Client-Id`，按 `(client_id, command_id)` 去重并返回 `CommandReceipt`。在途保护、回执与二次确认协议见 [capture.md §2.3](../backend/docs/capture.md#23-命令幂等在途屏蔽与确认令牌协议) |
+| 其他请求 | 数据写接口尚未统一接入幂等键。同步、查看器维护等请求按各模块权限表执行，HTTP 方法本身不足以决定是否需要租约，见 [data.md §2.1](../backend/docs/data.md#21-访问控制幂等与错误处理) 与 [tasks.md §7](../backend/docs/tasks.md#7-接入契约) |
+| 错误 | 公共错误使用 `{code, object, problem, next_step}`，业务校验附加字段按模块契约解释 |
+| 预览 | `/preview` 与 `/preview/*` 将 HTTP/WS 请求代理到本机 Viser，实时遥操与待机预览的选择由 B3 提供，详见 [capture.md §2.5](../backend/docs/capture.md#25-预览反向代理-gatewayproxypy) |
+| 版本 | REST 路径带 `/api/v1`，公共状态消息使用 `rev`，按会话定向的 `session` 独立于版本与回放。后端导出 OpenAPI 与 WebSocket JSON Schema |
 
 #### 接口一览
 
@@ -509,21 +509,24 @@ B1 只做协议适配和通用能力, **不含业务判断**: 每个接口把请
 
 | 页面 | 方法与路径 | 模块 | 状态 | 说明 |
 | --- | --- | :-: | :-: | --- |
-| 全局 | `GET /api/v1/health`, `GET /api/v1/state`, `WS /api/v1/stream` | B1 / B2 | 已实现 | 健康检查, 全量 `AppSnapshot` 与增量/事件推送 |
+| 全局 | `GET /api/v1/health`, `GET /api/v1/state`, `WS /api/v1/stream` | B1 / B2 | 已实现 | 健康检查、公共状态快照与增量/事件，以及按会话定向推送的认证状态 |
+| 认证 | `POST /api/v1/auth/login`, `POST /api/v1/auth/logout` | B1 | 已实现 | 登录、退出与会话 Cookie，见 [auth.md §4.2](../backend/docs/auth.md#42-面向前端的端点) |
+| 认证 | `GET /api/v1/auth/session`, `POST /api/v1/auth/occupy` | B1 | 已实现 | 当前会话与账号占用，资格和冲突规则见 auth.md |
+| 本机管理 | `GET /api/v1/admin/auth/sessions`, `POST /api/v1/admin/auth/kick` | B1 | 已实现 | 仅回环来源加本机管理令牌，见 [auth.md §5.2](../backend/docs/auth.md#52-服务端踢出入口-仅本机管理通道--cli) |
 | 全局 | `POST /api/v1/operator/claim`, `/api/v1/operator/release` | B1 / B2 | 已实现 | 认领 / 释放操作端租约 |
 | 全局 | `ANY/WS /preview`, `/preview/*`, `GET /api/v1/pose-assets/{filename}`, `GET /*` | B1 | 已实现 | 预览反向代理, PN 标定姿态图与前端 `dist/` 静态托管 |
-| 采集 | `GET /api/v1/tasks`, `POST /api/v1/tasks` | B10 | 已实现 | 查询任务与累计进度, 新增/更新任务. 任务模块落地后由 B11 接管: `GET` 保留兼容, `POST` 仅模拟任务源可用 ([tasks.md §7.1](../backend/docs/tasks.md#71-rest-端点)) |
-| 任务 | `GET /api/v1/me` | B11 | 设计中 | 当前账号与登录状态 |
-| 任务 | `GET /api/v1/tasks/mine`, `GET /api/v1/tasks/{task_id}` | B11 | 设计中 | 我的任务列表与详情 (含进度拆分, 采集记录与主按钮) |
-| 任务 | `POST /api/v1/tasks/sync`, `POST /api/v1/tasks/reports/{report_id}/retry` | B11 | 设计中 | 手动同步, 重新上报被拒收的批次 ([tasks.md §7](../backend/docs/tasks.md#7-接入契约)) |
-| 采集 | `POST /api/v1/commands/{command_name}` | B1 → B6 | 已实现 | 统一采集写命令入口 (共 40 条命令, 覆盖板端启停, 白名单 Trigger 使能, 人工确认, PICO PC Service, 设备选择, 跟随/开录/停录/复原/一键收尾/标定/批次/段验收/结束向导/孤立录制处理), 完整清单见 **[capture.md §6.5](../backend/docs/capture.md#65-采集命令全量清单-post-apiv1commandscommand_name)** |
-| 数据 | `GET /api/v1/recordings?tab=&batch=&q=`, `GET /api/v1/recordings/{id}`, `POST .../acceptance` | B7 / B10 | 设计中 | 总-分列表, 详情时间线与补记修订 (完整清单见 **[data.md §2.2](../backend/docs/data.md#22-rest-端点全量清单)**) |
-| 数据 | `POST /api/v1/jobs`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}/{cancel, resume}` | B9 | 设计中 | 回传, 回放生成, 平滑等长任务 ([data.md §5](../backend/docs/data.md#5-任务引擎与两阶段清理-b9--jobs)) |
-| 数据 | `POST /api/v1/cleanup/plans`, `POST /api/v1/cleanup/plans/{pid}/execute` | B9 | 设计中 | 两阶段清理计划与执行 ([data.md §5.5](../backend/docs/data.md#55-两阶段清理协议-计划--确认--执行-jobscleanuppy)) |
-| 数据 | `GET /api/v1/recordings/{id}/qc`, `PUT .../qc`, `POST .../qc/checks/{item}` | B8 | 设计中 | 质检清单, 告警确认与结论留痕 ([data.md §6](../backend/docs/data.md#6-质检与离线回放服务-b8--qc)) |
-| 数据 | `POST /api/v1/recordings/{id}/replay/open`, `GET /replay/{vid}/*` | B8 / B1 | 设计中 | 打开托管 Rerun 查看器与同源反代 ([data.md §6.3](../backend/docs/data.md#63-托管-rerun-回放查看器与同源反代-qcviewerpy--gatewayreplay_proxypy)) |
-| 数据 | `POST /api/v1/recordings/{id}/{archive, redo}` | B10 / B6 | 设计中 | 标记已归档, 安排重采 |
-| 数据 | `GET /api/v1/exports/sheet.csv?batch=` | B10 | 设计中 | 记录单 CSV 导出 ([data.md §7.2](../backend/docs/data.md#72-补记修订与记录单-csv-导出-storeexportpy)) |
+| 采集 | `GET /api/v1/tasks`, `POST /api/v1/tasks` | B11 / B10 | 已实现 | `GET` 兼容查询可选任务与进度; `POST` 仅显式 `RP_TASK_SOURCE=mock` 可新增/更新夹具任务 (见 [tasks.md](../backend/docs/tasks.md)) |
+| 任务 | `GET /api/v1/me` | B11 | 已实现 | 当前任务平台身份与签入状态, 独立于应用登录 (见 [tasks.md](../backend/docs/tasks.md)) |
+| 任务 | `GET /api/v1/tasks/mine`, `GET /api/v1/tasks/{task_id}` | B11 | 已实现 | 我的任务列表与详情 (含进度拆分, 采集记录与主按钮) |
+| 任务 | `POST /api/v1/tasks/sync`, `POST /api/v1/tasks/reports/{report_id}/retry` | B11 | 已实现 | 手动同步, 重新上报被拒收的批次 ([tasks.md §7](../backend/docs/tasks.md#7-接入契约)) |
+| 采集 | `POST /api/v1/commands/{command_name}` | B1 → B6 | 已实现 | 统一采集写命令入口，完整清单见 [capture.md §6.5](../backend/docs/capture.md#65-采集命令全量清单-post-apiv1commandscommand_name) |
+| 数据 | `GET /api/v1/recordings?tab=&batch=&q=`, `GET /api/v1/recordings/{id}`, `POST .../acceptance` | B7 / B10 | 已编码，待现场验收 | 总-分列表, 详情时间线与补记修订 (完整清单见 **[data.md §2.2](../backend/docs/data.md#22-rest-端点全量清单)**) |
+| 数据 | `POST /api/v1/jobs`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}/{cancel, resume}` | B9 | 已编码，待现场验收 | 回传, 回放生成, 平滑等长任务 ([data.md §5](../backend/docs/data.md#5-任务引擎与两阶段清理-b9--jobs)) |
+| 数据 | `POST /api/v1/cleanup/plans`, `POST /api/v1/cleanup/plans/{pid}/execute` | B9 | 已编码，待现场验收 | 两阶段清理计划与执行 ([data.md §5.5](../backend/docs/data.md#55-两阶段清理协议-计划--确认--执行-jobscleanuppy)) |
+| 数据 | `GET /api/v1/recordings/{id}/qc`, `PUT .../qc`, `POST .../qc/warnings/{key}`, `POST .../qc/checks` | B8 | 已编码，待现场验收 | 质检清单, 告警确认与结论留痕 ([data.md §6](../backend/docs/data.md#6-质检与离线回放服务-b8--qc)) |
+| 数据 | `POST /api/v1/recordings/{id}/replay/open`, `GET /replay/{vid}/*` | B8 / B1 | 已编码，待现场验收 | 打开托管 Rerun 查看器与同源反代 ([data.md §6.3](../backend/docs/data.md#63-托管-rerun-回放查看器与同源反代-qcviewerpy--gatewaydata_routespy)) |
+| 数据 | `POST /api/v1/recordings/{id}/{archive, redo}` | B10 / B6 | 已编码，待现场验收 | 标记已归档, 安排重采 |
+| 数据 | `GET /api/v1/exports/sheet.csv?batch=` | B10 | 已编码，待现场验收 | 记录单 CSV 导出 ([data.md §7.2](../backend/docs/data.md#72-补记修订与记录单-csv-导出-libraryexportpy)) |
 | 设置 | `GET /api/v1/diagnostics`, `POST /api/v1/diagnostics/{id}/fix` | B5 | 规划中 | 一键自检与修复 |
 | 设置 | `GET /api/v1/settings`, `PUT /api/v1/settings`, `POST /api/v1/settings/apply` | B10 | 规划中 | 设置与应用 |
 
@@ -588,8 +591,8 @@ app/backend/
   docs/
     auth.md          登录与会话后端设计 (以生产代码为准)
     capture.md       采集模块后端详细设计 (以生产代码为准)
-    data.md          数据模块后端开发文档 (设计待审阅)
-    tasks.md         任务模块后端开发文档 (设计待审阅)
+    data.md          数据模块后端开发文档 (M1–M4 已编码，待现场验收)
+    tasks.md         任务模块后端开发文档 (已实现, 真实 HTTP 平台待接入)
   src/rp_app/
     config.py        运行时路径、环境变量与阈值配置
     contracts/      Pydantic v2 REST/WS 与视图模型契约 (按视图树分模块, 包级统一导出)
@@ -597,25 +600,25 @@ app/backend/
     main.py          CLI 入口 (rp-app; `rp-app auth ...` 见 auth_cli.py)
     auth_cli.py      `rp-app auth sessions|kick`: 经本机管理通道查看 / 踢出登录会话
     auth/            B1  [已实现] 登录会话, 账号占用 (单处操作, 离线宽限), 到期与服务端踢出 (见 auth.md)
-    gateway/         B1  [已实现采集侧] REST, WebSocket, 操作端租约, /preview 反代, dist 托管 (数据路由与 /replay 反代见 data.md)
-    hub/             B2  [已实现] StateHub 状态中枢 (data_summary/jobs 扩展见 data.md)
+    gateway/         B1  REST、WebSocket、认证门禁、命令回执、预览与静态托管 (数据路由与回放反代已编码，待现场验收)
+    hub/             B2  [已实现] StateHub、操作端租约与 capture/operator/tasks/data 增量主题
     teleop/          B3  [已实现] 档位 A 遥操桥, 日志解析, 遥测, 待机 3D 预览, PICO PC Service
     robotlink/       B4  [已实现采集侧] 独立 ROS 探针, SSH 板端启停, 白名单 Trigger, df (数据侧 SSH 清单见 data.md)
     readiness/       B5  [已实现采集侧] 7 项就绪评估与人工确认 (设置页诊断修复待补)
     workflow/        B6  [已实现] 批次, 段状态机, 节拍步骤, 守卫与确认令牌, 标定与结束向导
-    store/           B10 [已实现采集侧] SQLite WAL (v1 11 表) + 写缓冲, 不可变覆盖层 (v2 5 表与 CSV 导出见 data.md), 登录会话与账号占用 (v3 `auth_sessions` / `auth_seats`, 见 auth.md), 任务镜像与上报队列 (v6 `task_reports`, 见 tasks.md)
-    library/         B7  [设计待审阅, 见 data.md] 录制数据适配器, 合并, 阶段, 动作可用性与时间线
-    qc/              B8  [设计待审阅, 见 data.md] L1–L4 清单, 结论校验, Rerun 回放查看器托管
-    jobs/            B9  [设计待审阅, 见 data.md] 队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)
-    tasks/           B11 [设计待审阅, 见 tasks.md] 账号会话, 任务镜像同步, 进度与视图推导, 上报队列
-    platform/        适配 [设计待审阅, 见 tasks.md] 任务平台客户端协议, 模拟平台 (夹具), HTTP 客户端 (预留)
+    store/           B10 SQLite WAL、写缓冲与不可变覆盖层。v1 基础表、v2 索引、v3/v4 认证、v5 数据域六表、v6 任务镜像与上报队列，细节见各模块文档
+    library/         B7  [已编码，待现场验收，见 data.md] 录制数据适配器, 合并, 阶段, 动作可用性与时间线
+    qc/              B8  [已编码，待现场验收，见 data.md] L1–L4 清单, 结论校验, Rerun 回放查看器托管
+    jobs/            B9  [已编码，待现场验收，见 data.md] 队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)
+    tasks/           B11 [已实现, 见 tasks.md] 任务平台身份, 任务镜像同步, 进度与视图推导, 上报队列
+    platform/        适配 [已实现, 见 tasks.md] 本地任务源, 显式 mock 夹具, HTTP 客户端 (预留)
   data/              运行数据 (production/ · mock/: app.db, overlays/, logs/), 不入版本库
-  tests/             8 个已落地采集后端测试套件 (见 capture.md §8.3) + 后续数据/长任务测试 (见 data.md §9.3) + 任务模块测试 (见 tasks.md §12.3)
+  tests/             认证、采集、数据与任务测试已落地，覆盖范围与运行入口由各模块文档维护
 ```
 
 #### 测试策略
 
-采集模块的自动化测试按 `rp_app` 包结构组织在 `app/backend/tests/` (`teleop/`, `robotlink/`, `store/`, `readiness/`, `workflow/`, `gateway/`, 详见 [capture.md §8.3](../backend/docs/capture.md#83-生产测试覆盖-appbackendtests)); 全系统测试分层如下:
+后端自动化测试位于 `app/backend/tests/`。认证入口见 [auth.md §13](../backend/docs/auth.md#13-测试)，采集覆盖见 [capture.md §8.3](../backend/docs/capture.md#83-生产测试覆盖-appbackendtests)，数据覆盖见 [data.md §9.3](../backend/docs/data.md#93-自动化测试)，任务覆盖见 [tasks.md §12.3](../backend/docs/tasks.md#123-测试矩阵-appbackendteststasks)。全系统测试分层如下。
 
 | 测试 | 方法 | 保护的风险 |
 | --- | --- | --- |
@@ -640,7 +643,7 @@ app/backend/
 | 6 | **诊断与修复** | B5, B10(覆盖层), B3(重启) | `GET /api/v1/diagnostics`, `POST .../fix` (规划中) | 修复失败时保留原配置 |
 | 7 | **任务名随批次生效** | B6(提交), B10(覆盖层), B3(重启) | `POST /api/v1/commands/batch_start` | 前端不出现"重启"概念 |
 | 8 | **回放视图** | B8 | `POST /api/v1/recordings/{id}/replay/open` (规划中) | 回退为标记列表加手动定位 |
-| 9 | **任务同步与进度上报**(新增能力) | B11, 任务平台适配器 | `GET /api/v1/me`, `GET /api/v1/tasks/mine`, `POST /api/v1/tasks/sync` (设计中) | 平台不可达时使用本机缓存, 上报排队并退避重试, 不阻塞采集 |
+| 9 | **任务同步与进度上报**(新增能力) | B11, 任务平台适配器 | `GET /api/v1/me`, `GET /api/v1/tasks/mine`, `POST /api/v1/tasks/sync` (已实现, 见 [tasks.md](../backend/docs/tasks.md)) | 平台不可达时使用本机缓存, 上报排队并退避重试, 不阻塞采集 |
 
 #### 交付顺序与当前进度
 
@@ -649,8 +652,8 @@ app/backend/
 | 期 | 内容 | 状态 | 依赖 | 价值 |
 | :-: | --- | :-: | --- | --- |
 | P0 + P3 | **底座与采集页后端**: B1, B2, B3(档位 A + 待机预览 + PICO PC Service), B4(ROS 探针 + 板端 SSH 启停/Trigger), B5(7 项就绪), B6, B10(11 表 + 覆盖层) | **已实现** ([capture.md](../backend/docs/capture.md)) | 现场环境与 `rp_teleop` | 取代启动命令, 键盘控制, 板端启停/分步使能与记录单的采集部分 |
-| P1 | **数据页后端**: B4(SSH 录制清单), B7, B8, B9, B10(质检/归档/导出) | 设计待审阅 ([data.md](../backend/docs/data.md)) | **不需要遥操和 ROS** | 取代 `./record` 菜单, 回放工具和记录单的质检部分 |
-| T | **任务模块**: B11, 任务平台适配器 (模拟), B6 守卫与预填, B10 Migration v6; 接入真实平台依赖账号与任务平台上线 | T1 / T2 已实现 ([tasks.md](../backend/docs/tasks.md)) | P0 + P3 | 采集人员登录后直接看到分配的任务, 进度自动回报 |
+| P1 | **数据页后端** B4(SSH 录制清单)、B7、B8、B9、B10(质检/归档/导出) | 已编码，待现场验收 ([data.md](../backend/docs/data.md)) | **不需要遥操和 ROS** | 取代 `./record` 菜单, 回放工具和记录单的质检部分 |
+| T | **任务模块**: B11, 本地与夹具任务源适配器, B6 守卫与预填, B10 Migration v6; 真实 HTTP 平台待接入 | 已实现 ([tasks.md](../backend/docs/tasks.md)) | P0 + P3 | 查看当前任务源提供的任务, 批次进度自动入队回报 |
 | P2 | **设置与诊断**: B5(设置页自检与一键修复), 设置页配置应用 | 规划中 | B10 覆盖层与存储 | 取代 YAML, 环境变量和 `ip` 命令排查 |
 | P4 | **增强**: 档位 B 控制接口, 孤立录制接管强化, 抽检提醒, 回放按时刻跳转 | 规划中 | P1–P3 | 提高稳定性, 补足体验 |
 
@@ -672,14 +675,14 @@ app/backend/
 
 > 任务模块为 5.18 之后新增的模块. 为保持既有章节编号与交叉引用不变, 编号排在最后.
 
-B11 让本系统成为外部**账号与任务平台**的客户端: 维护当前登录账号 (一台采集电脑同一时刻一个账号), 把分配给该账号的采集任务同步为本机只读镜像 (离线可用), 推导任务页需要的显示状态, 进度拆分与 "去采集" 可用性, 并在批次结束后把有效段数排队上报平台.
+B11 已实现任务平台身份、任务镜像与同步、任务页视图及批次进度上报队列. 任务平台身份独立于已实现的[应用登录认证](../backend/docs/auth.md); 真实 HTTP 平台待接入 (见 [tasks.md](../backend/docs/tasks.md)).
 
 - **数据主权**: 平台是任务定义的权威, 本机是批次与段的权威. 进度按同版本平台累计与报告确认结果一起对账, 再叠加未确认报告, 防止响应丢失重复计数; 旧版本响应不覆盖新镜像.
-- **适配器隔离**: 平台尚未开发, 经 `TaskPlatform` 协议访问, 本期由读写本机夹具文件的模拟平台实现; 期望的 HTTP 契约写在文档中作为与平台对接的起点.
+- **适配器隔离**: 经 `TaskPlatform` 协议访问; 默认 `RP_TASK_SOURCE=local` 在真机与 `--mock` 下保持一致, 显式 `mock` 提供八任务夹具, HTTP 客户端预留待接入 (见 [tasks.md](../backend/docs/tasks.md)).
 - **与 B6 协作**: `task_select` 与 `batch_start` 的任务守卫 (暂停, 取消, 已采完, 设备要求) 与任务页主按钮共用同一判定; `wizard_close` 通过一次 B10 事务关闭批次并插入报告; 草稿在同步后刷新, 开始前重新校验, 已开始批次保留快照.
-- **降级**: 平台不可达或登录过期时使用缓存, 上报排队退避重试, 现场采集不受影响.
+- **降级**: 任务平台不可达时使用缓存, 上报排队退避重试; 任务身份失效时的限制见 [tasks.md](../backend/docs/tasks.md), 应用登录规则见 [auth.md](../backend/docs/auth.md).
 
-完整的进度口径, 同步与合并规则, 上报状态机, 接口与视图模型, Migration v6 及测试计划见 **[任务模块后端开发文档](../backend/docs/tasks.md)** (前端交互见 [任务页设计](../frontend/docs/tasks/design.md)).
+完整的进度口径, 同步与合并规则, 上报状态机, 接口与视图模型, Migration v6 及验证入口见 **[任务模块后端开发文档](../backend/docs/tasks.md)** (前端交互见 [任务页设计](../frontend/docs/tasks/design.md)).
 
 
 [← 返回总览](../README.md)

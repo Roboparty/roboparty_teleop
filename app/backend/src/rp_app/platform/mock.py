@@ -155,15 +155,18 @@ class MockTaskPlatform:
 
     # -- fixture IO ---------------------------------------------------------------
 
+    def _initial_fixture(self) -> dict[str, Any]:
+        return demo_fixture()
+
     def ensure_fixture(self) -> None:
-        """Write the demo fixture when none exists. Never overwrites an existing (possibly broken) file."""
+        """Write initial data when absent. Never overwrite an existing (possibly broken) file."""
         with self._lock:
             if not self.fixture_path.exists():
-                self._write(demo_fixture())
+                self._write(self._initial_fixture())
 
     def _read(self) -> dict[str, Any]:
         if not self.fixture_path.exists():
-            data = demo_fixture()
+            data = self._initial_fixture()
             self._write(data)
             return data
         try:

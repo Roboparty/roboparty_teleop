@@ -50,8 +50,8 @@ app/
     │   ├── qc/                 # B8: L1–L4 清单, 结论校验, Rerun 回放查看器管理
     │   ├── jobs/               # B9: 长任务队列, 资源锁, 执行体 (transfer / replay / cleanup / smooth)
     │   ├── store/              # B10: SQLite(WAL), 设置, 配置覆盖层生成
-    │   ├── tasks/              # B11: 账号会话, 任务镜像同步, 进度与视图推导, 上报队列
-    │   └── platform/           # 任务平台适配器: 客户端协议, 模拟平台 (夹具), HTTP 客户端 (预留)
+    │   ├── tasks/              # B11: 任务平台身份, 任务镜像同步, 进度与视图推导, 上报队列
+    │   └── platform/           # 任务平台适配器: 本地任务源, 显式 mock 夹具, HTTP 客户端 (预留)
     ├── data/                   # 运行数据 (app.db, overlays/, jobs/, logs/, 不入版本库)
     └── tests/                  # 日志契约测试, 假遥操, 假机器人, 状态机与任务引擎测试
 ```
@@ -205,7 +205,7 @@ export CAPTURE_SETUP=/absolute/path/to/install/capture_interfaces/setup.bash
 | `RP_ROBOT_SESSIONS` | `inference_session,joy_session,dexhand_session,capture_session` | 板端服务启停/状态检查的目标 `screen` 会话列表 (逗号分隔) |
 | `RP_ROBOT_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | 板端 ROS 2 环境脚本路径 |
 | `RP_ROBOT_DDS_PROFILE` | `assets/rt_fastdds_profile.xml` | 板端 Trigger 调用使用的 Fast DDS profile (相对 `RP_ROBOT_DEPLOY_DIR` 或绝对路径) |
-| `RP_TASK_SOURCE` | 真机 `disabled`，`--mock` 模式 `mock` | `disabled` 保留本地采集且不生成演示任务，`mock` 读写本机演示夹具，`platform` 预留给尚未接入的任务平台。真机使用演示任务需显式设置 `RP_TASK_SOURCE=mock`。其余参数见 [tasks.md §1.3](../backend/docs/tasks.md#13-运行参数-configpy) |
+| `RP_TASK_SOURCE` | `local` | 本地 `admin` 账户默认通过手动同步生成唯一的两段体验任务，与真机或模拟硬件模式独立。`mock` 显式启用八任务开发夹具，`platform` 预留远程平台接入，`disabled` 关闭任务平台并保留本地采集。其余参数见 [tasks.md §1.3](../backend/docs/tasks.md#13-运行参数-configpy) |
 | `RP_BACKEND_ORIGIN` | `http://127.0.0.1:8090` | 仅前端 Vite `pnpm dev` 使用, 指定后端代理目标 |
 
 ### 6.5 工程实施顺序
@@ -216,7 +216,7 @@ export CAPTURE_SETUP=/absolute/path/to/install/capture_interfaces/setup.bash
 2. **业务模块落地**:
    - 按硬件解耦优先 (Part V 5.18 默认顺序): **P1 数据页** (B4-SSH, B7, B8, B9, B10) → **P2 设置与诊断** (B5 诊断, 覆盖层) → **P3 采集页** (B3 档位 A, B4-ROS 探针, B5 就绪, B6) → **P4 增强** (档位 B 控制接口, 孤立录制接管强化, 回放按时刻跳转).
    - 当前已完成 P0 底座与 P3 采集页 (`app/frontend/web/src/features/capture/` + `app/backend/src/rp_app/`), 后续按序补齐 P1 数据页与 P2 设置页.
-   - **任务模块** (设计待审阅, 见 [tasks.md §12.1](../backend/docs/tasks.md#121-分期)) 只依赖已完成的 P0 + P3, 可与 P1 / P2 并行: T1 镜像与任务页 → T2 要求预填与进度上报 → T3 接入真实账号与任务平台 (依赖平台上线).
+   - **任务模块**: 任务页、任务绑定与要求预填、批次关闭与报告原子入队已实现; 剩余为真实 HTTP 平台、任务身份与应用账号映射及平台凭据接入, 见 [tasks.md §12.1](../backend/docs/tasks.md#121-真实平台接入).
 
 
 [← 返回总览](../README.md)

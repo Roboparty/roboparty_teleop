@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -16,7 +17,7 @@ from support.api import Api
 
 @pytest.fixture
 def mock_cfg(tmp_path: Path) -> AppConfig:
-    return load_config(mock_mode=True, data_dir=tmp_path / "data")
+    return replace(load_config(mock_mode=True, data_dir=tmp_path / "data"), task_source="mock")
 
 
 @pytest.fixture

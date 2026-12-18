@@ -43,7 +43,7 @@ class AppRuntime:
 
     def __init__(self, config: AppConfig, *, fast_mock: bool = False) -> None:
         self.config = config
-        # New databases get no local task seed: tasks come from the (mock) platform (tasks.md §9.3).
+        # New databases get no task seed. The local admin task is provisioned by manual sync.
         self.store = AppStore(config.data_dir / "app.db")
         self.readiness = ReadinessService(self.store, ack_ttl_s=config.ack_ttl_s)
         self.auth = AuthService(

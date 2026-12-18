@@ -196,7 +196,7 @@ def create_app(
     @app.post("/api/v1/tasks/sync", response_model=TaskSyncResultView, dependencies=protected, responses=unauthorized)
     async def sync_tasks() -> TaskSyncResultView:
         # Read-only windows may sync too: it only refreshes the mirror, never business data.
-        return rt.tasks.request_sync()
+        return await rt.tasks.request_sync()
 
     @app.post(
         "/api/v1/tasks/reports/{report_id}/retry",
@@ -233,7 +233,7 @@ def create_app(
     @app.post("/api/v1/tasks", responses={**not_operator, 409: {"model": ErrorDetail}})
     async def upsert_task(payload: TaskCreateRequest, _operator: str = require_operator):
         upsert = getattr(rt.platform, "upsert_fixture_task", None)
-        if not callable(upsert):
+        if getattr(rt.platform, "kind", "") != "mock" or not callable(upsert):
             return _error(
                 409, "TASKS_MANAGED_BY_PLATFORM", "任务", "任务由任务平台统一分配, 本机不能新增.",
                 "请联系采集负责人在任务平台分配任务.",
