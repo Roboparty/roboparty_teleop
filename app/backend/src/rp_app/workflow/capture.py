@@ -584,7 +584,9 @@ class CaptureController:
             if st.teleop.phase == "standby":
                 self._engine.append_log("系统", "尚未跟随, 当前录到的是站姿静止数据, 请尽快开始跟随", "warn")
             if isinstance(self._engine.robot, MockRobotLinkService) and segment.request_id:
-                asyncio.create_task(self._engine.robot.simulate_start_recording(segment.request_id))
+                asyncio.create_task(self._engine.robot.simulate_start_recording(
+                    segment.request_id, task=st.batch.batch.get("task") or "teleop",
+                ))
         return {"request_id": segment.request_id or None, "seq": seq}
 
     async def cmd_stop_save(self, _args: dict[str, Any], who: str) -> dict[str, Any]:

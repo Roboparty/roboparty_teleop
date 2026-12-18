@@ -44,8 +44,8 @@ describe("login gate", () => {
   it("sends a visitor to the login page and remembers where they were going", () => {
     renderAt("/data?batch=b1");
     expect(location()).toBe("/login?next=%2Fdata%3Fbatch%3Db1");
-    expect(screen.getByRole("heading", { name: "RoboParty 数采平台" })).toBeVisible();
-    expect(document.title).toBe("登录 · RoboParty 数采平台");
+    expect(screen.getByRole("heading", { name: "具身数据采集平台" })).toBeVisible();
+    expect(document.title).toBe("登录 · 具身数据采集平台");
   });
 
   it("renders nothing until the saved session has been checked", () => {

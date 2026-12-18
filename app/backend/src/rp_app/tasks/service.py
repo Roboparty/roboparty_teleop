@@ -20,6 +20,7 @@ from ..contracts import (
     TasksSummaryView,
     WizardTaskProgressView,
 )
+from ..platform.local import LOCAL_ADMIN_TASK_ID, LocalAdminTaskPlatform
 from ..workflow.models import WorkflowError
 from . import views
 from .identity import AccountSession
@@ -152,13 +153,21 @@ class TaskService:
     def _rows(self) -> list[dict[str, Any]]:
         if self.session.state == "signed_out":
             return []
-        return self.store.task_progress_rows(self.session.account_id)
+        rows = self.store.task_progress_rows(self.session.account_id)
+        if isinstance(self.platform, LocalAdminTaskPlatform):
+            # Preserve historical rows and batches, but expose only admin's experience task.
+            rows = [r for r in rows if r["account_id"] == "admin" and r["platform_task_id"] == LOCAL_ADMIN_TASK_ID]
+        return rows
 
     def _row(self, task_id: str) -> dict[str, Any] | None:
         if not task_id or self.session.state == "signed_out":
             return None
         row = self.store.task_progress_row(task_id)
         if row is None:
+            return None
+        if isinstance(self.platform, LocalAdminTaskPlatform) and (
+            row["account_id"] != "admin" or row["platform_task_id"] != LOCAL_ADMIN_TASK_ID
+        ):
             return None
         if row["source"] == "local":
             return row if row["active"] else None
@@ -173,13 +182,18 @@ class TaskService:
     # -- views ----------------------------------------------------------------------------------
 
     def sync_view(self):  # -> SyncView
-        return views.sync_view(
+        view = views.sync_view(
             self.sync.state,
             self.session.state,
             self.now(),
             stale_after_s=self.config.tasks_stale_after_s,
             interval_s=self.config.tasks_sync_interval_s,
         )
+        if isinstance(self.platform, LocalAdminTaskPlatform) and view.state == "ok":
+            view = view.model_copy(update={
+                "title": "本地管理员任务与进度保存在本机。首次点击同步创建唯一的两段体验任务，后续同步保留进度。",
+            })
+        return view
 
     def list_view(self) -> TaskListView:
         batch = self.current_batch()
@@ -198,7 +212,7 @@ class TaskService:
         row = self._row(task_id)
         if row is None:
             return None
-        return views.detail_for(
+        detail = views.detail_for(
             row,
             self.store.task_batch_rows(task_id),
             self.current_batch(),
@@ -207,6 +221,14 @@ class TaskService:
             sync=self.sync_view(),
             due_soon_days=self.config.tasks_due_soon_days,
         )
+        if isinstance(self.platform, LocalAdminTaskPlatform):
+            detail = detail.model_copy(update={
+                "progress_labels": detail.progress_labels.model_copy(update={
+                    "platform": "本机已结算", "pending": "本机待结算",
+                }),
+                "progress_help": "本地体验任务的进度保存在本机，批次结束后自动结算。",
+            })
+        return detail
 
     def summary_view(self, *, mode: str, operator_holder: str | None) -> TasksSummaryView:
         batch = self.current_batch()
@@ -359,7 +381,9 @@ class TaskService:
         done = min(info["target"], info["settled"] + added)
         offline = self.sync.state.get("state") in ("offline", "error") and info["source"] == "platform"
         text = f"任务进度: 本批次 +{added} 段, 累计 {done} / {info['target']} 段."
-        if info["source"] == "platform":
+        if isinstance(self.platform, LocalAdminTaskPlatform):
+            text += " 将自动在本机结算."
+        elif info["source"] == "platform":
             text += " 离线, 恢复网络后自动上报." if offline else " 将自动上报任务平台."
         return WizardTaskProgressView(added=added, done=done, target=info["target"], offline=offline, text=text)
 
@@ -394,8 +418,15 @@ class TaskService:
 
     # -- commands ---------------------------------------------------------------------------------------
 
-    def request_sync(self) -> TaskSyncResultView:
-        self.sync.request()
+    async def request_sync(self) -> TaskSyncResultView:
+        if isinstance(self.platform, LocalAdminTaskPlatform):
+            # Startup/periodic sync reads only. Explicit sync provisions the experience task,
+            # then bypasses the manual-sync cooldown so the first click always displays it.
+            async with self.platform_lock:
+                await asyncio.to_thread(self.platform.ensure_demo_task)
+            await self.sync.start_now()
+        else:
+            self.sync.request()
         return TaskSyncResultView(state=self.sync_view().state, rev=self._view_rev)
 
     async def retry_report(self, report_id: str, command_id: str | None = None) -> TaskReportRetryView:

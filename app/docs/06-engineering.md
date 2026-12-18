@@ -185,7 +185,7 @@ flowchart LR
 | `RP_ROBOT_SESSIONS` | `inference_session,joy_session,dexhand_session,capture_session` | 板端服务启停/状态检查的目标 `screen` 会话列表 (逗号分隔) |
 | `RP_ROBOT_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | 板端 ROS 2 环境脚本路径 |
 | `RP_ROBOT_DDS_PROFILE` | `assets/rt_fastdds_profile.xml` | 板端 Trigger 调用使用的 Fast DDS profile (相对 `RP_ROBOT_DEPLOY_DIR` 或绝对路径) |
-| `RP_TASK_SOURCE` | `mock` | (任务模块, 设计中) 任务来源: `mock` 读写本机夹具, `platform` 连接账号与任务平台 (平台上线后启用). 其余任务模块参数 (`RP_PLATFORM_URL`, `RP_PLATFORM_FIXTURE`, `RP_PLATFORM_MOCK_OFFLINE`, `RP_STATION_ID`) 见 [tasks.md §1.3](../backend/docs/tasks.md#13-运行参数-configpy) |
+| `RP_TASK_SOURCE` | `local` | 本地 `admin` 账户默认通过手动同步生成唯一的两段体验任务，与真机或模拟硬件模式独立。`mock` 显式启用八任务开发夹具，`platform` 预留远程平台接入。其余参数见 [tasks.md §1.3](../backend/docs/tasks.md#13-运行参数-configpy) |
 | `RP_BACKEND_ORIGIN` | `http://127.0.0.1:8090` | 仅前端 Vite `pnpm dev` 使用, 指定后端代理目标 |
 
 ### 6.5 工程实施顺序

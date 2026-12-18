@@ -74,7 +74,7 @@ flowchart TB
 
 | 模块 | 文件路径 (`app/backend/src/rp_app/`) | 核心职责 |
 | :-: | --- | --- |
-| 平台适配器 | `platform/__init__.py`, `base.py`, `dto.py`, `mock.py`, `http.py` | `TaskPlatform` 协议与错误分类; 上游 DTO (`PlatformAccount`, `PlatformTask`, `BatchReport`, `ReportAck`); 夹具驱动的 `MockTaskPlatform`; `HttpTaskPlatform` (平台就绪后实现, 本期仅保留桩并在构造时报错) |
+| 平台适配器 | `platform/__init__.py`, `base.py`, `dto.py`, `local.py`, `mock.py`, `http.py` | `TaskPlatform` 协议与错误分类; 上游 DTO (`PlatformAccount`, `PlatformTask`, `BatchReport`, `ReportAck`); 夹具驱动的 `MockTaskPlatform`; `HttpTaskPlatform` (平台就绪后实现, 本期仅保留桩并在构造时报错) |
 | B11 身份 | `tasks/identity.py` | `AccountSession`: 当前账号, 登录状态 (`signed_in` / `signed_out` / `expired`), 采集电脑编号; 本期由适配器的 `get_me` 提供 |
 | B11 同步 | `tasks/sync.py` | `TaskSync`: 定时 / 手动 / 上报后同步, 游标增量合并, 撤回处理, 同步状态与 24 h 过期判定 |
 | B11 视图 | `tasks/views.py` | 纯函数: 进度拆分, 显示状态, 标记, 排序键, 主按钮判定, 列表 / 详情 / 摘要视图组装 |
@@ -89,9 +89,9 @@ flowchart TB
 
 | 环境变量 / 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `RP_TASK_SOURCE` | `mock` | 任务来源: `mock` (本机夹具) / `platform` (HTTP, 平台就绪后启用). 本期真机与模拟模式都用 `mock` |
+| `RP_TASK_SOURCE` | `local` | 默认使用本地 `admin` 体验任务。`mock` 显式启用八任务开发夹具，`platform` 预留 HTTP 平台接入。该设置独立于硬件模式 |
 | `RP_PLATFORM_URL` | 空 | 平台根地址, `RP_TASK_SOURCE=platform` 时必填 |
-| `RP_PLATFORM_FIXTURE` | `<data_dir>/platform/fixture.json` | 模拟平台夹具. 文件不存在时按内置演示数据生成; 现场在平台上线前可直接编辑此文件分配任务 |
+| `RP_PLATFORM_FIXTURE` | `<data_dir>/platform/fixture.json` | 仅 `RP_TASK_SOURCE=mock` 使用的开发夹具。默认本地体验任务独立存放在 `<data_dir>/platform/local_admin.json` |
 | `RP_PLATFORM_MOCK_OFFLINE` | `0` | `1` 时模拟平台始终不可达, 用于测试离线降级 |
 | `RP_STATION_ID` | 主机名 | 采集电脑编号, 随上报发送, 平台据此区分来源 |
 | `RP_APP_ACCOUNT_ID` / `RP_APP_ACCOUNT_NAME` | 夹具中的账号 | 覆盖模拟账号 (用于多账号测试) |
@@ -301,13 +301,25 @@ class TaskPlatform(Protocol):
 
 登录 (令牌获取, 刷新, 存放) 由账号平台定义后补充; 预计令牌存放在 `<data_dir>/auth/token.json` (权限 `0600`, 不入日志).
 
-### 3.4 模拟平台 (`MockTaskPlatform`)
+### 3.4 本地管理员与模拟平台
+
+#### 本地管理员 (`LocalAdminTaskPlatform`)
+
+- 默认 `RP_TASK_SOURCE=local`，真机与 `--mock` 都使用本地 `admin` 账户，任务身份为 `admin`，角色为 `admin`，前端不显示“模拟账号”。
+- 首次启动、登录和定时同步不会创建任务。在任务页点击“同步”后，创建唯一的“本地全流程体验任务”，目标为 2 段有效数据。
+- 重复同步、并发同步、重新登录和重启均保留同一任务与结算进度，采满后仍保留这一个已完成任务。不会生成第二个任务。
+- 任务选择、准备检查、正式采集、段验收、批次收尾和报告去重沿用正常流程。报告在本机结算，无需远程管理服务。回传、质检和归档继续使用现有数据模块。
+- 本地任务及结算记录存放在 `<data_dir>/platform/local_admin.json`，任务镜像和批次报告仍写入 SQLite。旧夹具、旧任务和历史采集文件保留，旧任务不出现在本地管理员的任务列表中。
+- 默认任务不规定 PN-Link 或 PICO，可按现场设备选择。创建任务不会生成录制文件，也不会代替段验收或质检。
+- `POST /tasks` 不能为本地管理员增加任务。只有显式设置 `RP_TASK_SOURCE=mock` 的开发夹具模式支持该接口。
+
+#### 模拟平台 (`MockTaskPlatform`)
 
 - 读写夹具文件 `RP_PLATFORM_FIXTURE` (JSON: `{account, tasks[], reports{}}`), 文件不存在时写入内置演示数据 (与前端原型一致的 8 个任务; `--mock` 时沿用原 `pick_cup`, `fold_towel`, `pour_water` 三个代号).
 - `list_assignments`: 每次全量返回 (`full=True`), 被删除的任务出现在 `removed[]`. 夹具任务含 `revision`, `reports` 保存已接收报告的原 payload. 请求中的每个任务都返回完整报告查询结果; 被撤回任务的对账定义保留为非分配记录, 避免删除分配导致待确认报告无法对账. 文件 mtime 仅用于变化检测, 不能替代任务版本.
 - `report_batch`: 首先按 `report_id` 查询已接收报告, 相同 payload 的重试直接返回当前 checkpoint, 即使任务随后取消也不重复拒收. 首次接收时把 `valid_count` 累加到对应任务的 `platform_done`, `revision + 1`, 与接收记录一起原子写回夹具. 未接收报告遇到任务 `cancelled` 或代号不符时抛 `PlatformRejected`, 不登记接收记录. 同步和上报读写共用文件锁, 写临时文件再原子替换.
 - `RP_PLATFORM_MOCK_OFFLINE=1` 时所有方法抛 `PlatformUnavailable`.
-- 现场在平台上线前可直接编辑夹具文件分配任务, 修改已有任务时同时递增其 `revision`, 下一次同步 (最长 5 分钟, 或点 "同步") 生效. 同版本内容变化按协议错误处理, 保留本机缓存.
+- 开发夹具模式下可直接编辑夹具文件分配任务, 修改已有任务时同时递增其 `revision`, 下一次同步 (最长 5 分钟, 或点 "同步") 生效. 同版本内容变化按协议错误处理, 保留本机缓存.
 
 ---
 
@@ -435,7 +447,7 @@ stateDiagram-v2
 | `POST /tasks/sync` | 只读* | 触发一次同步 (合并 10 s 内的重复请求), 立即返回 `{state: "syncing" \| "ok" \| ..., rev}`; 结果经 WS 推送. *只刷新镜像, 不改业务数据, 只读窗口也可调用 |
 | `POST /tasks/reports/{report_id}/retry` | 操作端 | 仅 `rejected` 状态可用, 否则 `409 REPORT_NOT_RETRYABLE`. 支持 `X-RP-Command-Id` 幂等 |
 | `GET /tasks` (已有) | 只读 | 保留兼容, 返回当前账号可选任务的旧格式 `{id, name, target, done}` (`done = settled`). 新代码使用 `/tasks/mine` |
-| `POST /tasks` (已有) | 操作端 | 仅 `RP_TASK_SOURCE=mock` 时可用, 改为写入模拟平台夹具 (再触发同步); `platform` 来源时返回 `409 TASKS_MANAGED_BY_PLATFORM` |
+| `POST /tasks` (已有) | 操作端 | 仅 `RP_TASK_SOURCE=mock` 时可用, 改为写入模拟平台夹具 (再触发同步); `local` 与 `platform` 来源时返回 `409 TASKS_MANAGED_BY_PLATFORM` |
 | `POST /auth/login`, `POST /auth/logout` | 操作端 | 预留, 本期返回 `501 NOT_AVAILABLE` |
 
 "去采集" 与 "体验一段" **不新增接口**, 分别使用已有命令 `task_select` 与 `trial_select` (`POST /api/v1/commands/{name}`), 见 §8.1.
@@ -597,7 +609,7 @@ GROUP BY t.id;
 - 新平台镜像使用独立的本机 UUID `tasks.id`, 外部 ID 存入 `platform_task_id`. upsert 只匹配 `(account_id, platform_task_id)` 且 `source='platform'`, 不把恰好同 ID、同代号的 local 行改成 platform. 同步只撤回平台行, 不删除旧本地任务.
 - 例子中原本地 `t_pick_cup` 的基数 24 + 已关闭批次 4 = 28, 首次同步后仍为 28. 即使平台也返回外部 ID `t_pick_cup`, 它成为另一条有独立主键的任务, 其平台累计仍为平台给出的数值. 页面与采集下拉为旧任务显示 `本地任务` 标记, 详情显示 `本地累计` 与 `本机已结算`, 批次记录显示 `本地任务, 无需上报`. 这些批次不计入待上报计数. 未启用的旧任务 (`active=0`) 仍不出现在可选列表.
 - 本期保留旧本地任务的浏览和采集能力, 签入账号可见本机历史本地任务, 不把其进度合并到任何平台任务. `signed_out` 时仍只提供体验入口. 若后续需要把本地历史转移到平台任务, 必须提供显式映射、基数确认与批次去重的迁移流程, 本期不自动认领或上报.
-- 新库不生成旧本地任务种子, 仅生成模拟平台夹具. 已有库不因平台夹具存在而重新灌入或覆盖旧任务. `--mock` 的演示代码可以相同, 任务来源和身份必须可区分.
+- 新库不生成旧本地任务种子。默认本地管理员任务由首次手动同步创建，只有显式选择 `RP_TASK_SOURCE=mock` 才生成八任务夹具。已有库中的历史任务与数据保留。
 
 ---
 
@@ -693,7 +705,7 @@ T1 / T2 是内部开发拆分, 平台任务的采集与进度闭环一起交付.
 
 ### 12.2 模拟模式
 
-- `--mock` 与真机模式本期都使用 `MockTaskPlatform`; `--mock` 夹具放在 `data/mock/platform/fixture.json`, 真机放在 `data/production/platform/fixture.json`.
+- 默认在真机和 `--mock` 下都使用 `LocalAdminTaskPlatform`，各自的任务记录位于 `<data_dir>/platform/local_admin.json`。`--mock` 选择模拟硬件及数据模块示例数据。新采集并保存的模拟段也会在隔离的模拟板端目录生成小型占位文件，用于体验回传、回放、质检和归档。真机路径不会调用该生成逻辑。八任务开发夹具需要显式设置 `RP_TASK_SOURCE=mock`，存放在 `<data_dir>/platform/fixture.json`。
 - `RP_PLATFORM_MOCK_OFFLINE=1` 覆盖离线路径; 删除夹具中的任务覆盖撤回路径; 把任务 `status` 改为 `paused` / `cancelled` 覆盖状态变化路径.
 
 ### 12.3 测试矩阵 (`app/backend/tests/tasks/`)
@@ -704,6 +716,7 @@ T1 / T2 是内部开发拆分, 平台任务的采集与进度闭环一起交付.
 | `test_progress.py` | §2.2 全部口径: 平台 + 待上报, 响应丢失后同步确认不重复, 旧版本 / 同版本冲突响应, 确认范围缺失拒绝合并, rejected 不计入, 本地任务与旧公式一致, 报告段数冻结, 当前批次只展示, `done` 封顶 |
 | `test_sync.py` | 全量 / 增量合并, `removed[]`, 撤回保留与删除, 代号变化, 草稿解绑, 并发同步合并, 10 s 合并窗口, 离线 / 协议错误 / 过期判定 |
 | `test_reports.py` | 入队条件 (体验, 本地任务不入队), 状态机全部迁移, 退避序列, 确认与 `platform_done` 同事务, 拒收不重试, 重新上报保持 `report_id`, 重启后 `sending → pending` |
+| `test_local_admin.py` | 手动创建唯一两段任务、同步幂等、完整采集与结算、重启恢复、旧夹具隔离、真机空录制库 |
 | `test_mock_platform.py` | 夹具生成, 幂等累加, 重复请求返回当前 checkpoint, 接收成功后响应丢失, 拒收后原 ID 可再校验, 版本递增, 离线开关, 损坏文件 |
 | `tests/store/test_migration_tasks.py` | v2 → 最新及首次平台同步保留旧任务 24+4=28, 同外部 ID / 代号不覆盖 local, 不补报旧批次, 新库直接建到最新版本, 合入前分支的 "v3 = 任务" 库补齐认证与数据表 |
 | `tests/gateway/test_tasks_routes.py` | 端点权限 (只读 / 操作端), 404 归属, 错误码, 快照与 delta 字段 |

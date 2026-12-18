@@ -15,6 +15,15 @@
 
 > **生产技术栈速览** (详见 [Part VI](./docs/06-engineering.md)): 前端位于 `app/frontend/web/`, 采用 **React 19 + TypeScript + Vite 8 + CSS Tokens / CSS Modules**, 构建使用 **Node.js 24 LTS**. 后端位于 `app/backend/`, 采用 **Python 3.10+ (`asyncio`) + FastAPI + Uvicorn + Pydantic v2 + SQLite (WAL) + `httpx` / `websockets` (反代) + 独立 ROS 2 Humble 探针子进程**.
 
+## 本地管理员体验
+
+当前尚无远程管理服务。默认使用 `admin` / `admin` 登录本地管理账户。
+在“任务”页首次点击“同步”，创建唯一的两段体验任务。任务选择、采集、验收、批次收尾、回传、质检及归档均沿用正常流程。重复同步与重启保留任务及进度。
+
+真机与 `--mock` 默认都使用该本地任务。`--mock` 额外启用模拟硬件和数据页示例数据。
+如需八任务开发夹具，显式设置 `RP_TASK_SOURCE=mock`。
+真机模式不会生成示例录制，数据页仍会显示所配置目录与数据库中已有的真实或历史记录。共用状态栏的“待录制”表示设备空闲。
+
 ## 快速启动
 
 以下命令均以仓库根目录为起点. 完整开发命令, 类型生成, 测试与环境变量说明见 [Part VI 6.4](./docs/06-engineering.md#64-开发与部署形态).
