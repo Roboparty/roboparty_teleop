@@ -10,6 +10,8 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
   const handlers = new Map();
   const listeners = new Map();
   let brandOptions;
+  const replacements = [];
+  const nav = { options: null, current: null };
   const media = { matches: false, addEventListener(type, fn) { listeners.set(`media:${type}`, fn); } };
   let current = new URL(url);
   const location = {
@@ -40,14 +42,19 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
   };
   const context = vm.createContext({
     document, location,
-    history: { replaceState(_state, _title, value) { current = new URL(value, current); } },
+    history: { replaceState(_state, _title, value) { replacements.push(value); current = new URL(value, current); } },
     URLSearchParams, structuredClone, console, Date, Set, Map,
     setTimeout: (fn) => setTimeout(fn, 0), clearTimeout,
     innerWidth: 1280,
     matchMedia: () => media,
     CSS: { escape: (value) => value },
     addEventListener(type, handler) { listeners.set(type, handler); },
-    createBrand(_root, options) { brandOptions = options; }, createSideNav() { return { setCurrent() {} }; },
+    createBrand(_root, options) { brandOptions = options; },
+    createSideNav(_root, options) {
+      nav.options = options;
+      nav.current = options.current;
+      return { setCurrent(id) { nav.current = id; } };
+    },
   });
   context.window = context;
   const run = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
@@ -56,7 +63,7 @@ function load(url = 'http://prototype.test/index.html?demo=0') {
     const target = { dataset: { act, ...data }, closest(selector) { return selector === '[data-act]' ? this : null; } };
     handlers.get('click')({ target, preventDefault() {} });
   }
-  return { context, run, nodes, handlers, listeners, location, media, click, backend: context.TasksMock, get brandOptions() { return brandOptions; } };
+  return { context, run, nodes, handlers, listeners, location, media, click, replacements, nav, backend: context.TasksMock, get brandOptions() { return brandOptions; } };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 const detailHtml = (app) => app.nodes.get('tk-detail').innerHTML;
@@ -227,6 +234,78 @@ test('scene and home resolve before initial mount, preserving explicit routes', 
     assert.equal(app.nodes.get('tk').hidden, expected === '#/capture');
   }
 });
+
+// Root and unknown routes must resolve before mount can replace the URL with a task selection.
+for (const phase of ['initial mount', 'hashchange']) {
+  test(`${phase}: root and unknown routes follow backend home`, () => {
+    for (const [scene, home, expected] of [
+      ['in_batch', 'capture', '#/capture'],
+      ['normal', 'tasks', '#/tasks/t_pick_cup'],
+      ['empty', 'tasks', '#/tasks'],
+    ]) {
+      for (const hash of [
+        '', '#', '#/', '#/unknown', '#/taskssomething', '#/captureevil',
+        '#/datawrong', '#/settingswrong', '#/tasks/t_pick_cup/extra', '#/capture/extra',
+      ]) {
+        const initialScene = phase === 'initial mount' ? scene : (scene === 'in_batch' ? 'normal' : 'in_batch');
+        const app = load(`http://prototype.test/index.html?scene=${initialScene}&demo=0${phase === 'initial mount' ? hash : '#/settings'}`);
+        app.run('view.js'); app.run('main.js');
+        if (phase === 'hashchange') {
+          // Use the latest backend home rather than caching it at startup.
+          app.backend.reset(scene);
+          app.replacements.length = 0;
+          app.location.hash = hash;
+          app.listeners.get('hashchange')();
+        }
+        const label = `${scene} ${JSON.stringify(hash)}`;
+        assert.equal(app.backend.summary().home, home, label);
+        assert.equal(app.replacements[0], `#/${home}`, label);
+        assert.equal(app.location.hash, expected, label);
+        if (phase === 'initial mount') assert.equal(app.nav.options.current, home, label);
+        assert.equal(app.nav.current, home, label);
+        assert.equal(app.context.document.title, `${home === 'capture' ? '采集' : '任务'} · RoboParty 遥操作`, label);
+        assert.equal(app.nodes.get('tk').hidden, home !== 'tasks', label);
+        assert.equal(app.nodes.get('placeholder').hidden, home === 'tasks', label);
+      }
+    }
+  });
+
+  test(`${phase}: explicit routes preserve pages, task selection and batch queries`, () => {
+    for (const scene of ['in_batch', 'normal']) {
+      const defaultHref = scene === 'in_batch' ? '#/tasks/t_fold_towel' : '#/tasks/t_pick_cup';
+      for (const [hash, page, expected, replacements] of [
+        ['#/tasks', 'tasks', defaultHref, [defaultHref]],
+        ['#/tasks/t_pick_cup', 'tasks', '#/tasks/t_pick_cup', []],
+        ['#/tasks/t_fold_towel', 'tasks', '#/tasks/t_fold_towel', []],
+        ['#/tasks/t_stack_blocks', 'tasks', '#/tasks/t_stack_blocks', []],
+        ['#/tasks/no-such-task', 'tasks', defaultHref, [defaultHref]],
+        ['#/capture', 'capture', '#/capture', []],
+        ['#/data', 'data', '#/data', []],
+        ['#/data?batch=20261214%20AM', 'data', '#/data?batch=20261214%20AM', []],
+        ['#/settings', 'settings', '#/settings', []],
+      ]) {
+        const app = load(`http://prototype.test/index.html?scene=${scene}&demo=0${phase === 'initial mount' ? hash : '#/settings'}`);
+        app.run('view.js'); app.run('main.js');
+        if (phase === 'hashchange') {
+          app.replacements.length = 0;
+          app.location.hash = hash;
+          app.listeners.get('hashchange')();
+        }
+        const label = `${scene} ${hash}`;
+        assert.equal(app.location.hash, expected, label);
+        assert.deepEqual(app.replacements, replacements, label);
+        if (phase === 'initial mount') assert.equal(app.nav.options.current, page, label);
+        assert.equal(app.nav.current, page, label);
+        assert.equal(app.nodes.get('tk').hidden, page !== 'tasks', label);
+        assert.equal(app.nodes.get('placeholder').hidden, page === 'tasks', label);
+        if (page === 'tasks') {
+          assert.match(app.nodes.get('tk-list').innerHTML, new RegExp(`aria-activedescendant="opt-${expected.split('/').pop()}"`), label);
+        }
+        if (hash.includes('?batch=')) assert.match(app.nodes.get('placeholder').innerHTML, /20261214 AM/, label);
+      }
+    }
+  });
+}
 
 test('brand always navigates to tasks during an active batch', () => {
   const app = load('http://prototype.test/index.html?scene=in_batch&demo=0#/capture');
