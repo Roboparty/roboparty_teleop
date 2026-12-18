@@ -73,3 +73,23 @@ uint32 stride
     assert np.max(np.abs(np.diff(data["reference_smoothed"][:, 19]))) < 0.1
     with pytest.raises(ValueError, match="new directory"):
         module.process(source, output)
+
+
+@pytest.mark.parametrize("value", [True, False, float("inf"), float("nan"), 1e-323, 10**400])
+def test_smooth_rejects_values_outside_representable_seconds(value):
+    with pytest.raises((ValueError, OverflowError)):
+        module.smooth([0, 20_000_000], np.array([[0.0], [1.0]]), value, value)
+
+
+def test_smooth_accepts_large_finite_physical_time_window():
+    values = np.array([[0.0], [1.0]])
+    result = module.smooth([0, 20_000_000], values, 1e100, 1e100)
+    assert result.shape == values.shape
+    assert np.isfinite(result).all()
+
+
+@pytest.mark.parametrize("sigma_ms", [5e-321, 1e-20, 0.001])
+def test_smooth_tiny_window_keeps_each_sample(sigma_ms):
+    values = np.array([[1.0], [2.0], [3.0]])
+    result = module.smooth([0, 20_000_000, 40_000_000], values, sigma_ms, 100.0)
+    np.testing.assert_array_equal(result, values)

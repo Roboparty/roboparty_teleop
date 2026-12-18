@@ -36,12 +36,19 @@ def smooth(times_ns, values, sigma_ms=60.0, gap_ms=100.0):
     if (values.ndim != 2 or len(values) != len(times_ns) or not len(values)
             or not np.isfinite(values).all() or np.any(np.diff(times_ns) <= 0)):
         raise ValueError("Expected finite samples with strictly increasing timestamps")
-    if not np.isfinite([sigma_ms, gap_ms]).all() or min(sigma_ms, gap_ms) <= 0:
+    if isinstance(sigma_ms, (bool, np.bool_)) or isinstance(gap_ms, (bool, np.bool_)):
         raise ValueError("sigma_ms and gap_ms must be finite and positive")
+    try:
+        sigma_ms, gap_ms = float(sigma_ms), float(gap_ms)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("sigma_ms and gap_ms must be finite and positive") from exc
+    sigma, gap_s = sigma_ms / 1000.0, gap_ms / 1000.0
+    if (not np.isfinite([sigma_ms, gap_ms, sigma, gap_s]).all()
+            or min(sigma_ms, gap_ms, sigma, gap_s) <= 0):
+        raise ValueError("sigma_ms and gap_ms must be representable, finite and positive")
     t = (times_ns - times_ns[0]) / 1e9
-    sigma = sigma_ms / 1000
     result = values.copy()
-    boundaries = np.r_[0, np.flatnonzero(np.diff(t) > gap_ms / 1000) + 1, len(t)]
+    boundaries = np.r_[0, np.flatnonzero(np.diff(t) > gap_s) + 1, len(t)]
     for start, end in zip(boundaries[:-1], boundaries[1:]):
         ts, xs = t[start:end], values[start:end]
         if len(ts) < 2:
@@ -52,8 +59,9 @@ def smooth(times_ns, values, sigma_ms=60.0, gap_ms=100.0):
                       ts[-1] + (ts[-1] - ts[-2]) / 2]
         widths = np.diff(edges)
         for i, stamp in enumerate(ts):
-            lo, hi = np.searchsorted(ts, [stamp - 4 * sigma, stamp + 4 * sigma],
-                                     side="left")
+            lo = np.searchsorted(ts, stamp - 4 * sigma, side="left")
+            # Include the current sample even if a tiny window rounds back to stamp.
+            hi = np.searchsorted(ts, stamp + 4 * sigma, side="right")
             weights = np.exp(-0.5 * ((ts[lo:hi] - stamp) / sigma) ** 2) * widths[lo:hi]
             result[start + i] = (weights / weights.sum()) @ xs[lo:hi]
     return result
