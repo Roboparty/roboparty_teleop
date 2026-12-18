@@ -312,8 +312,8 @@
 
   <!-- Section 5: Detail drawer trigger callout -->
   <rect x="634" y="628" width="470" height="48" rx="10" fill="#FFFFFF" stroke="#0A3C96" stroke-width="1.2" stroke-dasharray="5 4"/>
-  <text x="652" y="650" font-size="12.5" font-weight="600" fill="#0A3C96">点击任意行 → 右侧滑出 520 px 详情抽屉 (不跳页)</text>
-  <text x="652" y="667" font-size="11.5" fill="#475569">列表区保持可滚动与行选中高亮, 查看 5 阶段时间线 · 机器元数据 · 记录单 · 物理路径</text>
+  <text x="652" y="650" font-size="12.5" font-weight="600" fill="#0A3C96">点击任意行 → 右侧滑出 560 px 模态详情抽屉</text>
+  <text x="652" y="667" font-size="11.5" fill="#475569">背景置灰并暂停交互, 查看生命周期时间线 · 机器元数据 · 记录单 · 物理路径</text>
 
   <!-- Numbered Callout Badges 1-5 -->
   <g font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">
