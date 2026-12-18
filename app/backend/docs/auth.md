@@ -1,8 +1,10 @@
 # 登录与会话 (Auth) 后端设计
 
+默认的 `admin` 是本地管理账户，用于体验和检测平台全流程。当前无需远程管理服务。首次在任务页点击“同步”创建唯一的两段体验任务，重复同步和重启保留进度。默认任务来源为 `local`，详细行为见 [任务模块](./tasks.md#34-本地管理员与模拟平台)。
+
 [← 返回 Part V 后端总览](../../docs/05-backend.md) \| [登录前端设计](../../frontend/docs/auth/design.md) \| [采集模块后端设计](./capture.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
-- **定位**: RoboParty 数采平台的账号登录, 登录会话, "同一账号只能在一处操作" 与服务端踢出会话的后端开发文档. 界面与交互以 [auth/design.md](../../frontend/docs/auth/design.md) 为准, 交互原型见 [auth/prototype/index.html](../../frontend/docs/auth/prototype/index.html).
+- **定位**: 具身数据采集平台的账号登录, 登录会话, "同一账号只能在一处操作" 与服务端踢出会话的后端开发文档. 界面与交互以 [auth/design.md](../../frontend/docs/auth/design.md) 为准, 交互原型见 [auth/prototype/index.html](../../frontend/docs/auth/prototype/index.html).
 - **状态**: 已实现. 后端位于 `app/backend/src/rp_app/auth/` (及 `auth_cli.py`), 前端位于 `app/frontend/web/src/features/auth/`. 代码事实以 `app/backend/src/rp_app/` 为准.
 - **边界**: 账号的创建, 停用, 改密由外部账号管理平台负责 (尚未开发). 本系统只做客户端登录: 校验账号密码, 签发本机会话, 约束同一账号的操作位置. 本期内置唯一账号 `admin` / `admin`.
 
@@ -364,7 +366,7 @@ CREATE TABLE IF NOT EXISTS auth_seats (
 
 正式前端 (`app/frontend/web/`) 需配合的改动, 详细交互见 [auth/design.md](../../frontend/docs/auth/design.md):
 
-- 全站标题 (`index.html` 与路由 `document.title`) 统一为 **"RoboParty 数采平台"**.
+- 全站标题 (`index.html` 与路由 `document.title`) 统一为 **"具身数据采集平台"**.
 - 新增 `/login` 路由与路由守卫: 启动时 `GET /api/v1/auth/session`, `401` 则按错误码跳 `/login?reason=<expired|kicked|invalid>&next=<原路径>`.
 - `shared/api/http.ts`: 任意响应 `401` 时清理状态并按 `code` 跳登录页; `X-RP-Client-Id` 请求头保持不变.
 - 到期提示兜底: 会话到期后浏览器已丢弃 Cookie, REST 只会返回 `AUTH_REQUIRED`. 若此前已知的 `session.expires_at` 已过 (WS 断开或休眠后台标签页错过 `4401` 时), 前端按 `expired` 展示提示, 而不是 "尚未登录".

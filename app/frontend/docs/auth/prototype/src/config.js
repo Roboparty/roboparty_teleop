@@ -20,7 +20,7 @@
   };
 
   LP.config = {
-    APP_NAME: "RoboParty 数采平台",
+    APP_NAME: "具身数据采集平台",
     LOGO_SRC: "../../../assets/logo/logo矢量_蓝色.svg",
     TOKEN_KEY: "rp-login-prototype-token",
     LAST_USER_KEY: "rp-login-prototype-last-user",

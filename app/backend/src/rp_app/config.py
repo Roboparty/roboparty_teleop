@@ -77,7 +77,7 @@ class AppConfig:
     replay_viewer_limit: int = 2
     ssh_connect_timeout_s: int = 5
     # B11 tasks & identity (backend/docs/tasks.md §1.3)
-    task_source: str = "mock"
+    task_source: str = "local"
     platform_url: str = ""
     platform_fixture: Path | None = None
     platform_mock_offline: bool = False

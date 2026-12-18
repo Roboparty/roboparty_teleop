@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Callable
 import uuid
@@ -23,6 +24,9 @@ from .service import BaseRobotLinkService, DiskUsage
 from .ssh import utc_now
 
 
+logger = logging.getLogger(__name__)
+
+
 class MockRobotLinkService(BaseRobotLinkService):
     """Hardware-free B4 adapter for --mock mode and automated tests."""
 
@@ -39,6 +43,7 @@ class MockRobotLinkService(BaseRobotLinkService):
         self._rec_started_mono: float | None = None
         self._ticker: asyncio.Task[None] | None = None
         self._next_save_result = "saved"
+        self._recording_task = "teleop"
         self._next_missing_topics: list[str] = []
         self._connected = True
         self._mock_sessions: dict[str, bool] = {s: True for s in config.robot.sessions}
@@ -85,7 +90,8 @@ class MockRobotLinkService(BaseRobotLinkService):
             if self.status.state == "recording" and self._rec_started_mono is not None:
                 self.status.elapsed_seconds = round(time.monotonic() - self._rec_started_mono, 2)
 
-    async def simulate_start_recording(self, request_id: str) -> str:
+    async def simulate_start_recording(self, request_id: str, *, task: str = "teleop") -> str:
+        self._recording_task = task
         session_id = time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:8]
         self.status = RecordingStatusFact(
             state="starting",
@@ -130,10 +136,22 @@ class MockRobotLinkService(BaseRobotLinkService):
         missing = list(self._next_missing_topics)
         self._next_save_result = "saved"
         self._next_missing_topics = []
+        error = "保存时发生写入异常 (模拟)" if result == "incomplete" else ""
+        if session_id and result in ("saved", "incomplete"):
+            from ..library.mock_data import write_capture
+
+            try:
+                await asyncio.to_thread(
+                    write_capture, self.config, session_id=session_id, request_id=request_id,
+                    task=self._recording_task, duration_s=elapsed, result=result, missing_topics=missing,
+                )
+            except OSError as exc:
+                logger.exception("模拟录制文件保存失败")
+                result, error = "incomplete", f"模拟录制文件保存失败: {exc}"
         self.status = RecordingStatusFact(
             state="idle",
             result=result,
-            error="保存时发生写入异常 (模拟)" if result == "incomplete" else "",
+            error=error,
             request_id=request_id,
             session_id=session_id,
             path=path,

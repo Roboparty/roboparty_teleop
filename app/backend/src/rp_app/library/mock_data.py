@@ -169,6 +169,34 @@ def _write_recording(directory: Path, session: dict[str, Any], size: int, *, unr
         stream.truncate(max(1024, size))
 
 
+def write_capture(
+    config: AppConfig,
+    *,
+    session_id: str,
+    request_id: str,
+    task: str,
+    duration_s: float,
+    result: str,
+    missing_topics: list[str],
+) -> None:
+    """Materialize a newly saved mock capture for the normal transfer/QC/archive flow.
+
+    The bag is a small placeholder understood by the mock replay builder. This helper is
+    called only by the hardware-free robot adapter, never by the real recording path.
+    """
+    duration = max(0.1, duration_s)
+    fx = Fx(
+        session_id.rsplit("_", 1)[-1], 0, duration, 0.01, task,
+        status=result, missing=tuple(missing_topics),
+        error="模拟保存不完整" if result == "incomplete" else None,
+    )
+    fx.sid = session_id
+    start = datetime.now(timezone.utc) - timedelta(seconds=duration)
+    session = _session(fx, start, config.robot.remote_root)
+    session["request_id"] = request_id
+    _write_recording(Path(config.robot.remote_root) / session_id, session, 4096)
+
+
 def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
 
