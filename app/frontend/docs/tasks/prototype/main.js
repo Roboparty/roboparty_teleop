@@ -28,10 +28,18 @@
     { id: "settings", label: "设置", href: "#/settings", icon: ICONS.settings },
   ];
 
-  const pageOf = () => (PAGES.find((p) => location.hash.startsWith(p.href)) || PAGES[0]).id;
-  // 根路由: 当前批次已开始时进入采集, 否则进入任务 (后端下发 home).
+  const pageOf = () => {
+    const path = location.hash.split("?")[0];
+    return PAGES.find((p) => path === p.href || (p.id === "tasks" && /^#\/tasks\/[^/#]+$/.test(path)))?.id;
+  };
+  // 根路由和未知路由: 当前批次已开始时进入采集, 否则进入任务 (后端下发 home).
   const homeHref = () => (TasksMock.summary().home === "capture" ? "#/capture" : "#/tasks");
   const tasksHref = PAGES.find((page) => page.id === "tasks").href;
+
+  function resolveRoute() {
+    if (!pageOf()) history.replaceState(null, "", homeHref());
+    return pageOf();
+  }
 
   createBrand(document.getElementById("brand"), {
     logoSrc: "../../../assets/logo/logo矢量_蓝色.svg",
@@ -44,9 +52,7 @@
   const params = new URLSearchParams(location.search);
   const scene = params.get("scene");
   if (scene) TasksMock.reset(scene);
-  if (!location.hash || location.hash === "#/" || location.hash === "#") {
-    history.replaceState(null, "", homeHref());
-  }
+  resolveRoute();
 
   const nav = createSideNav(document.getElementById("side-nav"), {
     items: PAGES,
@@ -59,10 +65,7 @@
   });
 
   function onRoute() {
-    if (!location.hash || location.hash === "#/" || location.hash === "#") {
-      history.replaceState(null, "", homeHref());
-    }
-    const page = pageOf();
+    const page = resolveRoute();
     nav.setCurrent(page);
     document.title = `${PAGES.find((p) => p.id === page).label} · RoboParty 遥操作`;
     view.render();
