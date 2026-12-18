@@ -1,5 +1,7 @@
 # 登录 (Login) 设计
 
+[← 返回 Part IV 前端总览](../../../docs/04-frontend.md) \| [后端登录与会话设计](../../../backend/docs/auth.md)
+
 本文是账号登录的界面与交互设计. 视觉规范沿用 [DESIGN.md](../../DESIGN.md), 页面外壳沿用 [侧边导航栏设计](../side-nav/design.md), 组件与交互设计语言参考 [采集页设计](../capture/design.md), 操作端与只读端的既有规则见 [Part IV 4.3](../../../docs/04-frontend.md#操作端与只读端). 后端接口, 会话, 占用与服务端踢出实现见 [后端登录与会话设计 (auth.md)](../../../backend/docs/auth.md). 交互原型见 [prototype/index.html](./prototype/index.html).
 
 ## 1. 背景与范围
