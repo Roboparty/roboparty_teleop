@@ -388,7 +388,8 @@ CREATE TABLE IF NOT EXISTS auth_seats (
 - 库中只存会话令牌哈希, 库文件泄露不能直接冒用会话.
 - `HttpOnly` 防止页面脚本读取令牌; `SameSite=Strict` 阻止跨站请求携带 Cookie, 本期不另做 CSRF 令牌.
 - 服务端踢出接口严格限定回环地址 (`127.0.0.1` / `::1`) 且要求 `0600` 本机管理令牌, 防止本机或局域网浏览器脚本越权踢人.
-- 默认只监听本机. 启用 `--allow-lan` 后账号密码与 Cookie 以明文 HTTP 传输, 部署文档需提示仅在受信任的现场网络使用; 如需跨网段访问, 应在前面加 HTTPS 反向代理并开启 `Secure`.
+- 默认只监听本机. 真机模式启用 `--allow-lan` 或 `RP_APP_ALLOW_LAN=1` 时，必须设置非空且不同于 `admin` 的 `RP_APP_ADMIN_PASSWORD`，否则应用拒绝启动，避免把内置口令暴露到局域网。
+- 启用 LAN 后账号密码与 Cookie 以明文 HTTP 传输，只能用于受信任的现场网络。跨网段访问应配置 HTTPS 反向代理并设置安全 Cookie。
 
 ## 13. 测试
 

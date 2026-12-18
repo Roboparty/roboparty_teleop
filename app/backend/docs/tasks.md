@@ -89,7 +89,7 @@ flowchart TB
 
 | 环境变量 / 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `RP_TASK_SOURCE` | `mock` | 任务来源: `mock` (本机夹具) / `platform` (HTTP, 平台就绪后启用). 本期真机与模拟模式都用 `mock` |
+| `RP_TASK_SOURCE` | 真机 `disabled`, `--mock` 模式 `mock` | 任务来源: `disabled` (无上游任务平台，仍可进行本地采集) / `mock` (显式演示夹具) / `platform` (HTTP, 平台就绪后启用). 真机需显式设置 `RP_TASK_SOURCE=mock` 才生成演示任务 |
 | `RP_PLATFORM_URL` | 空 | 平台根地址, `RP_TASK_SOURCE=platform` 时必填 |
 | `RP_PLATFORM_FIXTURE` | `<data_dir>/platform/fixture.json` | 模拟平台夹具. 文件不存在时按内置演示数据生成; 现场在平台上线前可直接编辑此文件分配任务 |
 | `RP_PLATFORM_MOCK_OFFLINE` | `0` | `1` 时模拟平台始终不可达, 用于测试离线降级 |
@@ -693,7 +693,7 @@ T1 / T2 是内部开发拆分, 平台任务的采集与进度闭环一起交付.
 
 ### 12.2 模拟模式
 
-- `--mock` 与真机模式本期都使用 `MockTaskPlatform`; `--mock` 夹具放在 `data/mock/platform/fixture.json`, 真机放在 `data/production/platform/fixture.json`.
+- `--mock` 模式默认使用 `MockTaskPlatform`; 夹具位于 `data/mock/platform/fixture.json`. 真机默认使用无上游平台的 `disabled` 适配器，不生成演示任务，也不阻止本地采集。只有显式设置 `RP_TASK_SOURCE=mock` 时才使用 `data/production/platform/fixture.json` 演示任务。
 - `RP_PLATFORM_MOCK_OFFLINE=1` 覆盖离线路径; 删除夹具中的任务覆盖撤回路径; 把任务 `status` 改为 `paused` / `cancelled` 覆盖状态变化路径.
 
 ### 12.3 测试矩阵 (`app/backend/tests/tasks/`)

@@ -17,6 +17,7 @@ import threading
 from typing import Any
 
 from .tools import cache_signatures_match
+from .metadata import metadata_error
 
 SESSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 
@@ -102,7 +103,7 @@ def dir_bytes(path: Path) -> int:
     return total
 
 
-def _read_json(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+def _read_json(path: Path, *, transfer: bool = False) -> tuple[dict[str, Any] | None, str | None]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -113,7 +114,8 @@ def _read_json(path: Path) -> tuple[dict[str, Any] | None, str | None]:
         return None, f"{path.name}: {exc}"
     if not isinstance(data, dict):
         return None, f"{path.name} 不是 JSON 对象"
-    return data, None
+    error = metadata_error(path.name, data, transfer=transfer)
+    return (None, error) if error else (data, None)
 
 
 def _children(directory: Path) -> list[Path]:
@@ -149,7 +151,7 @@ def scan_local(root: Path, *, active_transfers: frozenset[str] = frozenset()) ->
     for path in _children(root / "transfers"):
         if path.suffix != ".json" or path.is_symlink() or not valid_session_name(path.stem):
             continue
-        record, error = _read_json(path)
+        record, error = _read_json(path, transfer=True)
         rec = entry(path.stem)
         if record is not None and record.get("status") == "transferring" and path.stem not in active_transfers:
             # Left behind by a killed process or power loss (data.md §3.2): treat as interrupted.

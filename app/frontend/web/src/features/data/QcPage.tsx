@@ -354,7 +354,7 @@ function QcWorkspace({ id }: { id: string }) {
                 </div>
                 <FieldError msg={errors.ranges} />
                 <FieldError msg={errors.reason} />
-                {noOperator ? <p className="help">请填写质检人后保存 (系统无账号体系, 默认填入上次输入).</p> : <FieldError msg={errors.operator} />}
+                {noOperator ? <p className="help">请填写质检人后保存，默认填入上次输入的姓名。</p> : <FieldError msg={errors.operator} />}
                 <button type="submit" className={cx("btn btn--primary btn--block qc-save", saving && "is-busy")} disabled={saving || noOperator || readOnly}
                   title={readOnly ? "只读观看, 请先接管操作" : noOperator ? "请先填写质检人" : ""}>
                   {saving && <Spin />}保存质检结论

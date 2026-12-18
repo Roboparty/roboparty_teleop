@@ -100,8 +100,8 @@ def build_data_router(data: DataModule, hub: StateHub, require_operator: Any) ->
     # -- QC workspace -------------------------------------------------------------------
 
     @router.get("/recordings/{session_id}/qc", response_model=QcWorkspaceView)
-    async def qc_workspace(session_id: str, client_id: ClientId) -> QcWorkspaceView:
-        return await data.qc.workspace(session_id, read_only=not is_operator(client_id))
+    async def qc_workspace(request: Request, session_id: str, client_id: ClientId) -> QcWorkspaceView:
+        return await data.qc.workspace(session_id, read_only=not is_operator(client_id), origin=_origin(request))
 
     @router.post("/recordings/{session_id}/qc/warnings/{key}", response_model=DataCommandResult)
     async def qc_ack(session_id: str, key: str, body: QcAckRequest, _op: str = require_operator) -> DataCommandResult:
@@ -233,7 +233,25 @@ def build_replay_router(data: DataModule) -> APIRouter:
         if viewer is None or viewer.port is None or viewer.exited:
             return Response("回放查看器未运行", status_code=404, media_type="text/plain; charset=utf-8")
         data.viewers.heartbeat(viewer.session_id)
-        return await proxy_http_preview(request, f"http://127.0.0.1:{viewer.port}", subpath)
+        response = await proxy_http_preview(request, f"http://127.0.0.1:{viewer.port}", subpath)
+        if response.status_code == 200 and "text/html" in response.headers.get("content-type", ""):
+            script = """<script>
+(() => {
+  const originalFetch = window.fetch.bind(window);
+  const rrdPath = location.pathname.split('/viewer')[0] + '/recording.rrd';
+  window.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    if (url.origin === location.origin && url.pathname === rrdPath) {
+      return originalFetch(input, {...init, credentials: 'same-origin'});
+    }
+    return originalFetch(input, init);
+  };
+})();
+</script>"""
+            body = response.body.replace(b"<head>", b"<head>" + script.encode(), 1)
+            headers = {k: v for k, v in response.headers.items() if k.lower() not in {"content-length", "etag"}}
+            return Response(body, status_code=200, headers=headers)
+        return response
 
     return router
 

@@ -34,6 +34,7 @@ from ..library.service import LAST_OPERATOR_KEY
 from ..library.tools import replay_env_ready
 from ..library.validate import parse_ranges, validate_qc
 from ..store.records import WriteFailed
+from .viewer import ViewerStartupError
 
 if TYPE_CHECKING:
     from ..jobs.engine import JobEngine
@@ -83,7 +84,7 @@ class QcService:
         check = await asyncio.to_thread(self.library.verifier.verify, self.library.root, x.id, self.library.options)
         return QcState(check.valid, check.reason, check.report if check.valid else None, check.rrd_sha256)
 
-    def _replay_view(self, x: Facts, cache: QcState, *, read_only: bool) -> ReplayView:
+    def _replay_view(self, x: Facts, cache: QcState, *, read_only: bool, origin: str) -> ReplayView:
         if not x.raw:
             return ReplayView(state="no_raw", message="本机无原始数据, 请先回传")
         if x.legacy:
@@ -97,7 +98,7 @@ class QcService:
             if viewer is not None and viewer.exited:
                 return ReplayView(state="exited", message="回放进程已退出")
             if viewer is not None:
-                return self._ready(x.id, viewer.viewer_id)
+                return self._ready(x.id, viewer.viewer_id, origin)
             return ReplayView(state="opening")
         if read_only:
             return ReplayView(state="permission_required", message="回放缓存需要生成或重建, 请先接管操作")
@@ -106,8 +107,8 @@ class QcService:
             return ReplayView(state="failed", message=failed)
         return ReplayView(state="opening")
 
-    def _ready(self, session_id: str, viewer_id: str) -> ReplayView:
-        rrd = f"/replay/{viewer_id}/recording.rrd"
+    def _ready(self, session_id: str, viewer_id: str, origin: str) -> ReplayView:
+        rrd = f"{origin}/replay/{viewer_id}/recording.rrd"
         return ReplayView(
             state="ready", viewer_id=viewer_id, rrd_url=rrd, mock=self.mock,
             iframe_url=None if self.mock else f"/replay/{viewer_id}/viewer/?url={quote(rrd, safe='')}",
@@ -115,14 +116,14 @@ class QcService:
 
     # -- workspace --------------------------------------------------------------------------
 
-    async def workspace(self, session_id: str, *, read_only: bool) -> QcWorkspaceView:
+    async def workspace(self, session_id: str, *, read_only: bool, origin: str = "") -> QcWorkspaceView:
         c, x = await self.library.facts_for(session_id)
         cache = await self._cache(x)
         s = x.session or {}
         draft = self.drafts.get(session_id) or Draft()
         report = cache.report
         ego = bool(s.get("ego_enabled"))
-        replay = self._replay_view(x, cache, read_only=read_only)
+        replay = self._replay_view(x, cache, read_only=read_only, origin=origin)
 
         counts = s.get("message_counts") or {}
         topics = list(s.get("topics") or [])
@@ -205,9 +206,12 @@ class QcService:
             return ReplayView(state="env_missing", message="本机缺少回放环境 (.venv-replay)")
         cache = await self._cache(x)
         if cache.valid:
-            viewer = await self.viewers.open(session_id, lambda vid: f"{origin}/replay/{vid}/recording.rrd")
+            try:
+                viewer = await self.viewers.open(session_id, lambda vid: f"{origin}/replay/{vid}/recording.rrd")
+            except (OSError, ViewerStartupError) as exc:
+                return ReplayView(state="failed", message=str(exc))
             self.library.bump()
-            return self._ready(session_id, viewer.viewer_id)
+            return self._ready(session_id, viewer.viewer_id, origin)
         if x.active and x.active.kind == "replay_build":
             return ReplayView(state="building", stage_text=x.active.stage_text, progress=x.active.progress, job_id=x.active.job_id)
         if x.active:

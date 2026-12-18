@@ -148,8 +148,13 @@ class RobotLinkService(BaseRobotLinkService):
                     return None
                 for line in res.stdout.splitlines():
                     fields = line.split()
-                    if len(fields) >= 6 and fields[0].startswith("/"):
-                        return round(int(fields[3]) / (1024 * 1024), 1)
+                    if len(fields) < 6:
+                        continue
+                    try:
+                        available_kib = int(fields[3])
+                    except ValueError:
+                        continue
+                    return round(available_kib / (1024 * 1024), 1)
                 return None
 
             val = await asyncio.to_thread(_run_df)

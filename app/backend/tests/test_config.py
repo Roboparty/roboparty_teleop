@@ -44,3 +44,37 @@ def test_robot_dds_profile_override(monkeypatch: pytest.MonkeyPatch, profile: st
 def test_robot_sessions_override(monkeypatch: pytest.MonkeyPatch, raw: str, expected: tuple[str, ...]) -> None:
     monkeypatch.setenv("RP_ROBOT_SESSIONS", raw)
     assert load_config().robot.sessions == expected
+
+
+def test_demo_tasks_require_mock_mode_or_explicit_source(tmp_path, monkeypatch):
+    monkeypatch.delenv("RP_TASK_SOURCE", raising=False)
+    assert load_config(mock_mode=False, data_dir=tmp_path).task_source == "disabled"
+    assert load_config(mock_mode=True, data_dir=tmp_path).task_source == "mock"
+    monkeypatch.setenv("RP_TASK_SOURCE", "mock")
+    assert load_config(mock_mode=False, data_dir=tmp_path).task_source == "mock"
+
+
+@pytest.mark.parametrize("password", ["admin", "", "   "])
+def test_production_lan_refuses_default_or_empty_password(mock_cfg, password):
+    from dataclasses import replace
+    from rp_app.gateway import create_app
+    with pytest.raises(ValueError, match="RP_APP_ADMIN_PASSWORD"):
+        create_app(replace(mock_cfg, mock_mode=False, allow_lan=True, admin_password=password))
+
+
+def test_production_lan_accepts_configured_password(mock_cfg):
+    from dataclasses import replace
+    from rp_app.gateway import create_app
+    app = create_app(replace(mock_cfg, mock_mode=False, allow_lan=True, admin_password="release-test-password"))
+    app.state.runtime.store.close()
+
+
+async def test_unconfigured_platform_keeps_local_identity_without_demo_tasks(tmp_path, monkeypatch):
+    from rp_app.platform import build_platform, PlatformUnavailable
+    monkeypatch.delenv("RP_TASK_SOURCE", raising=False)
+    cfg = load_config(mock_mode=False, data_dir=tmp_path)
+    platform = build_platform(cfg)
+    assert (await platform.get_me()).account_id.startswith("local:")
+    with pytest.raises(PlatformUnavailable, match="未配置"):
+        await platform.list_assignments(None, {})
+    assert not cfg.platform_fixture_path.exists()

@@ -115,7 +115,7 @@ class ReportOutbox:
 
     async def process_due(self) -> int:
         svc = self._svc
-        if not svc.session.can_sync or not svc.initial_sync_done:
+        if getattr(svc.platform, "kind", "") == "disabled" or not svc.session.can_sync or not svc.initial_sync_done:
             return 0
         account_id = svc.session.account_id
         assert account_id is not None
@@ -129,7 +129,8 @@ class ReportOutbox:
         svc = self._svc
         async with svc.platform_lock:
             row = svc.store.get_report(report_id)
-            if row is None or row["state"] not in ("pending", "failed") or not svc.session.can_sync:
+            if (getattr(svc.platform, "kind", "") == "disabled" or row is None
+                    or row["state"] not in ("pending", "failed") or not svc.session.can_sync):
                 return
             if row["account_id"] != svc.session.account_id:
                 return  # another account's report waits for that account to sign in again (§4)

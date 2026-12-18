@@ -164,3 +164,19 @@ async def test_unavailable_report_does_not_block_other_tasks(h: Harness) -> None
     await h.service.outbox.process_due()
     assert h.store.get_report(a["report_id"])["state"] == "failed"
     assert h.store.get_report(b["report_id"])["state"] == "acked"
+
+
+async def test_disabled_platform_never_attempts_or_mutates_queued_reports(h: Harness) -> None:
+    await h.sync()
+    report = h.close_batch("t_pick_cup", 2)
+
+    class Disabled:
+        kind = "disabled"
+
+        async def report_batch(self, *_args, **_kwargs):
+            raise AssertionError("disabled task platform must never be called")
+
+    h.service.platform = Disabled()
+    assert await h.service.outbox.process_due() == 0
+    await h.service.outbox.send(report["report_id"])
+    assert h.store.get_report(report["report_id"])["state"] == "pending"

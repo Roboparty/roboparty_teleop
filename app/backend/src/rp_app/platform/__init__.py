@@ -39,14 +39,33 @@ __all__ = [
 
 
 def build_platform(config: AppConfig) -> TaskPlatform:
-    """Select the adapter by `RP_TASK_SOURCE` (`mock` default; `platform` once the platform exists)."""
+    """Production starts with no upstream. Demo data requires mock mode or explicit opt-in."""
+    if config.task_source == "disabled":
+        return DisabledTaskPlatform(config.station_id)
     if config.task_source == "platform":
         return HttpTaskPlatform(config.platform_url, timeout_s=config.platform_timeout_s)
     if config.task_source != "mock":
-        raise ValueError(f"未知的任务来源 RP_TASK_SOURCE={config.task_source!r} (可选 mock / platform)")
+        raise ValueError(f"未知的任务来源 RP_TASK_SOURCE={config.task_source!r} (可选 disabled / mock / platform)")
     return MockTaskPlatform(
         config.platform_fixture_path,
         offline=config.platform_mock_offline,
         account_id=config.account_id_override,
         account_name=config.account_name_override,
     )
+
+
+class DisabledTaskPlatform:
+    """No external task service has been configured. Local recording remains available."""
+    kind = "disabled"
+
+    def __init__(self, station_id: str) -> None:
+        self.station_id = station_id
+
+    async def get_me(self) -> PlatformAccount:
+        return PlatformAccount(account_id=f"local:{self.station_id}", display_name="本地采集")
+
+    async def list_assignments(self, cursor, pending_reports) -> AssignmentPage:
+        raise PlatformUnavailable("未配置任务平台")
+
+    async def report_batch(self, report, report_ids) -> ReportAck:
+        raise PlatformUnavailable("未配置任务平台")

@@ -14,7 +14,7 @@ class HttpTaskPlatform:
 
     def __init__(self, base_url: str, *, timeout_s: float = 10.0) -> None:
         raise NotImplementedError(
-            "任务平台尚未接入: RP_TASK_SOURCE=platform 暂不可用, 请使用默认的 mock 来源."
+            "任务平台尚未接入: RP_TASK_SOURCE=platform 暂不可用, 可使用 disabled 本地采集，或显式选择 mock 进行演示."
         )
 
     async def get_me(self) -> PlatformAccount:  # pragma: no cover - unreachable

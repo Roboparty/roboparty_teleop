@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -59,12 +60,16 @@ def validate_smooth(sigma: Any, gap: Any) -> dict[str, str]:
 
     def positive(v: Any) -> bool:
         try:
-            return float(v) > 0
-        except (TypeError, ValueError):
+            if isinstance(v, bool):
+                return False
+            value = float(v)
+            seconds = value / 1000.0
+            return math.isfinite(value) and value > 0 and math.isfinite(seconds) and seconds > 0
+        except (TypeError, ValueError, OverflowError):
             return False
 
     if not positive(sigma):
-        err["sigma"] = "请输入正数, 如 60"
+        err["sigma"] = "请输入可表示的有限正数, 如 60"
     if not positive(gap):
-        err["gap"] = "请输入正数, 如 100"
+        err["gap"] = "请输入可表示的有限正数, 如 100"
     return err

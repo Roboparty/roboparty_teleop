@@ -26,6 +26,7 @@ from typing import Any, Callable, Protocol
 
 from ..config import AppConfig
 from ..library.tools import load_transfer
+from ..library.metadata import isolate_remote_row
 
 logger = logging.getLogger(__name__)
 LIST_TIMEOUT_S = 30.0
@@ -175,7 +176,7 @@ class RemoteRecordings:
             try:
                 rows = await asyncio.wait_for(asyncio.to_thread(self._list), timeout=LIST_TIMEOUT_S)
                 self._listing = RemoteListing(
-                    rows={str(r["name"]): r for r in rows if isinstance(r, dict) and "name" in r},
+                    rows={r["name"]: isolate_remote_row(r) for r in rows if isinstance(r, dict) and isinstance(r.get("name"), str)},
                     online=True, error=None, fetched=True, fetched_at=time.monotonic(),
                 )
             except Exception as exc:  # SSH timeout, refusal, auth failure, bad JSON.

@@ -77,7 +77,7 @@ class AppConfig:
     replay_viewer_limit: int = 2
     ssh_connect_timeout_s: int = 5
     # B11 tasks & identity (backend/docs/tasks.md §1.3)
-    task_source: str = "mock"
+    task_source: str = "disabled"
     platform_url: str = ""
     platform_fixture: Path | None = None
     platform_mock_offline: bool = False
@@ -186,7 +186,7 @@ def load_config(
         pico_service_dir=Path(os.environ.get("RP_PICO_SERVICE_DIR", AppConfig.pico_service_dir)).expanduser(),
         pico_pc_server_ip=os.environ.get("RP_PICO_PC_SERVER_IP", AppConfig.pico_pc_server_ip).strip(),
         robot=_mock_robot_root(_robot_config(transfer), data_root) if use_mock else _robot_config(transfer),
-        task_source=(os.environ.get("RP_TASK_SOURCE", AppConfig.task_source).strip().lower() or AppConfig.task_source),
+        task_source=(os.environ.get("RP_TASK_SOURCE", "").strip().lower() or ("mock" if use_mock else AppConfig.task_source)),
         platform_url=os.environ.get("RP_PLATFORM_URL", "").strip(),
         platform_fixture=Path(os.environ["RP_PLATFORM_FIXTURE"]).expanduser() if os.environ.get("RP_PLATFORM_FIXTURE") else None,
         platform_mock_offline=_env_flag("RP_PLATFORM_MOCK_OFFLINE"),

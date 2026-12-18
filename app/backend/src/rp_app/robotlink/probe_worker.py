@@ -120,7 +120,8 @@ def main() -> int:
                         _emit({"type": "takeover_result", "id": req_id, "ok": False, "error": "板端录制会话已变化"})
                         continue
                     request = StopRecording.Request()
-                    request.request_id = uuid.uuid4().hex
+                    # The recorder validates both IDs against the active recording.
+                    request.request_id = request_id
                     request.session_id = session_id
                     future = stop_client.call_async(request)
                     deadline = time.monotonic() + 15.0

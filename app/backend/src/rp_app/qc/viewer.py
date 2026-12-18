@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import logging
+import os
+import signal
 import socket
 import time
 from typing import Any
@@ -20,6 +22,10 @@ from ..library.tools import REPLAY_VENV_REL
 from ..jobs.runners import _child_setup
 
 logger = logging.getLogger(__name__)
+
+
+class ViewerStartupError(RuntimeError):
+    """The isolated web server failed to become ready."""
 
 
 @dataclass
@@ -94,16 +100,44 @@ class ViewerManager:
             proc, port = None, None
             if not self.mock:
                 port = _free_port()
-                rerun = self.config.teleop_dir / REPLAY_VENV_REL / "bin" / "rerun"
+                python = self.config.teleop_dir / REPLAY_VENV_REL / "bin" / "python"
+                # The SDK console script forks a native child. Exec it in-place so the native
+                # server retains PDEATHSIG and dies even if the backend receives SIGKILL.
+                launch = (
+                    f"import os, sys, rerun_cli; os.getppid() == {os.getpid()} or os._exit(1); "
+                    "from pathlib import Path; "
+                    "binary = os.environ.get('RERUN_CLI_PATH') or str(Path(rerun_cli.__file__).with_name('rerun')); "
+                    "os.execv(binary, [binary, *sys.argv[1:]])"
+                )
                 proc = await asyncio.create_subprocess_exec(
-                    str(rerun), "--serve-web", "--bind", "127.0.0.1", "--web-viewer-port", str(port), rrd_url_for(viewer_id),
+                    str(python), "-I", "-c", launch, "--serve-web", "--bind", "127.0.0.1", "--web-viewer-port", str(port), rrd_url_for(viewer_id),
                     stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
                     preexec_fn=_child_setup,
                 )
             viewer = Viewer(viewer_id=viewer_id, session_id=session_id, port=port, proc=proc)
+            try:
+                if port is not None:
+                    await self._wait_ready(viewer)
+            except BaseException:
+                await self._terminate(viewer)
+                raise
             self._viewers[session_id] = viewer
         self.on_change()
         return viewer
+
+    async def _wait_ready(self, viewer: Viewer) -> None:
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            if viewer.exited:
+                raise ViewerStartupError("回放查看器启动后退出，请检查 .venv-replay 环境")
+            try:
+                _reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", viewer.port), timeout=0.5)
+                writer.close()
+                await writer.wait_closed()
+                return
+            except (OSError, asyncio.TimeoutError):
+                await asyncio.sleep(0.05)
+        raise ViewerStartupError("回放查看器启动超时，请稍后重试")
 
     def heartbeat(self, session_id: str) -> bool:
         viewer = self._viewers.get(session_id)
@@ -113,32 +147,42 @@ class ViewerManager:
         return True
 
     async def close(self, session_id: str) -> None:
-        viewer = self._viewers.pop(session_id, None)
-        if viewer is not None:
-            await self._terminate(viewer)
-            self.on_change()
+        async with self._lock:
+            viewer = self._viewers.pop(session_id, None)
+            if viewer is not None:
+                await self._terminate(viewer)
+                self.on_change()
 
     async def _terminate(self, viewer: Viewer) -> None:
         proc = viewer.proc
         if proc is None or proc.returncode is not None:
             return
         try:
-            proc.terminate()
+            os.killpg(proc.pid, signal.SIGTERM)
             await asyncio.wait_for(proc.wait(), timeout=3.0)
         except ProcessLookupError:
-            pass
+            await proc.wait()
         except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             await proc.wait()
 
     async def _reap_loop(self) -> None:
         while True:
             await asyncio.sleep(30.0)
+            await self.reap_idle()
+
+    async def reap_idle(self) -> None:
+        async with self._lock:
             now = time.monotonic()
             for sid, viewer in list(self._viewers.items()):
-                if now - viewer.last_seen > self.idle_timeout_s:
+                if now - viewer.last_seen > self.idle_timeout_s or viewer.exited:
                     logger.info("回收空闲回放查看器 %s", sid)
-                    await self.close(sid)
+                    self._viewers.pop(sid)
+                    await self._terminate(viewer)
+                    self.on_change()
 
     def describe(self) -> dict[str, Any]:
         return {s: {"viewer_id": v.viewer_id, "exited": v.exited} for s, v in self._viewers.items()}

@@ -67,6 +67,8 @@ def create_app(
     fast_mock: bool = False,
 ) -> FastAPI:
     cfg = config or load_config()
+    if cfg.allow_lan and not cfg.mock_mode and (not cfg.admin_password.strip() or cfg.admin_password == AppConfig.admin_password):
+        raise ValueError("启用局域网访问前请通过 RP_APP_ADMIN_PASSWORD 设置非默认的管理员密码")
     rt = runtime or AppRuntime(cfg, fast_mock=fast_mock)
 
     @asynccontextmanager

@@ -334,3 +334,72 @@ def test_local_only_metadata_drives_list_and_cleanup(data: TestClient, mock_cfg:
     else:
         assert len(plan["items"]) == 1 and not plan["blocked"]
     assert (path / "session.json").is_file()
+
+
+def test_replay_urls_use_current_request_origin_in_open_and_workspace(data):
+    target = sid(data, "931f78f7")
+    opened = data.post(f"/api/v1/recordings/{target}/replay/open", headers=H).json()
+    workspace = data.get(f"/api/v1/recordings/{target}/qc", headers=H).json()
+    for replay in (opened, workspace["replay"]):
+        assert replay["rrd_url"].startswith("http://testserver/replay/")
+
+    # Reloading through a different browser-facing proxy must rebuild the URL.
+    workspace = data.get(
+        f"/api/v1/recordings/{target}/qc",
+        headers={**H, "X-Forwarded-Host": "capture.example:8443", "X-Forwarded-Proto": "https"},
+    ).json()
+    assert workspace["replay"]["viewer_id"] == opened["viewer_id"]
+    assert workspace["replay"]["rrd_url"].startswith("https://capture.example:8443/replay/")
+
+
+def test_typed_corrupt_metadata_is_isolated_at_http_boundary(data, mock_cfg):
+    from support.recordings import write_session, session_doc
+    root = mock_cfg.local_recordings_dir
+    write_session(root / "raw" / "broken_type", {**session_doc("broken_type"), "schema_version": []})
+    write_session(root / "processed" / "broken_derived", {"processing": "corrupt"})
+    response = data.get("/api/v1/recordings", params={"tab": "all"}, headers=H)
+    assert response.status_code == 200
+    broken = next(r for r in response.json()["rows"] if r["session_id"] == "broken_type")
+    assert broken["stage_pill"]["text"]
+    assert data.get("/api/v1/recordings/broken_type", headers=H).status_code == 200
+    healthy = sid(data, "931f78f7")
+    assert data.get(f"/api/v1/recordings/{healthy}", headers=H).status_code == 200
+    assert data.get(f"/api/v1/recordings/{healthy}/qc", headers=H).status_code == 200
+
+
+@pytest.mark.parametrize("value", [True, "Infinity", "1e309", "NaN"])
+def test_smoothing_api_rejects_invalid_numbers_before_creating_job(data, value):
+    target = sid(data, "931f78f7")
+    before = len(data.get("/api/v1/jobs").json())
+    response = data.post("/api/v1/jobs", headers=H, json={"kind": "smooth", "targets": [target], "options": {"sigma_ms": value, "gap_ms": value}})
+    assert response.status_code == 400
+    assert len(data.get("/api/v1/jobs").json()) == before
+
+
+@pytest.mark.parametrize(("status", "media_type"), [
+    (200, "text/html"), (200, "application/javascript"), (503, "text/html"),
+])
+def test_replay_proxy_only_patches_successful_viewer_html(data, monkeypatch, status, media_type):
+    from fastapi import Response
+    from rp_app.gateway import data_routes
+
+    target = sid(data, "931f78f7")
+    opened = data.post(f"/api/v1/recordings/{target}/replay/open", headers=H).json()
+    viewer = data.app.state.runtime.data.viewers.get(target)
+    viewer.port = 12345  # The HTTP proxy below is intercepted, so no socket is used.
+    body = b"<html><head></head><body>viewer</body></html>"
+
+    async def upstream(*_args):
+        return Response(body, status_code=status, media_type=media_type, headers={"ETag": "upstream"})
+
+    monkeypatch.setattr(data_routes, "proxy_http_preview", upstream)
+    response = data.get(f"/replay/{opened['viewer_id']}/viewer/")
+    assert response.status_code == status
+    if status == 200 and media_type == "text/html":
+        assert b"credentials: 'same-origin'" in response.content
+        assert b"url.origin === location.origin && url.pathname === rrdPath" in response.content
+        assert "etag" not in response.headers
+        assert int(response.headers["content-length"]) == len(response.content)
+    else:
+        assert response.content == body
+        assert response.headers["etag"] == "upstream"
