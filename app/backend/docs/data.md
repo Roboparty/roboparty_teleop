@@ -54,8 +54,8 @@ flowchart TB
     B8 --> LAD & B9 & B10
     B8 -->|"安排重采 redo"| B6
     B9 --> B4 & B7 & B10 & EXT_TOOLS
-    B9 -.->|"job_update"| B2
-    B6 -.->|"recording_finished / 录制闸门"| B7 & B9
+    B9 -.->|"状态变化通知"| B7
+    B6 -.->|"录制状态变化 / 录制闸门"| B7 & B9
     LAD --> EXT_REC
     EXT_TOOLS --> EXT_REC
     B4 <-->|"SSH"| EXT_ROBOT
@@ -98,15 +98,17 @@ flowchart TB
 
 ### 2.1 访问控制、幂等与错误处理
 
-完全沿用 [capture.md §2.1 & §2.3](./capture.md#21-访问控制与操作端租约) 确立的网关协议:
-- **本机访问隔离**: 遵循 `local_guard`, 未开启 `--allow-lan` 时仅允许回环访问.
-- **单操作端租约**: 全部只读查询 (`GET`) 与离线查看器浏览对只读端开放; 全部写操作 (`POST` / `PUT` / `DELETE`, 含创建任务, 取消/续传任务, 补记, 提交质检, 标记归档, 安排重采, 清理计划执行) 强制校验 `is_operator(client_id)`, 非操作端返回 `403 ErrorDetail(code="NOT_OPERATOR")`.
-- **重复提交保护**: 安排重采按来源段去重。数据模块各写接口尚未统一接入 `X-RP-Command-Id` / `command_id` 幂等键，客户端重试仍需谨慎；统一幂等保护是待补齐项。
-- **统一错误体**: `ErrorDetail(code, object, problem, next_step)`, 前端直接按三要素渲染.
+访问控制沿用 [auth.md](./auth.md) 的应用会话与账号占用规则，以及 [capture.md §2.1](./capture.md#21-访问控制与操作端租约) 的本机隔离与操作端租约。
+
+- **会话门禁** 数据路由与回放反代要求有效应用会话，表中的“只读”表示无需操作端租约。
+- **业务修改** 补记、告警确认、人工检查、质检保存、归档、重采、创建与取消/恢复任务、创建与执行清理计划、通知重试均要求会话占用账号并持有操作端租约。未占用账号返回 `403 ACCOUNT_WATCH_ONLY`，未持有租约返回 `403 NOT_OPERATOR`。
+- **查询与查看器维护** 清理范围查询、通知隐藏、回放打开/心跳/关闭允许已登录的只读端调用。已有有效缓存可以浏览，需要新建或重建缓存时只读端收到 `permission_required`，接管后才可触发构建，详见 §6.3。
+- **重复提交保护** 安排重采按来源段去重。数据写接口尚未统一接入 `X-RP-Command-Id` / `command_id` 幂等键，客户端重试仍需谨慎。统一幂等保护是待补齐项，采集命令入口的保证见 [capture.md §2.3](./capture.md#23-命令幂等在途屏蔽与确认令牌协议)。
+- **统一错误体** 使用 `ErrorDetail(code, object, problem, next_step)`，前端直接呈现，领域校验的附加字段以响应模型为准。
 
 ### 2.2 REST 端点全量清单
 
-所有路径均以 `/api/v1` 为前缀:
+业务 REST 接口使用 `/api/v1` 前缀，回放反代位于同源 `/replay` 路径。
 
 | 分组 | 方法与路径 | 模块 | 权限 | 说明 |
 | --- | --- | :-: | :-: | --- |
@@ -114,34 +116,36 @@ flowchart TB
 | **详情回溯 (分)** | `GET /api/v1/recordings/{session_id}` | B7 | 只读 | 返回 `RecordingDetailView` (完整元数据, 5 阶段时间线, 话题消息数明细, 传输摘要, 回放摘要, 完整记录单与修订历史, 异常取证指引, 派生列表, 物理路径) |
 | **补记/修订** | `POST /api/v1/recordings/{session_id}/acceptance` | B7 / B10 | 操作端 | 对 `deferred` 或无记录单历史录制补填/修订采集结论, 穿戴者, 备注; 按 `revision + 1` 只追加不覆盖, 同步写 `segment_events` 并刷新待办计数 |
 | **质检工作区** | `GET /api/v1/recordings/{session_id}/qc` | B8 | 只读 | 返回 `QcWorkspaceView` (L1 完整性与告警, L2 信号质量数值表, L3 目检项与当前勾选态, L4 采集结果与异常标记, 后端建议结论, 历史质检记录, 当前回放状态与查看器状态) |
-| **质检告警确认** | `POST /api/v1/recordings/{session_id}/qc/checks/{item}` | B8 / B10 | 操作端 | 逐条标记/取消 L1 报告告警 `"已确认无影响"` 或批量提交 L3 `"全部正常"` 草稿态 |
-| **保存质检结论** | `PUT /api/v1/recordings/{session_id}/qc` | B8 / B10 | 操作端 | 提交 `{conclusion, reason, ranges[], operator, l3_checks, acked_warnings[]}`; `operator` 为必填的质检人姓名. 强校验通过后追加一条 `qc_records` 并刷新 B7 |
-| **打开回放视图** | `POST /api/v1/recordings/{session_id}/replay/open` | B8 / B9 | 只读* | 若缓存未 `complete` 自动触发/复用 `replay_build` 任务并返回 `{state: "building", job_id}`; 已 `complete` 则托管/复用 Rerun 查看器并返回 `{state: "ready", viewer_id, iframe_url, rrd_url}` *(只读端看已有缓存允许; 触发构建缓存若需写磁盘受操作端策略控制或单独配置)* |
+| **质检告警确认** | `POST /api/v1/recordings/{session_id}/qc/warnings/{key}` | B8 | 操作端 | 请求体 `{acked: boolean}`，更新 L1 告警确认草稿，返回 `DataCommandResult` |
+| **人工目检** | `POST /api/v1/recordings/{session_id}/qc/checks` | B8 | 操作端 | 请求体 `{key?, checked?, all?: string[]}`，更新单项或批量 L3 草稿，返回 `DataCommandResult` |
+| **保存质检结论** | `PUT /api/v1/recordings/{session_id}/qc` | B8 / B10 | 操作端 | 提交 `{conclusion, reason, ranges, operator}`，`ranges` 为时间范围字符串，`operator` 必须通过非空校验。服务端合并此前的 L1/L3 草稿，追加 `qc_records` 并返回 `DataCommandResult` |
+| **打开回放视图** | `POST /api/v1/recordings/{session_id}/replay/open` | B8 / B9 | 只读，构建需操作端 | 返回 `ReplayView`。有效缓存复用查看器，已有构建返回进度，需要新建缓存且无租约时返回 `permission_required`，其他状态见 §6.3 |
 | **回放心跳/关闭** | `POST /api/v1/recordings/{session_id}/replay/heartbeat`<br/>`DELETE /api/v1/recordings/{session_id}/replay` | B8 | 只读 | 维持查看器活跃计时或离开质检工作区时主动释放查看器进程与 `locked_by_viewer` 锁 |
-| **回放反代** | `GET /replay/{viewer_id}/viewer/{subpath:path}`<br/>`GET /replay/{viewer_id}/recording.rrd` | B1 / B8 | 只读 | 同源反代 Rerun Web 静态资源与流式返回已校验的 `.rrd` 文件 (支持 `Range` 请求), 隐藏内部端口 |
+| **回放反代** | `GET /replay/{viewer_id}/viewer`<br/>`GET /replay/{viewer_id}/viewer/{subpath:path}`<br/>`GET /replay/{viewer_id}/recording.rrd` | B1 / B8 | 只读 | 同源反代 Rerun Web 资源与返回已校验的 `.rrd` 文件，viewer 两种路径也接受 `HEAD`，`.rrd` 支持 `Range` 请求，隐藏内部端口 |
 | **归档与重采** | `POST /api/v1/recordings/{session_id}/archive` | B10 / B7 | 操作端 | 请求体 `{confirmed: true, operator, location?}` (`operator` 必填归档人姓名). 仅记录已留存标记, 不拷贝文件 |
 | | `POST /api/v1/recordings/{session_id}/redo` | B8 / B6 | 操作端 | 按 `session_id` 幂等登记 `redo_requests`，返回关联批次的重采计数及是否已登记，规则见 §6.2 |
-| **长任务引擎** | `POST /api/v1/jobs` | B9 | 操作端 | 提交长任务 `{kind: "transfer"\|"replay_build"\|"smooth"\|"prepare_replay_env", targets: string[], options?: {...}}`. 返回 `JobView` |
+| **长任务引擎** | `POST /api/v1/jobs` | B9 | 操作端 | 提交 `{kind: "transfer"\|"replay_build"\|"smooth", targets: string[], options?: {...}}`，返回 `DataCommandResult`，其中 `job_id` 关联任务，`accepted` 与 `skipped` 描述提交结果 |
 | | `GET /api/v1/jobs`, `GET /api/v1/jobs/{job_id}` | B9 | 只读 | 查询进行中及最近任务状态, 进度与子任务汇总 |
 | | `POST /api/v1/jobs/{job_id}/cancel` | B9 | 操作端 | 取消排队或运行中任务 (`transfer` 发 `SIGINT` 保留暂存; `cleanup` 仅在段间取消) |
 | | `POST /api/v1/jobs/{job_id}/resume` | B9 | 操作端 | 续传/重试 `interrupted` 或 `failed` 任务 (仅针对未完成子任务重新入队) |
+| **清理范围** | `POST /api/v1/cleanup/scopes` | B9 / B7 | 只读 | 请求体 `{targets: string[], derived?: string[]}`，返回可选范围 `CleanupScopeView[]` |
 | **两阶段清理** | `POST /api/v1/cleanup/plans` | B9 / B7 | 操作端 | 请求体 `{scope: "robot"\|"cache"\|"local"\|"processed", targets: string[]}` (严禁空/通配符/预选). 返回冻结 `CleanupPlanView` (`plan_id`, `expires_at`, `items[]`, `blocked[]`, `risks[]`, `total_bytes`) |
-| | `POST /api/v1/cleanup/plans/{plan_id}/execute` | B9 | 操作端 | 请求体 `{ack_risks: string[], confirm_text: "删除"}`. 校验后同步/异步执行逐项删除并返回 `JobView` / 逐项汇总 |
+| | `GET /api/v1/cleanup/plans/{plan_id}` | B9 | 只读 | 返回冻结计划 `CleanupPlanView` |
+| | `POST /api/v1/cleanup/plans/{plan_id}/execute` | B9 | 操作端 | 请求体 `{ack_risks: string[], confirm_text: "删除"}`，复核后创建清理任务并返回含 `job_id` 的 `DataCommandResult` |
+| **单段任务取消** | `POST /api/v1/recordings/{session_id}/job/cancel` | B9 | 操作端 | 取消该段当前任务，返回 `DataCommandResult` |
+| **通知重试** | `POST /api/v1/notices/{notice_id}/retry` | B9 | 操作端 | 重试通知对应任务，返回 `DataCommandResult` |
+| **通知隐藏** | `DELETE /api/v1/notices/{notice_id}` | B9 | 只读 | 隐藏通知，返回 `DataCommandResult` |
 | **记录单导出** | `GET /api/v1/exports/sheet.csv?batch=&tab=` | B10 / B7 | 只读 | 导出符合 Part III 3.3.2 规范的 UTF-8 (带 BOM) CSV 记录单 |
 
 ### 2.3 WebSocket 增量推送与待办联动
 
-在现有 `WS /api/v1/stream` (`StateHub`) 上扩展以下轻量推送, **不把大体积列表塞进全量 `AppSnapshot`** (列表走按筛选参数请求 `GET /api/v1/recordings`, WS 只推变更信号与任务进度, 避免多批次几百条录制拖慢采集页 100 ms 遥测推送):
+数据模块通过现有 `WS /api/v1/stream` 发布轻量摘要。消息模型见 [contracts/stream.py](../src/rp_app/contracts/stream.py)，运行时装配见 [gateway/runtime.py](../src/rp_app/gateway/runtime.py)。完整录制列表、详情和任务进度通过 §2.2 的 REST 接口取得。
 
-- **`AppSnapshot` 扩展**:
-  - `capture.statusbar.todo`: 改为由 B7 实时计算填充 (`待回传 + 待质检 + 待补记 + 可清理`), 替换采集期占位 `0`.
-  - 新增 `data_summary: DataSummaryView` (`counts`, `storage`, `robot_online`, `recording_gate_active`, `active_jobs[]`, `library_rev`).
-- **`delta` topic**:
-  - `topic: "data_summary"`: 当待办计数变化, 录制完成 (`recording_finished`), 质检/归档/补记完成, 任务状态变化或板端在/离线切换时推送; 前端数据页观察到 `library_rev` 变化时按当前筛选参数防抖刷新列表 (及已打开的详情抽屉).
-  - `topic: "jobs"`: 仅推送当前活跃任务及最近结束任务的 `JobView` 进度 (节流 `250 ms` 合并一次, 避免 rsync 百分比刷屏).
-- **`event`**:
-  - `job_update`: 任务进入终态 (`succeeded / failed / interrupted / cancelled`) 时触发一次性通知, 用于数据页展示批量汇总条.
-  - `recording_finished`: B6/B4 发出后, B7 主动失效板端清单缓存并重算 `data_summary`.
+- **快照字段** `AppSnapshot.data` 为 `DataSummaryView`，字段为 `counts`、`robot_online`、`recording_gate_active`、`active_jobs` 和 `library_rev`。`active_jobs` 是活跃任务数量，存储详情与完整任务列表由各自 REST 响应提供。
+- **增量主题** 生产消息使用 `{type: "delta", topic: "data", rev, data: DataSummaryView}`。前端观察 `snapshot.data.library_rev` 变化后刷新录制列表及关联视图。
+- **推送合并** `DataModule` 按 `PUBLISH_INTERVAL_S = 0.3` 合并脏标记，最多每 300 ms 发布一次数据增量。
+- **采集页待办联动** 数据变化发布 `data` 增量并将采集状态标记为待刷新，`capture.statusbar.todo` 由 B7 汇总待回传、待质检、待补记和可清理计数。
+- **其他推送契约** 公共 `snapshot`、`delta` 与 `event` 的缓冲和合并见 [capture.md §2.4](./capture.md#24-状态推送与前端视图模型-statehub--contracts)，按会话发送的 `session` 见 [auth.md §7](./auth.md#7-实时推送)。
 
 ### 2.4 总-分视图模型契约 (`contracts/data.py`)
 
@@ -165,7 +169,7 @@ flowchart TB
 | --- | --- | --- |
 | 板端录制清单 | `Remote.query("list")` | 通过 `asyncio.to_thread` 在受限线程池执行, 不阻塞主事件循环; 强制 `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=5`; 只读 `session.json` 基础信息与目录大小, **不做哈希**. 现有 `list_recordings` 每行仅返回 `name, status, start_time_ns, duration_s, bytes, error?`, 不足以支撑仅板端行的任务名, EGO 标识与异常原因; 因此在 `transfer.py` `list_recordings` 行内**追加只读字段** `schema_version`, `task`, `ego_enabled`, `closed_time_ns`, `recorder_error` (`session.json.error`), `missing_topics`, `queue_dropped` (纯增量, 不改动 `status` 判定, 排序, 锁与删除规则, `./record` 列表输出不变), 禁止改为逐段 SSH 读取 |
 | 读取单段 `session.json` | 复用 `Remote` 只读读取 `<remote_root>/<id>/session.json` | 仅在用户点击详情抽屉且本机无 `raw/<id>` 时按需调用, 避免列表扫描产生 N+1 SSH |
-| 缓存与主动失效 | 内存缓存 (`ttl = 15 s`, 可配置) + 单飞锁 (`asyncio.Lock`) + 过期后台刷新 (stale-while-revalidate) | 并发请求复用同一飞行中 SSH 查询; 缓存**过期**时读请求立即返回上一份清单, 并在后台发起一次 SSH 查询, 完成后唤醒 B7 刷新循环, 有变化再推送新的 `library_rev` (板端接受 TCP 但 SSH 握手不应答时, 每次查询要等满 `ssh_connect_timeout_s`, 不能让页面加载承担); 只有首次查询与主动 `invalidate()` 后的读请求会等待新清单. 在 `recording_finished`, `transfer`/`cleanup_robot` 任务结束时主动 `invalidate()`, 用户点"刷新" (`refresh=1`) 时强制同步查询 |
+| 缓存与主动失效 | 内存缓存 (`ttl = 15 s`, 可配置) + 单飞锁 (`asyncio.Lock`) + 过期后台刷新 (stale-while-revalidate) | 并发请求复用同一飞行中 SSH 查询; 缓存**过期**时读请求立即返回上一份清单, 并在后台发起一次 SSH 查询, 完成后唤醒 B7 刷新循环, 有变化再推送新的 `library_rev` (板端接受 TCP 但 SSH 握手不应答时, 每次查询要等满 `ssh_connect_timeout_s`, 不能让页面加载承担); 只有首次查询与主动 `invalidate()` 后的读请求会等待新清单. 在录制状态变化、回传或板端清理任务结束时主动 `invalidate()`, 用户点"刷新" (`refresh=1`) 时强制同步查询 |
 | 离线降级 | 捕获 SSH 超时 / 连接拒绝 / 认证失败 | 置 `robot_online = False`, 返回最近一次缓存清单并将每条记录的 `robot_state` 标记为 `offline` (保留上次观察到的 `last_known_robot_state` 供提示), 记录结构化错误供跳转设置诊断 |
 
 ### 3.2 本机录制数据适配器 (`library/adapter.py`)
@@ -240,9 +244,9 @@ flowchart LR
 | 守卫条件 | 受影响动作 | `disabled_reason` |
 | --- | --- | --- |
 | 录制闸门开启 (正在 `recording` / `saving`, 或录制中转 `unknown`) 且未在设置中放开 | `transfer`, `resume_transfer`, 全部 `cleanup` | `"录制期间不回传, 避免占用链路和磁盘"` (清理为 `"录制期间暂不可清理, 避免占用链路和磁盘"`) |
-| 板端离线 (`robot_online == False`) | `transfer`, `resume_transfer`, `cleanup_robot` | `"未连接到机器人"` (附 `diagnostic_target="robot_ssh"`) |
+| 板端离线 (`robot_online == False`) | `transfer`, `resume_transfer`, 板端清理 | `"未连接到机器人"` (附 `diagnostic_target="robot_ssh"`) |
 | 该段被活跃 B9 任务锁定 (`locked_by_job`) | `transfer`, `cleanup`, `replay_build`, `smooth` | `"该段正在执行任务, 请稍后再试"` (回传中为 `"该段正在回传, 请稍后再试"`) |
-| 该段被打开的 Rerun 查看器占用 (`locked_by_viewer`) | `cleanup_cache`, `cleanup_local` | `"该段正在回放质检中, 请先关闭质检工作区"` |
+| 该段被打开的 Rerun 查看器占用 (`locked_by_viewer`) | `cleanup_cache`, 本机清理 | `"该段正在回放质检中, 请先关闭质检工作区"` |
 | 板端 `incomplete` / `unfinalized` | `transfer` | `"仅已保存的录制可回传, 请先查看原因与取证指引"` |
 | 录制未明确结束或 `unreadable` | 全部 `cleanup` | 与 `transfer.deletion_plan` 规则一致 |
 | `unfinalized` (未正常收尾) | 全部 `cleanup` | `"录制未正常收尾, 系统不删除未收尾数据, 请按取证指引人工处理"` (主按钮为 `forensic`) |
@@ -282,7 +286,7 @@ flowchart LR
 
 ## 5. 任务引擎与两阶段清理 (B9 · `jobs/`)
 
-B9 统一负责 `transfer`, `replay_build`, `cleanup_*`, `smooth`, `prepare_replay_env` 等长任务的排队, 资源锁, 进度上报, 取消与重启恢复. 业务准入规则由发起方 (B7 / B8) 校验, B9 不内置业务判断.
+B9 统一负责 `transfer`、`replay_build`、`cleanup`、`smooth` 等长任务的排队, 资源锁, 进度上报, 取消与重启恢复. 业务准入规则由发起方 (B7 / B8) 校验, B9 不内置业务判断.
 
 ### 5.1 任务状态机与持久化恢复
 
@@ -307,14 +311,16 @@ stateDiagram-v2
 
 ### 5.2 注册式任务类型清单
 
-| `kind` | 执行体 | 前置条件 | 进度解析 | 取消与续传 |
-| --- | --- | --- | --- | --- |
-| `transfer` | 子进程运行 `transfer.py --session <id> --batch-mode` (显式传入当前 `--host`, `--port`, `--remote-root`, `--local-root`) | 板端 `saved`, 录制闸门放行, SSH 可用 | 解析阶段 `Checking source hashes` → `Downloading` (含 rsync `progress2` 百分比) → `Verifying` → `Ready`, 映射为 `"排队 → 传输中 → 校验中 → 完成"` | **取消 = SIGINT**, 保留 `.incoming` 暂存; 续传直接复用同一段 |
-| `replay_build` | 子进程运行 `scripts/replay_recording.sh <raw/id> --output <replay/id> --save-only` | 本机 `raw/<id>` 存在, `.venv-replay` 就绪 | 解析 `Read N messages (t s)` 估算阶段与进度 | 取消 = 终止子进程; **失败或取消后先清理残留 `replay/<id>` 目录再重来** (`replay.py` 拒绝复用不完整目录) |
-| `cleanup_robot` / `cleanup_local` / `cleanup_cache` | 在线程池内调用 `transfer.delete_recording` / `Remote.query("delete", plan)` | 必须经两阶段清理计划校验通过 | 逐段完成数 (`completed / total`) | 仅允许在段与段之间取消; **已删除项绝不回滚** |
-| `cleanup_processed` | 校验属于 B10 `derived_sessions` 登记路径且位于 `local_recordings_dir/processed/` 内, 安全删除 | 同两阶段清理协议 | 逐项完成数 | 同上 |
-| `smooth` | 子进程运行 `scripts/smooth_recording.py raw/<id> processed/<id>_upper_gaussian<sigma>ms --sigma-ms ... --gap-ms ...` | 本机 `raw/<id>` 为 `saved` 且单个 MCAP | 解析脚本输出阶段; 完成后写入 B10 `derived_sessions` | 取消 = 终止并删除未完成输出目录 |
-| `prepare_replay_env` | 预热 `.venv-replay` 依赖 | 网络可用 | 阶段日志 | 可重试 |
+生产执行体在 [library/module.py](../src/rp_app/library/module.py) 的 `DataModule` 中注册，任务入口及请求模型见 §2.2。清理动作标识 `cleanup_cache`、`cleanup_processed` 用于界面动作，执行时统一创建 `cleanup` 任务，具体范围由清理计划确定。
+
+| `kind` | 入口 | 执行职责与边界 |
+| --- | --- | --- |
+| `transfer` | `POST /api/v1/jobs` | 复用录制传输工具，按录制准入、SSH 与资源锁执行回传，保留未完成传输以支持续传 |
+| `replay_build` | `POST /api/v1/jobs` 或回放打开时触发 | 本机原始数据与回放环境就绪后构建缓存，缓存校验与查看器协作见 §6.3 |
+| `smooth` | `POST /api/v1/jobs` | 校验平滑参数后生成派生数据并登记 `derived_sessions`，保持原始数据独立 |
+| `cleanup` | `POST /api/v1/cleanup/plans/{plan_id}/execute` | 使用已确认计划处理 `robot`、`local`、`cache` 或 `processed` 范围，逐项删除且已删除内容不可回滚 |
+
+清理任务由两阶段计划入口创建。回放环境由部署过程准备，环境缺失时回放打开返回 `env_missing`，处理边界见 §6.3。
 
 ### 5.3 资源锁与录制闸门 (`jobs/engine.py`)
 
@@ -323,9 +329,9 @@ B9 在内存调度层预判冲突, 避免执行体与外部工具直接撞锁; �
 | 资源键 | 模式 | 占用者 | 行为约定 |
 | --- | --- | --- | --- |
 | `local-root` | 独占 | `transfer`, `replay_build`, `cleanup_*` | 对应 `.transfer.lock`; 若被外部 `./record` 进程持有 (`flock` 非阻塞失败), B9 将任务置为 `waiting` 并每 3 s 退避重试, 向前端提示 `"该段正在回传, 请稍后再试"` |
-| `robot-ssh` | 并发上限 1 | `transfer`, `cleanup_robot` | 对应板端 `flock -n` 与 `.transfer.lock`, 避免压垮机器人链路 |
+| `robot-ssh` | 并发上限 1 | `transfer`, 板端清理 | 对应板端 `flock -n` 与 `.transfer.lock`, 避免压垮机器人链路 |
 | `session:<id>` | 读 / 写锁 | `smooth` / `replay_build` 持读锁; `cleanup_*` 持写锁 | 防止回放生成或平滑处理中途被删除 |
-| `viewer:<id>` | 读锁 (B8 维护) | 打开的 Rerun Web 查看器 | 存在时拒绝 `cleanup_cache` / `cleanup_local` (`locked_by_viewer`) |
+| `viewer:<id>` | 读锁 (B8 维护) | 打开的 Rerun Web 查看器 | 存在时拒绝 `cleanup_cache` / 本机清理 (`locked_by_viewer`) |
 | **录制闸门** | 条件闸门 | 监听 B4 实时录制状态 | 处于 `recording` / `saving` / 录制中 `unknown` 且默认策略开启时, 拒绝新提交的 `transfer` / `cleanup`, 已排队项暂停在 `waiting` 状态待录制回归 `idle` 后恢复 |
 
 ### 5.4 回传管线时序
@@ -338,18 +344,25 @@ sequenceDiagram
     participant RB as 板端 (SSH + rsync)
     participant B7 as B7 录制库 / B2
     FE->>B9: POST /api/v1/jobs {kind: "transfer", targets: [...]}
-    B9-->>FE: 200 JobView (parent + children: queued)
+    B9-->>FE: DataCommandResult (job_id, accepted, skipped)
     loop 逐段执行 (一段失败继续下一段)
         B9->>TR: 取得 local-root + robot-ssh 后启动
         TR->>RB: 读取源端 SHA256 (第一次)
         TR->>RB: rsync --partial 到 .incoming/<id>
-        B9-->>FE: WS delta jobs (传输中 xx%)
+        B9->>B7: 标记任务进度变化
+        B7-->>FE: WS delta data (library_rev 更新)
+        FE->>B9: GET /api/v1/jobs/{job_id}
+        B9-->>FE: JobView (阶段与进度)
         TR->>RB: 逐文件校验 + 再读源端 SHA256
         TR->>TR: 原子移入 raw/<id>, 写 transfers/<id>.json
         B9->>B7: 触发刷新, 写入 segment_events
-        B7-->>FE: WS delta data_summary (该行主按钮变为 "回放质检")
+        B7-->>FE: WS delta data (library_rev 更新)
+        FE->>B7: GET /api/v1/recordings
+        B7-->>FE: RecordingListView (主按钮更新为 "回放质检")
     end
-    B9-->>FE: WS event job_update (汇总: 成功 N, 失败 M)
+    B9->>B7: 标记任务终态与通知变化
+    B7-->>FE: WS delta data (library_rev 更新)
+    FE->>B7: GET /api/v1/recordings (刷新列表与通知)
 ```
 
 ### 5.5 两阶段清理协议: 计划 → 确认 → 执行 (`jobs/cleanup.py`)
@@ -418,7 +431,7 @@ sequenceDiagram
 - **不可覆盖追加**: 每次保存向 `qc_records` 插入新记录 (`revision = max + 1`), 并向 `segment_events` 写 `qc_saved`.
 - **不合格重采联动** `POST /api/v1/recordings/{id}/redo` 由 B8 调用 B10 的历史录制重采登记服务。该入口按 `session_id` 查找原批次及最新不合格质检，禁止调用依赖当前 `rec.review` 的采集 `cmd_redo()`。
   - Migration v5 新增 `redo_requests(session_id PRIMARY KEY, batch_id REFERENCES batches(id), qc_revision, reason, created_at)`。一个来源段最多一条登记。事务内复核最新质检、排除现场 `segments.status == "redo"`，插入请求和 `segment_events(kind="redo_requested")`，提交后才响应成功。成功响应含 `{ok, already, batch, redo, batch_closed}`。重复请求返回已有结果，重启后查询同一结果，不能因网络重试或质检修订再次加一。数据库不可写时返回写失败，不以仅内存缓冲视为登记成功。
-  - B6 的 `SnapshotBuilder`、批次详情与历史批次摘要使用同一查询，将现场 `status="redo"` 的段与 `redo_requests` 按 `session_id` 取并集计数。禁止修改原段 `status`、验收修订或 `batch_done_count()` 的 accepted/deferred 统计。登记提交后推送批次及 `data_summary` 更新。当前采集批次相同才更新该批次条，其他批次在其历史摘要显示。
+  - B6 的 `SnapshotBuilder`、批次详情与历史批次摘要使用同一查询，将现场 `status="redo"` 的段与 `redo_requests` 按 `session_id` 取并集计数。禁止修改原段 `status`、验收修订或 `batch_done_count()` 的 accepted/deferred 统计。登记提交后推送批次及 `data` 更新。当前采集批次相同才更新该批次条，其他批次在其历史摘要显示。
   - 已关闭批次允许登记，保持关闭，返回 `batch_closed=true`，界面提示新建批次补采。导入占位批次、缺失原批次的录制拒绝并明确说明。此计数沿用现场重采的来源段计数语义，新增录制或后续改判不会自动扣减，当前版本不推断替代关系或自动完成重采需求。
   - 原型以 `state.redoRequests` 模拟该表。生产实现已持久化请求并通过 B6 查询与 WS 推送联动，断电重启后的结果由后端测试覆盖。
 
@@ -568,7 +581,7 @@ sequenceDiagram
     FE->>B6: 段验收确认 (或结束批次)
     B6->>B10: 写入 segments / acceptances
     B6-->>B7: 广播 recording_finished, 失效板端清单缓存
-    B7-->>FE: WS delta data_summary (待办计数 +1: 待回传)
+    B7-->>FE: WS delta data (待办计数 +1: 待回传)
     FE->>B9: POST /api/v1/jobs {kind: "transfer", targets: [id]}
     B9-->>FE: 行内进度: 排队 → 传输中 xx% → 校验中 → 完成
     B7-->>FE: 行主按钮变为 "回放质检"
@@ -587,7 +600,7 @@ sequenceDiagram
 
 | 故障场景 | 影响域 | 后端降级与保护行为 | 前端表现 |
 | --- | --- | --- | --- |
-| SSH 不可用 / 板端离线 | B4 数据侧, B9 `transfer` / `cleanup_robot` | 返回最近缓存并标 `robot_online=False` / `robot_state="offline"`; 本机扫描, 详情, 回放质检, 归档, 本机清理照常 | 板端列"未连接", 回传与板端清理置灰并附"查看诊断" |
+| SSH 不可用 / 板端离线 | B4 数据侧, B9 回传与板端清理 | 返回最近缓存并标 `robot_online=False` / `robot_state="offline"`; 本机扫描, 详情, 回放质检, 归档, 本机清理照常 | 板端列"未连接", 回传与板端清理置灰并附"查看诊断" |
 | 回传网络中断 / 用户取消 | B9 `transfer` | 发送 `SIGINT`, 保留 `.incoming` 暂存与板端原文件, 任务转 `interrupted` | 行主按钮变为"继续" (续传) |
 | 本机磁盘空间不足 | B9 `transfer` / `replay_build` / `smooth` | 返回 `NO_SPACE` 错误码, 保留已有完整数据不破坏 `raw/` | 提示先清理缓存或旧数据, 附清理入口 |
 | 清理计划过期或文件变化 | B9 `cleanup` | 执行前校验 TTL 与文件指纹, 变化则返回 `DATA_CHANGED` 拒绝删除 | 提示"数据已变化, 请刷新列表核对" |
@@ -604,7 +617,7 @@ sequenceDiagram
 
 ### 9.1 交付状态
 
-M1–M4 功能已编码，尚待现场验收。当前代码与模拟模式说明见 [§1.2](#12-代码落点) 与 [§9.2](#92-模拟模式-mock-与假机器人方案)；待验证事项集中列于 [§9.4](#94-现场待验证清单)。本节不再维护已完成阶段的实施计划。
+M1–M4 功能已编码，尚待现场验收。当前代码与模拟模式说明见 [§1.2](#12-代码落点) 与 [§9.2](#92-模拟模式---mock-与假机器人方案)；待验证事项集中列于 [§9.4](#94-现场待验证清单)。本节不再维护已完成阶段的实施计划。
 
 ### 9.2 模拟模式 (`--mock`) 与假机器人方案
 

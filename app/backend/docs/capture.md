@@ -1,6 +1,6 @@
 # 采集模块 (Capture) 后端设计
 
-[← 返回 Part V 后端总览](../../docs/05-backend.md) \| [采集页前端设计](../../frontend/docs/capture/design.md) \| [Part III 业务流程](../../docs/03-workflow.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
+[← 返回 Part V 后端总览](../../docs/05-backend.md) \| [应用认证与会话](./auth.md) \| [采集页前端设计](../../frontend/docs/capture/design.md) \| [Part III 业务流程](../../docs/03-workflow.md) \| [Part VI 工程结构](../../docs/06-engineering.md)
 
 - **定位**: 采集模块后端的权威详细设计, 由 [Part V 后端功能与交付方案](../../docs/05-backend.md) 拆分并引用.
 - **权威基准**: 以生产代码 `app/backend/src/rp_app/` 为准; 本文记录的接口、命令、状态字段、守卫码、超时与存储行为均以当前实现为准.
@@ -106,25 +106,29 @@ flowchart TB
 
 ### 2.1 访问控制与操作端租约
 
+应用会话、账号占用和服务端踢出由 [auth.md](./auth.md) 维护。受保护查询与预览要求有效会话，采集业务写请求还要求该会话占用账号并持有操作端租约。账号占用离线宽限与下述标签页租约宽限各自独立，释放与恢复规则见 [auth.md §2](./auth.md#2-概念与状态模型)。
+
 - **本机访问中间件 (`LocalOnlyMiddleware`)**: 纯 ASGI 中间件, 同时覆盖 HTTP 与全部 WebSocket 端点 (含 `/api/v1/stream` 与 `/preview`). 未启用 `allow_lan` 时, 非回环客户端 HTTP 请求返回 `403`, WebSocket 握手以关闭码 `1008` 拒绝.
 - **单操作端租约 (`StateHub`)**:
   - 浏览器会话通过 `sessionStorage` 维护客户端标识, REST 请求携带请求头 `X-RP-Client-Id`, WebSocket 通过 `?client_id=<id>` 传入.
-  - 当前无操作端时, 首个建立 WS 连接或发起写请求的客户端自动获得操作权.
-  - 写接口 (`POST /api/v1/commands/{command_name}`, `POST /api/v1/tasks`) 通过 `require_operator` 依赖校验 `is_operator(client_id)`, 非操作端返回 `403 ErrorDetail(code="NOT_OPERATOR")`; `POST /api/v1/operator/claim` 缺少请求头时返回 `400 ErrorDetail(code="MISSING_CLIENT_ID")`. 两者均为平铺的 `ErrorDetail` 响应体.
-  - 操作端断开全部 WS 标签页后, 启动 **`RELEASE_GRACE_S = 3.0` 秒**宽限定时器, 避免页面刷新瞬间丢失操作权; 超时仍未重连则自动移交给其他在线订阅者 (无则置空) 并推送 `operator` delta.
-  - 其他只读窗口可随时调用 `POST /api/v1/operator/claim` 接管操作权, 或由持有者调用 `POST /api/v1/operator/release` 主动释放.
+  - 当前无操作端时，首个建立 WS 连接或发起业务写请求且具备账号占用资格的客户端自动获得操作权。
+  - 采集写接口 (`POST /api/v1/commands/{command_name}`、`POST /api/v1/tasks`) 通过 `require_operator` 依次校验有效会话、账号占用和 `is_operator(client_id)`。未占用账号返回 `403 ACCOUNT_WATCH_ONLY`，未持有租约返回 `403 NOT_OPERATOR`。`POST /api/v1/operator/claim` 缺少请求头时返回 `400 MISSING_CLIENT_ID`，错误均使用平铺的 `ErrorDetail`。
+  - 操作端断开全部 WS 标签页后, 启动 **`RELEASE_GRACE_S = 3.0` 秒**宽限定时器, 避免页面刷新瞬间丢失操作权; 超时仍未重连则自动移交给其他具备账号占用资格的在线订阅者 (无则置空) 并推送 `operator` delta.
+  - 已占用账号的只读标签页可调用 `POST /api/v1/operator/claim` 接管租约，持有者可调用 `POST /api/v1/operator/release` 主动释放。未占用账号的会话需先通过认证模块取得占用。
 
 ### 2.2 REST 与 WebSocket 端点一览
+
+表中的“只读”表示无需操作端租约，应用会话门禁与白名单见 [auth.md §4](./auth.md#4-接口契约)。
 
 | 方法与路径 | 模块 | 鉴权/约束 | 说明 |
 | --- | :-: | --- | --- |
 | `GET /api/v1/health` | B1 | 只读 | 返回 `{"ok": true, "mock_mode": bool, "rev": int}` |
-| `GET /api/v1/state` | B2 | 只读 | 返回完整 `AppSnapshot` (`rev`, `server_time_ms`, `mock_mode`, `operator`, `capture`) |
-| `WS /api/v1/stream?client_id=&since=` | B2 | 只读 | 实时状态流: 首次或历史缺口推送 `snapshot`, 增量推送 `delta` 与 `event` |
-| `POST /api/v1/operator/claim` | B1 / B2 | 需 `X-RP-Client-Id` | 抢占/认领操作端租约, 返回 `OperatorView` |
+| `GET /api/v1/state` | B2 | 只读 | 返回完整 `AppSnapshot`，包含 `rev`、`server_time_ms`、`mock_mode`、`operator`、`capture`、`tasks` 与可选 `data` |
+| `WS /api/v1/stream?client_id=&since=` | B2 | 只读 | 公共状态流支持快照与续传，另按会话定向发送 `session`，详见 §2.4 与 auth.md §7 |
+| `POST /api/v1/operator/claim` | B1 / B2 | 会话占用账号，需 `X-RP-Client-Id` | 抢占/认领操作端租约, 返回 `OperatorView` |
 | `POST /api/v1/operator/release` | B1 / B2 | 需 `X-RP-Client-Id` | 释放操作端租约, 返回 `OperatorView` |
 | `GET /api/v1/tasks` | B11 | 只读 | 兼容旧任务列表结构, 返回当前账号可选任务; 新任务页使用 `/api/v1/tasks/mine` |
-| `POST /api/v1/tasks` | B11 | 仅操作端 | 兼容旧接口形状, 仅允许在模拟任务源模式下触发任务同步; 任务端点见 [tasks.md §7.1](./tasks.md#71-rest-端点) |
+| `POST /api/v1/tasks` | B11 | 仅操作端 | 兼容旧接口形状，仅显式 `RP_TASK_SOURCE=mock` 时可新增或更新夹具任务并同步镜像。 任务端点见 [tasks.md §7.1](./tasks.md#71-rest-端点) |
 | `POST /api/v1/commands/{command_name}` | B1 → B6 | 仅操作端 | 采集模块统一写命令入口 (共 40 条命令, 见 [§6.5](#65-采集命令全量清单-post-apiv1commandscommand_name)) |
 | `GET /api/v1/pose-assets/{filename}` | B1 | 只读 | 提供 PN-Link 标定姿态图 (`rp_teleop/docs/assets/pnlink_sop/*.webp`, 严格匹配 `^[a-z0-9_]+\.webp$`) |
 | `ANY /preview`, `ANY /preview/{subpath}` | B1 | 只读 | HTTP 反向代理到当前激活的本机 Viser 预览服务 |
@@ -153,6 +157,8 @@ flowchart TB
 
 ### 2.4 状态推送与前端视图模型 (`StateHub` & `contracts/`)
 
+本节维护采集与租约的公共状态消息。`AppSnapshot` 另包含任务摘要与可选数据摘要，对应主题见 [tasks.md §7](./tasks.md#7-接入契约) 和 [data.md §2.3](./data.md#23-websocket-增量推送与待办联动)。按会话定向的 `session` 消息由 [auth.md §7](./auth.md#7-实时推送) 维护，独立于 `rev` 与历史回放。
+
 - **消息类型**:
   - `snapshot`: `{type: "snapshot", rev, data: AppSnapshot}`
   - `delta`: `{type: "delta", topic: "capture", rev, data: CaptureStateView}` 或 `{type: "delta", topic: "operator", rev, data: OperatorView}`, 按 `topic` 区分 (由 `publish_state_change` 发布)
@@ -165,7 +171,7 @@ flowchart TB
   - 模式与清单: `mode` (`not_ready | ready | capturing | saving | review`), `checks[]` (7 项), `pass_count`, `focus_preview`, `device`, `robot_mode`, `board_services`.
   - 批次与检查: `batch` (`BatchView`), `precheck` (`PrecheckView`), `batch_applying`, `disk_alert`.
   - 单段与验收: `beats` (`BeatsView`: 4 步状态 + `primary` / `alt` 按钮及禁用原因与设备键位提示), `seg` (`SegmentActiveView`), `marked_tags`, `rec_unknown`, `result_unknown`, `review` (`ReviewView`).
-  - 全局栏、预览与辅助: `statusbar` (`StatusbarView`), `telemetry[]` (三路 `TelemetryChannelView`), `preview` (`PreviewView`), `log[]` (最近 30 条 `ActivityLogEntryView`), `more` (`MoreMenuView`), `calib` (`CalibrationView`), `wizard` (`WizardView`), `restore_note`, `mark_enabled`, `mark_tags`, `wearers`, `last_wearer`, `shortcuts_enabled`.
+  - 采集页状态栏、预览与辅助包含 `statusbar` (`StatusbarView`), `telemetry[]` (三路 `TelemetryChannelView`), `preview` (`PreviewView`), `log[]` (最近 30 条 `ActivityLogEntryView`), `more` (`MoreMenuView`), `calib` (`CalibrationView`), `wizard` (`WizardView`), `restore_note`, `mark_enabled`, `mark_tags`, `wearers`, `last_wearer`, `shortcuts_enabled`.
 - **类型同步**: `rp_app.export_schemas` 导出 `openapi.json` 与 `StreamSchemaBundle` 的 `ws-stream.schema.json`, 前端通过 `pnpm run gen:types` 生成 TypeScript 定义.
 
 ### 2.5 预览反向代理 (`gateway/proxy.py`)
