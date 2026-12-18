@@ -572,8 +572,9 @@
 .qc-panel { display: flex; flex-direction: column; overflow: hidden; }
 .qc-panel__body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 2px var(--dp-inset) 12px; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
 .qc-panel__foot { flex: none; padding: 12px var(--dp-inset) 16px; border-top: 1px solid var(--rp-divider-soft); background: var(--rp-surface); }
-.qc-sec { padding: 14px 0; }
-.qc-sec + .qc-sec { border-top: 1px solid var(--rp-divider-soft); }
+/* .rp-data 前缀: capture.css 的全局 .sec { padding: 0 } 与本规则同权重, 只靠引入顺序取胜不可靠. */
+.rp-data .qc-sec { padding: 14px 0; }
+.rp-data .qc-sec + .qc-sec { border-top: 1px solid var(--rp-divider-soft); }
 .qc-sec__body { margin-top: 12px; }
 .qc-chk { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .qc-chk li { display: flex; align-items: flex-start; gap: 8px; line-height: 22px; }
@@ -591,6 +592,12 @@
 .qc-warns__t { flex: 1; min-width: 0; color: var(--rp-warn); }
 .qc-ack { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .qc-ack .dp-check { margin: 0; }
+/* 人工勾选项 (L3 目检, 告警确认): 同采集页准备清单 .cl-body .check — 圆形描边, 选中为 5 px 品牌蓝环. */
+.rp-data .qc-l3 .check input, .rp-data .qc-ack .dp-check { appearance: none; -webkit-appearance: none; box-sizing: border-box; border: 1.5px solid var(--rp-divider); border-radius: 50%; background: var(--rp-surface); transition: border-color 120ms ease, border-width 120ms ease; }
+.rp-data .qc-l3 .check:hover input:not(:disabled), .rp-data .qc-ack:hover .dp-check:not(:disabled) { border-color: var(--rp-primary); }
+.rp-data .qc-l3 .check input:checked, .rp-data .qc-ack .dp-check:checked { border: 5px solid var(--rp-primary); }
+.rp-data .qc-l3 .check input:disabled, .rp-data .qc-ack .dp-check:disabled { background: var(--rp-subtle-bg); }
+.rp-data .qc-l3 .check input:focus-visible, .rp-data .qc-ack .dp-check:focus-visible { outline: 2px solid var(--rp-primary); outline-offset: 2px; }
 .qc-table-wrap { overflow: auto; }
 .qc-l2 td:first-child { white-space: nowrap; }
 .qc-videos { display: flex; align-items: center; gap: 6px; margin: 8px 0; font-size: 12px; line-height: 18px; }
@@ -600,6 +607,9 @@
 /* 结论: 采集页分段控件, 建议项后附小号品牌蓝文字; 原因 / 质检人为 iOS 分组行; 保存为满宽 40 px 主按钮. */
 .qc-form { margin: 0; gap: 8px; }
 .qc-form .ios-list__head { margin-bottom: -2px; }
+/* 采集页 capture.css 的全局 .ios-seg 带 max-width: 200px + margin-left: auto (用于行内右对齐的短选项);
+   结论三项 + "建议" 需要占满面板宽度, 否则文字溢出重叠 (同原型 .rv-form .ios-seg 的重置). */
+.rp-data .qc-concls { flex: none; max-width: none; margin-left: 0; }
 .qc-sugg { font-size: 12px; font-weight: 400; color: var(--rp-primary); }
 .qc-save { height: 40px; margin-top: 4px; }
 .qc-saved { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 10px; padding: 8px 10px; border-radius: var(--dp-radius-sm); background: var(--rp-ok-bg); border: 1px solid var(--rp-ok-line); color: var(--rp-ok); font-size: 12px; line-height: 18px; }
