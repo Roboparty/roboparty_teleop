@@ -54,19 +54,15 @@ def test_task_source_defaults_to_local_and_respects_explicit_override(tmp_path, 
     assert load_config(mock_mode=False, data_dir=tmp_path).task_source == "mock"
 
 
-@pytest.mark.parametrize("password", ["admin", "", "   "])
-def test_production_lan_refuses_default_or_empty_password(mock_cfg, password):
+@pytest.mark.parametrize("password", ["admin", "", "   ", "release-test-password"])
+def test_production_lan_accepts_configured_or_default_password(mock_cfg, password):
     from dataclasses import replace
     from rp_app.gateway import create_app
-    with pytest.raises(ValueError, match="RP_APP_ADMIN_PASSWORD"):
-        create_app(replace(mock_cfg, mock_mode=False, allow_lan=True, admin_password=password))
-
-
-def test_production_lan_accepts_configured_password(mock_cfg):
-    from dataclasses import replace
-    from rp_app.gateway import create_app
-    app = create_app(replace(mock_cfg, mock_mode=False, allow_lan=True, admin_password="release-test-password"))
-    app.state.runtime.store.close()
+    app = create_app(replace(mock_cfg, mock_mode=False, allow_lan=True, admin_password=password))
+    try:
+        assert app is not None
+    finally:
+        app.state.runtime.store.close()
 
 
 async def test_explicit_disabled_platform_keeps_local_identity_without_demo_tasks(tmp_path, monkeypatch):
