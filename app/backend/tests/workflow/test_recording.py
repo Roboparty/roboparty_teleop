@@ -14,7 +14,8 @@ from rp_app.contracts import CommandRequest
 from rp_app.gateway import AppRuntime, create_app
 from rp_app.robotlink import DiskUsage, RecordingStatusFact
 from rp_app.teleop.service import TeleopCommandResult
-from rp_app.workflow.engine import WorkflowError
+from rp_app.workflow.engine import ConfirmRequiredError, WorkflowError
+from rp_app.workflow.queries import wizard_step1
 from support.api import Api
 from support.robot import foreign_recording, publish_status, recording
 from support.runtime import check, task_id
@@ -132,9 +133,84 @@ async def test_start_timeout_and_recording_ownership(
         await engine.execute_command("refresh_status")
         assert rec.result_unknown
         assert rec.seg is not None and rec.seg.session_id == "owned"
+        # A recorder restart never reports the owned session again: refreshing offers to drop it, and
+        # only the confirmed refresh does.
+        with pytest.raises(ConfirmRequiredError) as lost:
+            await engine.execute_command("refresh_status")
+        assert lost.value.prompt.code == "SEGMENT_RESULT_LOST" and "owned" in lost.value.prompt.text
+        assert rec.result_unknown and rec.seg is not None
+        await engine.execute_command("refresh_status", confirm_token=lost.value.prompt.token)
+        assert not rec.result_unknown and rec.seg is None
+        assert rt.store.get_setting("active_segment") is None
+        assert engine.guards.check_hard_guard("record_start")[0] != "RESULT_UNKNOWN"
     finally:
         engine.shutdown_timers()
         rt.store.close()
+
+
+@pytest.mark.parametrize("board", ["fresh_idle", "stale_idle", "probe_down", "still_recording"])
+async def test_restart_after_board_recorder_restart_recovers_only_on_fresh_idle(tmp_path: Path, board: str) -> None:
+    cfg = load_config(mock_mode=True, data_dir=tmp_path)
+    first = AppRuntime(cfg, fast_mock=True)
+    engine = first.workflow
+    engine.state.batch.batch["state"] = "open"
+    first.store.save_batch(engine.state.batch.batch)
+    first.teleop.status = "running"
+    first.teleop.run_id = "previous-run"
+    _owned_record_start(engine)
+    engine.on_robot_status(recording(request_id="owned", session_id="lost-session"))
+    assert engine.state.recording.seg is not None and engine.state.recording.seg.session_id == "lost-session"
+    # Abrupt app exit mid-recording: no orderly shutdown, only the DB handle is released.
+    engine.shutdown_timers()
+    first.store.close()
+
+    second = AppRuntime(cfg, fast_mock=True)
+    recovered = second.workflow
+    rec = recovered.state.recording
+    try:
+        assert rec.result_unknown and rec.seg is not None
+        fact = {
+            "fresh_idle": recording(state="idle"),
+            "stale_idle": recording(state="idle", received_mono=rec.seg.started_mono - 1),
+            "probe_down": recording(state="idle", probe_available=False),
+            "still_recording": recording(request_id="owned", session_id="lost-session"),
+        }[board]
+        publish_status(second, fact)
+        if board == "still_recording":
+            assert rec.orphan is not None and rec.orphan.session_id == "lost-session"
+        else:
+            assert wizard_step1(recovered)[1] == "请先核对板端录制状态和保存结果."
+            with pytest.raises(WorkflowError) as blocked:
+                await recovered.execute_command("follow")
+            assert blocked.value.detail.code == "RESULT_UNKNOWN"
+        if board != "fresh_idle":
+            await recovered.execute_command("refresh_status")
+            assert rec.seg is not None and rec.seg.session_id == "lost-session"
+            assert second.store.get_setting("active_segment") is not None
+            return
+
+        with pytest.raises(ConfirmRequiredError) as lost:
+            await recovered.execute_command("refresh_status")
+        await recovered.execute_command("refresh_status", confirm_token=lost.value.prompt.token)
+        assert not rec.result_unknown and rec.seg is None and rec.orphan is None
+        assert second.store.get_setting("active_segment") is None
+        assert wizard_step1(recovered)[0]
+        assert recovered.guards.check_hard_guard("record_start")[0] != "RESULT_UNKNOWN"
+        assert recovered.guards.check_hard_guard("follow") is None or (
+            recovered.guards.check_hard_guard("follow")[0] != "RESULT_UNKNOWN"
+        )
+        events = second.store._db.fetchall("SELECT kind FROM segment_events WHERE session_id = ?", ("lost-session",))
+        assert [e["kind"] for e in events] == ["result_lost"]
+        assert any("已放弃本段 lost-session" in entry.text for entry in recovered.state.activity.log)
+    finally:
+        await second.stop()
+
+    third = AppRuntime(cfg, fast_mock=True)
+    try:
+        assert third.workflow.state.recording.seg is None
+        assert not third.workflow.state.recording.result_unknown
+    finally:
+        await third.stop()
 
 
 async def test_wrap_up_reports_stop_failure_and_completes_restore(

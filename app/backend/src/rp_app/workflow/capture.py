@@ -628,30 +628,64 @@ class CaptureController:
             self._engine.append_log("系统", f"一键收尾: {'；'.join(problems)}", "error")
         return {"stop_error": stop_err, "restore_error": restore_err}
 
-    async def cmd_refresh_status(self, _args: dict[str, Any], _who: str) -> dict[str, Any]:
+    def lost_segment(self, fact: RecordingStatusFact) -> ActiveSegment | None:
+        """The active segment whose result is unknown while a fresh board idle does not report it.
+
+        The board recorder keeps a single status, so a fresh idle that does not match the segment means
+        its result will never arrive (recorder restarted, or the app died before the save was reported).
+        """
         rec = self._engine.state.recording
-        fact = self._engine.robot.current_status()
-        self.on_robot_status(fact)
+        seg = rec.seg
         if (
             rec.result_unknown
-            and rec.seg is not None
+            and seg is not None
             and fact.state == "idle"
             and fact.probe_available
-            and not rec.was_recording
-            and not rec.seg.session_id
             and fact.received_mono is not None
-            and fact.received_mono >= rec.seg.started_mono
+            and fact.received_mono >= seg.started_mono
+            and rec.matching_segment(fact) is None
         ):
-            rec.result_unknown = False
-            rec.seg = None
-            teleop_st = self._engine.state.teleop
-            teleop_st.restore_required = teleop_st.phase != "standby"
-            rec.was_recording = False
-            self._cancel_start_timeout()
-            self.persist_active_segment()
-            self.reconcile_start_status()
-            self._engine.append_log("系统", "刷新状态: 板端当前待录制, 未确认到本次录制", "info")
+            return seg
+        return None
+
+    def segment_reached_board(self, seg: ActiveSegment) -> bool:
+        """Whether the board ever confirmed this segment, so dropping it discards a real recording."""
+        return self._engine.state.recording.was_recording or bool(seg.session_id)
+
+    async def cmd_refresh_status(self, _args: dict[str, Any], who: str) -> dict[str, Any]:
+        rec = self._engine.state.recording
+        fact = self._engine.robot.current_status()
+        # Evaluated before re-applying the fact so it agrees with the confirmation guard.
+        lost = self.lost_segment(fact)
+        self.on_robot_status(fact)
+        if lost is not None and rec.seg is lost and rec.result_unknown:
+            self._drop_lost_segment(lost, who)
         return {"recording_state": fact.state}
+
+    def _drop_lost_segment(self, seg: ActiveSegment, who: str) -> None:
+        rec = self._engine.state.recording
+        reached = self.segment_reached_board(seg)
+        rec.result_unknown = False
+        rec.seg = None
+        teleop_st = self._engine.state.teleop
+        teleop_st.restore_required = teleop_st.phase != "standby"
+        rec.was_recording = False
+        self._cancel_start_timeout()
+        self.persist_active_segment()
+        if seg.session_id:
+            self._engine.store.append_segment_event(
+                seg.session_id, "result_lost", {"by": who, "request_id": seg.request_id, "seq": seg.seq}
+            )
+        self.reconcile_start_status()
+        if reached:
+            self._engine.append_log(
+                who,
+                f"已放弃本段 {seg.session_id or seg.request_id}: 板端已空闲且未返回保存结果. "
+                "板端若留有这段录制, 请到数据页核对.",
+                "warn",
+            )
+        else:
+            self._engine.append_log("系统", "刷新状态: 板端当前待录制, 未确认到本次录制", "info")
 
     async def cmd_mark(self, args: dict[str, Any], who: str) -> dict[str, Any]:
         rec = self._engine.state.recording

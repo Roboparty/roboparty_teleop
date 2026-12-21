@@ -161,6 +161,30 @@ class WorkflowGuards:
                 )
             return
 
+        if cmd == "refresh_status":
+            capture = self._engine.capture
+            lost = capture.lost_segment(self._engine.robot.current_status())
+            if lost is None or not capture.segment_reached_board(lost):
+                return
+            scope = f"result_lost:{lost.request_id}"
+            if not confirm.consume(confirm_token, cmd, scope):
+                sid = f" {lost.session_id}" if lost.session_id else ""
+                raise ConfirmRequiredError(
+                    confirm.issue(
+                        cmd=cmd,
+                        scope_key=scope,
+                        code="SEGMENT_RESULT_LOST",
+                        title="本段保存结果无法确认",
+                        text=(
+                            f"板端录制已空闲, 但没有返回本段{sid}的保存结果 (板端录制进程可能已重启, "
+                            "或后端在录制中退出), 该结果不会再返回. 放弃本段后可继续采集; "
+                            "板端若留有这段录制, 请到数据页核对."
+                        ),
+                        confirm_label="放弃本段并恢复",
+                    )
+                )
+            return
+
         if cmd == "select_device" and rec.orphan is not None:
             raise ConfirmRequiredError(confirm.orphan_prompt(rec.orphan, cmd, "选择输入设备"))
 

@@ -466,7 +466,7 @@ stateDiagram-v2
 | | `stop_save` | — (孤立需确认) | 发送 `S` 停止当前遥操发起的录制 |
 | | `wrap_up` | — | 组合命令: `stop_save` 后立即 `restore` (若非站姿/复原中), 各自独立报障 |
 | | `mark` | `{tag: str, off?: bool, note?: str}` | 录制中按近似秒数 (`_current_elapsed_s`) 增删异常标签 |
-| | `refresh_status` | — | 刷新 B4 录制状态; 若 `result_unknown` 且板端返回新鲜 `idle` 则清理活跃段 |
+| | `refresh_status` | — (放弃已开录段需确认) | 刷新 B4 录制状态; 若 `result_unknown` 且板端返回新鲜 `idle` 且未报告本段: 未确认开录的段直接清理; 已开录 (`was_recording` 或已有 `session_id`) 的段需确认 `SEGMENT_RESULT_LOST` 后放弃, 写 `segment_events(kind="result_lost")` |
 | **标定与换人** | `calib_open` / `recalibrate` | — | PICO 仅失效确认并提示头显校准; PN-Link 打开 5 阶段引导并先自动 `restore` |
 | | `calib_ready` | `{value: bool}` | 勾选第 ① 步传感器就位确认 |
 | | `calib_start` | — | 失效旧 `calibrated` + `previewOk`, 注入 `pn_calibrate` (`C`) |
@@ -681,7 +681,7 @@ sequenceDiagram
 | 故障场景 | 影响域 | 生产代码降级行为 | 前端表现 |
 | --- | --- | --- | --- |
 | 遥操进程崩溃 / 队列溢出 | B3 → `failed` | **不自动重启**; 复位 `standby`, 失效 `robotReady`/`previewOk` (PICO 含 `calibrated`); 立即按 B4 状态判定是否存在孤立录制 | 输入状态"连接断开"; 若板端仍在录制则触发孤立录制提示 |
-| 后端进程重启 | 全部重建 | B10 恢复活跃批次, `wizard_state`, 有效 `acks` 与 `settings["active_segment"]` (有未完结段则置 `result_unknown=True` 禁止重复开录); 原遥操进程因 `PR_SET_PDEATHSIG` 随父进程退出, 若板端仍在录制则自动识别为孤立录制 | 展示"结果未知"或"板端已有进行中的录制", 引导刷新或接管处理 |
+| 后端进程重启 | 全部重建 | B10 恢复活跃批次, `wizard_state`, 有效 `acks` 与 `settings["active_segment"]` (有未完结段则置 `result_unknown=True` 禁止重复开录); 原遥操进程因 `PR_SET_PDEATHSIG` 随父进程退出, 若板端仍在录制则自动识别为孤立录制 | 展示"结果未知"或"板端已有进行中的录制", 引导刷新或接管处理; 板端已空闲且不再报告该段 (录制进程重启) 时, 刷新状态并确认放弃本段即可恢复 |
 | ROS 探针退出 / 网卡插拔 / 建链延迟 | B4 探针 | 3 s 无消息转 `unknown`; `_freshness_loop` 按网卡 `carrier_changes`, 白名单 IP 可绑定性与 8 s 静默自动重启探针恢复 | 链路未通过或录制计时变灰 ("板端可能仍在录制"), 恢复后自动复通并失效 `robotReady` |
 | 录制中状态变为 `unknown` | B4 / B6 | 保留 `was_recording` 与停止入口; 禁止退出遥操与停止板端服务; 不提示"录制已停止" | 计时变灰, 保留"停止并保存", 告警日志提示检查网线 |
 | 开录 45 s 无结果 | B6 | 置 `result_unknown=True`, 硬限制禁止再次 `record_start` / `follow`, 仅允许 `refresh_status` | 状态栏"结果未知", 提示刷新状态 |
