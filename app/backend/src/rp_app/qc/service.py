@@ -116,6 +116,26 @@ class QcService:
 
     # -- workspace --------------------------------------------------------------------------
 
+    def _l1_items(self, x: Facts, cache: QcState, *, building: bool) -> list[L1ItemView]:
+        s = x.session or {}
+        counts = s.get("message_counts") or {}
+        topics = list(s.get("topics") or [])
+        missing = list(s.get("missing_topics") or [])
+        all_counts = bool(topics) and all(int(counts.get(t) or 0) > 0 for t in topics)
+        t = x.transfer
+        return [
+            L1ItemView(key="verified", label="下载校验通过", passed=x.local_verified,
+                       detail=f"下载时已校验 · 来源 {t.get('host')}" if x.local_verified and t else "无匹配的完成传输记录 (本机存在 · 未经系统回传校验)"),
+            L1ItemView(key="saved", label="板端结果为已保存 (saved)", passed=s.get("status") == "saved",
+                       detail=f"session.json status = {s.get('status')}" if s else "—"),
+            L1ItemView(key="topics", label=f"预期话题齐全且消息数 > 0 ({len(topics)} 路)", passed=bool(s) and not missing and all_counts,
+                       detail=f"缺失 {', '.join(missing)}" if missing else "全部话题有消息" if all_counts else "存在消息数为 0 的话题"),
+            L1ItemView(key="report", label="回放报告生成完整 (complete)",
+                       passed=True if cache.valid else None if building else False,
+                       detail="report.json status = complete, 源签名与 replay.rrd 校验通过" if cache.valid
+                       else "生成中…" if building else cache.reason),
+        ]
+
     async def workspace(self, session_id: str, *, read_only: bool, origin: str = "") -> QcWorkspaceView:
         c, x = await self.library.facts_for(session_id)
         cache = await self._cache(x)
@@ -125,26 +145,15 @@ class QcService:
         ego = bool(s.get("ego_enabled"))
         replay = self._replay_view(x, cache, read_only=read_only, origin=origin)
 
-        counts = s.get("message_counts") or {}
         topics = list(s.get("topics") or [])
-        missing = list(s.get("missing_topics") or [])
-        all_counts = bool(topics) and all(int(counts.get(t) or 0) > 0 for t in topics)
-        t = x.transfer
-        l1 = [
-            L1ItemView(key="verified", label="下载校验通过", passed=x.local_verified,
-                       detail=f"下载时已校验 · 来源 {t.get('host')}" if x.local_verified and t else "无匹配的完成传输记录 (本机存在 · 未经系统回传校验)"),
-            L1ItemView(key="saved", label="板端结果为已保存 (saved)", passed=s.get("status") == "saved",
-                       detail=f"session.json status = {s.get('status')}" if s else "—"),
-            L1ItemView(key="topics", label=f"预期话题齐全且消息数 > 0 ({len(topics)} 路)", passed=bool(s) and not missing and all_counts,
-                       detail=f"缺失 {', '.join(missing)}" if missing else "全部话题有消息" if all_counts else "存在消息数为 0 的话题"),
-            L1ItemView(key="report", label="回放报告生成完整 (complete)",
-                       passed=True if cache.valid else None if replay.state == "building" else False,
-                       detail="report.json status = complete, 源签名与 replay.rrd 校验通过" if cache.valid
-                       else "生成中…" if replay.state == "building" else cache.reason),
-        ]
+        l1 = self._l1_items(x, cache, building=replay.state == "building")
         warnings = views.warnings_of(report, draft.acked, cache.rrd_sha)
         l1_pass = all(i.passed is True for i in l1)
-        suggested = None if not cache.valid else "rejected" if not l1_pass else "conditional" if warnings else "passed"
+        data_failed = any(i.passed is False for i in l1 if i.key != "report")
+        suggested = (
+            "rejected" if data_failed else None if not cache.valid
+            else "rejected" if not l1_pass else "conditional" if warnings else "passed"
+        )
 
         rows, videos = [], []
         if report:
@@ -269,7 +278,10 @@ class QcService:
         cache = await self._cache(x)
         draft = self.drafts.get(session_id) or Draft()
         warnings = views.warnings_of(cache.report, draft.acked, cache.rrd_sha)
-        errors = validate_qc(sum(1 for w in warnings if not w.acked), conclusion, reason, ranges, operator)
+        l1_passed = all(i.passed is True for i in self._l1_items(x, cache, building=False))
+        errors = validate_qc(
+            sum(1 for w in warnings if not w.acked), conclusion, reason, ranges, operator, l1_passed=l1_passed,
+        )
         if errors:
             raise invalid("质检结论", errors)
         assert conclusion is not None

@@ -29,6 +29,7 @@ function validate(q: Qc, f: Form): Record<string, string> {
   const err: Record<string, string> = {};
   if (!f.conclusion) err.conclusion = "请选择质检结论";
   if (f.conclusion === "passed" && q.l1.warnings.some((w) => !w.acked)) err.conclusion = "存在未逐条确认\"已确认无影响\"的告警, 不能选择合格";
+  if (f.conclusion === "passed" && !q.l1.passed) err.conclusion = "L1 完整性检查未全部通过 (含回放报告), 不能选择合格";
   if (f.conclusion && f.conclusion !== "passed" && !f.reason.trim()) err.reason = f.conclusion === "rejected" ? "选择不合格时必须填写原因" : "选择有条件可用时必须填写原因";
   if (f.conclusion === "conditional") {
     const ranges = parseRanges(f.ranges);

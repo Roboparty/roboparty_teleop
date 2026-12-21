@@ -420,12 +420,13 @@ sequenceDiagram
 ### 6.2 结论建议、强校验与联动
 
 - **建议值 (`suggested_conclusion`)**:
-  - L1 任一自动项 `fail` → `rejected` (不合格);
+  - L1 ①–③ 任一自动项 `fail` → `rejected` (不合格);
+  - ①–③ 通过但回放报告未生成或已失效 → 不给建议 (`null`);
   - L1 全部 `pass` 且存在至少一条 `warning` → `conditional` (有条件可用);
   - 否则 → `passed` (合格).
 - **提交强校验 (`PUT /api/v1/recordings/{id}/qc`)**:
   - 管理员可改写建议值, 但必须通过下列服务端校验 (失败返回 `400 ErrorDetail`):
-    1. `conclusion == "passed"` 时, `report.json` 的所有 `warnings` 必须全部在 `acked_warnings` 中确认无影响;
+    1. `conclusion == "passed"` 时, L1 4 项必须全部 `pass` (含回放报告 `complete`), 且 `report.json` 的所有 `warnings` 必须全部在 `acked_warnings` 中确认无影响;
     2. `conclusion != "passed"` 时, `reason` 不能为空白;
     3. `conclusion == "conditional"` 时, `ranges` (时间段数组, 至少 1 项且含文字/起止描述) 不能为空.
 - **不可覆盖追加**: 每次保存向 `qc_records` 插入新记录 (`revision = max + 1`), 并向 `segment_events` 写 `qc_saved`.

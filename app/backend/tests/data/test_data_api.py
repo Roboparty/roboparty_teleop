@@ -159,6 +159,26 @@ def test_warning_must_be_acked_before_passed(data: TestClient) -> None:
     data.post(f"/api/v1/recordings/{target}/qc/warnings/{warning['key']}", json={"acked": True}, headers=H)
     assert data.put(f"/api/v1/recordings/{target}/qc", json={"conclusion": "passed", "operator": "a"}, headers=H).status_code == 200
 
+def test_passed_requires_every_l1_check(data: TestClient, mock_cfg: AppConfig) -> None:
+    from support.recordings import TOPICS, session_doc, write_session
+
+    missing = TOPICS[0]
+    target = "missing_topic"
+    write_session(mock_cfg.local_recordings_dir / "raw" / target, session_doc(target, missing=(missing,)))
+    ws = data.get(f"/api/v1/recordings/{target}/qc", headers=H).json()
+    assert not ws["l1"]["passed"] and ws["suggested"] == "rejected"
+    res = data.put(f"/api/v1/recordings/{target}/qc", json={"conclusion": "passed", "operator": "a"}, headers=H)
+    assert res.status_code == 400 and "L1" in res.json()["fields"]["conclusion"]
+    rejected = {"conclusion": "rejected", "reason": f"缺 {missing}", "operator": "a"}
+    assert data.put(f"/api/v1/recordings/{target}/qc", json=rejected, headers=H).status_code == 200
+
+    # Complete data without a replay report: no suggestion, and "passed" still waits for the report.
+    healthy = sid(data, "3be0")
+    ws = data.get(f"/api/v1/recordings/{healthy}/qc", headers=H).json()
+    report = next(i for i in ws["l1"]["items"] if i["key"] == "report")
+    assert report["passed"] is not True and ws["suggested"] is None
+    res = data.put(f"/api/v1/recordings/{healthy}/qc", json={"conclusion": "passed", "operator": "a"}, headers=H)
+    assert res.status_code == 400 and "conclusion" in res.json()["fields"]
 
 def test_archive_requires_qc_and_confirmation(data: TestClient) -> None:
     pending = sid(data, "3be0")

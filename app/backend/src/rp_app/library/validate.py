@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 OUTCOMES = ("成功", "失败", "中断")
+L1_NOT_PASSED = "L1 完整性检查未全部通过 (含回放报告), 不能选择合格"
 _RANGE = re.compile(r"^\d{1,2}:\d{2}(\.\d)?\s*-\s*\d{1,2}:\d{2}(\.\d)?$")
 
 
@@ -18,12 +19,16 @@ def _blank(v: Any) -> bool:
     return not str(v or "").strip()
 
 
-def validate_qc(warnings_unacked: int, conclusion: str | None, reason: str, ranges: str, operator: str) -> dict[str, str]:
+def validate_qc(
+    warnings_unacked: int, conclusion: str | None, reason: str, ranges: str, operator: str, *, l1_passed: bool,
+) -> dict[str, str]:
     err: dict[str, str] = {}
     if conclusion not in ("passed", "conditional", "rejected"):
         err["conclusion"] = "请选择质检结论"
     if conclusion == "passed" and warnings_unacked:
         err["conclusion"] = "存在未逐条确认\"已确认无影响\"的告警, 不能选择合格"
+    if conclusion == "passed" and not l1_passed:
+        err["conclusion"] = L1_NOT_PASSED
     if conclusion in ("conditional", "rejected") and _blank(reason):
         err["reason"] = "选择不合格时必须填写原因" if conclusion == "rejected" else "选择有条件可用时必须填写原因"
     if conclusion == "conditional":
