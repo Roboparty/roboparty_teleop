@@ -534,7 +534,10 @@ def test_load_teleop_ros2_pnlink_28dof_yaml():
     assert config.source == "pnlink"
     assert config.rate_hz == 100.0
     assert config.supervision["enabled"] is True
-    assert config.supervision["publish_mode"] == "event_driven"
+    assert config.supervision.get("publish_mode", "fixed_rate") == "fixed_rate"
+    assert config.deploy["enabled"] is True
+    assert config.deploy["transition_steps"] == 100
+    assert config.deploy["source_timeout_ms"] == config.supervision["stale_after_ms"]
     assert config.supervision["output_rate_hz"] == 50.0
     assert config.processor_options["rp1_body"]["retargeter"] == "pn_mink"
     assert Path(config.processor_options["rp1_body"]["pn_mink"]["calibration"]).is_file()

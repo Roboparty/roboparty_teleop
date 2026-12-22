@@ -436,7 +436,10 @@ def test_modular_yaml_configs_load_validate_and_build() -> None:
     assert pn_cfg.processor_options["rp_hand_left"]["retargeter"] == "dexpilot"
     assert pn_cfg.processor_options["rp_hand_right"]["retargeter"] == "dexpilot"
     assert pn_cfg.supervision["enabled"] is True
-    assert pn_cfg.supervision["publish_mode"] == "event_driven"
+    assert pn_cfg.supervision.get("publish_mode", "fixed_rate") == "fixed_rate"
+    assert pn_cfg.deploy["enabled"] is True
+    assert pn_cfg.deploy["transition_steps"] == 100
+    assert pn_cfg.deploy["source_timeout_ms"] == pn_cfg.supervision["stale_after_ms"]
 
     # Build sinks for both configs (does not open ROS 2).
     for cfg in (pico_cfg, pn_cfg):

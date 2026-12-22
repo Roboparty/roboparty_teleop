@@ -208,8 +208,9 @@ Observer 位于恢复门之前，Processor 位于恢复门之后。Body 新鲜�
 
 ### 8.1 通用 ROS 2 / ZMQ / 模块化组合模式
 
-- **通用全身 ROS 2**（`configs/teleop_ros2.yaml`、`teleop_ros2_28dof.yaml`、`teleop_ros2_frax_28dof.yaml`、`teleop_ros2_pnlink_28dof.yaml`）：向 `/tracking/current_reference` 发布 `std_msgs/Float32MultiArray`（24-DoF 31 维 / 28-DoF 35 维），默认 QoS `best_effort_latest`（`BEST_EFFORT / KEEP_LAST(1) / VOLATILE`）。
-- **模块化全身 + 灵巧手**（`configs/teleop_modular_pico_body_hands.yaml`、`teleop_modular_pnlink_body_hands.yaml`）：同时运行 `body` + `left_hand` + `right_hand`，使用 `runtime.publish_mode: event_driven` 降低多通道发布延迟。
+- **通用全身 ROS 2**（`configs/teleop_ros2.yaml`、`teleop_ros2_28dof.yaml`、`teleop_ros2_frax_28dof.yaml`）：向 `/tracking/current_reference` 发布 `std_msgs/Float32MultiArray`（24-DoF 31 维 / 28-DoF 35 维），默认 QoS `best_effort_latest`（`BEST_EFFORT / KEEP_LAST(1) / VOLATILE`）。
+- **PN-Link 全身 ROS 2**（`configs/teleop_ros2_pnlink_28dof.yaml`）：启用 `deploy` 状态机，以 50 Hz、`reliable_history_21` 持续发布站姿或跟随参考，终端 `A` / `X` 触发 100 步平滑过渡。
+- **模块化全身 + 灵巧手**（`configs/teleop_modular_pico_body_hands.yaml`、`teleop_modular_pnlink_body_hands.yaml`）：同时运行 `body` + `left_hand` + `right_hand`。PICO 配置使用 `runtime.publish_mode: event_driven` 降低多通道发布延迟；PN-Link 配置启用 `deploy`，固定 50 Hz 发布，灵巧手只在跟随期间输出。
 - **ZMQ 仿真输出**（`configs/teleop_zmq*.yaml`）：默认绑定 `tcp://*:28701`（可用 `RP1_ZMQ_ENDPOINT` 覆盖），输出 `sim2real` JSON。
 
 ### 8.2 RP1 Deploy 推理与 Sparse5 模式

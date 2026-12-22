@@ -355,9 +355,9 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 28-DoF GMR + ROS 2 | `scripts/run_ros2_28dof.sh` | 35-D `/tracking/current_reference` + 可选 `/pico/*` |
 | RP1 28-DoF FRAX + ROS 2 | `scripts/run_ros2_frax_28dof.sh` | 35-D QP IK（地面与自碰撞约束，`.venv-frax`） |
 | RP1 28-DoF SOMA + ROS 2 | `scripts/run_ros2_soma_28dof.sh` | 35-D，独立 HHTools Python 3.12 环境 |
-| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink`（`spawn`）+ `event_driven` 发布 |
+| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink`（`spawn`）+ 50 Hz 站姿/跟随平滑过渡（终端 **A** / **X**） |
 | 模块化 PICO 全身 + 灵巧手 | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + 左右手 `controller` + `event_driven` ROS 2 |
-| 模块化 PN-Link 全身 + 灵巧手 | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink`（`spawn`）+ 左右手 `dexpilot`（`spawn`） |
+| 模块化 PN-Link 全身 + 灵巧手 | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink`（`spawn`）+ 左右手 `dexpilot`（`spawn`）+ 50 Hz 身体站姿/跟随平滑过渡 |
 | RP1 24/28-DoF GMR + ZMQ | `scripts/run_zmq.sh` / `scripts/run_zmq_28dof.sh` | `sim2real` `RealtimeMotionBuffer` JSON（`tcp://*:28701`） |
 | RP1 28-DoF GMR + 手部叠加 | `scripts/run_zmq_gmr_hands.sh` | ZMQ 全身参考 + Viewer 手部骨架叠加 |
 | RP1 28-DoF FRAX + ZMQ | `scripts/run_zmq_frax_28dof.sh` | `sim2real` JSON（`.venv-frax`） |
@@ -499,7 +499,7 @@ export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_sm
 | Profile | 协议与 QoS | 默认行为 |
 | --- | --- | --- |
 | 普通 RP1 ROS 2 | `/tracking/current_reference`，`std_msgs/Float32MultiArray`，`BEST_EFFORT / KEEP_LAST(1)` | 有新鲜 Body 参考后发布；过期或手动暂停后停发，右 **A** 重新使能 |
-| RP1 Deploy | `/tracking/current_reference`（35-D）+ 可选 `/tracking/sparse5_reference`（42-D），`RELIABLE / KEEP_LAST(21)`，50 Hz | 持续发布空闲站姿或 100 帧混合参考；支持 `/start_teleop`、`/stop_teleop` 服务 |
+| RP1 Deploy 与 PN-Link | `/tracking/current_reference`（35-D）+ 可选 `/tracking/sparse5_reference`（42-D），`RELIABLE / KEEP_LAST(21)`，50 Hz | 持续发布空闲站姿或 100 帧混合参考；支持 `/start_teleop`、`/stop_teleop` 服务 |
 | RP1 ZMQ | `tcp://*:28701`（`RealtimeMotionBuffer` JSON） | 附带 MuJoCo FK 刚体位姿（需 `build_fk_reference: true`） |
 | RP-Hand ROS 2 | `/dexhand_{left,right}/cmd`，`std_msgs/Int32MultiArray`，`RELIABLE / KEEP_LAST(1)` | 6 路 `[0, 10000]` 整数电机计数 |
 | PICO 原始话题 | `/pico/body/poses`、`/pico/hand/*`、`/pico/controller/*`，`BEST_EFFORT / VOLATILE` | 按组件变化发布（不发固定周期心跳） |

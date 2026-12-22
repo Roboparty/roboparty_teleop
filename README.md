@@ -355,9 +355,9 @@ Run one profile at a time to avoid contention over the SDK connection, viewer po
 | RP1 28-DoF GMR + ROS 2 | `scripts/run_ros2_28dof.sh` | 35-D `/tracking/current_reference` + optional `/pico/*` |
 | RP1 28-DoF FRAX + ROS 2 | `scripts/run_ros2_frax_28dof.sh` | 35-D QP IK with floor & self-collision constraints (`.venv-frax`) |
 | RP1 28-DoF SOMA + ROS 2 | `scripts/run_ros2_soma_28dof.sh` | 35-D via isolated HHTools Python 3.12 env |
-| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink` (`spawn`) + `event_driven` publish |
+| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink` (`spawn`) + 50 Hz stand/follow blend (terminal **A** / **X**) |
 | Modular PICO Body + RP-Hand | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + left/right `controller` hands + `event_driven` ROS 2 |
-| Modular PN-Link Body + RP-Hand | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink` (`spawn`) + left/right `dexpilot` (`spawn`) |
+| Modular PN-Link Body + RP-Hand | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink` (`spawn`) + left/right `dexpilot` (`spawn`) + 50 Hz body stand/follow blend |
 | RP1 24/28-DoF GMR + ZMQ | `scripts/run_zmq.sh` / `scripts/run_zmq_28dof.sh` | `sim2real` `RealtimeMotionBuffer` JSON (`tcp://*:28701`) |
 | RP1 28-DoF GMR + Hands Overlay | `scripts/run_zmq_gmr_hands.sh` | ZMQ whole-body reference + PICO hand overlay in viewer |
 | RP1 28-DoF FRAX + ZMQ | `scripts/run_zmq_frax_28dof.sh` | `sim2real` JSON via `.venv-frax` |
@@ -499,7 +499,7 @@ For the specialized 24-DoF UFO ONNX backward encoder interface (`/ufo/live_z` + 
 | Profile | Protocol & QoS | Default Behavior |
 | --- | --- | --- |
 | Generic RP1 ROS 2 | `/tracking/current_reference`, `std_msgs/Float32MultiArray`, `BEST_EFFORT / KEEP_LAST(1)` | Publishes fresh body references; stops on stale/manual stop; right **A** re-arms |
-| RP1 Deploy | `/tracking/current_reference` (35-D) + optional `/tracking/sparse5_reference` (42-D), `RELIABLE / KEEP_LAST(21)`, 50 Hz | Continuously publishes idle stand or 100-frame blended live reference; `/start_teleop` & `/stop_teleop` Trigger services |
+| RP1 Deploy and PN-Link | `/tracking/current_reference` (35-D) + optional `/tracking/sparse5_reference` (42-D), `RELIABLE / KEEP_LAST(21)`, 50 Hz | Continuously publishes idle stand or 100-frame blended live reference; `/start_teleop` & `/stop_teleop` Trigger services |
 | RP1 ZMQ | `tcp://*:28701` (`RealtimeMotionBuffer` JSON) | Includes MuJoCo FK body poses (`build_fk_reference: true`) |
 | RP-Hand ROS 2 | `/dexhand_{left,right}/cmd`, `std_msgs/Int32MultiArray`, `RELIABLE / KEEP_LAST(1)` | 6 integer motor counts in `[0, 10000]` |
 | PICO Raw Topics | `/pico/body/poses`, `/pico/hand/*`, `/pico/controller/*`, `BEST_EFFORT / VOLATILE` | Emits on component delta (no fixed-rate heartbeat) |

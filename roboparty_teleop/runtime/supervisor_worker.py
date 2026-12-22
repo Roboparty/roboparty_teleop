@@ -239,13 +239,26 @@ class SupervisedOutputWorker:
                             sinks = next(iter(self.routes.values()))
                         for sink in sinks:
                             sink.publish(payload)
+                        # Start/stop bypass the Supervisor here, so its state never
+                        # leaves WAIT_REARM after a stall. Gate on age instead.
+                        publish_aux = (
+                            self.deploy_policy.live_requested
+                            and health.age_ms is not None
+                            and health.age_ms < self.supervisor.stale_after_ms
+                        )
+                        if not publish_aux:
+                            self._drain_aux_references()
                     else:
                         reference = self.supervisor.tick()
                         if reference is not None:
                             payload = self.encoder(reference)
                             for sink in self.routes.get(reference.processor, ()):
                                 sink.publish(payload)
-                    if health.state in {ReferenceState.LIVE, ReferenceState.DELAYED}:
+                        publish_aux = health.state in {
+                            ReferenceState.LIVE,
+                            ReferenceState.DELAYED,
+                        }
+                    if publish_aux:
                         for aux_reference in self._drain_aux_references():
                             aux_sinks = self.routes.get(aux_reference.processor, ())
                             if aux_sinks:

@@ -203,6 +203,7 @@ def test_keyboard_a_resumes_after_each_x_without_captured_controllers(
     config = load_config(CONFIGS / name)
     config = replace(
         config,
+        deploy=None,
         supervision={**config.supervision, "controller_stop": controller_stop},
     )
     runner, supervisor, feed = _keyboard_gate(config)
@@ -233,6 +234,96 @@ def test_keyboard_a_resumes_after_stall_without_captured_controllers(name):
 
     runner._keyboard.handle_key("a")
     assert supervisor.state is ReferenceState.LIVE
+
+
+def _pn_follow(name):
+    """Shipped PN-Link config driven by real keys, one 50 Hz tick at a time."""
+
+    runner = UnifiedTeleopRunner(load_config(CONFIGS / name))
+    policy = runner._supervisor_worker.deploy_policy
+    live = {**_live(), "root_orientation": [0.8, 0.0, 0.0, 0.6]}
+
+    def tick(count=1, *, age_ms=0.0):
+        frames = []
+        for _ in range(count):
+            # The source thread reports released levels between key taps.
+            runner._observe_supervisor_buttons(SourceFrame(timestamp_ns=1))
+            payload = policy.tick(live, age_ms)
+            frames.append(
+                payload["root_position"]
+                + payload["root_orientation"]
+                + payload["joint_position"]
+            )
+        return frames
+
+    return runner._keyboard.handle_key, policy, tick
+
+
+def _max_step(frames):
+    return max(
+        abs(after - before)
+        for previous, current in zip(frames, frames[1:])
+        for before, after in zip(previous, current)
+    )
+
+
+# The largest joint gap between the stand and live test poses is 1.7 rad, so
+# one of the 100 blend steps moves at most 0.017 rad.
+_SMOOTH_STEP = 0.0171
+
+
+@pytest.mark.parametrize("name", PNLINK_CONFIGS)
+def test_pnlink_stands_until_a_then_blends_both_ways(name):
+    press, policy, tick = _pn_follow(name)
+    frames = tick(5)
+    assert policy.mode == "idle"
+    assert frames[-1][7:] == pytest.approx(IDLE_JOINTS)
+
+    press("a")
+    frames += tick(99)
+    assert policy.mode == "transition"
+    frames += tick(1)
+    assert policy.following
+    assert frames[-1][7:] == pytest.approx([0.5] * 28)
+    frames += tick(5)
+
+    press("x")
+    frames += tick(99)
+    assert policy.mode == "transition"
+    frames += tick(20)
+    assert policy.mode == "idle"
+    assert frames[-1][2] == pytest.approx(0.78)
+    assert frames[-1][7:] == pytest.approx(IDLE_JOINTS)
+    assert _max_step(frames) <= _SMOOTH_STEP
+
+
+@pytest.mark.parametrize("name", PNLINK_CONFIGS)
+def test_pnlink_interrupted_transitions_do_not_jump(name):
+    press, policy, tick = _pn_follow(name)
+    frames = tick(1)
+    for key, count in (("a", 40), ("x", 30), ("a", 10), ("a", 60), ("x", 50), ("a", 100)):
+        press(key)
+        frames += tick(count)
+    assert policy.following
+    assert frames[-1][7:] == pytest.approx([0.5] * 28)
+    assert _max_step(frames) <= _SMOOTH_STEP
+
+
+@pytest.mark.parametrize("name", PNLINK_CONFIGS)
+def test_pnlink_data_loss_returns_to_stand_until_a(name):
+    press, policy, tick = _pn_follow(name)
+    frames = tick(1)
+    press("a")
+    frames += tick(120)
+    frames += tick(20, age_ms=200.0)
+    frames += tick(100)
+    assert policy.mode == "idle"
+    assert frames[-1][7:] == pytest.approx(IDLE_JOINTS)
+
+    press("a")
+    frames += tick(100)
+    assert policy.following
+    assert _max_step(frames) <= _SMOOTH_STEP
 
 
 def test_missing_captured_controller_is_not_a_release():

@@ -4,9 +4,10 @@
 # 场景定位：基于诺亦腾 PN-Link 惯性动捕（全身 + 数据手套）的多通道模块化遥操作配置：
 #           全身通过 PN-Mink 微分 QP IK 在独立 spawn 子进程中重定向至 RP1 28-DoF，
 #           左右灵巧手分别在独立 spawn 子进程中通过 DexPilot 将数据手套手指骨架映射至 RP-Hand 6 轴指令，
-#           所有通道以事件驱动模式发布到 ROS 2。
+#           所有通道以 50 Hz 发布到 ROS 2；deploy 状态机负责身体的站姿保持与平滑过渡，
+#           灵巧手只在跟随期间发布（A 跟随，X 回站姿并停发手部指令）。
 # 数据流向：PN-Link SDK（100 Hz，body + hands）
-#           -> channels.body（pn_mink spawn 子进程 -> /tracking/current_reference，best_effort_latest）
+#           -> channels.body（pn_mink spawn 子进程 -> deploy -> /tracking/current_reference，reliable_history_21）
 #           -> channels.left_hand（dexpilot spawn 子进程 -> /dexhand_left/cmd，reliable_latest）
 #           -> channels.right_hand（dexpilot spawn 子进程 -> /dexhand_right/cmd，reliable_latest）
 #           （无 VR 手柄，因此自动关闭 controller_stop，默认关闭可视化与 pico_topics）。
@@ -52,18 +53,18 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、安全门控与事件驱动发布（统一旧版 safety + supervision）
+# 运行时监督、安全门控与固定频率发布（统一旧版 safety + supervision）
 # ------------------------------------------------------------------------------
 runtime:
   supervision: true          # 开启同进程多通道参考流监督器（监控各通道帧龄并管断流停发）
-  publish_mode: event_driven # 发布调度模式：event_driven（每帧就绪即发，匹配多子进程异步产出）| fixed_rate
-  output_rate_hz: 50         # 监督器标称输出频率（Hz）
+  publish_mode: fixed_rate   # 固定频率发布（deploy.enabled: true 强制要求，不可用 event_driven）
+  output_rate_hz: 50         # 参考发布频率（Hz，与 rp1_deploy_new 50 Hz 推理周期对齐）
   startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms；含子进程求解器冷启动时间）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
   stale_after_ms: 200        # 帧龄达到此值进入 STALE 过期停发（ms，须 > delayed_after_ms）
   rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（断流即停发）| hold_last
+  stale_action: stop         # 过期处置策略：stop（断流后身体由 deploy 平滑退回站姿，手部停发）| hold_last
   controller_stop: false     # PN-Link 无 VR 手柄，禁用左 X 停机/右 A 恢复按键门控
   command_gate: always       # 指令门控：always（重定向自动运行，输出放行归监督器管理）| controller
 
@@ -93,7 +94,7 @@ channels:
     output:
       type: ros2_float_array            # ROS 2 std_msgs/Float32MultiArray 身体参考 Sink
       topic: /tracking/current_reference # 下游跟踪控制器订阅的身体参考话题
-      qos: best_effort_latest           # 低延迟 BEST_EFFORT + KEEP_LAST(1)
+      qos: reliable_history_21          # RELIABLE + KEEP_LAST(21)（deploy.enabled: true 强制要求）
 
   # 2. 左手通道：PN-Link 左手手套骨架 -> DexPilot -> RP-Hand 6 轴指令
   left_hand:
@@ -126,6 +127,18 @@ channels:
       type: ros2_dexhand      # ROS 2 RP-Hand 6 轴灵巧手控制 Sink
       topic: /dexhand_right/cmd # 右灵巧手指令话题
       qos: reliable_latest    # RELIABLE + KEEP_LAST(1)，保证最新手指目标可靠送达
+
+# ------------------------------------------------------------------------------
+# 站立/跟随状态机（站姿保持与平滑过渡）
+# ------------------------------------------------------------------------------
+deploy:
+  enabled: true              # 启动后先发布站姿；按 A 平滑切入跟随，按 X 平滑退回站姿
+  idle_preset: rp1_28dof_stand # 站姿预设，与 rp1_deploy_new 的 joint_default_angle 一致
+  transition_steps: 100      # 站姿 <-> 跟随的插值步数（50 Hz 下为 2 秒）
+  source_timeout_ms: 200     # 动捕中断超过此时长后平滑退回站姿，需重新按 A（ms，与 stale_after_ms 一致）
+  services: true             # 注册 ROS 2 Trigger 服务，作用与 A/X 相同
+  start_service: start_teleop # 切入跟随的服务名
+  stop_service: stop_teleop   # 退回站姿的服务名
 
 # ------------------------------------------------------------------------------
 # 本地 3D 可视化与 PICO 原始旁路话题（此多通道配置默认关闭）

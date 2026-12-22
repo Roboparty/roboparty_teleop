@@ -138,7 +138,7 @@ runtime:
 
   # 发布调度模式（枚举，默认 fixed_rate）：
   #   - fixed_rate   : 按 output_rate_hz 恒定频率发布（真机 deploy 模式强制要求）
-  #   - event_driven : 每到达一帧新解算参考即刻发布（低延迟，PN-Link 推荐；禁止与 deploy.enabled: true 同用）
+  #   - event_driven : 每到达一帧新解算参考即刻发布（低延迟；禁止与 deploy.enabled: true 同用）
   publish_mode: fixed_rate
 
   # 监督器目标输出发布频率（Hz，须 > 0；默认继承 input.rate_hz）

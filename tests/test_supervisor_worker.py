@@ -455,6 +455,91 @@ def test_deploy_policy_keeps_publishing_idle_when_supervisor_would_stop():
         worker.stop()
 
 
+def test_deploy_hands_publish_only_while_following_and_recover_after_stall():
+    from dataclasses import replace
+
+    class Sink:
+        def __init__(self):
+            self.payloads = []
+
+        def open(self):
+            pass
+
+        def publish(self, payload):
+            self.payloads.append(payload)
+
+        def close(self):
+            pass
+
+    body, hand = Sink(), Sink()
+    worker = SupervisedOutputWorker(
+        ReferenceSupervisor(delayed_after_ms=50, stale_after_ms=100, stale_action="stop"),
+        {"rp1_gmr": [body], "rp_hand_left": [hand]},
+        lambda reference: {
+            "processor": reference.processor,
+            "sequence": reference.sequence_id,
+            "root_position": list(reference.root_position),
+            "root_orientation": list(reference.root_orientation),
+            "joint_position": list(reference.joint_position),
+        },
+        output_rate_hz=200,
+        deploy_policy=DeployReferencePolicy(
+            processor="rp1_gmr",
+            idle_root_position=(0.0, 0.0, 0.78),
+            idle_root_orientation=(1.0, 0.0, 0.0, 0.0),
+            idle_joint_position=[0.0] * 28,
+            transition_steps=2,
+            source_timeout_ms=100.0,
+        ),
+    )
+    sequence = 0
+
+    def feed(count=10):
+        nonlocal sequence
+        for _ in range(count):
+            sequence += 1
+            worker.observe(_full_reference(sequence))
+            worker.observe(replace(_full_reference(sequence), processor="rp_hand_left"))
+            time.sleep(0.01)
+
+    def press(**pressed):
+        for level in (False, True, False):
+            worker.observe_buttons(**{
+                "right_primary": False, "right_secondary": False, "left_primary": False,
+                **{name: level for name in pressed},
+            })
+
+    worker.start()
+    try:
+        feed()
+        assert body.payloads and not hand.payloads
+
+        press(right_primary=True)
+        first_followed = sequence
+        feed()
+        assert hand.payloads
+        assert hand.payloads[0]["sequence"] >= first_followed
+
+        press(left_primary=True)
+        stopped = len(hand.payloads)
+        feed()
+        assert len(hand.payloads) == stopped
+
+        press(right_primary=True)
+        feed()
+        worker.mark_stale()
+        time.sleep(0.15)
+        stalled = len(hand.payloads)
+        feed()
+        assert len(hand.payloads) == stalled
+
+        press(right_primary=True)
+        feed()
+        assert len(hand.payloads) > stalled
+    finally:
+        worker.stop()
+
+
 def test_controller_actions_can_be_delegated_while_keyboard_stop_stays_local():
     from dataclasses import replace
     from types import SimpleNamespace

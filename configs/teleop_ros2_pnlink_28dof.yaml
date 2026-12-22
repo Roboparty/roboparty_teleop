@@ -3,12 +3,13 @@
 # ------------------------------------------------------------------------------
 # 场景定位：基于诺亦腾 Perception Neuron Link（PN-Link）100Hz 惯性全身动捕与
 #           PN-Mink（DAQP 微分 IK）的 RP1 28-DoF 全身遥操作 ROS 2 配置；采用
-#           spawn 独立子进程运行 Mink 求解器，并通过 event_driven 事件驱动模式
-#           在每帧解算完成后立即发布，最大化降低端到端延迟。
+#           spawn 独立子进程运行 Mink 求解器，并通过 deploy 状态机以 50 Hz
+#           持续发布站姿或跟随参考：启动后保持站姿，A 跟随，X 回站姿，均平滑过渡。
 # 数据流向：PN-Link SDK（100Hz UDP body.pose）
-#           -> runtime（同进程事件驱动监督器，无手柄急停 controller_stop: false）
+#           -> runtime（同进程 50 Hz fixed_rate 监督器，无手柄急停 controller_stop: false）
 #           -> channels.body（PN-Mink spawn 子进程求解 + 28-DoF FK 参考，处理器 rp1_body）
-#           -> ros2_float_array（/tracking/current_reference，QoS: best_effort_latest）
+#           -> deploy（rp1_28dof_stand 站姿 + 100 步平滑过渡 + start_teleop/stop_teleop）
+#           -> ros2_float_array（/tracking/current_reference，QoS: reliable_history_21）
 #           （默认关闭本地 Viser 可视化与 PICO 话题桥接）。
 #
 # 典型启动命令：
@@ -49,19 +50,18 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、事件驱动发布与安全门控（统一旧版 safety + supervision）
+# 运行时监督、固定频率发布与安全门控（统一旧版 safety + supervision）
 # ------------------------------------------------------------------------------
 runtime:
   supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停发）
-  # 发布调度模式：event_driven（每解算出一帧即刻发布，最低延迟；注意不可与 deploy.enabled: true 同用）
-  publish_mode: event_driven
-  output_rate_hz: 50         # 名义监督输出参考频率（Hz，须 > 0）
+  publish_mode: fixed_rate   # 固定频率发布（deploy.enabled: true 强制要求，不可用 event_driven）
+  output_rate_hz: 50         # 参考发布频率（Hz，与 rp1_deploy_new 50 Hz 推理周期对齐）
   startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，须 > 0）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
   stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
   rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（断流即停发）| hold_last
+  stale_action: stop         # 过期处置策略：stop（断流后由 deploy 平滑退回站姿）| hold_last
   command_gate: always       # 指令门控：always（监督器全权管理最终发布）
   controller_stop: false     # PN-Link 无 PICO 手柄，关闭手柄按键急停
 
@@ -90,7 +90,19 @@ channels:
     output:
       type: ros2_float_array              # ROS 2 全身运动参考数组（35 维：3 位置 + 4 四元数 + 28 关节）
       topic: /tracking/current_reference  # ROS 2 发布话题名
-      qos: best_effort_latest             # 低延迟 Best-Effort QoS
+      qos: reliable_history_21            # RELIABLE + KEEP_LAST(21)（deploy.enabled: true 强制要求）
+
+# ------------------------------------------------------------------------------
+# 站立/跟随状态机（站姿保持与平滑过渡）
+# ------------------------------------------------------------------------------
+deploy:
+  enabled: true              # 启动后先发布站姿；按 A 平滑切入跟随，按 X 平滑退回站姿
+  idle_preset: rp1_28dof_stand # 站姿预设，与 rp1_deploy_new 的 joint_default_angle 一致
+  transition_steps: 100      # 站姿 <-> 跟随的插值步数（50 Hz 下为 2 秒）
+  source_timeout_ms: 200     # 动捕中断超过此时长后平滑退回站姿，需重新按 A（ms，与 stale_after_ms 一致）
+  services: true             # 注册 ROS 2 Trigger 服务，作用与 A/X 相同
+  start_service: start_teleop # 切入跟随的服务名
+  stop_service: stop_teleop   # 退回站姿的服务名
 
 # ------------------------------------------------------------------------------
 # 本地 3D 可视化与 PICO 话题桥接（PN-Link 纯全身模式默认关闭）

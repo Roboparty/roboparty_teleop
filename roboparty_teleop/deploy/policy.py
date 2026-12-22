@@ -106,6 +106,13 @@ class DeployReferencePolicy:
         with self._lock:
             return self._mode == _LIVE
 
+    @property
+    def live_requested(self) -> bool:
+        """True while following or blending toward live, false in stand."""
+
+        with self._lock:
+            return self._mode in {_LIVE, _TO_LIVE}
+
     def observe_buttons(
         self,
         *,
