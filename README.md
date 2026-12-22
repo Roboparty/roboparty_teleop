@@ -551,4 +551,6 @@ RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (2
 - [Runtime & Wire Contracts](docs/runtime_contract.md) — Detailed pipeline semantics, coordinate safety, input delta rules, and transport contracts.
 - [UFO Teleop Guide](docs/ufo_teleop.md) — Specialized ONNX latent-space teleop interface (`bash scripts/run_ros2.sh ufo`).
 - [PICO Button Reference](docs/pico_buttons_zh.md) — Controller and keyboard mappings across generic, deploy, recording, and UFO profiles.
+- [PICO Field SOP (Chinese)](docs/pico_sop_zh.md) — Wearing, calibration, client setup, launch, following, shutdown, and troubleshooting.
+- [PN-Link Field SOP (Chinese)](docs/pnlink_sop_zh.md) — Network, suit calibration, reference checks, following, restart after data loss, and current limitations.
 - [PICO Clip Recording & Calibration](data/pico/README.md) — NPZ format and HHTools calibration workflow.
