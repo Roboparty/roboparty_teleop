@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import select
 import signal
 import sys
@@ -22,6 +22,8 @@ class KeyboardButtons:
     ) -> None:
         self.on_change = on_change
         self.reference_only = reference_only
+        self.commands: Mapping[str, Callable[[], Any]] = {}
+        self.command_help = ""
         self._lock = threading.Lock()
         self._right = False
         self._left = False
@@ -64,6 +66,10 @@ class KeyboardButtons:
         if key.lower() == "x":
             self.pulse_left_primary()
             return True
+        command = self.commands.get(key.lower())
+        if command is not None:
+            command()
+            return True
         return False
 
     def start(self, stdin: TextIO | None = None) -> None:
@@ -105,6 +111,8 @@ class KeyboardButtons:
              "Keyboard: A start, X stop (same as PICO right/left primary)"),
             file=sys.stderr,
         )
+        if self.command_help:
+            print(self.command_help, file=sys.stderr)
 
     def close(self) -> None:
         self._stop.set()

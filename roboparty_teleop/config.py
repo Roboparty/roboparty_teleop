@@ -117,6 +117,8 @@ _VALID_PN_INPUT_FIELDS = frozenset(
         "loop_replay",
         "position_scale",
         "native_axes",
+        "auto_start_capture",
+        "calibration_delay_s",
     }
 )
 _VALID_PN_MINK_FIELDS = frozenset(
@@ -349,6 +351,11 @@ def _validate_pn_input_options(raw_pn: Any) -> dict[str, Any]:
             )
     if "network" in pn and pn["network"] is not None and not isinstance(pn["network"], Mapping):
         raise TeleopValidationError("input.pn.network must be a mapping")
+    if not isinstance(pn.get("auto_start_capture", True), bool):
+        raise TeleopValidationError("input.pn.auto_start_capture must be boolean")
+    delay = pn.get("calibration_delay_s", 10.0)
+    if isinstance(delay, bool) or not isinstance(delay, (int, float)) or not 0 <= delay <= 120:
+        raise TeleopValidationError("input.pn.calibration_delay_s must be between 0 and 120")
     return pn
 
 

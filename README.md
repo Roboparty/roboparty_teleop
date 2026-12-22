@@ -355,7 +355,7 @@ Run one profile at a time to avoid contention over the SDK connection, viewer po
 | RP1 28-DoF GMR + ROS 2 | `scripts/run_ros2_28dof.sh` | 35-D `/tracking/current_reference` + optional `/pico/*` |
 | RP1 28-DoF FRAX + ROS 2 | `scripts/run_ros2_frax_28dof.sh` | 35-D QP IK with floor & self-collision constraints (`.venv-frax`) |
 | RP1 28-DoF SOMA + ROS 2 | `scripts/run_ros2_soma_28dof.sh` | 35-D via isolated HHTools Python 3.12 env |
-| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink` (`spawn`) + 50 Hz stand/follow blend (terminal **A** / **X**) |
+| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink` (`spawn`) + 50 Hz stand/follow blend (terminal **A** / **X**; capture **N** / **F**, calibrate **C**, hand reset **R**) |
 | Modular PICO Body + RP-Hand | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + left/right `controller` hands + `event_driven` ROS 2 |
 | Modular PN-Link Body + RP-Hand | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink` (`spawn`) + left/right `dexpilot` (`spawn`) + 50 Hz body stand/follow blend |
 | RP1 24/28-DoF GMR + ZMQ | `scripts/run_zmq.sh` / `scripts/run_zmq_28dof.sh` | `sim2real` `RealtimeMotionBuffer` JSON (`tcp://*:28701`) |

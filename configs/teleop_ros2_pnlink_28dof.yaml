@@ -41,6 +41,8 @@ input:
     local_port: 8002         # 本机接收 UDP 端口号
     server_ip: "10.42.0.202" # PN-Link 服务端（Axis Studio）IP 地址
     server_port: 8080        # PN-Link 服务端端口号
+    auto_start_capture: true   # 启动后自动开始采集；false 时按 N 开始
+    calibration_delay_s: 10    # 按 C 回到站姿后，开始标定前的倒计时（秒，0–120）
   # 采集字段矩阵（Form A）：PN-Link 全身路径仅采集 body.pose，其余组件全部关闭。
   capture:
     body:            { pose: true,  velocity: false, acceleration: false }

@@ -62,6 +62,7 @@ from .sinks import (
 )
 from .sources import (
     PNLinkNetworkConfig,
+    PN_OPERATOR_KEYS,
     PNLinkPollingSource,
     PollingCallbackAdapter,
     SourceFrame,
@@ -330,6 +331,15 @@ class UnifiedTeleopRunner:
             on_change=self._on_keyboard_buttons,
             reference_only=any(output["type"] == "ros2_ufo_latent" for output in config.outputs),
         )
+        self._pnlink_source: PNLinkPollingSource | None = None
+        if config.source == "pnlink" and (config.pn or {}).get("provider", "sdk") == "sdk":
+            self._keyboard.commands = {
+                key: partial(self._request_pn_command, key) for key in PN_OPERATOR_KEYS
+            }
+            self._keyboard.command_help = (
+                "PN-Link: N start capture, F stop capture, C calibrate, R restore hand posture "
+                "(F/C/R first return to stand)"
+            )
         self._last_button_frame: Any | None = None
         self._body_restart_clock = 0
         robot_visualization_config = None
@@ -635,9 +645,30 @@ class UnifiedTeleopRunner:
         value = getattr(controller, name, None)
         return None if value is None else bool(value)
 
+    def _follow_allowed(self) -> bool:
+        source = getattr(self, "_pnlink_source", None)
+        return source is None or source.follow_allowed
+
+    def _request_pn_command(self, key: str) -> None:
+        source = self._pnlink_source
+        if source is None:
+            return
+        policy = getattr(self._supervisor_worker, "deploy_policy", None)
+        ready = None if policy is None else (lambda: policy.mode == "idle")
+        if source.request_command(key, ready=ready) and key != "n":
+            self._keyboard.pulse_left_primary()
+
+    def _startup_clock(self, last_new_frame: float, ever_received: bool) -> float:
+        """Keep the first-frame timeout from expiring during a calibration."""
+
+        source = getattr(self, "_pnlink_source", None)
+        if ever_received or source is None:
+            return last_new_frame
+        return max(last_new_frame, source.calibration_activity_s)
+
     def _overlay_keyboard_buttons(self, frame: Any | None) -> Any:
         levels = {
-            "right": self._keyboard.right_primary,
+            "right": self._keyboard.right_primary and self._follow_allowed(),
             "left": self._keyboard.left_primary,
         }
         if self.config.acquisition_plan.enabled("controllers", "primary"):
@@ -708,6 +739,8 @@ class UnifiedTeleopRunner:
         self._buffer.put(frame)
 
     def _on_keyboard_buttons(self) -> None:
+        if self._keyboard.right_primary and not self._follow_allowed():
+            print("PN-Link: A ignored; wait for capture data or the running command", flush=True)
         self._observe_button_levels(self._last_button_frame)
 
     def _buffer_supervised_callback_frame(self, frame: Any) -> None:
@@ -823,7 +856,7 @@ class UnifiedTeleopRunner:
             }
             network_fields.update(raw_network)
             network = PNLinkNetworkConfig(**network_fields) if network_fields else PNLinkNetworkConfig()
-            return PNLinkPollingSource(
+            self._pnlink_source = PNLinkPollingSource(
                 network,
                 sdk_dir=pn.get("sdk_dir"),
                 rate_hz=self.config.rate_hz,
@@ -833,7 +866,10 @@ class UnifiedTeleopRunner:
                 loop_replay=bool(pn.get("loop_replay", False)),
                 position_scale=float(pn.get("position_scale", 0.01)),
                 native_axes=bool(pn.get("native_axes", True)),
+                auto_start_capture=pn.get("auto_start_capture", True),
+                calibration_delay_s=pn.get("calibration_delay_s", 10.0),
             )
+            return self._pnlink_source
         return XRobotPollingSource(
             self.sdk,
             require_body="body" in self.config.components,
@@ -865,6 +901,7 @@ class UnifiedTeleopRunner:
             frame = source.poll()
             self._observe_source_sample(frame)
             now = time.monotonic()
+            last_new_frame = self._startup_clock(last_new_frame, ever_received)
             if (
                 ever_received
                 and not recovery_pending
@@ -980,6 +1017,7 @@ class UnifiedTeleopRunner:
             if check_error is not None:
                 check_error()
             now = time.monotonic()
+            last_new_frame = self._startup_clock(last_new_frame, ever_received)
             if (
                 ever_received
                 and not recovery_pending
@@ -1099,6 +1137,7 @@ class UnifiedTeleopRunner:
             if check_error is not None:
                 check_error()
             now = time.monotonic()
+            last_new_frame = self._startup_clock(last_new_frame, ever_received)
             if (
                 ever_received
                 and not input_stale

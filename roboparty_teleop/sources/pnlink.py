@@ -19,8 +19,9 @@ import os
 from pathlib import Path
 import socket
 import sys
+import threading
 import time
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -80,6 +81,10 @@ PN_KEY_COMMANDS: Mapping[str, str] = {
     "z": "CommandZeroPosition",
 }
 _GENERATION_BUMP_KEYS = frozenset({"c", "0", "o", "z"})
+PN_OPERATOR_KEYS = ("n", "f", "c", "r")
+# Poses received while these run are transitional and must not reach the robot.
+_POSE_BLOCKING_KEYS = frozenset({"f", "c", "r"})
+_COMMAND_TIMEOUT_S = 120.0
 _SDK_MODULE_NAMES = ("mocap_api", "mocap_main_base")
 _REQUIRED_SDK_MODULES = ("mocap_api",)
 
@@ -429,6 +434,8 @@ class PNLinkPollingSource(Source):
         loop_replay: bool = False,
         position_scale: float = 0.01,
         native_axes: bool = True,
+        auto_start_capture: bool = True,
+        calibration_delay_s: float = 10.0,
     ) -> None:
         if isinstance(network, Mapping):
             self.network = PNLinkNetworkConfig(**dict(network))
@@ -465,6 +472,22 @@ class PNLinkPollingSource(Source):
         self._replay_records: list[dict[str, Any]] = []
         self._replay_index = 0
         self._command_history: list[str] = []
+        self.auto_start_capture = bool(auto_start_capture)
+        self.calibration_delay_s = float(calibration_delay_s)
+        self._command_lock = threading.RLock()
+        self._reset_commands()
+
+    def _reset_commands(self) -> None:
+        with self._command_lock:
+            self._capturing = False
+            self._stopped = False
+            self._pending: str | None = None
+            self._pending_sent = False
+            self._pending_ready: Callable[[], bool] | None = None
+            self._command_activity_s = 0.0
+            self._calibration_at: float | None = None
+            self._calibration_activity_s = 0.0
+            self._last_progress = ""
 
     @property
     def generation(self) -> int:
@@ -540,8 +563,11 @@ class PNLinkPollingSource(Source):
             raise
         self._api = api
         self._app = app
+        self._reset_commands()
         self._started = True
         self._generation += 1
+        if self.auto_start_capture:
+            self.request_command("n")
 
     def send_command(self, key: str) -> bool:
         """Dispatch a PN command key (N/C/F/R/0/O/Z). Returns True if recognized."""
@@ -566,6 +592,165 @@ class PNLinkPollingSource(Source):
         """Alias for :meth:`send_command` matching PN CLI key conventions."""
 
         return self.send_command(key)
+
+    @property
+    def follow_allowed(self) -> bool:
+        """False while capture is stopped or a PN command is withholding poses."""
+
+        if self.provider != "sdk":
+            return True
+        with self._command_lock:
+            return self._capturing and self._pending not in _POSE_BLOCKING_KEYS
+
+    @property
+    def calibration_activity_s(self) -> float:
+        """Monotonic time of the latest calibration progress, or 0.0 if none."""
+
+        with self._command_lock:
+            return self._calibration_activity_s
+
+    def request_command(self, key: str, *, ready: Callable[[], bool] | None = None) -> bool:
+        """Queue an operator command (N/F/C/R) from any thread.
+
+        ``poll()`` sends it, so every SDK call stays on the polling thread.
+        Calibration first waits for ``ready()``, then for ``calibration_delay_s``.
+        """
+
+        normalized = str(key).strip().lower()
+        if normalized not in PN_OPERATOR_KEYS or self.provider != "sdk" or not self._started:
+            return False
+        with self._command_lock:
+            if self._pending is not None:
+                print(f"PN-Link: command {self._pending.upper()} is still running", flush=True)
+                return False
+            if normalized in {"c", "r"} and not self._capturing:
+                print("PN-Link: press N and wait for capture before C or R", flush=True)
+                return False
+            self._pending = normalized
+            if normalized == "n":
+                self._stopped = False
+            self._pending_sent = False
+            self._pending_ready = ready if normalized == "c" else None
+            self._calibration_at = None
+            self._last_progress = ""
+        return True
+
+    def _finish_command(self) -> None:
+        self._pending = None
+        self._pending_sent = False
+        self._pending_ready = None
+        self._calibration_at = None
+
+    def _report_progress(self, text: str) -> None:
+        if text != self._last_progress:
+            self._last_progress = text
+            print(f"PN-Link: {text}", flush=True)
+
+    def _advance_command(self) -> None:
+        with self._command_lock:
+            key = self._pending
+            if key is None:
+                return
+            now = time.monotonic()
+            if self._pending_sent:
+                if now - self._command_activity_s > _COMMAND_TIMEOUT_S:
+                    print(
+                        f"PN-Link: command {key.upper()} got no reply for "
+                        f"{_COMMAND_TIMEOUT_S:.0f}s; giving up",
+                        flush=True,
+                    )
+                    self._finish_command()
+                return
+            if key == "c":
+                self._calibration_activity_s = now
+                if self._calibration_at is None:
+                    if self._pending_ready is not None and not self._pending_ready():
+                        self._report_progress("returning to stand before calibration")
+                        return
+                    self._calibration_at = now + self.calibration_delay_s
+                remaining = math.ceil(max(0.0, self._calibration_at - now))
+                if remaining > 0:
+                    self._report_progress(f"calibration starts in {remaining}s")
+                    return
+            try:
+                self.send_command(key)
+            except RuntimeError as exc:
+                print(f"PN-Link: command {key.upper()} failed: {exc}", flush=True)
+                self._finish_command()
+                return
+            self._pending_sent = True
+            self._command_activity_s = now
+            print(f"PN-Link: command {key.upper()} sent", flush=True)
+
+    def _calibration_progress(self, command: Any, handle: Any) -> str:
+        try:
+            progress = self._api.MCPCalibrateMotionProgress(command.get_progress(handle))
+            step, name = progress.get_step_current_pose()
+            steps = self._api.MCPCalibrateMotionProgressStep
+            if step == steps.CalibrateMotionProgressStep_Countdown:
+                value, name = progress.get_countdown_current_pose()
+                return f"{name}: countdown {value}"
+            if step == steps.CalibrateMotionProgressStep_Progress:
+                value, name = progress.get_progress_current_pose()
+                return f"{name}: {value}%"
+            return f"{name}: preparing"
+        except RuntimeError as exc:
+            # The device can drop progress metadata while it changes poses.
+            return f"calibration progress unavailable: {exc}"
+
+    def _handle_reply(self, response: Any) -> bool:
+        """Process one SDK reply. Return True when it completes the pending command."""
+
+        with self._command_lock:
+            command = self._api.MCPCommand()
+            handle = response._commandHandle
+            key = self._pending if self._pending_sent else None
+            if response._replay != self._api.MCPReplay.MCPReplay_Result:
+                if key is not None:
+                    self._command_activity_s = time.monotonic()
+                if key == "c":
+                    self._calibration_activity_s = self._command_activity_s
+                    if response._replay == self._api.MCPReplay.MCPReplay_Running:
+                        self._report_progress(self._calibration_progress(command, handle))
+                return False
+            try:
+                code = command.get_result_code(handle)
+                detail = "" if code == 0 else command.get_result_message(handle)
+            except (RuntimeError, TypeError) as exc:
+                code, detail = None, str(exc)
+            with suppress(RuntimeError):
+                command.destroy_command(handle)
+            if key is None:
+                return False
+            # The SDK reports an already satisfied start/stop as an error.
+            lowered = str(detail).lower()
+            succeeded = (
+                code == 0
+                or (key == "n" and "capture is running" in lowered)
+                or (key == "f" and "capture is stopped" in lowered)
+            )
+            if key == "c":
+                self._calibration_activity_s = time.monotonic()
+            if succeeded:
+                if key in {"n", "f"}:
+                    self._capturing = key == "n"
+                    self._stopped = key == "f"
+                print(
+                    {
+                        "n": "PN-Link: capture started",
+                        "f": "PN-Link: capture stopped; press N to resume",
+                        "c": "PN-Link: calibration complete; press A to follow",
+                        "r": "PN-Link: hand posture restored; press A to follow",
+                    }[key],
+                    flush=True,
+                )
+            else:
+                print(
+                    f"PN-Link: command {key.upper()} failed: {detail} (code={code})",
+                    flush=True,
+                )
+            self._finish_command()
+            return True
 
     def _build_frame(
         self,
@@ -659,12 +844,22 @@ class PNLinkPollingSource(Source):
     def _poll_sdk(self) -> SourceFrame | None:
         if self._app is None or self._api is None:
             return None
+        self._advance_command()
         latest_avatar = None
         for event in self._app.poll_next_event():
             if event.event_type == self._api.MCPEventType.AvatarUpdated:
                 latest_avatar = event.event_data.avatar_handle
+            elif event.event_type == self._api.MCPEventType.CommandReply:
+                if self._handle_reply(event.event_data.commandRespond):
+                    latest_avatar = None
         if latest_avatar is None:
             return None
+        with self._command_lock:
+            # Packets still in flight after F must not count as resumed capture.
+            if self._stopped or self._pending in _POSE_BLOCKING_KEYS:
+                return None
+            # A device left capturing by another client streams without a reply.
+            self._capturing = True
 
         world_body: dict[str, tuple[np.ndarray, np.ndarray]] | None = None
         hands_payload: dict[str, Any] = {}
@@ -709,6 +904,7 @@ class PNLinkPollingSource(Source):
         """Close the PN SDK session or clear replay state."""
 
         self._started = False
+        self._reset_commands()
         app = self._app
         self._app = None
         self._api = None

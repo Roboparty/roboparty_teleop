@@ -329,6 +329,18 @@ def build_config_json_schema() -> dict[str, Any]:
                 "default": False,
                 "description": "是否保留 PN-Link 原生坐标轴而不做标准右手系变换。",
             },
+            "auto_start_capture": {
+                "type": "boolean",
+                "default": True,
+                "description": "启动后是否自动开始 PN-Link 采集（仅 provider: sdk）；关闭后按 N 开始。",
+            },
+            "calibration_delay_s": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 120,
+                "default": 10,
+                "description": "按 C 并回到站姿后，开始标定前的准备倒计时（秒）。",
+            },
         },
     }
 

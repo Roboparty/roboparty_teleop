@@ -355,7 +355,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 28-DoF GMR + ROS 2 | `scripts/run_ros2_28dof.sh` | 35-D `/tracking/current_reference` + 可选 `/pico/*` |
 | RP1 28-DoF FRAX + ROS 2 | `scripts/run_ros2_frax_28dof.sh` | 35-D QP IK（地面与自碰撞约束，`.venv-frax`） |
 | RP1 28-DoF SOMA + ROS 2 | `scripts/run_ros2_soma_28dof.sh` | 35-D，独立 HHTools Python 3.12 环境 |
-| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink`（`spawn`）+ 50 Hz 站姿/跟随平滑过渡（终端 **A** / **X**） |
+| RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink`（`spawn`）+ 50 Hz 站姿/跟随平滑过渡（终端 **A** / **X**；**N** / **F** 采集、**C** 标定、**R** 恢复手部姿态） |
 | 模块化 PICO 全身 + 灵巧手 | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + 左右手 `controller` + `event_driven` ROS 2 |
 | 模块化 PN-Link 全身 + 灵巧手 | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink`（`spawn`）+ 左右手 `dexpilot`（`spawn`）+ 50 Hz 身体站姿/跟随平滑过渡 |
 | RP1 24/28-DoF GMR + ZMQ | `scripts/run_zmq.sh` / `scripts/run_zmq_28dof.sh` | `sim2real` `RealtimeMotionBuffer` JSON（`tcp://*:28701`） |

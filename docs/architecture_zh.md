@@ -135,6 +135,7 @@ Observer 位于恢复门之前，Processor 位于恢复门之后。Body 新鲜�
 
 - **随仓附带 SDK**：实时模式（`provider: sdk`）在运行时懒加载 `mocap_api.py`（及可选 `mocap_main_base.py`），查找顺序为 `input.pnlink.sdk_dir`、环境变量 `PN_RP1_SDK_DIR`、随仓 [`roboparty_teleop/vendor/pnlink/`](../roboparty_teleop/vendor/pnlink/ORIGIN.md)。随仓动态库支持 Linux x86_64 / arm64，来源与供应商条款见 `ORIGIN.md`。
 - **无 SDK 离线回放**：配置 `provider: jsonl` 与 `replay_path`（可选 `loop_replay: true`）即可在无供应商 SDK 环境下重放录制流。
+- **采集与标定按键**：键盘线程通过 `request_command` 登记 N/F/C/R，由采集线程的 `poll()` 发送命令并处理回执。启动时自动开始采集（`auto_start_capture`）；C 先触发站姿过渡，到位后倒计时 `calibration_delay_s` 秒再标定。F/C/R 执行期间丢弃姿态并忽略 A。
 - **网络预检与坐标转换**：`validate_pn_network` / `preflight_pn_network` 校验单播 IPv4 端点、端口范围与本机 UDP 绑定可用性（配置文件中 `10.42.0.101` / `10.42.0.202` 仅为局域网示例默认值）；`PNLinkFrameNormalizer` 完成局部骨骼树到世界系的正运动学展开（21 个身体关节点 + 左右各 20 个手指关节点）及 PN 原生轴（`+X 左 / +Y 上 / +Z 前`）到统一右手系（`+X 前 / +Y 左 / +Z 上`）的旋转映射。
 - **运行热键代际号（generation）**：支持 `c`/`0`/`o`/`z` 等校准/归零命令触发 generation 递增，通知下游重置连续求解器状态。
 

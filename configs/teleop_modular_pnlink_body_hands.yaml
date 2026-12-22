@@ -44,6 +44,8 @@ input:
     local_port: 8002           # 本机监听端口（UDP）
     server_ip: "10.42.0.202"   # Axis Studio / PN-Link 服务端 IP 地址
     server_port: 8080          # Axis Studio / PN-Link 服务端端口
+    auto_start_capture: true   # 启动后自动开始采集；false 时按 N 开始
+    calibration_delay_s: 10    # 按 C 回到站姿后，开始标定前的倒计时（秒，0–120）
   # 采集字段矩阵（Form A）：仅采集全身与双手骨架，无手柄/头显/外置追踪器
   capture:
     body:            { pose: true,  velocity: false, acceleration: false }

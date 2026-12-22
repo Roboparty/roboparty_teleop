@@ -88,6 +88,8 @@ input:
   #   # loop_replay: true          # JSONL 播完后是否循环播放（默认 false）
   #   # position_scale: 1.0        # 骨骼位置缩放系数（米制单位校准，默认 1.0）
   #   # native_axes: false         # true 保留 PN 原生坐标轴；false 转换为标准右手系
+  #   auto_start_capture: true     # 启动后自动开始采集（仅 provider: sdk）；false 时按 N 开始
+  #   calibration_delay_s: 10      # 按 C 回到站姿后，开始标定前的倒计时（秒，0–120）
 
   # ----------------------------------------------------------------------------
   # input.capture —— 传感器采集矩阵（支持三种写法，覆盖全部 5 个组件、16 个布尔字段）
