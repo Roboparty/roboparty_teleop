@@ -1,9 +1,9 @@
 """Perception Neuron (PN-Link / Axis) polling source, UDP preflight, and FK.
 
-This module never bundles or redistributes vendor PN SDK files. For live
-``provider="sdk"`` runs, ``mocap_api.py`` and ``mocap_main_base.py`` are loaded
-lazily at runtime from an explicit ``sdk_dir`` or the ``PN_RP1_SDK_DIR``
-environment variable. Offline ``provider="jsonl"`` replay requires no SDK.
+For live ``provider="sdk"`` runs, ``mocap_api.py`` and the optional
+``mocap_main_base.py`` are loaded lazily from an explicit ``sdk_dir``, the
+``PN_RP1_SDK_DIR`` environment variable, or the bundled ``vendor/pnlink`` copy,
+in that order. Offline ``provider="jsonl"`` replay never loads the SDK.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ import numpy as np
 
 from ..acquisition import AcquisitionPlan
 from ..contract import TeleopValidationError
+from ..paths import DEFAULT_PN_RP1_SDK_DIR
 from .base import Source, SourceFrame
 
 
@@ -34,7 +35,7 @@ class PNLinkNetworkError(TeleopValidationError):
 
 
 class PNLinkSDKError(RuntimeError):
-    """Raised when the external PN SDK cannot be located or loaded."""
+    """Raised when the PN SDK cannot be located or loaded."""
 
 
 PN_PARENTS: Mapping[str, str | None] = {
@@ -304,12 +305,7 @@ def pn_local_to_world_fk(
 
 def _resolve_sdk_dir(sdk_dir: str | Path | None) -> Path:
     configured = sdk_dir if sdk_dir not in (None, "") else os.environ.get("PN_RP1_SDK_DIR")
-    if not configured:
-        raise PNLinkSDKError(
-            "PN SDK directory is not configured. Set PN_RP1_SDK_DIR or pass sdk_dir "
-            "pointing to the vendor directory containing mocap_api.py, "
-            "mocap_main_base.py, and its lib/ libraries (or use provider='jsonl' for replay)."
-        )
+    configured = configured or DEFAULT_PN_RP1_SDK_DIR
     directory = Path(configured).expanduser().resolve()
     missing = [
         name + ".py"
@@ -337,7 +333,7 @@ def _import_sdk_module(name: str, directory: Path) -> Any:
 
 
 def load_pn_sdk(sdk_dir: str | Path | None = None) -> tuple[Any, Any]:
-    """Lazily import ``(mocap_api, mocap_main_base_or_none)`` from an external SDK directory."""
+    """Lazily import ``(mocap_api, mocap_main_base_or_none)`` from the resolved SDK directory."""
 
     directory = _resolve_sdk_dir(sdk_dir)
     previous = {name: sys.modules.get(name) for name in _SDK_MODULE_NAMES}

@@ -13,12 +13,11 @@
 #
 # 典型启动命令（需先 source ROS 2 Humble 及 dexhand 消息工作空间）：
 #   source /opt/ros/humble/setup.bash
-#   PN_RP1_SDK_DIR=/path/to/pn_rp1_sdk \
 #   PN_CALIBRATION=/path/to/pn_calibration.json \
 #   .venv/bin/python -m roboparty_teleop --config configs/teleop_modular_pnlink_body_hands.yaml --check-sdk --run
 #
 # 必需/常用环境变量：
-#   PN_RP1_SDK_DIR           PN-Link / Noitom SDK 目录路径（provider: sdk 时必需）
+#   PN_RP1_SDK_DIR           PN-Link / Noitom SDK 目录路径（默认随仓 roboparty_teleop/vendor/pnlink）
 #   PN_CALIBRATION           PN-Link 操作者到 RP1 标定文件路径（必需）
 #   RP1_28DOF_ROBOT_XML      28-DoF RP1 MuJoCo MJCF 模型路径（回退仓库默认资产）
 #   PN_HAND_DEXPILOT_CONFIG  PN-Link 手套 DexPilot 重定向配置（默认 configs/hands/pn_hand_dexpilot.yaml）
@@ -39,7 +38,7 @@ input:
   # PN-Link 网络与 SDK 连接配置（Option B 规范块名 pnlink，替代旧版 input.pn）
   pnlink:
     provider: sdk              # 数据提供方式：sdk（实时动捕 UDP）| jsonl（离线录制回放）
-    sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 动态库/脚本所在目录
+    sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 动态库/脚本所在目录（默认随仓 SDK）
     local_ip: "10.42.0.101"    # 本机接收动捕流的网卡 IP 地址
     local_port: 8002           # 本机监听端口（UDP）
     server_ip: "10.42.0.202"   # Axis Studio / PN-Link 服务端 IP 地址

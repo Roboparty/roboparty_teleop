@@ -133,7 +133,7 @@ Observer 位于恢复门之前，Processor 位于恢复门之后。Body 新鲜�
 
 [`roboparty_teleop/sources/pnlink.py`](../roboparty_teleop/sources/pnlink.py) 接入诺亦腾 Perception Neuron Link（PN-Link / Axis Studio）100 Hz 惯性全身与数据手套动捕流：
 
-- **不捆绑闭源 SDK**：实时模式（`provider: sdk`）在运行时通过 `input.pnlink.sdk_dir` 或环境变量 `PN_RP1_SDK_DIR` 懒加载 `mocap_api.py`（及可选 `mocap_main_base.py`）。
+- **随仓附带 SDK**：实时模式（`provider: sdk`）在运行时懒加载 `mocap_api.py`（及可选 `mocap_main_base.py`），查找顺序为 `input.pnlink.sdk_dir`、环境变量 `PN_RP1_SDK_DIR`、随仓 [`roboparty_teleop/vendor/pnlink/`](../roboparty_teleop/vendor/pnlink/ORIGIN.md)。随仓动态库支持 Linux x86_64 / arm64，来源与供应商条款见 `ORIGIN.md`。
 - **无 SDK 离线回放**：配置 `provider: jsonl` 与 `replay_path`（可选 `loop_replay: true`）即可在无供应商 SDK 环境下重放录制流。
 - **网络预检与坐标转换**：`validate_pn_network` / `preflight_pn_network` 校验单播 IPv4 端点、端口范围与本机 UDP 绑定可用性（配置文件中 `10.42.0.101` / `10.42.0.202` 仅为局域网示例默认值）；`PNLinkFrameNormalizer` 完成局部骨骼树到世界系的正运动学展开（21 个身体关节点 + 左右各 20 个手指关节点）及 PN 原生轴（`+X 左 / +Y 上 / +Z 前`）到统一右手系（`+X 前 / +Y 左 / +Z 上`）的旋转映射。
 - **运行热键代际号（generation）**：支持 `c`/`0`/`o`/`z` 等校准/归零命令触发 generation 递增，通知下游重置连续求解器状态。
@@ -311,7 +311,7 @@ configs/
 
 - **无硬件开发与单测**：仅需 `uv sync --locked --extra test`（加 `--extra gmr --extra viewer --extra zmq` 可运行 GMR、ZMQ 与离线回放预览），直接执行 `.venv/bin/python -m pytest -q`。
 - **PICO 实时遥操作**：需运行 XRoboToolkit PC Service、连接头显并启用人体/手部跟踪，且已在 `.venv` 中编译固定版本 `xrobotoolkit_sdk`；ROS 2 模式需系统安装 Humble/Jazzy。
-- **PN-Link 实时动捕**：需导出供应商 SDK 目录 `PN_RP1_SDK_DIR` 并配置正确网段（离线 `jsonl` 回放无需 SDK）。
+- **PN-Link 实时动捕**：默认使用随仓 SDK，需配置正确网段；换用其他 SDK 版本时导出 `PN_RP1_SDK_DIR`（离线 `jsonl` 回放不加载 SDK）。
 - **可选后端**：FRAX 需运行 `./scripts/setup_frax_env.sh` 创建 `.venv-frax`；SOMA 需独立 `HHTOOLS_PYTHON` 环境；RP-Hand DexPilot 需 `--extra dexpilot`；双臂 IK 需 `ROBOPARTY_XR_REPO` 与实测标定；远端录制需系统存在 `capture_recorder` ROS 2 接口包；UFO 需外部 ONNX 权重与配套部署端。
 
 ### 当前已知边界

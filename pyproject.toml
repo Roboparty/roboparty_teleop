@@ -44,6 +44,9 @@ requires-dist = [
 [tool.setuptools.packages.find]
 include = ["roboparty_teleop*"]
 
+[tool.setuptools.package-data]
+"roboparty_teleop.vendor.pnlink" = ["lib/*.so", "ORIGIN.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "roboparty_teleop/tests"]
 # Disable system ROS 2 pytest plugins (e.g., launch_testing on Ubuntu Humble/Jazzy)

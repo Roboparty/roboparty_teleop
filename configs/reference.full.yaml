@@ -33,7 +33,7 @@
 #   FRAX_PYTHON                   FRAX 独立 Python >= 3.11 解释器（默认 .venv-frax/bin/python）
 #   PN_CALIBRATION                PN-Link 操作员当前标定 JSON（默认 assets/pn/...）
 #   PN_NEUTRAL_CALIBRATION        PN-Link 中立姿态标定 JSON
-#   PN_RP1_SDK_DIR                PN-Link SDK 安装目录（默认空字符串）
+#   PN_RP1_SDK_DIR                PN-Link SDK 目录（默认随仓 roboparty_teleop/vendor/pnlink）
 #   RPHAND_CONFIG                 RP-Hand 机械手通用配置（configs/hands/rphand.yaml）
 #   RPHAND_CONTROLLER_CONFIG      RP-Hand 手柄映射配置（configs/hands/controller.yaml）
 #   RPHAND_DEXPILOT_CONFIG        RP-Hand PICO DexPilot 配置（configs/hands/rp_hand_dexpilot.yaml）
@@ -74,7 +74,7 @@ input:
   # ----------------------------------------------------------------------------
   # pnlink:
   #   provider: sdk                # 数据提供方：sdk（实时 UDP SDK）| jsonl（离线 JSONL 录制回放）
-  #   sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 目录路径（provider: sdk 时使用）
+  #   sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 目录路径（provider: sdk 时使用，默认随仓 SDK）
   #   local_ip: "10.42.0.101"      # 本机接收 PN-Link UDP 流的绑定网卡 IP
   #   local_port: 8002             # 本机接收 UDP 端口号
   #   server_ip: "10.42.0.202"     # PN-Link 动捕服务端（Axis Studio）IP

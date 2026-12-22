@@ -11,7 +11,7 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
   -> AcquisitionPlan (filters components & fields before polling SDK getters)
   -> Source:
        - PICO: XRobotPollingSource / XRobotNativeCallbackSource / PollingCallbackAdapter
-       - PN-Link: PNLinkPollingSource (100 Hz UDP SDK via PN_RP1_SDK_DIR or offline JSONL replay)
+       - PN-Link: PNLinkPollingSource (100 Hz UDP via bundled SDK or PN_RP1_SDK_DIR, or offline JSONL replay)
   -> SourceFrame (vendor-native coordinates & quaternions)
   -> Component delta tracker (Body / each Hand / Controller pose & joy / Head / Trackers)
   -> Normalizer: XRobotFrameNormalizer / PNLinkFrameNormalizer
@@ -117,7 +117,7 @@ The `AcquisitionPlan` is compiled before any source is constructed:
   - `ros2_float_array` (`Ros2FloatArraySink`) publishes `std_msgs/Float32MultiArray` (`root xyz + quat wxyz + joints`: 31 values for 24-DoF, 35 for 28-DoF). Generic profiles default to `best_effort_latest` (`KEEP_LAST(1) + BEST_EFFORT`); `deploy.enabled: true` requires `reliable_history_21` (`KEEP_LAST(21) + RELIABLE`) on `/tracking/current_reference` at 50 Hz.
   - `sim2real_zmq` binds `tcp://*:28701` and emits `RealtimeMotionBuffer` JSON; requires `build_fk_reference: true`.
   - **Sparse5 (`./scripts/rp1_deploy/run_sparse5.sh`)**: on each 50 Hz tick, publishes the 35-value `/tracking/current_reference` and derives the 42-value `/tracking/sparse5_reference` (`std_msgs/Float32MultiArray`, `RELIABLE KEEP_LAST(21)`), packing 6 bodies (`base_link`, `waist_yaw_link`, `left_wrist_pitch_link`, `right_wrist_pitch_link`, `left_ankle_roll_link`, `right_ankle_roll_link`) as world `x, y, z, qw, qx, qy, qz`, with optional preview at `http://127.0.0.1:8081` (`--no-view` disables preview, `--check` runs preflight only).
-- **PN-Link (`input.source: pnlink`)**: `PNLinkPollingSource` never bundles vendor SDK binaries; `provider: sdk` loads `mocap_api.py` lazily from `input.pnlink.sdk_dir` / `PN_RP1_SDK_DIR`, while `provider: jsonl` replays recorded streams offline without any SDK. Endpoints are validated as distinct unicast IPv4 addresses before UDP bind.
+- **PN-Link (`input.source: pnlink`)**: `provider: sdk` loads `mocap_api.py` lazily from `input.pnlink.sdk_dir`, then `PN_RP1_SDK_DIR`, then the bundled `roboparty_teleop/vendor/pnlink` (Linux x86_64 / arm64; vendor terms in its `ORIGIN.md`), while `provider: jsonl` replays recorded streams offline without loading the SDK. Endpoints are validated as distinct unicast IPv4 addresses before UDP bind.
 
 ### Optional Remote Recording Contract (`recording:`)
 

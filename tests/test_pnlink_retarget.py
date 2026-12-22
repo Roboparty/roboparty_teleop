@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import platform
 import socket
 import sys
 
@@ -23,6 +24,7 @@ from roboparty_teleop.config import (
 from roboparty_teleop.paths import (
     DEFAULT_PN_CALIBRATION,
     DEFAULT_PN_NEUTRAL_CALIBRATION,
+    DEFAULT_PN_RP1_SDK_DIR,
     DEFAULT_RP1_28DOF_ROBOT_XML,
 )
 from roboparty_teleop.processors import (
@@ -31,6 +33,7 @@ from roboparty_teleop.processors import (
     RP1BodyProcessor,
 )
 from roboparty_teleop.runner import build_processors
+from roboparty_teleop.sources.pnlink import _resolve_sdk_dir
 from roboparty_teleop.sources import (
     PNJointRecord,
     PNLinkNetworkConfig,
@@ -307,6 +310,61 @@ def test_pnlink_sdk_provider_raises_clear_error_when_sdk_missing(monkeypatch, tm
     )
     with pytest.raises(PNLinkSDKError, match="mocap_api.py"):
         source.start()
+
+
+def test_pnlink_sdk_dir_precedence(monkeypatch, tmp_path):
+    env_dir, explicit_dir = tmp_path / "env", tmp_path / "explicit"
+    for directory in (env_dir, explicit_dir):
+        directory.mkdir()
+        (directory / "mocap_api.py").touch()
+
+    monkeypatch.delenv("PN_RP1_SDK_DIR", raising=False)
+    assert _resolve_sdk_dir(None) == DEFAULT_PN_RP1_SDK_DIR
+    monkeypatch.setenv("PN_RP1_SDK_DIR", "")
+    assert _resolve_sdk_dir("") == DEFAULT_PN_RP1_SDK_DIR
+    monkeypatch.setenv("PN_RP1_SDK_DIR", str(env_dir))
+    assert _resolve_sdk_dir(None) == env_dir
+    assert _resolve_sdk_dir(explicit_dir) == explicit_dir
+
+
+@pytest.mark.parametrize(
+    "config_name",
+    ["teleop_ros2_pnlink_28dof.yaml", "teleop_modular_pnlink_body_hands.yaml"],
+)
+def test_shipped_pnlink_configs_default_to_bundled_sdk(monkeypatch, config_name):
+    monkeypatch.delenv("PN_RP1_SDK_DIR", raising=False)
+    config = load_config(PROJECT_ROOT / "configs" / config_name)
+    assert Path(config.pn["sdk_dir"]) == DEFAULT_PN_RP1_SDK_DIR
+
+
+@pytest.mark.skipif(
+    platform.system() != "Linux" or platform.machine() not in {"x86_64", "aarch64"},
+    reason="bundled PN SDK ships Linux x86_64 and arm64 libraries only",
+)
+def test_pnlink_bundled_sdk_opens_and_polls_without_device(monkeypatch):
+    monkeypatch.delenv("PN_RP1_SDK_DIR", raising=False)
+    for name in ("mocap_api", "mocap_main_base"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        free_port = probe.getsockname()[1]
+
+    source = PNLinkPollingSource(
+        PNLinkNetworkConfig(
+            local_ip="127.0.0.1",
+            local_port=free_port,
+            server_ip="127.0.0.2",
+            server_port=8080,
+        ),
+        provider="sdk",
+    )
+    try:
+        source.start()
+        assert Path(source._api.__file__).parent == DEFAULT_PN_RP1_SDK_DIR
+        assert callable(source._app.queue_command)
+        assert source.poll() is None
+    finally:
+        source.close()
 
 
 # ---------------------------------------------------------------------------

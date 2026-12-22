@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PACKAGE_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = PACKAGE_ROOT.parent
 ASSETS_DIR = PROJECT_ROOT / "assets"
 ROBOT_ASSETS_DIR = ASSETS_DIR / "robots"
 
@@ -27,7 +28,7 @@ DEFAULT_RP1_28DOF_FRAX_SPHERES = ASSETS_DIR / "frax" / "rp1_28dof_spheres.yml"
 DEFAULT_FRAX_PYTHON = PROJECT_ROOT / ".venv-frax" / "bin" / "python"
 DEFAULT_PN_CALIBRATION = ASSETS_DIR / "pn" / "pn_axis_to_rp1_28dof_current.json"
 DEFAULT_PN_NEUTRAL_CALIBRATION = ASSETS_DIR / "pn" / "pn_axis_to_rp1_28dof_neutral.json"
-DEFAULT_PN_RP1_SDK_DIR = ""
+DEFAULT_PN_RP1_SDK_DIR = PACKAGE_ROOT / "vendor" / "pnlink"
 
 HAND_ASSETS_DIR = ASSETS_DIR / "hands"
 RPHAND_ASSETS_DIR = HAND_ASSETS_DIR / "rphand"
@@ -57,7 +58,7 @@ def asset_environment_defaults() -> dict[str, str]:
         "FRAX_PYTHON": str(DEFAULT_FRAX_PYTHON),
         "PN_CALIBRATION": str(DEFAULT_PN_CALIBRATION),
         "PN_NEUTRAL_CALIBRATION": str(DEFAULT_PN_NEUTRAL_CALIBRATION),
-        "PN_RP1_SDK_DIR": DEFAULT_PN_RP1_SDK_DIR,
+        "PN_RP1_SDK_DIR": str(DEFAULT_PN_RP1_SDK_DIR),
         "RPHAND_LEFT_URDF": str(DEFAULT_RPHAND_LEFT_URDF),
         "RPHAND_RIGHT_URDF": str(DEFAULT_RPHAND_RIGHT_URDF),
         "RPHAND_COUPLING": str(DEFAULT_RPHAND_COUPLING),

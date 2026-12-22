@@ -15,7 +15,7 @@
 #   .venv/bin/python -m roboparty_teleop --config configs/teleop_ros2_pnlink_28dof.yaml --check-sdk --run
 #
 # 环境变量（未设置时均回退仓库默认路径，详见 roboparty_teleop/paths.py）：
-#   PN_RP1_SDK_DIR        PN-Link SDK 安装目录（使用真实 SDK 时请导出）
+#   PN_RP1_SDK_DIR        PN-Link SDK 目录（默认随仓 roboparty_teleop/vendor/pnlink，换用其他版本时导出）
 #   PN_CALIBRATION        PN-Link 操作员骨骼标定 JSON（默认 assets/pn/pn_axis_to_rp1_28dof_current.json）
 #   RP1_28DOF_ROBOT_XML   28-DoF RP1 MuJoCo MJCF 模型路径
 #
@@ -35,7 +35,7 @@ input:
   # PN-Link 连接与数据提供方配置（Option B 规范名 pnlink，替代旧版 input.pn）
   pnlink:
     provider: sdk            # 数据提供方：sdk（实时动捕 SDK）| jsonl（离线 JSONL 录制回放）
-    sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 目录路径
+    sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 目录路径（默认随仓 SDK）
     local_ip: "10.42.0.101"  # 本机接收 PN-Link UDP 流的网卡绑定 IP
     local_port: 8002         # 本机接收 UDP 端口号
     server_ip: "10.42.0.202" # PN-Link 服务端（Axis Studio）IP 地址

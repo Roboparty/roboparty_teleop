@@ -65,7 +65,7 @@ flowchart LR
 | 类别 | 模块 / 后端 | 开源可用性 | 说明与外部依赖 |
 | --- | --- | --- | --- |
 | **输入源** | `pico`（`XRoboToolkit`） | 开箱即用 | 需安装 XRoboToolkit PC Service 并按本文步骤编译固定版本 Pybind |
-| | `pnlink`（`PN-Link`） | 需外部 SDK（回放免 SDK） | 离线 `provider: jsonl` 回放无需 SDK；实时 UDP 经 `PN_RP1_SDK_DIR` 懒加载供应商 SDK |
+| | `pnlink`（`PN-Link`） | 随仓附带 SDK（Linux x86_64 / arm64） | 实时 UDP 默认加载 [`roboparty_teleop/vendor/pnlink`](roboparty_teleop/vendor/pnlink/ORIGIN.md)（受供应商条款约束），可用 `PN_RP1_SDK_DIR` 覆盖；离线 `provider: jsonl` 回放不加载 SDK |
 | **全身重定向** | `gmr`（24-DoF / 28-DoF） | 开箱即用 | 锁定上游 `YanjieZe/GMR` 求解器（`uv sync --extra gmr`）+ 内置 RP1 MJCF 与 IK JSON |
 | | `frax`（28-DoF 微分 QP IK） | 开箱即用 | ElastiQP 单步 QP，原生支持关节限位、地面防穿地与碰撞球自碰撞约束（`scripts/setup_frax_env.sh`） |
 | | `pn_mink`（28-DoF 微分 QP IK） | 开箱即用 | 面向 PN-Link 的 Mink/DAQP 求解器（`execution: spawn`） |
@@ -445,7 +445,7 @@ deploy:
 
 ### 模块化通道、PN-Link、RP-Hand 与 Execution Lanes
 
-- **PN-Link + `pn_mink`**：`input.source: pnlink` 搭配 `input.pnlink`（`provider: sdk` 经 `PN_RP1_SDK_DIR` 懒加载供应商 SDK，或 `provider: jsonl` 离线回放）与 `channels.body.retargeter: pn_mink`（`execution: spawn`）。示例配置中的局域网 IP（`10.42.0.101` / `10.42.0.202`）仅为占位默认值，实际使用请按本机网段修改。
+- **PN-Link + `pn_mink`**：`input.source: pnlink` 搭配 `input.pnlink`（`provider: sdk` 默认懒加载随仓 SDK，可用 `PN_RP1_SDK_DIR` 覆盖；或 `provider: jsonl` 离线回放）与 `channels.body.retargeter: pn_mink`（`execution: spawn`）。示例配置中的局域网 IP（`10.42.0.101` / `10.42.0.202`）仅为占位默认值，实际使用请按本机网段修改。
 - **RP-Hand（`left_hand` / `right_hand`）**：
   - `controller`：同进程将手柄 trigger/grip 映射为 6 路 `[0, 10000]` 整数计数；
   - `dexpilot`：将 PICO 26 关节或 PN 20 关节转为腕部局部 6 点，经懒加载 Pinocchio/NLopt DexPilot（支持 `configs/hands/pn_hand_dexpilot.yaml` 中的 `thumb_flexion_side_coupling`）求解并映射为 6 路计数（`uv sync --extra dexpilot`）；
@@ -522,7 +522,7 @@ RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 �
 | `RP1_28DOF_ROBOT_XML` / `RP1_28DOF_GMR_IK_CONFIG` / `RP1_28DOF_VISUALIZATION_CONFIG` | 28-DoF MJCF、GMR IK 表与 viewer 配置 |
 | `RP1_ZMQ_ENDPOINT` | ZMQ 绑定地址（默认 `tcp://*:28701`） |
 | `FRAX_PYTHON` / `RP1_28DOF_URDF` / `RP1_28DOF_FRAX_SPHERES` | FRAX 解释器（`.venv-frax/bin/python`）、URDF 与碰撞球 |
-| `PN_RP1_SDK_DIR` / `PN_CALIBRATION` | 外部 PN-Link SDK 目录与操作员标定 JSON |
+| `PN_RP1_SDK_DIR` / `PN_CALIBRATION` | PN-Link SDK 目录（默认随仓 `roboparty_teleop/vendor/pnlink`）与操作员标定 JSON |
 | `HHTOOLS_PYTHON` / `RP1_SOMA_CALIBRATION` | SOMA/HHTools Python 3.12 解释器与标定 YAML |
 | `RP1_DEPLOY_CONFIG` / `PICO_TOPICS_CONFIG` | 覆盖 deploy 或 PICO-only 启动 YAML |
 

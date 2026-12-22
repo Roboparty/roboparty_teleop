@@ -65,7 +65,7 @@ flowchart LR
 | Category | Module / Backend | Status | Notes & External Requirements |
 | --- | --- | --- | --- |
 | **Input Sources** | `pico` (`XRoboToolkit`) | Open-source ready | Requires XRoboToolkit PC Service + pinned Pybind build (see [Live Setup](#live-setup-ubuntu--ros-2--xrobotoolkit-sdk)) |
-| | `pnlink` (`PN-Link`) | Optional external SDK | Offline `provider: jsonl` replay works without SDK; live UDP loads vendor SDK lazily via `PN_RP1_SDK_DIR` |
+| | `pnlink` (`PN-Link`) | Bundled SDK (Linux x86_64 / arm64) | Live UDP loads [`roboparty_teleop/vendor/pnlink`](roboparty_teleop/vendor/pnlink/ORIGIN.md) by default (vendor terms apply); override with `PN_RP1_SDK_DIR`. Offline `provider: jsonl` replay never loads the SDK |
 | **Whole-Body Retargeting** | `gmr` (24-DoF & 28-DoF) | Open-source ready | Uses pinned `YanjieZe/GMR` solver (`uv sync --extra gmr`) + bundled RP1 MJCF & IK JSON |
 | | `frax` (28-DoF QP IK) | Open-source ready | Single-step ElastiQP with joint-limit, floor & self-collision constraints (`scripts/setup_frax_env.sh`, Python ≥ 3.11) |
 | | `pn_mink` (28-DoF QP IK) | Open-source ready | Differential Mink/DAQP IK for PN-Link (`execution: spawn`) |
@@ -445,7 +445,7 @@ A complete, loadable, annotated reference template lives at [`configs/reference.
 
 ### Modular Channels, PN-Link, RP-Hand & Execution Lanes
 
-- **PN-Link + `pn_mink`**: Set `input.source: pnlink` with `input.pnlink` (`provider: sdk` loading vendor SDK lazily from `PN_RP1_SDK_DIR`, or `provider: jsonl` for offline replay) and `channels.body.retargeter: pn_mink` (`execution: spawn`). Note that LAN IPs (`10.42.0.101` / `10.42.0.202`) in example configs are placeholder defaults — set them to your network.
+- **PN-Link + `pn_mink`**: Set `input.source: pnlink` with `input.pnlink` (`provider: sdk` lazily loading the bundled SDK, or the directory in `PN_RP1_SDK_DIR`; or `provider: jsonl` for offline replay) and `channels.body.retargeter: pn_mink` (`execution: spawn`). Note that LAN IPs (`10.42.0.101` / `10.42.0.202`) in example configs are placeholder defaults — set them to your network.
 - **RP-Hand (`left_hand` / `right_hand`)**:
   - `controller`: maps trigger/grip in-process to 6 integer motor counts `[0, 10000]`.
   - `dexpilot`: converts PICO 26-joint or PN 20-joint hands to 6 wrist-local points, solves via lazy-loaded Pinocchio/NLopt DexPilot (supporting `thumb_flexion_side_coupling` in `configs/hands/pn_hand_dexpilot.yaml`), and maps to 6 counts (`uv sync --extra dexpilot`).
@@ -522,7 +522,7 @@ RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (2
 | `RP1_28DOF_ROBOT_XML` / `RP1_28DOF_GMR_IK_CONFIG` / `RP1_28DOF_VISUALIZATION_CONFIG` | 28-DoF MJCF, GMR IK JSON, viewer config |
 | `RP1_ZMQ_ENDPOINT` | ZMQ bind address (default `tcp://*:28701`) |
 | `FRAX_PYTHON` / `RP1_28DOF_URDF` / `RP1_28DOF_FRAX_SPHERES` | FRAX interpreter (`.venv-frax/bin/python`), URDF, collision spheres |
-| `PN_RP1_SDK_DIR` / `PN_CALIBRATION` | External PN-Link SDK directory and operator skeleton calibration JSON |
+| `PN_RP1_SDK_DIR` / `PN_CALIBRATION` | PN-Link SDK directory (default: bundled `roboparty_teleop/vendor/pnlink`) and operator skeleton calibration JSON |
 | `HHTOOLS_PYTHON` / `RP1_SOMA_CALIBRATION` | Isolated SOMA/HHTools Python 3.12 interpreter and calibration YAML |
 | `RP1_DEPLOY_CONFIG` / `PICO_TOPICS_CONFIG` | Overrides deploy or PICO-only launch YAMLs |
 

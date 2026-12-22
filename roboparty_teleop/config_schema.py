@@ -301,7 +301,7 @@ def build_config_json_schema() -> dict[str, Any]:
             },
             "sdk_dir": {
                 "type": "string",
-                "description": "PN-Link SDK 安装目录路径，支持环境变量（如 ${PN_RP1_SDK_DIR}）。",
+                "description": "PN-Link SDK 目录路径，支持环境变量（如 ${PN_RP1_SDK_DIR}）；未设置时使用随仓 SDK（roboparty_teleop/vendor/pnlink）。",
             },
             "provider": {
                 "type": "string",
