@@ -552,5 +552,5 @@ RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 �
 - [UFO 遥操作专项说明](docs/ufo_teleop.md) — UFO ONNX 隐向量遥操作接入与接口契约（`bash scripts/run_ros2.sh ufo`）。
 - [PICO 手柄按键说明](docs/pico_buttons_zh.md) — 通用、deploy、录制与 UFO 模式下的按键映射。
 - [PICO 全身遥操作现场 SOP](docs/pico_sop_zh.md) — 佩戴校准、客户端连接、启动、跟随、退出与排障。
-- [PN-Link 全身遥操作现场 SOP](docs/pnlink_sop_zh.md) — 网络、穿戴标定、参考核对、跟随、断流重启与当前限制。
+- [PN-Link 全身遥操作现场 SOP](docs/pnlink_sop_zh.md) — 网络、穿戴标定、参考核对、跟随、断流恢复与当前限制。
 - [PICO 录制与 HHTools 标定](data/pico/README.md) — NPZ 格式与标定步骤。

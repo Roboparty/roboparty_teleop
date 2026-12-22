@@ -1,13 +1,28 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
-from roboparty_teleop.config import TeleopConfig
+from roboparty_teleop.config import TeleopConfig, load_config
 from roboparty_teleop.deploy import DeployReferencePolicy
 from roboparty_teleop.runner import UnifiedTeleopRunner
-from roboparty_teleop.runtime import KeyboardButtons
+from roboparty_teleop.processors import RobotReference
+from roboparty_teleop.runtime import (
+    KeyboardButtons,
+    ReferenceState,
+    ReferenceSupervisor,
+)
 from roboparty_teleop.sources import SourceFrame
 from roboparty_teleop.visualization.keyboard_gui import attach_keyboard_gui
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+PNLINK_CONFIGS = (
+    "teleop_ros2_pnlink_28dof.yaml",
+    "teleop_modular_pnlink_body_hands.yaml",
+)
 
 IDLE_JOINTS = (
     -0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
@@ -148,6 +163,87 @@ def test_keyboard_or_does_not_clear_a_held_controller_button():
     )
     merged = runner._overlay_keyboard_buttons(released)
     assert runner._raw_button(merged, "right", "primary") is True
+
+
+def _keyboard_gate(config: TeleopConfig):
+    """Runner button path on a real Supervisor with a manual clock."""
+
+    clock = SimpleNamespace(now_ns=1_000_000_000)
+    supervisor = ReferenceSupervisor(
+        stale_action="stop", clock_ns=lambda: clock.now_ns
+    )
+    runner = UnifiedTeleopRunner(config)
+    runner._supervisor_worker = supervisor
+    sequence = 0
+
+    def feed(controllers=None, *, after_ms: float = 10.0) -> None:
+        nonlocal sequence
+        sequence += 1
+        clock.now_ns += int(after_ms * 1_000_000)
+        runner._observe_supervisor_buttons(
+            SourceFrame(timestamp_ns=sequence, controllers=controllers or {})
+        )
+        supervisor.observe(
+            RobotReference(
+                sequence_id=sequence,
+                source_timestamp_ns=sequence,
+                processor="rp1_gmr",
+                joint_position=[float(sequence)],
+            )
+        )
+
+    return runner, supervisor, feed
+
+
+@pytest.mark.parametrize("name", PNLINK_CONFIGS)
+@pytest.mark.parametrize("controller_stop", [False, True])
+def test_keyboard_a_resumes_after_each_x_without_captured_controllers(
+    name, controller_stop
+):
+    config = load_config(CONFIGS / name)
+    config = replace(
+        config,
+        supervision={**config.supervision, "controller_stop": controller_stop},
+    )
+    runner, supervisor, feed = _keyboard_gate(config)
+    feed()
+    assert supervisor.state is ReferenceState.LIVE
+
+    for _ in range(2):
+        runner._keyboard.handle_key("x")
+        feed()
+        feed()
+        assert supervisor.state is ReferenceState.MANUAL_STOP
+        assert supervisor.tick() is None
+
+        runner._keyboard.handle_key("a")
+        feed()
+        assert supervisor.state is ReferenceState.LIVE
+        assert supervisor.tick() is not None
+
+
+@pytest.mark.parametrize("name", PNLINK_CONFIGS)
+def test_keyboard_a_resumes_after_stall_without_captured_controllers(name):
+    runner, supervisor, feed = _keyboard_gate(load_config(CONFIGS / name))
+    feed()
+    feed(after_ms=1000)
+    feed()
+    assert supervisor.state is ReferenceState.WAIT_REARM
+    assert supervisor.tick() is None
+
+    runner._keyboard.handle_key("a")
+    assert supervisor.state is ReferenceState.LIVE
+
+
+def test_missing_captured_controller_is_not_a_release():
+    runner, supervisor, feed = _keyboard_gate(_supervised_config())
+    held = {"right": {"primary_button": True}}
+    feed(held)
+    runner._keyboard.handle_key("x")
+    feed(held)
+    feed()
+    feed(held)
+    assert supervisor.state is ReferenceState.MANUAL_STOP
 
 
 @pytest.mark.parametrize("reference_only", [False, True])

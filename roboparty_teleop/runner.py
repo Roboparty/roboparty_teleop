@@ -636,26 +636,29 @@ class UnifiedTeleopRunner:
         return None if value is None else bool(value)
 
     def _overlay_keyboard_buttons(self, frame: Any | None) -> Any:
-        right = self._keyboard.right_primary
-        left = self._keyboard.left_primary
+        levels = {
+            "right": self._keyboard.right_primary,
+            "left": self._keyboard.left_primary,
+        }
+        if self.config.acquisition_plan.enabled("controllers", "primary"):
+            # A missing pad must stay unknown: reporting it as released would
+            # let a held A re-arm output.
+            levels = {side: True for side, pressed in levels.items() if pressed}
         if frame is None:
-            controllers: dict[str, Any] = {}
-            if right:
-                controllers["right"] = {"primary_button": True}
-            if left:
-                controllers["left"] = {"primary_button": True}
-            return SourceFrame(timestamp_ns=0, controllers=controllers)
-        if not right and not left:
+            return SourceFrame(
+                timestamp_ns=0,
+                controllers={
+                    side: {"primary_button": pressed}
+                    for side, pressed in levels.items()
+                },
+            )
+        if not levels:
             return frame
         controllers = dict(getattr(frame, "controllers", {}) or {})
-        if right:
-            state = dict(controllers.get("right") or {})
-            state["primary_button"] = True
-            controllers["right"] = state
-        if left:
-            state = dict(controllers.get("left") or {})
-            state["primary_button"] = True
-            controllers["left"] = state
+        for side, pressed in levels.items():
+            controllers[side] = {
+                **(controllers.get(side) or {}), "primary_button": pressed
+            }
         return replace(frame, controllers=controllers)
 
     def _observe_button_levels(self, frame: Any | None, *, from_source: bool = False) -> None:
