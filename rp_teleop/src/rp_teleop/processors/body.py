@@ -41,6 +41,39 @@ class BodyOutput:
                                 for i in range(1, model.nbody))
         if any(name is None for name in self.body_names):
             raise ValueError("RP1 model requires names for every robot body")
+        self.foot_geoms = {
+            side: tuple(
+                geom for geom in range(model.ngeom)
+                if (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, geom) or "")
+                .startswith(f"{side}_foot_")
+                and model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_CAPSULE
+            )
+            for side in ("left", "right")
+        }
+        if not all(self.foot_geoms.values()):
+            raise ValueError("RP1 model requires left/right foot capsule geoms")
+
+    def robot_sole_min_height(self, qpos):
+        """Return the lowest RP1 foot capsule point after FK."""
+        qpos = np.asarray(qpos, dtype=np.float64)
+        if qpos.shape != (35,) or not np.all(np.isfinite(qpos)):
+            raise ValueError("Invalid RP1 qpos")
+        self.data.qpos[:] = qpos
+        self.data.qvel[:] = 0.0
+        self.mujoco.mj_forward(self.model, self.data)
+        lowest = np.inf
+        for geoms in self.foot_geoms.values():
+            for geom in geoms:
+                axis = self.data.geom_xmat[geom].reshape(3, 3)[:, 2]
+                center = self.data.geom_xpos[geom]
+                half_length = self.model.geom_size[geom, 1]
+                radius = self.model.geom_size[geom, 0]
+                for sign in (-1.0, 1.0):
+                    lowest = min(
+                        lowest,
+                        float((center + sign * half_length * axis)[2] - radius),
+                    )
+        return float(lowest)
 
     def candidate(self, prepared, qpos, scaled):
         qpos = np.asarray(qpos)

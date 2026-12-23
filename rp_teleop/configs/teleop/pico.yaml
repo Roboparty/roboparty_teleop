@@ -37,7 +37,7 @@ visualization:
   host: 127.0.0.1
   port: 8082
   render_hz: 30
-  layers: {human: true, scaled: false, robot_fk: false}
+  layers: {human: true, scaled: false, robot_fk: true}
   display_mode: centered
   overlay_alignment: xy
   robot_opacity: 0.45
