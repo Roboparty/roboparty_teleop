@@ -74,6 +74,7 @@ def main() -> int:
         "retarget": config.retarget,
         "outputs": list(config.outputs),
         "supervision": dict(config.supervision),
+        "control": dict(config.control),
         "visualization": dict(config.visualization),
     }
     if args.check_sdk:

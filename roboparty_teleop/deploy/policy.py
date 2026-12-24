@@ -6,6 +6,7 @@ import math
 import threading
 from typing import Any, Mapping, Sequence
 
+from ..contract import STOP_HELD
 from .frames import (
     align_live_vector,
     apply_local_pitch_wxyz,
@@ -119,6 +120,10 @@ class DeployReferencePolicy:
         with self._lock:
             return self._mode == _IDLE and not self._waiting_for_live
 
+    def cancel_pending_start(self) -> None:
+        with self._lock:
+            self._waiting_for_live = False
+
     def set_start_block(self, reason: str | None) -> None:
         """Refuse every start request (button, service, API) while ``reason`` is set.
 
@@ -206,10 +211,13 @@ class DeployReferencePolicy:
     def _request_start_locked(self, *, wait: bool) -> str | None:
         if self._start_block is not None:
             return self._start_block
+        if self._prev_left:
+            return STOP_HELD
         live = self._last_live
         if live is not None and self._is_fresh(self._last_live_age_ms):
             self._waiting_for_live = False
-            self._begin_switch("live", live)
+            if not self.live_requested:
+                self._begin_switch("live", live)
             return None
         if wait:
             self._waiting_for_live = True
@@ -218,7 +226,8 @@ class DeployReferencePolicy:
 
     def _request_stop_locked(self) -> None:
         self._waiting_for_live = False
-        self._begin_switch("idle", self._idle)
+        if self._mode not in {_IDLE, _TO_IDLE}:
+            self._begin_switch("idle", self._idle)
 
     def _is_fresh(self, age_ms: float | None) -> bool:
         return age_ms is not None and age_ms < self.source_timeout_ms

@@ -542,10 +542,11 @@ class PNLinkPollingSource(Source):
             with suppress(Exception):
                 app.close()
             raise
-        self._api = api
-        self._app = app
-        self._started = True
-        self._generation += 1
+        with self._sdk_lock:
+            self._api = api
+            self._app = app
+            self._started = True
+            self._generation += 1
 
     def send_command(self, key: str) -> bool:
         """Dispatch a PN command key (N/C/F/R/0/O/Z). Returns True if recognized."""
@@ -555,16 +556,22 @@ class PNLinkPollingSource(Source):
         if command_name is None:
             return False
         with self._sdk_lock:
-            self._command_history.append(normalized)
-            if normalized in _GENERATION_BUMP_KEYS:
-                self._generation += 1
-            if self.provider == "sdk" and self._app is not None and self._api is not None:
+            if self.provider == "sdk":
+                if self._app is None or self._api is None:
+                    return False
                 command_enum = getattr(self._api.EMCPCommand, command_name)
                 queue_fn = getattr(self._app, "queue_command", None) or getattr(
                     self._app, "queue_server_command", None
                 )
-                if callable(queue_fn):
-                    queue_fn(command_enum)
+                if not callable(queue_fn):
+                    return False
+                queue_fn(command_enum)
+            elif not self._started:
+                return False
+            # A failed queue operation must not look like a new calibration.
+            self._command_history.append(normalized)
+            if normalized in _GENERATION_BUMP_KEYS:
+                self._generation += 1
         return True
 
     def dispatch_key(self, key: str) -> bool:
@@ -714,8 +721,8 @@ class PNLinkPollingSource(Source):
     def close(self) -> None:
         """Close the PN SDK session or clear replay state."""
 
-        self._started = False
         with self._sdk_lock:
+            self._started = False
             app = self._app
             self._app = None
             self._api = None

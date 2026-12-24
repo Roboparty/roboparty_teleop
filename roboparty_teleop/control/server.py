@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 import threading
 import time
@@ -40,7 +41,7 @@ class ControlServer:
         status_rate_hz: float = 10.0,
         poll_interval_s: float = 0.02,
     ) -> None:
-        if status_rate_hz <= 0:
+        if not math.isfinite(status_rate_hz) or status_rate_hz <= 0:
             raise ValueError("status_rate_hz must be positive")
         self.controller = controller
         self.command_endpoint = str(command_endpoint)
@@ -99,7 +100,8 @@ class ControlServer:
     def _run(self) -> None:
         import zmq
 
-        context = zmq.Context()
+        # inproc:// peers (including ControlClient) must share the same context.
+        context = zmq.Context.instance()
         rep = context.socket(zmq.REP)
         pub = context.socket(zmq.PUB)
         try:
@@ -117,12 +119,16 @@ class ControlServer:
             last_status_s = 0.0
             last_key: tuple[Any, ...] | None = None
             while not self._stop.is_set():
-                events = dict(poller.poll(int(self.poll_interval_s * 1000)))
+                until_heartbeat = last_status_s + self.status_period_s - time.monotonic()
+                timeout_ms = math.ceil(min(self.poll_interval_s, until_heartbeat) * 1000)
+                events = dict(poller.poll(max(0, timeout_ms)))
                 if rep in events:
-                    raw = rep.recv()
+                    frames = rep.recv_multipart()
                     try:
-                        request = json.loads(raw.decode("utf-8"))
-                    except (UnicodeDecodeError, ValueError) as exc:
+                        if len(frames) != 1:
+                            raise ValueError("expected one JSON frame")
+                        request = json.loads(frames[0].decode("utf-8"))
+                    except (ValueError, RecursionError) as exc:
                         reply = {
                             "v": P.PROTOCOL_VERSION,
                             "id": None,
@@ -153,4 +159,3 @@ class ControlServer:
             self._ready.set()
             rep.close(0)
             pub.close(0)
-            context.term()

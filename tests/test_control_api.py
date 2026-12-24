@@ -547,3 +547,223 @@ def test_enabled_legacy_recording_block_is_rejected_with_migration_hint(tmp_path
         load_config(_write_with_recording(tmp_path, {"enabled": True}))
     with pytest.raises(TeleopValidationError, match="recording.enabled"):
         load_config(_write_with_recording(tmp_path, {"enabled": "yes"}))
+
+
+def test_regrant_during_return_unblocks_service_and_api_without_auto_start():
+    worker, _, _ = _deploy_worker(publish_enabled=True)
+    policy = worker.deploy_policy
+    policy.tick(_live_payload(), 0.0)
+    assert worker.request_follow() is None
+    for _ in range(2):
+        policy.tick(_live_payload(), 0.0)
+        assert worker.request_follow() is None  # a retry must not restart the blend
+    assert worker.mode() == "follow"
+    assert worker.set_publish_enabled(False) == "off_pending"
+    policy.tick(_live_payload(), 0.0)
+    assert worker.set_publish_enabled(False) == "off_pending"
+    worker.request_restore()
+    assert policy.request_start() == worker_module_publish_disabled()
+    assert worker.set_publish_enabled(True) == "on"
+    policy.tick(_live_payload(), 0.0)
+    assert worker.mode() == "stand"
+    assert policy.request_start() is None  # direct ROS service path
+    assert worker.request_follow() is None
+
+
+@pytest.mark.parametrize("restore_first", [False, True])
+def test_zero_step_return_publishes_final_stand_before_closing(restore_first):
+    worker, supervisor, sink = _deploy_worker(
+        publish_enabled=True, policy=_policy(transition_steps=0)
+    )
+    supervisor.observe(_reference(1))
+    worker.start()
+    try:
+        _wait_until(lambda: worker.request_follow() is None)
+        _wait_until(lambda: sink.last()["joint_position"] == [0.5] * 28)
+        if restore_first:
+            worker.request_restore()
+        worker.set_publish_enabled(False)
+        _wait_until(lambda: not worker.publish_enabled)
+        assert worker.in_stand()
+        assert sink.last()["joint_position"] == IDLE_JOINTS
+    finally:
+        worker.stop()
+
+
+@pytest.mark.parametrize("deploy", [False, True])
+def test_local_stop_wins_over_simultaneous_a_and_api_follow(deploy):
+    worker, supervisor, _ = _deploy_worker(publish_enabled=True)
+    if not deploy:
+        worker.deploy_policy = None
+    else:
+        worker.deploy_policy.tick(_live_payload(), 0.0)
+    supervisor.observe(_reference(1))
+    controller = TeleopController(worker, source="pico")
+    worker.observe_buttons(right_secondary=False, left_primary=True, right_primary=True)
+    assert worker.in_stand()
+    assert controller.handle({"cmd": "follow"})["code"] == P.STOP_HELD
+    worker.observe_buttons(right_secondary=False, left_primary=False, right_primary=True)
+    assert worker.in_stand()  # no deferred A edge
+    assert controller.handle({"cmd": "follow"})["ok"]
+
+
+@pytest.mark.parametrize("deploy", [False, True])
+def test_lock_cancels_local_start_waiting_for_a_frame(deploy):
+    worker, supervisor, _ = _deploy_worker(publish_enabled=True)
+    if not deploy:
+        worker.deploy_policy = None
+        worker.request_restore()
+    worker.observe_buttons(right_secondary=False, right_primary=False)
+    worker.observe_buttons(right_secondary=False, right_primary=True)
+    worker.set_input_lock(True)
+    worker.set_input_lock(False)
+    supervisor.observe(_reference(1))
+    if deploy:
+        worker.deploy_policy.tick(_live_payload(), 0.0)
+    assert worker.in_stand()
+    assert worker.request_follow() is None
+
+
+def test_supervisor_only_startup_gate_and_missing_pad_keyboard_stop():
+    runner = UnifiedTeleopRunner(_supervised_config(control={"enabled": True}))
+    runner._supervisor_worker.observe(_reference(1))
+    state = runner._control.snapshot()
+    assert state["reference"]["state"] == "live"
+    assert state["mode"] == "stopped" and state["in_stand"] and state["publish"] == "off"
+
+    runner = UnifiedTeleopRunner(
+        _supervised_config(control={"enabled": True, "publish_on_start": True})
+    )
+    worker = runner._supervisor_worker
+    assert worker.publish_enabled and worker.supervisor.state is ReferenceState.MANUAL_STOP
+    assert runner._control.handle({"cmd": "follow"})["code"] == P.NO_FRESH_FRAME
+    worker.observe(_reference(2))
+    assert worker.supervisor.tick() is None
+    assert worker.request_follow() is None
+    runner._keyboard.handle_key("x")
+    assert worker.mode() == "stopped"
+    assert worker.request_follow() is None  # keyboard release with no pad sample
+    runner._observe_supervisor_buttons(SourceFrame(
+        timestamp_ns=3, controllers={"left": {"primary_button": True}},
+    ))
+    runner._observe_supervisor_buttons(SourceFrame(timestamp_ns=4))
+    runner._keyboard.handle_key("x")
+    assert runner._control.handle({"cmd": "follow"})["code"] == P.STOP_HELD
+
+
+def test_supervisor_follow_without_any_reference_does_not_arm():
+    supervisor = ReferenceSupervisor()
+    assert supervisor.request_resume() is not None
+
+
+def test_control_auto_capture_and_no_pico_stop_delegation(tmp_path):
+    from pathlib import Path
+
+    base = Path(__file__).resolve().parents[1] / "configs/rp1_deploy/teleop_ros2_28dof.yaml"
+    data = yaml.safe_load(base.read_text(encoding="utf-8"))
+    data["input"].pop("capture")
+    data["pico_topics"] = data["visualization"] = {"enabled": False}
+    data["control"] = {"enabled": True}
+    path = tmp_path / "pico.yaml"
+    path.write_text(yaml.safe_dump(data))
+    plan = load_config(path).acquisition_plan
+    for name in ("primary", "secondary", "axis_click"):
+        assert plan.enabled("controllers", name)
+    data["runtime"]["controller_stop"] = False
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(TeleopValidationError, match="controller_stop"):
+        load_config(path)
+
+
+def test_inproc_server_rejects_multipart_without_executing_or_losing_rep_socket():
+    worker, _, _ = _deploy_worker(publish_enabled=False)
+    controller = TeleopController(worker, source="pico")
+    endpoint = f"inproc://{controller.boot_id}"
+    server = ControlServer(controller, command_endpoint=endpoint, status_endpoint=endpoint + "-pub")
+    server.start()
+    try:
+        with zmq.Context.instance().socket(zmq.REQ) as req:
+            req.setsockopt(zmq.RCVTIMEO, 1500)
+            req.setsockopt(zmq.LINGER, 0)
+            req.connect(endpoint)
+            req.send_multipart([b'{"cmd":"publish","args":{"enabled":true}}', b'extra'])
+            assert req.recv_json()["code"] == P.BAD_REQUEST
+            for request in ({"cmd": "restore", "args": []}, {"cmd": "pn", "args": {"action": []}}):
+                req.send_json(request)
+                assert req.recv_json()["code"] == P.BAD_REQUEST
+        with ControlClient(endpoint) as client:
+            assert client.call("status")["result"]["publish"] == "off"
+    finally:
+        server.stop()
+    assert server.error is None
+
+
+def test_pn_dispatch_guards_all_starts_but_does_not_block_stand_output():
+    worker, supervisor, sink = _deploy_worker(publish_enabled=True)
+    entered, release = threading.Event(), threading.Event()
+
+    def send(key):
+        entered.set()
+        assert release.wait(2)
+        raise RuntimeError("SDK unavailable")
+
+    controller = TeleopController(worker, source="pnlink", pn_command=send)
+    replies = []
+    thread = threading.Thread(target=lambda: replies.append(
+        controller.handle({"cmd": "pn", "args": {"action": "calibrate"}})
+    ))
+    supervisor.observe(_reference(1))
+    worker.start()
+    try:
+        thread.start()
+        assert entered.wait(1)
+        count = sink.count()
+        _wait_until(lambda: sink.count() > count, timeout_s=1)
+        assert worker.deploy_policy.request_start() is not None
+        assert controller.handle({"cmd": "follow"})["code"] == P.PN_BUSY
+        worker.observe_buttons(right_primary=True, right_secondary=False)
+        assert worker.in_stand()
+        release.set()
+        thread.join(1)
+        assert replies[0]["code"] == P.INTERNAL_ERROR
+        assert worker.request_follow() is None
+    finally:
+        release.set()
+        thread.join(1)
+        worker.stop()
+
+
+def test_zmq_reference_stream_and_control_gate_together(tmp_path):
+    from dataclasses import replace
+
+    command = f"ipc://{tmp_path}/c"
+    stream = f"ipc://{tmp_path}/r"
+    config = _supervised_config(control={
+        "enabled": True, "command_endpoint": command, "status_endpoint": f"ipc://{tmp_path}/s",
+    })
+    runner = UnifiedTeleopRunner(replace(config, outputs=({
+        "type": "zmq", "processor": "rp1_gmr", "endpoint": stream, "bind": True,
+    },)))
+    worker = runner._supervisor_worker
+    worker.start()
+    try:
+        runner._control_server.start()
+        with zmq.Context.instance().socket(zmq.SUB) as sub, ControlClient(command) as client:
+            sub.setsockopt(zmq.SUBSCRIBE, b"")
+            sub.connect(stream)
+            worker.observe(_reference(1))
+            assert client.call("follow")["code"] == P.PUBLISH_DISABLED
+            assert not sub.poll(60)
+            assert client.call("publish", {"enabled": True})["ok"]
+            assert not sub.poll(60)
+            worker.observe(_reference(2))
+            assert client.call("follow")["ok"]
+            assert sub.poll(1000) and sub.recv_json()["sequence_id"] == 2
+            assert client.call("publish", {"enabled": False})["result"]["publish"] == "off"
+            worker.observe(_reference(3))
+            # Frames queued before the REP acknowledgement may still arrive.
+            while sub.poll(60):
+                assert sub.recv_json()["sequence_id"] == 2
+    finally:
+        runner._control_server.stop()
+        worker.stop()

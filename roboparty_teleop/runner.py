@@ -364,6 +364,7 @@ class UnifiedTeleopRunner:
             reference_only=any(output["type"] == "ros2_ufo_latent" for output in config.outputs),
         )
         self._last_button_frame: Any | None = None
+        self._pico_stop_held = False
         self._body_restart_clock = 0
         robot_visualization_config = None
         capture_visualization = False
@@ -519,6 +520,8 @@ class UnifiedTeleopRunner:
                     )
             body_names = body_processor_names(config.processors)
             control_enabled = bool((config.control or {}).get("enabled", False))
+            if control_enabled and deploy_policy is None and config.control["publish_on_start"]:
+                supervisor.force_manual_stop()
             self._supervisor_worker = SupervisedOutputWorker(
                 supervisor,
                 routes,
@@ -724,12 +727,18 @@ class UnifiedTeleopRunner:
             if from_source and any(output["type"] == "ros2_ufo_latent" for output in self.config.outputs):
                 # UFO controls already reached the consumer; re-arm must not block SDK ingress on encoding.
                 gate = gate.supervisor
+            # Remember physical X separately. Missing pad samples must neither
+            # clear a held X nor keep a released keyboard X latched forever.
+            stop = self._keyboard.left_primary
+            if self._controller_stop:
+                physical_stop = self._raw_button(frame, "left", "primary")
+                if from_source and physical_stop is not None:
+                    self._pico_stop_held = physical_stop
+                stop = stop or (physical_stop if from_source else self._pico_stop_held)
             gate.observe_buttons(
                 right_primary=self._raw_button(merged, "right", "primary"),
                 right_secondary=self._raw_button(merged, "right", "secondary"),
-                # The consumer may own controller actions; keyboard stop stays local.
-                left_primary=(self._keyboard.left_primary if not self._controller_stop
-                              else self._raw_button(merged, "left", "primary")),
+                left_primary=stop,
             )
         if self.pipeline.recovery_pending:
             self.pipeline.handle_recovery_frame(merged, body_ready=False)

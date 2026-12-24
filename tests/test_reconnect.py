@@ -62,6 +62,8 @@ def source_frame(
 class RecordingSink:
     def __init__(self) -> None:
         self.items: list[dict] = []
+        self.recovered = threading.Event()
+        self.resume = threading.Event()
         self.opened = False
         self.close_calls = 0
 
@@ -71,6 +73,11 @@ class RecordingSink:
     def publish(self, item: dict) -> None:
         assert self.opened
         self.items.append(item)
+        if len(self.items) == 2:
+            # Pause at publication: the cached frame would otherwise go stale
+            # again in 10 ms if the test thread is descheduled.
+            self.recovered.set()
+            assert self.resume.wait(timeout=2.0)
 
     def close(self) -> None:
         self.close_calls += 1
@@ -306,10 +313,15 @@ def _exercise_manual_recovery(source, processor, sink, observer, pipeline) -> No
             primary=True,
         )
     )
-    wait_until(lambda: processor.timestamps == [initial_timestamp, 10])
-    assert pipeline.recovery_pending is False
-    assert len(sink.items) == 2
-    assert observer.snapshots == [initial_timestamp, 10]
+    try:
+        assert sink.recovered.wait(timeout=1.0)
+        assert processor.timestamps == [initial_timestamp, 10]
+        assert pipeline.recovery_pending is False
+        assert len(sink.items) == 2
+        assert observer.snapshots == [initial_timestamp, 10]
+    finally:
+        source.stop_requested = True
+        sink.resume.set()
 
 
 def test_polling_runner_requires_release_then_a_and_rejects_same_timestamp_cache(
@@ -356,7 +368,6 @@ def test_polling_runner_requires_release_then_a_and_rejects_same_timestamp_cache
     _exercise_manual_recovery(
         source, processor, sink, observer, runner.pipeline
     )
-    source.stop_requested = True
     thread.join(1.0)
     assert not thread.is_alive()
     assert processor.tracking_lost_calls == 1
@@ -413,7 +424,6 @@ def test_callback_runner_requires_release_then_a_and_freezes_without_confirmatio
     _exercise_manual_recovery(
         source, processor, sink, observer, runner.pipeline
     )
-    source.stop_requested = True
     thread.join(1.0)
     assert not thread.is_alive()
     assert processor.tracking_lost_calls == 1
@@ -467,7 +477,6 @@ def test_polling_callback_requires_release_then_a_and_rejects_old_cache(
     _exercise_manual_recovery(
         source, processor, sink, observer, runner.pipeline
     )
-    source.stop_requested = True
     thread.join(1.0)
 
     assert not thread.is_alive()

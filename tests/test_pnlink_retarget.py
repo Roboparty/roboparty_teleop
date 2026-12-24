@@ -680,3 +680,22 @@ def test_pnlink_send_command_uses_vendor_queue_command():
     assert source.send_command("C") is True
     assert source._app.queued == [42]
     assert source.generation == 1
+
+
+def test_pn_command_reports_only_successful_dispatches():
+    from types import SimpleNamespace
+
+    source = PNLinkPollingSource(provider="sdk")
+    assert not source.send_command("C")  # runner may still be opening the SDK
+    source._api = SimpleNamespace(EMCPCommand=SimpleNamespace(CommandCalibrateMotion=42))
+    source._app = SimpleNamespace()
+    assert not source.send_command("C")
+
+    def fail(cmd):
+        raise RuntimeError("queue failed")
+
+    source._app.queue_command = fail
+    with pytest.raises(RuntimeError, match="queue failed"):
+        source.send_command("C")
+    assert source.generation == 0
+    assert not source.command_history

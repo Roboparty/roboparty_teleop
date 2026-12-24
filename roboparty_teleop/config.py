@@ -1233,6 +1233,12 @@ class TeleopConfig:
                 outputs=self.outputs,
             ),
         )
+        if (
+            self.control["enabled"]
+            and self.source == "pico"
+            and not supervision.get("controller_stop", True)
+        ):
+            raise TeleopValidationError("control.enabled requires runtime.controller_stop: true for PICO")
         object.__setattr__(
             self,
             "channels",
@@ -1630,6 +1636,7 @@ def _auto_derive_capture(
     visualization: Mapping[str, Any] | None,
     pico_topics: Mapping[str, Any] | None,
     deploy: Mapping[str, Any] | None,
+    control: Mapping[str, Any] | None,
     source: str,
     retarget: bool,
 ) -> tuple[tuple[str, ...], dict[str, dict[str, bool]]]:
@@ -1671,6 +1678,8 @@ def _auto_derive_capture(
         derived["body"].add("pose")
         if source == "pico":
             derived["controllers"].add("primary")
+            if (control or {}).get("enabled"):
+                derived["controllers"].update(("secondary", "axis_click"))
             if not deploy_enabled:
                 derived["controllers"].add("secondary")
 
@@ -2176,6 +2185,7 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
             visualization=values.get("visualization"),
             pico_topics=values.get("pico_topics"),
             deploy=values.get("deploy"),
+            control=values.get("control"),
             source=values["source"],
             retarget=eff_retarget,
         )

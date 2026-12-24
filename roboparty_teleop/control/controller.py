@@ -9,6 +9,8 @@ import time
 from typing import Any
 import uuid
 
+from ..contract import STOP_HELD
+from ..runtime.supervisor_worker import PN_BUSY, PUBLISH_DISABLED
 from . import protocol as P
 
 _BUTTONS = ("primary", "secondary", "axis_click")
@@ -83,12 +85,12 @@ class TeleopController:
             return _reply(None, P.BAD_REQUEST, "request must be a JSON object")
         request_id = request.get("id")
         version = request.get("v", P.PROTOCOL_VERSION)
-        if version != P.PROTOCOL_VERSION:
+        if type(version) is not int or version != P.PROTOCOL_VERSION:
             return _reply(
                 request_id, P.BAD_REQUEST, f"unsupported protocol version {version!r}"
             )
         command = request.get("cmd")
-        args = request.get("args") or {}
+        args = request.get("args", {})
         if not isinstance(args, Mapping):
             return _reply(request_id, P.BAD_REQUEST, "args must be a JSON object")
         handler = getattr(self, f"_cmd_{command}", None) if command in P.COMMANDS else None
@@ -124,8 +126,12 @@ class TeleopController:
         error = self.worker.request_follow()
         if error is None:
             return P.OK, "follow requested", {"mode": self.worker.mode()}
-        if "publish permission" in error:
+        if error == PUBLISH_DISABLED:
             return P.PUBLISH_DISABLED, error, {}
+        if error == STOP_HELD:
+            return P.STOP_HELD, error, {}
+        if error == PN_BUSY:
+            return P.PN_BUSY, error, {}
         return P.NO_FRESH_FRAME, error, {}
 
     def _cmd_restore(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
@@ -149,7 +155,7 @@ class TeleopController:
 
     def _cmd_pn(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
         action = args.get("action")
-        if action not in P.PN_ACTIONS:
+        if not isinstance(action, str) or action not in P.PN_ACTIONS:
             return (
                 P.BAD_REQUEST,
                 f"pn requires args.action in {sorted(P.PN_ACTIONS)}",
@@ -157,13 +163,14 @@ class TeleopController:
             )
         if self._pn_command is None:
             return P.UNSUPPORTED, f"source {self.source!r} has no PN-Link commands", {}
-        if not self.worker.in_stand():
+        sent = self.worker.run_in_stand(self._pn_command, P.PN_ACTIONS[action])
+        if sent is None:
             return (
                 P.NOT_IN_STAND,
                 "PN commands can move the reference; restore to the stand first",
                 {"mode": self.worker.mode()},
             )
-        if not self._pn_command(P.PN_ACTIONS[action]):
+        if not sent:
             return P.UNSUPPORTED, f"PN-Link rejected action {action!r}", {}
         result: dict[str, Any] = {"action": action}
         if self._pn_generation is not None:
@@ -172,13 +179,8 @@ class TeleopController:
 
     # -------------------------------------------------------------- status
     def snapshot(self) -> dict[str, Any]:
-        worker = self.worker
-        health = worker.health_snapshot()
-        publish = (
-            "off_pending"
-            if worker.publish_off_pending
-            else "on" if worker.publish_enabled else "off"
-        )
+        state = self.worker.control_snapshot()
+        health = state.health
         with self._lock:
             last_command = None if self._last_command is None else dict(self._last_command)
         pn: dict[str, Any] | None = None
@@ -192,10 +194,10 @@ class TeleopController:
             "schema": P.STATUS_SCHEMA,
             "boot_id": self.boot_id,
             "wall_time": self._clock(),
-            "mode": worker.mode(),
-            "in_stand": worker.in_stand(),
-            "publish": publish,
-            "input_lock": worker.input_lock,
+            "mode": state.mode,
+            "in_stand": state.in_stand,
+            "publish": state.publish,
+            "input_lock": state.input_lock,
             "source": self.source,
             "reference": {
                 "state": health.state.value,

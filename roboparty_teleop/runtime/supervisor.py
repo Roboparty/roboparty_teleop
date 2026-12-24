@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Callable
 
+from ..contract import STOP_HELD
 from ..processors.base import RobotReference
 
 
@@ -228,7 +229,7 @@ class ReferenceSupervisor:
                 self._release_observed = False
                 self._resume_requested = False
                 return False
-            if self._manual_stop and left_primary is True:
+            if self._manual_stop and self._left_primary_previous:
                 # A held stop button has priority over a simultaneous resume.
                 self._release_observed = False
                 self._resume_requested = False
@@ -249,6 +250,10 @@ class ReferenceSupervisor:
             self._try_resume(now_ns)
             return not self._recovery_pending
 
+    def cancel_pending_start(self) -> None:
+        with self._lock:
+            self._resume_requested = False
+
     def force_manual_stop(self) -> None:
         """Enter MANUAL_STOP as if left X had been pressed (control API restore)."""
 
@@ -268,10 +273,12 @@ class ReferenceSupervisor:
         with self._lock:
             now_ns = self._clock_ns()
             self._refresh_stale_state(now_ns)
-            if not self._recovery_pending:
-                return None
+            if self._left_primary_previous:
+                return STOP_HELD
             if not self._has_fresh_reference(now_ns):
                 return "No fresh XR/GMR reference frame is available"
+            if not self._recovery_pending:
+                return None
             self._resume_requested = True
             self._try_resume(now_ns)
             return None if not self._recovery_pending else "resume did not complete"
