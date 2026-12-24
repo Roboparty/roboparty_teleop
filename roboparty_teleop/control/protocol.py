@@ -36,6 +36,7 @@ NOT_IN_STAND = "not_in_stand"
 STOP_HELD = "stop_held"
 PN_BUSY = "pn_busy"
 NO_FRESH_FRAME = "no_fresh_frame"
+LEASE_REQUIRED = "lease_required"
 UNSUPPORTED = "unsupported"
 INTERNAL_ERROR = "internal_error"
 
@@ -47,7 +48,16 @@ COMMANDS = (
     "publish",
     "input_lock",
     "pn",
+    "lease",
 )
+
+# Optional control lease (``control.lease_timeout_ms`` > 0). The holder renews
+# it periodically; while it is enabled, ``publish enabled=true`` and ``follow``
+# must carry the current ``token``. Losing the lease (timeout, release or a
+# different token acquiring) withdraws publish permission E the same way as
+# ``publish enabled=false``: blend back to the stand, then close the gate.
+LEASE_ACTIONS = ("acquire", "renew", "release")
+LEASE_TOKEN_MAX_LEN = 128
 
 # PN-Link actions exposed by the ``pn`` command, mapped to the vendor CLI keys
 # understood by :meth:`PNLinkPollingSource.send_command`. Every action can make

@@ -21,6 +21,7 @@ def _status_key(snapshot: dict[str, Any]) -> tuple[Any, ...]:
         snapshot.get("input_lock"),
         (snapshot.get("reference") or {}).get("state"),
         (snapshot.get("pn") or {}).get("generation"),
+        (snapshot.get("lease") or {}).get("active"),
     )
 
 
@@ -140,6 +141,8 @@ class ControlServer:
                     else:
                         reply = self.controller.handle(request)
                     rep.send(json.dumps(reply, sort_keys=True).encode("utf-8"))
+                # Checked every loop pass (<= poll_interval_s), independent of traffic.
+                self.controller.tick_lease()
                 for event in self.controller.drain_events():
                     self._send(pub, P.TOPIC_EVENT, event)
                 now = time.monotonic()

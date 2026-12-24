@@ -939,6 +939,12 @@
           "type": "boolean",
           "default": false,
           "description": "启动时是否即授予发布许可 E。默认 false：在收到 publish enabled=true 之前，所有最终输出（含站姿）都不发布，且一切跟随请求被拒绝。"
+        },
+        "lease_timeout_ms": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "控制权租约超时（毫秒）。0 表示关闭（默认）；启用时须 >= 100。启用后，publish enabled=true 与 follow 必须携带当前租约 token；租约超时、释放或被其他 token 接管时，自动平滑回站姿并在到站后关闭发布许可 E，新的持有者必须重新授权。不可与 publish_on_start: true 同时使用。"
         }
       }
     },

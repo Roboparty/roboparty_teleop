@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Mapping
+import math
+import sys
 import threading
 import time
 from typing import Any
@@ -64,13 +66,19 @@ class TeleopController:
         pn_generation: Callable[[], int] | None = None,
         build: Mapping[str, Any] | None = None,
         clock: Callable[[], float] = time.time,
+        lease_timeout_s: float = 0.0,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        lease_timeout_s = float(lease_timeout_s)
+        if not math.isfinite(lease_timeout_s) or lease_timeout_s < 0:
+            raise ValueError("lease_timeout_s must be finite and >= 0")
         self.worker = worker
         self.source = str(source)
         self._pn_command = pn_command
         self._pn_generation = pn_generation
         self.build = dict(build or {})
         self._clock = clock
+        self._monotonic = monotonic
         self.boot_id = uuid.uuid4().hex
         self._lock = threading.Lock()
         self._events: deque[dict[str, Any]] = deque(maxlen=_MAX_PENDING_EVENTS)
@@ -78,6 +86,17 @@ class TeleopController:
         self._last_command: dict[str, Any] | None = None
         self._changed = threading.Event()
         self._changed.set()
+        # Control lease. ``_lease_lock`` is held across the gate check and the
+        # worker call so a grant can never race an expiry.
+        self.lease_timeout_s = lease_timeout_s
+        self._lease_lock = threading.RLock()
+        self._lease_token: str | None = None
+        self._lease_deadline = 0.0
+        self._lease_expired_count = 0
+
+    @property
+    def lease_enabled(self) -> bool:
+        return self.lease_timeout_s > 0
 
     # ------------------------------------------------------------ commands
     def handle(self, request: Any) -> dict[str, Any]:
@@ -100,7 +119,10 @@ class TeleopController:
             code, message, result = handler(args)
         except Exception as exc:  # pragma: no cover - defensive
             code, message, result = P.INTERNAL_ERROR, f"{type(exc).__name__}: {exc}", {}
-        if command not in {"ping", "status"}:
+        if command not in {"ping", "status"} and not (
+            # Heartbeats would flood the event stream and status republishes.
+            command == "lease" and args.get("action") == "renew" and code == P.OK
+        ):
             record = {
                 "id": request_id,
                 "cmd": command,
@@ -122,8 +144,11 @@ class TeleopController:
         return P.OK, "", self.snapshot()
 
     def _cmd_follow(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
-        del args
-        error = self.worker.request_follow()
+        with self._lease_lock:
+            refused = self._lease_gate(args)
+            if refused is not None:
+                return refused
+            error = self.worker.request_follow()
         if error is None:
             return P.OK, "follow requested", {"mode": self.worker.mode()}
         if error == PUBLISH_DISABLED:
@@ -143,7 +168,15 @@ class TeleopController:
         enabled = args.get("enabled")
         if type(enabled) is not bool:
             return P.BAD_REQUEST, "publish requires boolean args.enabled", {}
-        state = self.worker.set_publish_enabled(enabled)
+        if not enabled:
+            # Withdrawing E never needs the lease.
+            state = self.worker.set_publish_enabled(False)
+            return P.OK, f"publish {state}", {"publish": state}
+        with self._lease_lock:
+            refused = self._lease_gate(args)
+            if refused is not None:
+                return refused
+            state = self.worker.set_publish_enabled(True)
         return P.OK, f"publish {state}", {"publish": state}
 
     def _cmd_input_lock(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
@@ -177,6 +210,135 @@ class TeleopController:
             result["generation"] = int(self._pn_generation())
         return P.OK, f"pn {action} sent", result
 
+    # --------------------------------------------------------------- lease
+    def _cmd_lease(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
+        if not self.lease_enabled:
+            return (
+                P.UNSUPPORTED,
+                "control lease is disabled (control.lease_timeout_ms: 0)",
+                {"enabled": False},
+            )
+        action = args.get("action")
+        if action not in P.LEASE_ACTIONS:
+            return P.BAD_REQUEST, f"lease requires args.action in {list(P.LEASE_ACTIONS)}", {}
+        token = args.get("token")
+        if not isinstance(token, str) or not 0 < len(token) <= P.LEASE_TOKEN_MAX_LEN:
+            return (
+                P.BAD_REQUEST,
+                f"lease requires a non-empty string args.token (<= {P.LEASE_TOKEN_MAX_LEN} chars)",
+                {},
+            )
+        with self._lease_lock:
+            now = self._monotonic()
+            self._expire_locked(now)
+            held = self._lease_token is not None and self._lease_token == token
+            if action == "acquire":
+                if held:
+                    self._lease_deadline = now + self.lease_timeout_s
+                    return P.OK, "lease renewed", self._lease_result_locked(now)
+                previous = self._lease_token
+                # A new holder never inherits E or an ongoing follow: it must
+                # grant E and request follow again itself.
+                publish = self._revoke_locked("takeover" if previous is not None else None)
+                self._lease_token = token
+                self._lease_deadline = now + self.lease_timeout_s
+                self._changed.set()
+                return (
+                    P.OK,
+                    "lease acquired",
+                    {**self._lease_result_locked(now), "publish": publish,
+                     "took_over": previous is not None},
+                )
+            if not held:
+                return (
+                    P.LEASE_REQUIRED,
+                    "lease not held (expired, released or taken over); acquire it again",
+                    {},
+                )
+            if action == "renew":
+                self._lease_deadline = now + self.lease_timeout_s
+                return P.OK, "lease renewed", self._lease_result_locked(now)
+            self._lease_token = None
+            publish = self._revoke_locked("released")
+            self._changed.set()
+            return P.OK, "lease released", {"active": False, "publish": publish}
+
+    def _lease_gate(self, args: Mapping[str, Any]) -> tuple[str, str, dict] | None:
+        """Refuse a grant unless it carries the live lease token (caller holds the lock)."""
+
+        if not self.lease_enabled:
+            return None
+        self._expire_locked(self._monotonic())
+        token = args.get("token")
+        if self._lease_token is not None and isinstance(token, str) and token == self._lease_token:
+            return None
+        return (
+            P.LEASE_REQUIRED,
+            "a control lease is required: acquire it and pass args.token",
+            {},
+        )
+
+    def tick_lease(self) -> bool:
+        """Expire an overdue lease. Called by the server loop; True if it expired now."""
+
+        if not self.lease_enabled:
+            return False
+        with self._lease_lock:
+            return self._expire_locked(self._monotonic())
+
+    def _expire_locked(self, now: float) -> bool:
+        if self._lease_token is None or now < self._lease_deadline:
+            return False
+        self._lease_token = None
+        self._lease_expired_count += 1
+        self._revoke_locked("expired")
+        return True
+
+    def _revoke_locked(self, reason: str | None) -> str:
+        """Withdraw E like ``publish enabled=false``: blend to stand, then close."""
+
+        state = self.worker.set_publish_enabled(False)
+        if reason is not None:
+            print(
+                f"[control] lease {reason}: publish permission E -> {state} "
+                "(returning to stand; the next holder must grant E again)",
+                file=sys.stderr,
+                flush=True,
+            )
+            self._emit(
+                {
+                    "type": "lease",
+                    "state": reason,
+                    "publish": state,
+                    "wall_time": self._clock(),
+                }
+            )
+            self._changed.set()
+        return state
+
+    def _lease_result_locked(self, now: float) -> dict[str, Any]:
+        return {
+            "active": True,
+            "timeout_ms": self.lease_timeout_s * 1000.0,
+            "remaining_ms": max(0.0, (self._lease_deadline - now) * 1000.0),
+        }
+
+    def lease_snapshot(self) -> dict[str, Any]:
+        if not self.lease_enabled:
+            return {"enabled": False}
+        with self._lease_lock:
+            now = self._monotonic()
+            active = self._lease_token is not None and now < self._lease_deadline
+            return {
+                "enabled": True,
+                "active": active,
+                "timeout_ms": self.lease_timeout_s * 1000.0,
+                "remaining_ms": (
+                    max(0.0, (self._lease_deadline - now) * 1000.0) if active else None
+                ),
+                "expired_count": self._lease_expired_count,
+            }
+
     # -------------------------------------------------------------- status
     def snapshot(self) -> dict[str, Any]:
         state = self.worker.control_snapshot()
@@ -206,6 +368,7 @@ class TeleopController:
                 "sequence": health.sequence,
             },
             "pn": pn,
+            "lease": self.lease_snapshot(),
             "last_command": last_command,
             "build": dict(self.build),
         }

@@ -1924,7 +1924,10 @@ CONTROL_DEFAULTS: dict[str, Any] = {
     "status_endpoint": "tcp://127.0.0.1:5591",
     "status_rate_hz": 10.0,
     "publish_on_start": False,
+    # 0 disables the control lease (P3 behaviour: E stays as last set).
+    "lease_timeout_ms": 0.0,
 }
+_MIN_LEASE_TIMEOUT_MS = 100.0
 _CONTROL_ENDPOINT_SCHEMES = ("tcp://", "ipc://", "inproc://")
 
 
@@ -1958,6 +1961,24 @@ def validate_control_options(
     if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or rate <= 0:
         raise TeleopValidationError("control.status_rate_hz must be finite and positive")
     merged["status_rate_hz"] = float(rate)
+    lease = merged["lease_timeout_ms"]
+    if (
+        isinstance(lease, bool)
+        or not isinstance(lease, (int, float))
+        or not math.isfinite(lease)
+        or lease < 0
+    ):
+        raise TeleopValidationError("control.lease_timeout_ms must be a finite number >= 0")
+    if 0 < lease < _MIN_LEASE_TIMEOUT_MS:
+        raise TeleopValidationError(
+            f"control.lease_timeout_ms must be 0 (disabled) or >= {_MIN_LEASE_TIMEOUT_MS:g}"
+        )
+    merged["lease_timeout_ms"] = float(lease)
+    if lease > 0 and merged["publish_on_start"]:
+        raise TeleopValidationError(
+            "control.publish_on_start cannot be true with a control lease: "
+            "publish permission E may only be granted by the lease holder"
+        )
     if merged["enabled"]:
         if not supervision_enabled:
             raise TeleopValidationError(

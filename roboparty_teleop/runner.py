@@ -551,6 +551,7 @@ class UnifiedTeleopRunner:
                 pn_command=(self._send_pn_command if config.source == "pnlink" else None),
                 pn_generation=(self._pn_generation if config.source == "pnlink" else None),
                 build=_build_info(config),
+                lease_timeout_s=float(config.control.get("lease_timeout_ms", 0.0)) / 1000.0,
             )
             self._control_server = ControlServer(
                 self._control,

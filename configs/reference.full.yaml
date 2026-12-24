@@ -487,7 +487,8 @@ pico_topics:
 # ==============================================================================
 control:
   enabled: false                             # 是否启动控制/状态 API（关闭时始终允许发布，与旧版一致）
-  command_endpoint: tcp://127.0.0.1:5590     # 命令 REQ/REP 地址：follow / restore / publish / input_lock / pn / status / ping
+  command_endpoint: tcp://127.0.0.1:5590     # 命令 REQ/REP 地址：follow / restore / publish / input_lock / pn / lease / status / ping
   status_endpoint: tcp://127.0.0.1:5591      # 状态与事件 PUB 地址：话题 status（快照）与 event（PICO 按键边沿、命令回执）
   status_rate_hz: 10                         # 状态快照心跳频率（Hz）
   publish_on_start: false                    # 启动即授予发布许可 E？默认 false：未授予前不发布任何参考（含站姿）
+  lease_timeout_ms: 0                        # 控制权租约超时（ms）；0 = 关闭。启用后 E/follow 需带 token，超时/释放/被接管即平滑回站后关闭 E
