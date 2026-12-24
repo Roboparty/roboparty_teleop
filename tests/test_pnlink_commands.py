@@ -7,6 +7,7 @@ import pytest
 
 from roboparty_teleop.config import load_config
 from roboparty_teleop.contract import TeleopValidationError
+from roboparty_teleop.processors import RobotReference
 from roboparty_teleop.runner import UnifiedTeleopRunner
 from roboparty_teleop.sources import pnlink
 
@@ -247,17 +248,37 @@ def test_invalid_options_are_rejected(options):
         _validate_pn_input_options(options)
 
 
+def supervisor_of(runner):
+    return runner._supervisor_worker.supervisor
+
+
 @pytest.fixture(params=SHIPPED)
 def wired(request, sdk):
     runner = UnifiedTeleopRunner(load_config(CONFIGS / request.param))
     source = attach(runner._build_polling_source(), sdk)
-    policy = runner._supervisor_worker.deploy_policy
-    live = policy.tick(None, None)
-    live["joint_position"] = [value + 0.2 for value in live["joint_position"]]
+    worker = runner._supervisor_worker
+    policy, supervisor = worker.deploy_policy, worker.supervisor
+    supervisor._clock_ns = lambda: clock.now_ns
+    worker.routes = {}
+    clock = SimpleNamespace(now_ns=0)
+    sequence = 0
 
-    def tick(count=1, fresh=True):
+    def tick(count=1):
+        nonlocal sequence
         for _ in range(count):
-            policy.tick(live, 0.0 if fresh else 1000.0)
+            clock.now_ns += 20_000_000
+            sequence += 1
+            worker.observe(
+                RobotReference(
+                    sequence_id=sequence,
+                    source_timestamp_ns=sequence,
+                    processor=policy.processor,
+                    root_position=[0.0, 0.0, 0.8],
+                    root_orientation=[1.0, 0.0, 0.0, 0.0],
+                    joint_position=[0.2] * 28,
+                )
+            )
+            worker._publish_body(supervisor.decide())
 
     return runner, source, policy, tick
 
@@ -273,8 +294,8 @@ def test_c_key_stands_first_and_a_cannot_resume_until_calibrated(wired, sdk, cap
     assert policy.mode == "live"
 
     assert key("C")
-    assert not policy.live_requested
-    tick(policy.transition_steps - 1)
+    assert not supervisor_of(runner).released
+    tick(policy.transition_steps)
     sdk.now += 60
     source.poll()
     assert sdk.queued == []
@@ -287,6 +308,8 @@ def test_c_key_stands_first_and_a_cannot_resume_until_calibrated(wired, sdk, cap
 
     key("a")
     assert "A ignored" in capsys.readouterr().out
+    # The ROS service obeys the same capture gate as the key.
+    assert "PN-Link" in runner._request_start()
     tick(5)
     assert policy.mode == "idle"
     sdk.reply()
@@ -295,6 +318,7 @@ def test_c_key_stands_first_and_a_cannot_resume_until_calibrated(wired, sdk, cap
     tick(5)
     assert policy.mode == "idle"
     key("a")
+    tick()
     assert policy.live_requested
 
 
@@ -312,6 +336,7 @@ def test_rejected_key_keeps_following_and_f_returns_to_stand(wired, sdk):
     sdk.reply()
     source.poll()
     assert key("f")
+    tick()
     assert not policy.live_requested
 
 
@@ -336,3 +361,18 @@ def test_jsonl_replay_has_no_device_keys(tmp_path):
     source.start()
     assert not source.request_command("n")
     assert source.follow_allowed
+
+
+def test_follow_gate_never_waits_for_a_stalled_terminal(sdk):
+    """The robot output thread asks this while progress may be printing."""
+
+    import threading
+
+    source = attach(pnlink.PNLinkPollingSource(), sdk)
+    capture(source, sdk)
+    answers = []
+    with source._command_lock:
+        thread = threading.Thread(target=lambda: answers.append(source.follow_allowed))
+        thread.start()
+        thread.join(1.0)
+        assert answers == [True]

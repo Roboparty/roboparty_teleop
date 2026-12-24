@@ -102,6 +102,7 @@ ip -br -4 address
 1. 终端没有持续报错。
 2. 打开 [http://localhost:8080](http://localhost:8080)，人体骨架稳定跟随穿戴者，没有扭曲或漂移。
 3. 机器人参考保持站姿。预览显示的是目标姿态，不是机器人的实际反馈。
+4. 终端最近一条状态是 `Supervisor WAIT_START`，提示 `ready, press A to start`，表示数据已就绪，正在等待按 A。
 
 需要核对话题时，新开终端，在仓库根目录执行：
 
@@ -159,8 +160,11 @@ X 和 B 都是切换键，不要连按。推理过程中按 X 或 A 也会暂停
 注意：
 
 - 键盘操作前，先将焦点切回启动程序的终端。
-- **没有新鲜数据时按 A，请求会保留，数据到达后自动开始跟随。** 不想跟随时按 X，不要在断流时反复按 A。
-- 身体数据中断超过 1 秒时，目标自动回到站姿。数据恢复后需要重新按 A。
+- **没有新鲜数据时按 A 会被忽略，请求不会保留。** 终端显示 `A ignored` 和原因，数据恢复后需要松开并重新按 A。
+- 身体数据中断达到 200 ms 时，目标自动用约 2 秒回到站姿。数据恢复后不会自动跟随，终端提示 `data is back, press A to resume` 后重新按 A。
+- 同时按下 A 和 X 时以 X 为准，按住 X 时按 A 无效。
+- 手柄没有数据时，终端键盘的 A 和 X 仍然有效，但按 A 同样需要新鲜的身体数据。
+- 电脑端退出或网络中断时，消息完全停止，`rp1_deploy_new` 约 1 秒后自行回到默认站姿。
 
 ## 7. 可选功能
 
@@ -207,12 +211,17 @@ TELEOP_CONFIG="$PWD/configs/teleop_modular_pico_body_hands.yaml" ROS_DOMAIN_ID=0
 
 trigger 对应抓握，grip 对应捏合，幅度见 [controller.yaml](../configs/hands/controller.yaml)。
 
-**该配置的行为与第 6 节不同，使用前必须了解：**
+身体的行为与第 4、6 节相同：启动后立即持续发布站姿，按右 A 用约 2 秒过渡到跟随，按左 X 或数据中断达到 200 ms 后用约 2 秒回到站姿，之后需要重新按 A。
 
-- 没有站姿和 2 秒过渡。数据有效后**立即发布人体姿态，不需要按 A**。机器人开始推理前，穿戴者必须先摆好与机器人一致的站姿并保持静止。
-- 左 X 只停止发布，不发送站姿。`rp1_deploy_new` 约 1 秒收不到数据后，自行回到默认站姿。
-- 右 A 恢复发布，`rp1_deploy_new` 随后自动恢复跟随。
-- 预览默认关闭，终端仍会打印预览地址，可以忽略。
+**双手的行为与身体不同，使用前必须了解：**
+
+- **程序启动后双手就会张开，不需要按 A。** 启动前确认手中没有物体，手指附近没有人。
+- 按 A 后，双手用 0.3 秒过渡到当前的 trigger 和 grip，不等待身体的 2 秒过渡。两个键都松开时，手会张开。
+- **按左 X 后双手在 0.3 秒内张开，手中的物体会掉落。** 需要按 X 后继续握住时，在配置中设置 `deploy.hand_stop: hold`。此时启动后双手也不会自动张开。
+- 某只手柄的数据无效，或 1 秒没有更新时，只有这只手停止并保持当前姿势，**不会自动松开**，身体和另一只手继续跟随。终端显示 `press A to resume` 后重新按 A，只恢复停下的手；按 X 则张开双手。
+- 只有身体数据中断时，身体回到站姿，双手仍继续跟随。
+- 不要同时运行 `roboparty_dexhand_teleop`。它把 `/pico/*` 转成同样的手部话题，且不受本程序启停控制，按 X 后手仍会动。
+- 预览默认关闭，终端仍会打印预览地址，可以忽略。按 A 前以终端的 `ready, press A to start` 提示确认数据就绪。
 
 双手目标默认发布到 `/dexhand_left/cmd` 和 `/dexhand_right/cmd`，而 `rp1_deploy_new` 的 `start_hand.sh` 订阅 `/hand_<CAN口>/cmd`。两者不一致时，在复制出的配置中修改 `channels.left_hand.output.topic` 和 `channels.right_hand.output.topic`，例如 `/hand_can0/cmd` 和 `/hand_can3/cmd`。左右手对应的 CAN 口以机器人实际接线为准。
 
@@ -236,10 +245,10 @@ trigger 对应抓握，grip 对应捏合，幅度见 [controller.yaml](../config
 | --- | --- |
 | 客户端没有显示 `WORKING` | 检查 PC Service、填写的电脑 IP 和无线网络，再点击 `Reconnect` |
 | 已显示 `WORKING`，但没有人体骨架 | 检查 `FullBody`、`Send`、追踪器连接和校准，并确认没有其他程序占用 SDK |
-| 提示 `XR source did not produce its first Body frame before timeout` | 60 秒内没有收到身体数据，按上一行检查后重新启动 |
+| 提示 `XR source did not produce its first frame before timeout` | 60 秒内没有收到身体数据，按上一行检查后重新启动 |
 | 人体扭曲、漂移或双脚方向错误 | 先按左 X，再检查追踪器、重新校准并重启电脑端 |
-| 按右 A 没有反应 | 松开后重按，检查 `Controller`、`Send` 和手柄连接；也可以在终端按键盘 A |
-| `/start_teleop` 返回 `No fresh XR/GMR reference frame is available` | 身体数据未就绪。与按键不同，该服务不会保留请求，数据恢复后需重新调用 |
+| 按右 A 没有反应 | 终端显示 `A ignored` 时按提示的原因处理，再松开重按；没有提示时检查 `Controller`、`Send` 和手柄连接，也可以在终端按键盘 A |
+| 按 A 或调用 `/start_teleop` 后提示 `No fresh XR/GMR reference frame is available` | 身体数据未就绪，请求不会保留。数据恢复后重新按 A 或重新调用 |
 | 预览正常，机器人不动 | 检查电机使能、推理状态、两端的 `ROS_DOMAIN_ID` 和网络，再查看话题发布者与频率 |
 | 8080 端口被占用 | 关闭重复启动的程序，或修改配置中的 `visualization.port` |
 | 提示缺少 `xrobotoolkit_sdk` | 按 README 编译 SDK；安装 PC Service 不包含 Python SDK |

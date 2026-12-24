@@ -108,6 +108,10 @@ def _hand_identity(
         state, "is_active", _state_value(state, "active", None)
     )
     active = None if active_raw is None else bool(active_raw)
+    if _state_value(state, "pn_joints") is not None:
+        # PN-Link announces each sample, so a new timestamp proves new data.
+        # PICO getters repeat a cache; there only the content can tell.
+        return (("active", active), ("sample", _state_value(state, "timestamp_ns")))
     joints = _state_value(
         state, "tracking_state", _state_value(state, "joints", None)
     )

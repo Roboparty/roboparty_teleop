@@ -1,21 +1,59 @@
-"""Fixed-rate same-process owner for supervised final reference outputs."""
+"""The only thread that sends references to robot-bound sinks."""
 
 from __future__ import annotations
 
-from copy import deepcopy
+from contextlib import nullcontext
+from dataclasses import replace
+import queue
 import threading
 import time
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
-from .supervisor import ReferenceHealthSnapshot, ReferenceState, ReferenceSupervisor
+from ..processors.base import RobotReference
+from .supervisor import (
+    OutputDecision,
+    ReferenceHealthSnapshot,
+    ReferenceState,
+    ReferenceSupervisor,
+)
+
+if TYPE_CHECKING:
+    from ..deploy.hands import HandOutputPolicy
 
 
 VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
 _AUXILIARY_HAND_PROCESSORS = frozenset({"rp_hand_left", "rp_hand_right"})
+_STATE_COLORS = {
+    ReferenceState.STARTING: "#94a3b8",
+    ReferenceState.WAIT_START: "#3b82f6",
+    ReferenceState.LIVE: "#22c55e",
+    ReferenceState.DELAYED: "#f59e0b",
+    ReferenceState.STALE: "#ef4444",
+    ReferenceState.WAIT_REARM: "#ef4444",
+    ReferenceState.MANUAL_STOP: "#ef4444",
+}
+_STATE_HINTS = {
+    ReferenceState.STARTING: "waiting for the first data",
+    ReferenceState.WAIT_START: "ready, press A to start",
+    ReferenceState.STALE: "waiting for data",
+    ReferenceState.WAIT_REARM: "data is back, press A to resume",
+    ReferenceState.MANUAL_STOP: "stopped, press A to resume",
+}
 
 
 class SupervisedOutputWorker:
-    """Run supervision independently from GMR and own all final sinks."""
+    """Apply the Supervisor's decision to every sink, apart from the solvers.
+
+    With ``deploy_policy`` the body is sent at ``output_rate_hz`` without gaps,
+    as a stand pose while blocked. ``event_driven`` then only means that hand
+    commands go out as soon as they are produced. Without ``deploy_policy``
+    blocked output is simply not sent.
+
+    ``hand_supervisors`` holds one more Supervisor per hand. A, X, and the
+    services reach all of them, but each hand is stopped by its own data only.
+    ``hand_policies`` adds the open pose and the blend; a hand without one is
+    sent only while released, once per new command.
+    """
 
     def __init__(
         self,
@@ -29,6 +67,8 @@ class SupervisedOutputWorker:
         deploy_policy: Any | None = None,
         deploy_services: Any | None = None,
         primary_processor: str | None = None,
+        hand_supervisors: Mapping[str, ReferenceSupervisor] | None = None,
+        hand_policies: Mapping[str, HandOutputPolicy] | None = None,
     ) -> None:
         if output_rate_hz <= 0:
             raise ValueError("output_rate_hz must be positive")
@@ -36,13 +76,13 @@ class SupervisedOutputWorker:
             raise ValueError(
                 f"publish_mode must be one of {sorted(VALID_PUBLISH_MODES)}, got {publish_mode!r}"
             )
-        if publish_mode == "event_driven" and deploy_policy is not None:
-            raise ValueError("event_driven publish_mode is not allowed with deploy_policy")
         self.supervisor = supervisor
         self.routes = routes
         self.encoder = encoder
         self.output_rate_hz = float(output_rate_hz)
         self.publish_mode = str(publish_mode)
+        self._hands_on_arrival = publish_mode == "event_driven"
+        self._body_on_arrival = self._hands_on_arrival and deploy_policy is None
         self.observers = list(observers or ())
         self.deploy_policy = deploy_policy
         self.deploy_services = deploy_services
@@ -53,9 +93,10 @@ class SupervisedOutputWorker:
                 non_hand = [p for p in routes if p not in _AUXILIARY_HAND_PROCESSORS]
                 primary_processor = non_hand[0] if non_hand else next(iter(routes))
         self.primary_processor = primary_processor
-        self._aux_lock = threading.Lock()
-        self._aux_references: dict[str, Any] = {}
-        self._aux_dirty: list[str] = []
+        self.hand_supervisors = dict(hand_supervisors or {})
+        self.hand_policies = dict(hand_policies or {})
+        self._hand_sent: dict[str, RobotReference | None] = {}
+        self._hand_reported: dict[str, str] = {}
         self._stop = threading.Event()
         self._wakeup = threading.Event()
         self._ready = threading.Event()
@@ -63,6 +104,9 @@ class SupervisedOutputWorker:
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
         self._last_reported_state: ReferenceState | None = None
+        self._last_printed: str | None = None
+        self._messages: queue.SimpleQueue[str | None] = queue.SimpleQueue()
+        self._printer: threading.Thread | None = None
 
     @property
     def error(self) -> BaseException | None:
@@ -76,11 +120,20 @@ class SupervisedOutputWorker:
         self._ready.clear()
         self._error = None
         self._last_reported_state = None
+        self._last_printed = None
         self._thread = threading.Thread(
             target=self._run,
             name="teleop-reference-supervisor",
             daemon=True,
         )
+        self._messages = queue.SimpleQueue()
+        self._printer = threading.Thread(
+            target=self._print_messages,
+            args=(self._messages,),
+            name="teleop-status-printer",
+            daemon=True,
+        )
+        self._printer.start()
         self._thread.start()
         if not self._ready.wait(max(0.0, timeout_s)):
             raise TimeoutError("reference supervisor worker did not start")
@@ -94,38 +147,33 @@ class SupervisedOutputWorker:
     ) -> bool:
         processor = getattr(reference, "processor", None)
         if self.primary_processor is not None and processor != self.primary_processor:
-            with self._aux_lock:
-                self._aux_references[processor] = deepcopy(reference)
-                if processor not in self._aux_dirty:
-                    self._aux_dirty.append(processor)
-            if self.publish_mode == "event_driven" and self.deploy_policy is None:
+            hand = self.hand_supervisors.get(processor)
+            if hand is None or not hand.observe(
+                reference, input_observed_monotonic_ns=input_observed_monotonic_ns
+            ):
+                return False
+            if self._hands_on_arrival:
                 self._wakeup.set()
             return True
         accepted = self.supervisor.observe(
             reference,
             input_observed_monotonic_ns=input_observed_monotonic_ns,
         )
-        if accepted and self.publish_mode == "event_driven" and self.deploy_policy is None:
+        if accepted and self._body_on_arrival:
             self._wakeup.set()
         return accepted
 
     def mark_stale(self) -> None:
         with self._output_lock:
             self.supervisor.mark_stale()
-            with self._aux_lock:
-                self._aux_dirty.clear()
 
-    def _drain_aux_references(self) -> list[Any]:
-        with self._aux_lock:
-            if not self._aux_dirty:
-                return []
-            refs = [
-                self._aux_references[name]
-                for name in self._aux_dirty
-                if name in self._aux_references
-            ]
-            self._aux_dirty.clear()
-            return refs
+    def mark_hand_lost(self, processor: str) -> None:
+        """Stop one hand after a sample that gave no usable command."""
+
+        hand = self.hand_supervisors.get(processor)
+        if hand is not None:
+            with self._output_lock:
+                hand.mark_lost()
 
     def observe_buttons(
         self,
@@ -133,19 +181,50 @@ class SupervisedOutputWorker:
         right_primary: bool | None,
         right_secondary: bool | None,
         left_primary: bool | None = False,
+        wait_for_output: bool = True,
     ) -> bool:
-        with self._output_lock:
-            if self.deploy_policy is not None:
-                return self.deploy_policy.observe_buttons(
-                    right_primary=right_primary,
-                    right_secondary=right_secondary,
-                    left_primary=left_primary,
-                )
-            return self.supervisor.observe_buttons(
+        """Pass pad levels to the body and the hands.
+
+        By default no live reference is sent after an X returns.
+        ``wait_for_output=False`` gives that up, for callers that must not wait
+        for a running encode or publish.
+        """
+
+        with self._output_lock if wait_for_output else nullcontext():
+            released = self.supervisor.observe_buttons(
                 right_primary=right_primary,
                 right_secondary=right_secondary,
                 left_primary=left_primary,
             )
+            for hand in self.hand_supervisors.values():
+                hand.observe_buttons(
+                    right_primary=right_primary,
+                    right_secondary=right_secondary,
+                    left_primary=left_primary,
+                    # An A that the body refused must not start the hands.
+                    start_allowed=released,
+                )
+            return released
+
+    def request_start(self) -> str | None:
+        with self._output_lock:
+            refusal = self.supervisor.request_start()
+            if refusal is None:
+                # A channel that already follows is left alone, so A resumes a
+                # stopped hand without disturbing the others.
+                for name, hand in self.hand_supervisors.items():
+                    hand_refusal = hand.request_start()
+                    if hand_refusal is not None:
+                        self._messages.put(f"{name}: A ignored: {hand_refusal}")
+            return refusal
+
+    def request_stop(self) -> None:
+        """Stop; no live reference is sent after this returns."""
+
+        with self._output_lock:
+            self.supervisor.request_stop()
+            for hand in self.hand_supervisors.values():
+                hand.request_stop()
 
     def health_snapshot(self) -> ReferenceHealthSnapshot:
         return self.supervisor.health_snapshot()
@@ -154,46 +233,154 @@ class SupervisedOutputWorker:
         if self._error is not None:
             raise RuntimeError("reference supervisor output worker failed") from self._error
 
-    def _report_state(self, health: ReferenceHealthSnapshot) -> None:
+    @staticmethod
+    def _print_messages(messages: queue.SimpleQueue[str | None]) -> None:
+        """A blocked terminal must never delay the output thread."""
+
+        while (message := messages.get()) is not None:
+            print(message, flush=True)
+
+    def _output_text(self, decision: OutputDecision) -> str:
+        if self.deploy_policy is not None:
+            return "following" if self.deploy_policy.live_requested else "stand pose"
+        if decision.released:
+            return "active"
+        return "blocked" if decision.output is None else "held"
+
+    def _report_state(self, decision: OutputDecision) -> None:
+        notice = self.supervisor.pop_notice()
+        if notice is not None:
+            self._messages.put(notice)
+        health = decision.health
         if health.state is self._last_reported_state:
             return
         self._last_reported_state = health.state
-        output = (
-            "active"
-            if health.state in {ReferenceState.LIVE, ReferenceState.DELAYED}
-            else "blocked"
-            if health.state is ReferenceState.MANUAL_STOP
-            else "held"
-            if self.supervisor.stale_action.value == "hold_last" and health.sequence is not None
-            else "blocked"
-        )
+        output = self._output_text(decision)
+        hint = _STATE_HINTS.get(health.state)
         age = "waiting" if health.age_ms is None else f"{health.age_ms:.1f} ms"
-        message = (
-            f"Supervisor {health.state.value.upper()}; final output {output}; "
-            f"raw age {age}"
+        message = f"Supervisor {health.state.value.upper()}; final output {output}; " + (
+            f"raw age {age}" if hint is None else f"{hint}; raw age {age}"
         )
-        color = {
-            ReferenceState.STARTING: "#94a3b8",
-            ReferenceState.LIVE: "#22c55e",
-            ReferenceState.DELAYED: "#f59e0b",
-            ReferenceState.STALE: "#ef4444",
-            ReferenceState.WAIT_REARM: "#ef4444",
-            ReferenceState.MANUAL_STOP: "#ef4444",
-        }[health.state]
+        # LIVE <-> DELAYED changes with network jitter; do not flood the terminal.
+        printed = "live" if decision.released else health.state.value
+        if printed != self._last_printed:
+            self._last_printed = printed
+            self._messages.put(message)
         for observer in self.observers:
             setter = getattr(observer, "set_supervisor_status", None)
             if setter is not None:
-                setter(message, color=color)
+                setter(message, color=_STATE_COLORS[health.state])
                 continue
             setter = getattr(observer, "set_status", None)
             if setter is not None:
                 setter(message)
 
+    def _publish_body(self, decision: OutputDecision) -> None:
+        if self.deploy_policy is not None:
+            payload = self.deploy_policy.tick(
+                None if decision.latest is None else self.encoder(decision.latest),
+                released=decision.released,
+                release_id=decision.release_id,
+            )
+            processor = payload["processor"]
+        elif decision.output is not None:
+            payload = self.encoder(decision.output)
+            processor = decision.output.processor
+        else:
+            return
+        for sink in self.routes.get(processor, ()):
+            sink.publish(payload)
+
+    def _report_hand(
+        self, name: str, supervisor: ReferenceSupervisor, decision: OutputDecision
+    ) -> None:
+        notice = supervisor.pop_notice()
+        if notice is not None:
+            self._messages.put(f"{name}: {notice}")
+        state = "live" if decision.released else decision.health.state.value
+        if state == self._hand_reported.get(name):
+            return
+        self._hand_reported[name] = state
+        policy = self.hand_policies.get(name)
+        if decision.released:
+            output = "following"
+        elif policy is not None and policy.open_on_stop and not decision.lost:
+            output = "open"
+        else:
+            output = "not sent"
+        hint = _STATE_HINTS.get(decision.health.state)
+        self._messages.put(
+            f"{name} {state.upper()}; output {output}" + ("" if hint is None else f"; {hint}")
+        )
+
+    def _publish_hands(self, *, arrived_only: bool = False) -> None:
+        for name, supervisor in self.hand_supervisors.items():
+            decision = supervisor.decide()
+            self._report_hand(name, supervisor, decision)
+            reference = decision.latest
+            new = decision.released and reference is not self._hand_sent.get(name)
+            policy = self.hand_policies.get(name)
+            # The open pose and the blends run on the clock; only a hand that
+            # has finished blending is sent on arrival.
+            follows = policy is None or (
+                decision.released and policy.is_settled(decision.release_id)
+            )
+            repeats = policy is not None and not self._hands_on_arrival
+            due = new and follows if arrived_only else new or repeats or not follows
+            if not due:
+                continue
+            if policy is not None:
+                counts = policy.tick(
+                    None if reference is None else reference.joint_position,
+                    released=decision.released,
+                    lost=decision.lost,
+                    release_id=decision.release_id,
+                    now_s=time.monotonic(),
+                )
+                if counts is None:
+                    continue
+                if reference is None:
+                    reference = RobotReference(0, 0, name)
+                reference = replace(
+                    reference,
+                    joint_position=counts,
+                    metadata={**reference.metadata, "counts": counts},
+                )
+            if decision.released:
+                self._hand_sent[name] = decision.latest
+            payload = self.encoder(reference)
+            for sink in self.routes.get(name, ()):
+                sink.publish(payload)
+
+    def _publish_cycle(self) -> None:
+        for observer in self.observers:
+            checker = getattr(observer, "raise_if_failed", None)
+            if checker is not None:
+                checker()
+        with self._output_lock:
+            decision = self.supervisor.decide()
+            self._publish_body(decision)
+            self._publish_hands()
+            if self.deploy_services is not None:
+                self.deploy_services.spin_once()
+        self._report_state(decision)
+
+    def _wait_until(self, deadline: float) -> None:
+        """Sleep until the next body tick, sending hands that arrive meanwhile."""
+
+        while not self._stop.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            if not self._hands_on_arrival:
+                self._stop.wait(remaining)
+            elif self._wakeup.wait(remaining):
+                self._wakeup.clear()
+                with self._output_lock:
+                    self._publish_hands(arrived_only=True)
+
     def _run(self) -> None:
         period_s = 1.0 / self.output_rate_hz
-        event_driven = (
-            self.publish_mode == "event_driven" and self.deploy_policy is None
-        )
         deadline = time.monotonic()
         opened: list[Any] = []
         try:
@@ -213,71 +400,22 @@ class SupervisedOutputWorker:
                         break
             self._ready.set()
             while not self._stop.is_set():
-                if event_driven:
-                    # Clear before reading supervisor state so any concurrent observe()
-                    # during encode/publish immediately schedules another pass.
-                    self._wakeup.clear()
-                for observer in self.observers:
-                    checker = getattr(observer, "raise_if_failed", None)
-                    if checker is not None:
-                        checker()
-                health = self.supervisor.health_snapshot()
-                self._report_state(health)
-                with self._output_lock:
-                    if self.deploy_policy is not None:
-                        live_reference = self.supervisor.latest_reference()
-                        live_payload = (
-                            None if live_reference is None else self.encoder(live_reference)
-                        )
-                        payload = self.deploy_policy.tick(
-                            live_payload=live_payload,
-                            live_age_ms=health.age_ms,
-                        )
-                        processor = payload.get("processor")
-                        sinks = self.routes.get(processor, ())
-                        if not sinks and self.routes:
-                            sinks = next(iter(self.routes.values()))
-                        for sink in sinks:
-                            sink.publish(payload)
-                        # Start/stop bypass the Supervisor here, so its state never
-                        # leaves WAIT_REARM after a stall. Gate on age instead.
-                        publish_aux = (
-                            self.deploy_policy.live_requested
-                            and health.age_ms is not None
-                            and health.age_ms < self.supervisor.stale_after_ms
-                        )
-                        if not publish_aux:
-                            self._drain_aux_references()
-                    else:
-                        reference = self.supervisor.tick()
-                        if reference is not None:
-                            payload = self.encoder(reference)
-                            for sink in self.routes.get(reference.processor, ()):
-                                sink.publish(payload)
-                        publish_aux = health.state in {
-                            ReferenceState.LIVE,
-                            ReferenceState.DELAYED,
-                        }
-                    if publish_aux:
-                        for aux_reference in self._drain_aux_references():
-                            aux_sinks = self.routes.get(aux_reference.processor, ())
-                            if aux_sinks:
-                                aux_payload = self.encoder(aux_reference)
-                                for sink in aux_sinks:
-                                    sink.publish(aux_payload)
-                    if self.deploy_services is not None:
-                        self.deploy_services.spin_once()
-                if event_driven:
-                    if self._stop.is_set():
-                        break
-                    self._wakeup.wait(period_s)
-                else:
-                    deadline += period_s
-                    delay = deadline - time.monotonic()
-                    if delay <= 0:
-                        deadline = time.monotonic()
-                        continue
-                    self._stop.wait(delay)
+                # Clear before reading supervisor state so any concurrent observe()
+                # during encode/publish immediately schedules another pass.
+                self._wakeup.clear()
+                self._publish_cycle()
+                if self._body_on_arrival:
+                    if not self._stop.is_set():
+                        self._wakeup.wait(period_s)
+                    continue
+                deadline += period_s
+                if deadline <= time.monotonic():
+                    # A sink is slower than the period. Pause so that X, waiting
+                    # for the output lock, gets it.
+                    self._stop.wait(0.001)
+                    deadline = time.monotonic()
+                    continue
+                self._wait_until(deadline)
         except BaseException as exc:
             self._error = exc
             self._stop.set()
@@ -315,4 +453,8 @@ class SupervisedOutputWorker:
             if thread.is_alive():
                 raise TimeoutError("reference supervisor worker did not stop")
         self._thread = None
+        if self._printer is not None:
+            self._messages.put(None)
+            self._printer.join(0.2)
+            self._printer = None
         self.raise_if_failed()

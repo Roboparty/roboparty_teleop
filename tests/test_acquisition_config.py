@@ -35,7 +35,6 @@ def _supervised_config(**overrides) -> TeleopConfig:
         },
         "processors": ("rp1_gmr",),
         "processor_options": {"rp1_gmr": dict(GMR_OPTIONS)},
-        "command_gate": "always",
         "freshness_timeout_ms": 200.0,
         "supervision": {
             "enabled": True,
@@ -246,7 +245,6 @@ def test_body_input_constructor_alias_remains_compatible():
     config = TeleopConfig(
         processors=(),
         components=("body",),
-        command_gate="always",
         body_input={"pose": True, "velocity": False},
     )
 
@@ -264,7 +262,6 @@ def test_body_input_and_input_fields_must_have_the_same_canonical_value():
     equivalent = TeleopConfig(
         processors=(),
         components=("body",),
-        command_gate="always",
         body_input={"pose": True},
         input_fields={
             "body": {
@@ -280,7 +277,6 @@ def test_body_input_and_input_fields_must_have_the_same_canonical_value():
         TeleopConfig(
             processors=(),
             components=("body",),
-            command_gate="always",
             body_input={"pose": True, "velocity": False},
             input_fields={"body": {"pose": True, "velocity": True}},
         )
@@ -301,80 +297,12 @@ def test_dataclasses_replace_preserves_normalized_input_aliases():
     assert updated.acquisition_plan.as_dict() == original.acquisition_plan.as_dict()
 
 
-def test_controller_command_gate_requires_component_and_both_buttons():
-    with pytest.raises(TeleopValidationError, match="primary.*secondary"):
-        TeleopConfig(
-            processors=(),
-            components=("body",),
-            command_gate="controller",
-            input_fields={"body": {"pose": True}},
-        )
-
-    with pytest.raises(TeleopValidationError, match="secondary"):
-        TeleopConfig(
-            processors=(),
-            components=("body", "controllers"),
-            command_gate="controller",
-            input_fields={
-                "body": {"pose": True},
-                "controllers": {"pose": True, "primary": True},
-            },
-        )
-
-
-def test_omitted_command_gate_tracks_whether_controllers_are_selected():
-    body_only = TeleopConfig(processors=(), components=("body",))
-    with_controllers = TeleopConfig(
-        processors=(), components=("body", "controllers")
-    )
-
-    assert body_only.command_gate == "always"
-    assert with_controllers.command_gate == "controller"
-
-
-@pytest.mark.parametrize(
-    ("wrist_source", "components", "input_fields", "message"),
-    [
-        (
-            "controller",
-            ("controllers",),
-            {"controllers": {"pose": False, "primary": True}},
-            "controllers.pose",
-        ),
-        (
-            "hand",
-            ("hands",),
-            {"hands": {"pose": False, "active": True}},
-            "hands.pose",
-        ),
-        (
-            "controller",
-            ("controllers",),
-            {"controllers": {"pose": True}},
-            "head.*input.components",
-        ),
-    ],
-)
-def test_arm_ik_requires_selected_wrist_and_recenter_fields(
-    wrist_source, components, input_fields, message
-):
-    options = {
-        "wrist_source": wrist_source,
-        "recenter_head_translation": message.startswith("head"),
-    }
-    with pytest.raises(TeleopValidationError, match=message):
-        TeleopConfig(
-            processors=("roboparty_arm_ik",),
-            processor_options={"roboparty_arm_ik": options},
-            components=components,
-            input_fields=input_fields,
-            command_gate="always",
-        )
-
-
 def test_generic_supervision_requires_secondary_but_deploy_only_needs_primary():
+    zmq = {"type": "zmq", "processor": "rp1_gmr", "endpoint": "tcp://127.0.0.1:28799"}
     with pytest.raises(TeleopValidationError, match="secondary"):
-        _supervised_config()
+        _supervised_config(outputs=(zmq,))
+    # Nothing is sent without outputs, so no buttons are required.
+    assert _supervised_config().supervision["enabled"] is False
 
     config = _supervised_config(
         outputs=(
@@ -400,7 +328,6 @@ def test_visualization_layers_require_the_fields_they_read():
             input_fields={
                 "controllers": {"pose": False, "primary": True}
             },
-            command_gate="always",
             visualization={
                 "enabled": True,
                 "layers": {
@@ -426,7 +353,6 @@ def test_pico_topics_require_the_full_fixed_controller_payload():
                     "secondary": True,
                 }
             },
-            command_gate="controller",
             pico_topics={"enabled": True},
         )
 

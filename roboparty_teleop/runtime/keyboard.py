@@ -1,4 +1,4 @@
-"""Keyboard A/X overlay for the same primary-button edges as the PICO pads."""
+"""Terminal A/X keys: deliberate start and stop requests."""
 
 from __future__ import annotations
 
@@ -11,60 +11,44 @@ from typing import Any, TextIO
 
 
 class KeyboardButtons:
-    """A = right primary (start / re-arm), X = left primary (stop).
+    """A = start or resume, X = stop.
 
-    A tap is released, pressed, then released so Supervisor and deploy policy
-    see the same rising edge they get from a gamepad tap.
+    A key press is always a deliberate event, so it is reported as a request
+    instead of a button level. It works even when the pads send no data.
     """
 
     def __init__(
-        self, on_change: Callable[[], None] | None = None, *, reference_only: bool = False
+        self,
+        on_start: Callable[[], Any] | None = None,
+        on_stop: Callable[[], Any] | None = None,
+        *,
+        reference_only: bool = False,
     ) -> None:
-        self.on_change = on_change
+        self.on_start = on_start
+        self.on_stop = on_stop
         self.reference_only = reference_only
         self.commands: Mapping[str, Callable[[], Any]] = {}
         self.command_help = ""
-        self._lock = threading.Lock()
-        self._right = False
-        self._left = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._restore_tty: Callable[[], None] | None = None
 
-    @property
-    def right_primary(self) -> bool:
-        with self._lock:
-            return self._right
+    def press_start(self) -> None:
+        if self.on_start is not None:
+            self.on_start()
 
-    @property
-    def left_primary(self) -> bool:
-        with self._lock:
-            return self._left
-
-    def set_right_primary(self, pressed: bool) -> None:
-        self._set("_right", pressed)
-
-    def set_left_primary(self, pressed: bool) -> None:
-        self._set("_left", pressed)
-
-    def pulse_right_primary(self) -> None:
-        self.set_right_primary(False)
-        self.set_right_primary(True)
-        self.set_right_primary(False)
-
-    def pulse_left_primary(self) -> None:
-        self.set_left_primary(False)
-        self.set_left_primary(True)
-        self.set_left_primary(False)
+    def press_stop(self) -> None:
+        if self.on_stop is not None:
+            self.on_stop()
 
     def handle_key(self, key: str) -> bool:
-        """Map one character onto the matching pad primary. Return True if used."""
+        """Run the request or command for one character. Return True if used."""
 
         if key.lower() == "a":
-            self.pulse_right_primary()
+            self.press_start()
             return True
         if key.lower() == "x":
-            self.pulse_left_primary()
+            self.press_stop()
             return True
         command = self.commands.get(key.lower())
         if command is not None:
@@ -108,7 +92,7 @@ class KeyboardButtons:
             ("Keyboard: A resume reference output, X pause reference output; "
              "robot policy is controlled by PICO Y / A+B / A / X / B"
              if self.reference_only else
-             "Keyboard: A start, X stop (same as PICO right/left primary)"),
+             "Keyboard: A start, X stop (same as PICO right A / left X)"),
             file=sys.stderr,
         )
         if self.command_help:
@@ -126,16 +110,6 @@ class KeyboardButtons:
             restore()
 
     stop = close
-
-    def _set(self, field: str, pressed: bool) -> None:
-        pressed = bool(pressed)
-        with self._lock:
-            if getattr(self, field) is pressed:
-                return
-            setattr(self, field, pressed)
-        callback = self.on_change
-        if callback is not None:
-            callback()
 
     def _run_tty(self, stream: TextIO, setcbreak: Callable[[int], Any]) -> None:
         fd = stream.fileno()

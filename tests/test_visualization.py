@@ -35,7 +35,6 @@ def _snapshot(sequence=1):
         robot_body_orientation=((1.0, 0.0, 0.0, 0.0),) * 27,
         normalized_body={"Pelvis": pose},
         scaled_body={"Pelvis": pose},
-        armed=False,
     )
 
 
@@ -589,11 +588,12 @@ def test_pico_max_is_observed_before_latest_frame_buffer_discards_samples(tmp_pa
     runner = object.__new__(UnifiedTeleopRunner)
     runner._observers = [observer]
     runner._source_sinks = []
+    runner._supervisor_worker = None
     runner._buffer = LatestFrameBuffer()
     for index, arrival_s in enumerate((0.0, 0.8, 0.9)):
         now[0] = arrival_s
-        runner._buffer_callback_frame(SimpleNamespace(
-            body=[1], body_timestamp_ns=index,
+        runner._buffer_native_frame(SimpleNamespace(
+            body=[1], body_timestamp_ns=index, received_monotonic_ns=1,
         ))
     now[0] = 1.0
     assert observer.health.pico_age_max_1s_ms == pytest.approx(800)

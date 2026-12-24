@@ -8,7 +8,7 @@
 #
 # 数据流向（默认激活路径）：
 #   PICO XRobot SDK（body + controllers + hands）
-#     -> runtime（同进程监督器 + 断流停机/恢复状态机）
+#     -> runtime（Supervisor：按 A 开始，按 X 或断流停止）
 #     -> channels.body（GMR 28-DoF 全身重定向 + FK 参考）
 #     -> ros2_float_array（/tracking/current_reference，QoS: reliable_history_21）
 #     -> deploy（真机空闲站姿保持、平滑插值过渡与 start_teleop/stop_teleop 服务）
@@ -66,7 +66,7 @@ input:
   #   - polling_callback : 混合回调+轮询兜底模式
   mode: "${XR_SOURCE_MODE:-polling}"
 
-  # 期望输入采样频率（Hz，须 > 0；PICO 通常 50 Hz，双臂 IK 30 Hz，PN-Link 100 Hz）
+  # 期望输入采样频率（Hz，须 > 0；PICO 通常 50 Hz，PN-Link 100 Hz）
   rate_hz: 50
 
   # ----------------------------------------------------------------------------
@@ -110,8 +110,8 @@ input:
   #
   # 【写法 C：完全省略 input.capture（自动推导）】
   #   - 当 Option B 配置中同时省略 capture 与旧版 components 时，config.py 会根据
-  #     channels、runtime.supervision、runtime.command_gate、visualization.layers、
-  #     pico_topics 与 deploy 自动推导最小必需采集字段集合。
+  #     channels、输出、visualization.layers、pico_topics、deploy 与 recording
+  #     自动推导最小必需采集字段集合。
   #
   # 全部 5 组件 / 16 字段明细：
   #   1. body (3)            : pose（24 关节位姿）, velocity（线/角速度）, acceleration（加速度）
@@ -119,7 +119,7 @@ input:
   #                            axis（摇杆二维轴）, axis_click（摇杆按压）,
   #                            primary（左 X / 右 A 主键）, secondary（左 Y / 右 B 副键）
   #   3. hands (2)           : pose（26 关节手部追踪位姿）, active（手部追踪激活状态标志）
-  #   4. head (1)            : pose（头显 6-DoF 位姿，双臂 IK 头部重定位必需）
+  #   4. head (1)            : pose（头显 6-DoF 位姿）
   #   5. motion_trackers (3) : pose（外接追踪器位姿）, velocity（速度）, acceleration（加速度）
   # ----------------------------------------------------------------------------
   capture:
@@ -130,23 +130,31 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ==============================================================================
-# 第二段：runtime —— 运行时监督、安全超时、门控与发布调度
-# （Option B 统一旧版 safety + supervision 两块配置）
+# 第二段：runtime —— 启停、断流判定与发布频率
+#
+# 只要配置了输出，就由 Supervisor 决定输出能否发出，身体和每只手各自判断：
+#   - 启动后输出锁定，按 A 才开始（手柄右 A、终端 A、网页 Start 或 deploy.start_service）。
+#     例外：输出只有 ros2_ufo_latent 时，启动后直接发布。
+#   - 按 X 立即停止（手柄左 X、终端 X、网页 Stop 或 deploy.stop_service）。
+#   - 身体数据超过 stale_after_ms 没有更新时自动停止。
+#   - 停止后须松开并重新按 A。没有新鲜数据时按 A 会被忽略，不会保留到数据恢复。
+#   - A 与 X 同时按下时以 X 为准。未启用 deploy 和 recording 时，按住右 B 期间按 A 无效。
+#   - 停止后：未启用 deploy 时不再发送（断流且 stale_action: hold_last 时除外）；
+#     启用 deploy 时身体平滑退回站姿，双手按 deploy.hand_stop 张开或保持。
+#   - 左右手各自判断断流（hand_stale_after_ms），A / X 同时作用于身体和双手。
+# 约束：有输出时必须启用 body 通道。没有输出的配置（只预览或只发布 /pico/*）不需要按 A。
 # ==============================================================================
 runtime:
-  # 是否启用同进程参考流监督器（监控帧龄并接管断流停机/恢复状态机）
-  # 约束：开启时要求至少有且仅有一个启用中的 body 重定向通道，且 command_gate 必须为 always。
-  supervision: true
-
   # 发布调度模式（枚举，默认 fixed_rate）：
-  #   - fixed_rate   : 按 output_rate_hz 恒定频率发布（真机 deploy 模式强制要求）
-  #   - event_driven : 每到达一帧新解算参考即刻发布（低延迟；禁止与 deploy.enabled: true 同用）
+  #   - fixed_rate   : 按 output_rate_hz 固定频率发布
+  #   - event_driven : 新结果算出后立即发布（低延迟）
+  # deploy.enabled: true 时身体始终固定频率发布，event_driven 只让跟随中的手部指令算出后立即发布。
   publish_mode: fixed_rate
 
-  # 监督器目标输出发布频率（Hz，须 > 0；默认继承 input.rate_hz）
+  # 输出发布频率（Hz，须 > 0；默认继承 input.rate_hz）
   output_rate_hz: 50
 
-  # 启动阶段等待首帧有效追踪数据的超时上限（ms，须 > 0；PICO 标定建议 60000，双臂/自检常用 5000）
+  # 启动阶段等待首帧有效追踪数据的超时上限（ms，须 > 0；PICO 标定建议 60000，自检常用 5000）
   startup_timeout_ms: 60000
 
   # 输入与参考流安全新鲜度硬超时上限（ms，须 > 0 且 >= stale_after_ms）
@@ -155,30 +163,31 @@ runtime:
   # 帧龄进入 DELAYED 延迟告警的阈值（ms，须 > 0；Viser UI 状态条：绿 < 100ms，黄 100~200ms，红 >= 200ms）
   delayed_after_ms: 100
 
-  # 帧龄进入 STALE 过期判定的阈值（ms，须满足 0 < delayed_after_ms < stale_after_ms <= freshness_timeout_ms）
+  # 断流时间：帧龄达到此值即停止，恢复后须重新按 A；deploy 退回站姿也使用此值
+  # （ms，须满足 0 < delayed_after_ms < stale_after_ms <= freshness_timeout_ms）
   stale_after_ms: 200
 
-  # 参考流过期时的安全处置动作（枚举，默认 stop）：
-  #   - stop      : 立即停止对外发布，直到数据恢复且完成恢复门控（最安全，推荐默认）
-  #   - hold_last : 持续保持并重发最后一帧有效参考姿态（谨慎用于真机）
+  # 每只手各自的断流时间（ms，须 > 0；默认 PN-Link 300、PICO 1000）：
+  # 超过后只停这只手并保持姿势，身体和另一只手不受影响；恢复后须重新按 A。
+  hand_stale_after_ms: 1000
+
+  # 断流后的输出方式（枚举，默认 stop；deploy.enabled: true 时忽略，总是退回站姿）：
+  #   - stop      : 停止发布，数据恢复后须重新按 A（最安全，推荐默认）
+  #   - hold_last : 持续重发最后一帧有效参考，数据恢复后同样须重新按 A（谨慎用于真机）
   stale_action: stop
 
   # 实时输出频率统计滑动窗口长度（秒，须 > 0，默认 1.0）
   rate_window_s: 1.0
 
-  # 顶层指令发布门控策略（枚举）：
-  #   - always     : 处理器持续解算，最终发布/恢复由 runtime.supervision 全权接管（supervision: true 时必填）
-  #   - controller : 手柄按键门控（初始撤防，右 A 开启发布、右 B 关闭发布；需采集 controllers.primary/secondary）
-  command_gate: always
-
-  # 是否允许 PICO 手柄直接触发监督器手动急停/恢复（布尔，默认 pico 源为 true，pnlink 源为 false）：
-  #   - true  : 左 X 手动停发，右 A 恢复发布（deploy 启用时手柄急停由 deploy 服务接管）
-  #   - false : 忽略手柄按键停发（PN-Link 无手柄，或 UFO 等外部消费端接管按键时设为 false）
+  # 手柄左 X 是否停止输出（布尔，默认 pico 源为 true，pnlink 源为 false）：
+  #   - true  : 左 X 停止，右 A 重新开始
+  #   - false : 忽略手柄左 X，终端 X、网页 Stop 和停止服务仍然有效
+  #             （PN-Link 无手柄，或 UFO 等外部消费端接管按键时设为 false）
   controller_stop: true
 
 # ==============================================================================
 # 第三段：channels —— 遥操作处理通道与输出路由
-# 支持 4 个标准通道：body | left_hand | right_hand | dual_arm
+# 支持 3 个标准通道：body | left_hand | right_hand
 #
 # 无处理器模式说明（如 roboparty_teleop/default.yaml、configs/teleop_pico.yaml）：
 #   当只需采集原始数据、做 --check-sdk 自检或仅发布 /pico/* 话题时，写 `channels: {}`
@@ -297,9 +306,12 @@ channels:
     #       foot_clamp_anti_penetration: false # 防穿地足部钳位
     #       persist_ik_solver: true          # 连续帧复用 live IK 求解器（丢帧自动重建）
     #
-    # [替代方案 4：none（透传占位，不做全身重定向解算）]
+    # [替代方案 4：none（不做机器人重定向，只输出对齐后的人体关节）]
+    #   没有机器人关节：只能接 ros2_human_pose 或 zmq 输出，接其他输出会在加载时报错；
+    #   同时须关闭 visualization 的 scaled_body 与 robot_reference 图层。
     #   retargeter: none
     #   execution: inproc
+    #   output: { type: ros2_human_pose, topic: /human/body_reference, qos: reliable_latest }
 
     # --------------------------------------------------------------------------
     # 通道输出 Sink 配置（单个用 output: {...}，多个用 outputs: [{...}, ...]）
@@ -309,9 +321,9 @@ channels:
     #                            即 ROS 2 motion reference；可选 sparse5_topic / sparse5_view）
     #   2. sim2real_zmq        : sim2real-rp1 / MuJoCo 实时仿真 ZMQ PUB 二进制协议（别名 sim2real_motion_zmq）
     #   3. zmq                 : 通用 ZMQ PUB JSON 协议
-    #   4. ros2_joint_state    : ROS 2 sensor_msgs/JointState（别名 ros2，双臂 IK 通道使用）
-    #   5. ros2_dexhand        : ROS 2 灵巧手 6 轴指令话题（left_hand / right_hand 通道使用）
-    #   6. ros2_ufo_latent     : ROS 2 UFO backward ONNX 隐向量（topic）+ 手柄按键控制（control_topic）
+    #   4. ros2_dexhand        : ROS 2 灵巧手 6 轴指令话题（left_hand / right_hand 通道使用）
+    #   5. ros2_ufo_latent     : ROS 2 UFO backward ONNX 隐向量（topic）+ 手柄按键控制（control_topic）
+    #   6. ros2_human_pose     : ROS 2 人体关节位姿 sensor_msgs/MultiDOFJointState（body 通道使用）
     #   （注：控制台自检 / 无网络外发模式直接配置 `channels: {}`，无需定义输出 Sink）
     #
     # ROS 2 QoS 预设说明（qos 字段）：
@@ -321,7 +333,7 @@ channels:
     #                           按 ROS 2 DDS QoS 兼容性规则，Best-Effort 发布者无法匹配 Reliable 订阅者
     #                           （会导致零消息到达），且深度 21 可平滑吸收 50Hz 链路上的短时网络抖动。
     #   - reliable_latest     : RELIABLE + KEEP_LAST(1)，可靠传输但仅保留最新一帧
-    #   - 正整数（如 10）      : 标准 RELIABLE + KEEP_LAST(N) 历史队列深度（双臂 /joint_ref_states 常用 10）
+    #   - 正整数（如 10）      : 标准 RELIABLE + KEEP_LAST(N) 历史队列深度
     # --------------------------------------------------------------------------
     output:
       type: ros2_float_array                 # ROS 2 全身运动参考数组（35 维：3 位置 + 4 四元数 + 28 关节）
@@ -344,6 +356,14 @@ channels:
     #         model: "${UFO_BACKWARD_ONNX:-/path/to/backward_encoder.onnx}"
     #         robot_xml: "${RP1_ROBOT_XML}"
     #         checkpoint_id: abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
+    #   - 人体关节位姿输出（retargeter: none 时单独使用，或与机器人输出并列写入 outputs）：
+    #       PICO 24 个或 PN-Link 21 个关节；位置为米，四元数为 xyzw，都在 header.frame_id 坐标系下；
+    #       未按机器人缩放。同样按 A 才发布，没有站姿，接收端须自带超时与过渡。
+    #       不能与 deploy.enabled: true 同用。
+    #       output:
+    #         type: ros2_human_pose
+    #         topic: /human/body_reference
+    #         qos: reliable_latest
 
   # ----------------------------------------------------------------------------
   # 3.2 left_hand 通道 —— 左手灵巧手重定向（默认关闭，按需改为 enabled: true）
@@ -351,7 +371,7 @@ channels:
   # ----------------------------------------------------------------------------
   left_hand:
     enabled: false                           # 示例占位关闭；启用时同时需确保对应输入字段已开启
-    retargeter: controller                   # controller（需 controllers.trigger/grip）| dexpilot（需 hands.pose）| none
+    retargeter: controller                   # controller（需 controllers.pose/trigger/grip）| dexpilot（需 hands.pose）| none
     execution: inproc                        # controller 常用 inproc；dexpilot 支持 inproc / spawn / external_python
     retarget:
       controller_config: "${RPHAND_CONTROLLER_CONFIG}" # 手柄扳机/握持到 6 轴手指角度映射配置
@@ -379,38 +399,17 @@ channels:
       topic: /dexhand_right/cmd              # 右手控制话题名
       qos: best_effort_latest
 
-  # ----------------------------------------------------------------------------
-  # 3.4 dual_arm 通道 —— 双臂独立 IK 重定向（默认关闭，独立双臂模式使用）
-  # 注意：若开启 runtime.supervision: true，则不能同时启用 dual_arm（监督器当前仅支持单 body 通道）。
-  # ----------------------------------------------------------------------------
-  dual_arm:
-    enabled: false                           # 示例占位关闭；独立双臂配置请参见 configs/teleop_dual_arm_ros2.yaml
-    retargeter: arm_ik                       # 双臂 IK 后端：arm_ik | none
-    execution: inproc                        # 同进程执行
-    retarget:
-      repository: "${ROBOPARTY_XR_REPO:-/path/to/roboparty_xr_teleop}" # Roboparty XR 臂部 IK 仓库路径
-      visualization: false                   # 是否打开求解器自带调试窗口
-      wrist_source: controller               # 腕部目标源：controller | hand | body
-      robot_R_source:                        # 必填标定：源坐标系 -> 机器人腰部坐标系 3x3 旋转矩阵
-        - [1, 0, 0]
-        - [0, 1, 0]
-        - [0, 0, 1]
-      waist_offset_m: [0, 0, 0]              # 必填标定：机器人腰部原点相对源坐标系平移 [x, y, z]（米）
-      recenter_head_translation: true        # 是否以头显位置为原点重定位腕部平移（开启时需采集 head.pose）
-      # left_local_rotation:  [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # 可选：左腕局部旋转修正
-      # right_local_rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # 可选：右腕局部旋转修正
-      # locked_joint_indices: [4, 9]                             # 可选：求解后强制锁定置零的关节索引
-    output:
-      type: ros2_joint_state                 # ROS 2 sensor_msgs/JointState 输出 Sink
-      topic: /joint_ref_states               # 双臂参考关节角话题
-      qos: 10                                # KEEP_LAST(10) RELIABLE 队列深度
-
 # ==============================================================================
-# 第四段：deploy —— 真机部署平滑过渡与空闲站姿状态机
+# 第四段：deploy —— 真机站姿保持与平滑过渡
+# 能否跟随由 Supervisor 决定（见 runtime），deploy 只决定机器人怎样动：
+#   - 身体始终按 output_rate_hz 发布：锁定时发布站姿，按 A 后平滑过渡到跟随，
+#     按 X 或断流后平滑退回站姿。
+#   - 灵巧手启动后不按 A 就会张开，按 A 用 0.3 秒过渡到跟随，按 X 在 0.3 秒内张开；
+#     某只手断流时只停这只手并保持姿势（见下方 hand_stop）。
 # 启用前置条件（严格校验）：
-#   1. 已启用全身 body 重定向（retarget == true）
-#   2. runtime.supervision == true 且 runtime.publish_mode == fixed_rate（禁止 event_driven）
-#   3. 存在 type: ros2_float_array 且 qos: reliable_history_21 的输出
+#   1. 已启用全身 body 重定向，且 retargeter 不是 none
+#   2. 存在 type: ros2_float_array 且 qos: reliable_history_21 的输出
+#   3. 没有 type: ros2_human_pose 的输出
 # ==============================================================================
 deploy:
   # 默认关闭（false），使本参考配置可直接加载并经 --show-effective 无损回环；
@@ -441,10 +440,14 @@ deploy:
   #   right_knee_joint: 0.1
 
   transition_steps: 100                      # 空闲站姿 <-> 实时参考之间平滑插值的步数（50Hz 下 100 步 = 2 秒）
-  source_timeout_ms: 1000                    # 实时参考源中断超过此时长后自动平滑退回空闲站姿（ms，须 > 0）
-  services: true                             # 是否注册 ROS 2 Trigger 服务用于外部启停切入/切出
+  services: true                             # 是否注册 ROS 2 Trigger 服务（规则与按 A/X 相同）
   start_service: start_teleop                # 触发切入实时遥操作过渡的服务名
   stop_service: stop_teleop                  # 触发平滑退回空闲站姿的服务名
+
+  # 灵巧手未跟随时的动作：
+  #   open（默认）：启动后和按 X 后 0.3 秒内张开并持续发送张开姿势；手中的物体会掉落。
+  #   hold：启动和按 X 时不发送手部指令，手保持原姿势。
+  hand_stop: open
 
 # ==============================================================================
 # 第五段：visualization —— 本地 Viser / MuJoCo 实时 3D 可视化
@@ -490,7 +493,7 @@ pico_topics:
 recording:
   # 是否启用远端 ROS 2 录制客户端（布尔，默认 false；启用且输入源为 pico 时要求采集 controllers.secondary）：
   #   - 手柄按键约定（上升沿触发，需先松开再按；Y 键优先于 B 键）：
-  #       * 右手柄 B 键（right.secondary）：开始录制（自动屏蔽该键对监督器恢复/门控的干扰）
+  #       * 右手柄 B 键（right.secondary）：开始录制（启用录制后不影响按 A）
   #       * 左手柄 Y 键（left.secondary） ：停止并保存录制
   #   - 启用 visualization 时，Viser 侧边栏自动挂载只读「录制 / Recording」状态面板与计时器。
   enabled: false

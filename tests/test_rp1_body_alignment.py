@@ -125,11 +125,10 @@ def test_gmr_visualization_metadata_preserves_sparse_direct_layers():
     )
     frame = teleop_frame()
     reference = processor.process(frame)
-    snapshot = processor.visualization_snapshot(frame, reference, armed=True)
+    snapshot = processor.visualization_snapshot(frame, reference)
     assert len(snapshot.normalized_body) == 24
     assert tuple(snapshot.scaled_body) == expected_names
     assert len(snapshot.robot_qpos) == 31
-    assert snapshot.armed is True
     assert snapshot.hands == {}
 
     joints = tuple(
@@ -146,7 +145,7 @@ def test_gmr_visualization_metadata_preserves_sparse_direct_layers():
         sequence=1,
         received_timestamp_ns=110,
     )
-    handed_snapshot = processor.visualization_snapshot(handed, reference, armed=True)
+    handed_snapshot = processor.visualization_snapshot(handed, reference)
     assert set(handed_snapshot.hands["left"]) == set(HAND_JOINT_NAMES)
     assert "right" not in handed_snapshot.hands
 

@@ -2,9 +2,9 @@
 # RP1 28-DoF 全身遥操作 —— PICO -> SOMA (HHTools) 重定向 -> ROS 2 输出
 # ------------------------------------------------------------------------------
 # 场景定位：RP1 28-DoF 人形机器人基于 SOMA / HHTools 后端的全身遥操作 ROS 2 开发配置
-#           （仅身体 + 手柄主副按键恢复门控，不启用真机 deploy 状态机与 /pico/* 话题）。
+#           （仅身体 + 手柄 A/X 启停，不启用真机 deploy 状态机与 /pico/* 话题）。
 # 数据流向：PICO XRobot SDK（body + controllers 主副按键）
-#           -> runtime（同进程 50Hz 监督器，断流停发 + 左 X 急停 / 右 A 恢复）
+#           -> runtime（Supervisor 放行：右 A 开始，左 X 或断流停发）
 #           -> channels.body（SOMA external_python 子进程求解 + 28-DoF FK 参考）
 #           -> ros2_float_array（/tracking/current_reference，QoS: best_effort_latest）
 #           + MjviserBackend 本地 3D 可视化（http://localhost:8080）。
@@ -34,7 +34,7 @@ input:
   source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
   mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
-  # 采集字段矩阵（Form A）：仅开启 body.pose 与手柄 primary/secondary（用于急停与恢复门控）。
+  # 采集字段矩阵（Form A）：仅开启 body.pose 与手柄 primary/secondary（右 A 开始/恢复、左 X 停发）。
   capture:
     body:            { pose: true,  velocity: false, acceleration: false }
     controllers:     { pose: false, trigger: false, grip: false, axis: false, axis_click: false, primary: true,  secondary: true  }
@@ -43,18 +43,16 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# 运行时：启停与断流由 Supervisor 统一判断（启动后按 A 才开始发布）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停机/恢复）
   output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式下按此频率稳定发布）
   startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，预留 HHTools 子进程启动时间）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
   stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
   rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（停发并等待恢复边沿）| hold_last
-  command_gate: always       # 指令门控：always（监督器接管最终发布与恢复）
+  stale_action: stop         # 过期处置策略：stop（停发，数据恢复后重新按 A）| hold_last
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（28-DoF SOMA / HHTools 重定向 + ROS 2 输出）

@@ -451,7 +451,6 @@ def test_recording_config_is_optional_and_validates_controller_buttons(
             retarget=False,
             components=("body", "controllers"),
             input_fields={"controllers": {"pose": True, "primary": True, "secondary": False}},
-            command_gate="always",
             recording={"enabled": True},
         )
 
@@ -461,7 +460,6 @@ def test_recording_config_is_optional_and_validates_controller_buttons(
         processors=(),
         retarget=False,
         components=("body",),
-        command_gate="always",
         recording={"enabled": True, "task": "pn_demo"},
     )
     assert pn_cfg.recording["enabled"] is True
@@ -543,49 +541,14 @@ def test_recording_schema_and_cli_describe(
 # ---------------------------------------------------------------------------
 
 
-def test_recording_reserves_b_and_uses_x_for_controller_gate() -> None:
-    pipeline = TeleopPipeline(
-        XRobotFrameNormalizer(),
-        FrameSelector({"controllers"}),
-        [],
-        [],
-        command_gate="controller",
-    )
-    pipeline.recording_buttons = True
-
-    def make_frame(t: int, *, a: bool = False, b: bool = False, x: bool = False) -> SourceFrame:
-        pose = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-        return SourceFrame(
-            timestamp_ns=t,
-            controllers={
-                "right": {"pose": pose, "primary_button": a, "secondary_button": b},
-                "left": {"pose": pose, "primary_button": x},
-            },
-            component_timestamps={"controllers": t},
-        )
-
-    pipeline.handle_source_frame(make_frame(1, a=True))
-    assert pipeline.armed
-    # B must NOT disarm teleop when recording owns B/Y.
-    pipeline.handle_source_frame(make_frame(2, b=True))
-    assert pipeline.armed
-    # X disarms teleop.
-    pipeline.handle_source_frame(make_frame(3, x=True))
-    assert not pipeline.armed
-    # During recovery, holding B does not block right A recovery.
-    pipeline.handle_tracking_lost()
-    assert not pipeline.handle_recovery_frame(make_frame(4, b=True), body_ready=True)
-    assert pipeline.handle_recovery_frame(make_frame(5, a=True, b=True), body_ready=True)
-
-
 def test_runner_routes_b_y_separately_from_teleop_buttons_and_manages_lifecycle() -> None:
     cfg = TeleopConfig(
         components=("body", "controllers"),
         processors=("rp1_body",),
         processor_options={"rp1_body": {"retargeter": "none", "joint_count": 28}},
-        outputs=(),
-        command_gate="always",
-        supervision={"enabled": True},
+        outputs=(
+            {"type": "zmq", "processor": "rp1_body", "endpoint": "tcp://127.0.0.1:28799"},
+        ),
         visualization={
             "enabled": True,
             "layers": {
@@ -600,7 +563,6 @@ def test_runner_routes_b_y_separately_from_teleop_buttons_and_manages_lifecycle(
     )
     runner = UnifiedTeleopRunner(cfg)
     assert isinstance(runner._recording, RecordingController)
-    assert runner.pipeline.recording_buttons is True
     assert len(runner._observers) == 1
     assert runner._observers[0].recording_controller is runner._recording
 
@@ -613,7 +575,7 @@ def test_runner_routes_b_y_separately_from_teleop_buttons_and_manages_lifecycle(
     )
 
     def send(*, a: bool = False, b: bool = False, x: bool = False, y: bool = False) -> None:
-        runner._observe_supervisor_buttons(
+        runner._observe_pad_buttons(
             SourceFrame(
                 timestamp_ns=1,
                 controllers={
@@ -638,7 +600,7 @@ def test_runner_routes_b_y_separately_from_teleop_buttons_and_manages_lifecycle(
     assert runner._recording.commands[-1][0] == "stop"
     assert observed[-1]["left_primary"] is True
 
-    # Unsupervised path (_observe_source_sample) also forwards B/Y to recording.
+    # B/Y reach recording even without an output worker.
     runner._recording.receive_status(_status("idle", rid, "s1", tick=3, result="saved"))
     runner._recording.commands.clear()
     runner._observe_source_sample(

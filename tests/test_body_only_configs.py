@@ -30,12 +30,13 @@ def test_ros2_launch_config_is_rp1_body_only(monkeypatch):
     # Controllers are sampled only for the post-loss right-A recovery gate.
     assert config.components == ("body", "controllers")
     assert config.processors == ("rp1_gmr",)
-    assert config.command_gate == "always"
+    assert config.supervision["enabled"] is True
     assert config.supervision == {
         "enabled": True,
         "output_rate_hz": 50.0,
         "delayed_after_ms": 100.0,
         "stale_after_ms": 200.0,
+        "hand_stale_after_ms": 1000.0,
         "rate_window_s": 1.0,
         "stale_action": "stop",
     }
@@ -57,7 +58,7 @@ def test_zmq_launch_config_is_rp1_body_only(monkeypatch):
     # The ZMQ payload remains body/GMR-only; controllers are not transmitted.
     assert config.components == ("body", "controllers")
     assert config.processors == ("rp1_gmr",)
-    assert config.command_gate == "always"
+    assert config.supervision["enabled"] is True
     assert config.supervision["enabled"] is True
     assert config.supervision["stale_action"] == "stop"
     assert config.supervision["stale_after_ms"] == 200.0
@@ -133,27 +134,6 @@ def test_teleop_mjcf_declares_canonical_rp1_names():
         assert f'name="{name}"' in xml
 
 
-def test_dual_arm_config_matches_roboparty_ros2_contract(monkeypatch):
-    monkeypatch.setenv("XR_SOURCE_MODE", "polling")
-    monkeypatch.setenv("ROBOPARTY_XR_REPO", "/tmp/roboparty_xr_teleop")
-    config = load_config(PROJECT_ROOT / "configs/teleop_dual_arm_ros2.yaml")
-    assert config.components == ("head", "controllers")
-    assert config.processors == ("roboparty_arm_ik",)
-    assert config.command_gate == "controller"
-    assert config.processor_options["roboparty_arm_ik"]["wrist_source"] == "controller"
-    assert config.body_input == {
-        "pose": False,
-        "velocity": False,
-        "acceleration": False,
-    }
-    assert config.outputs == ({
-        "type": "ros2_joint_state",
-        "processor": "roboparty_arm_ik",
-        "topic": "/joint_ref_states",
-        "qos": 10,
-    },)
-
-
 @pytest.mark.parametrize(
     "overrides, message",
     [
@@ -171,10 +151,11 @@ def test_supervision_rejects_unsafe_recovery_configuration(overrides, message):
                 "ik_config": "/tmp/xrobot_to_rp1.json",
             }
         },
-        "command_gate": "always",
+        "outputs": (
+            {"type": "zmq", "processor": "rp1_gmr", "endpoint": "tcp://127.0.0.1:28799"},
+        ),
         "freshness_timeout_ms": 200.0,
         "supervision": {
-            "enabled": True,
             "delayed_after_ms": 100,
             "stale_after_ms": 150,
         },

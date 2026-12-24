@@ -4,13 +4,23 @@
 
 | 配置 | 右 A（`right.primary`） | 左 X（`left.primary`） |
 | --- | --- | --- |
-| `teleop_ros2.yaml` / `teleop_zmq.yaml` | 恢复新鲜参考的发布 | 停止最终参考发布；重定向和预览继续 |
-| `configs/rp1_deploy/` | 过渡到实时 PICO 参考 | 默认用 100 帧过渡回站姿参考，继续发布 |
-| `teleop_ufo.yaml` | 转发给外部 UFO 消费端；参考断流后也用于恢复发布 | 转发给外部 UFO 消费端，不暂停本仓库的参考发布 |
+| `teleop_ros2.yaml` / `teleop_zmq.yaml` | 开始或恢复参考发布 | 停止最终参考发布；重定向和预览继续 |
+| `configs/rp1_deploy/` | 用 100 帧（2 秒）过渡到实时 PICO 参考 | 用 100 帧过渡回站姿参考，继续发布 |
+| `teleop_modular_pico_body_hands.yaml` | 身体同 `configs/rp1_deploy/`；双手用 0.3 秒过渡到跟随，并恢复因断流停下的手 | 身体过渡回站姿；双手 0.3 秒内张开（`deploy.hand_stop: hold` 时保持姿势） |
+| `teleop_ufo.yaml` | 转发给外部 UFO 消费端；参考断流或人工暂停后也用于恢复发布 | 转发给外部 UFO 消费端，不暂停本仓库的参考发布 |
 
-启动进程的终端 `A`/`X` 和 Viser 页面的按钮控制本仓库的参考输出。UFO 页面显示 `Resume reference (A)` / `Pause reference (X)`，这些操作不发送 PICO 按键，也不直接启动或停止机器人 policy；机器人使用 PICO 控制。
+所有配置使用同一套启停规则：
 
-普通配置和 UFO 配置在参考断流或人工暂停后，都需要释放并重新按 `A`，且存在新鲜 Body 参考，才恢复发布。PN-Link 配置不采集手柄，只使用终端按键：`N`/`F` 开始/停止采集，`C` 标定，`R` 恢复手部姿态，`A`/`X` 控制跟随和站姿；`A`/`X` 的行为与 `configs/rp1_deploy/` 相同：`A` 平滑过渡到跟随，`X` 平滑过渡回站姿并继续发布。UFO 的独立按键通道在参考暂停时仍发送新鲜按键，`A/B/X/Y` 的 policy 行为由消费端决定，停止参考发布本身不等于电机急停。
+- 启动后输出是锁定的，状态显示 `WAIT_START` 时按 `A` 开始。只有 UFO 配置启动即发布。
+- 身体数据中断达到 `runtime.stale_after_ms`（200 ms）时，身体自动停止，效果与对身体按 `X` 相同；双手不受影响，继续跟随。停止后须松开并重新按 `A`。
+- 某只手的数据无效，或中断达到 `runtime.hand_stale_after_ms`（PICO 1000 ms，PN-Link 300 ms）时，只停这只手并保持姿势，不会张开。数据恢复后重新按 `A` 才继续。
+- 没有新鲜数据时按 `A` 会被忽略，终端打印原因；数据恢复后需要再按一次。
+- `X` 优先于 `A`；按住 `X` 时 `A` 无效（UFO 配置的手柄 `X` 不参与本仓库的启停）。跟随中再按 `A` 只恢复因断流停下的手，不影响正在跟随的身体和手。
+- 未启用 `deploy` 且未启用录制的配置中，按住右 `B` 时 `A` 无效；`deploy` 配置中右 `B` 没有作用。
+
+启动进程的终端 `A`/`X`、Viser 页面的按钮和 `/start_teleop`、`/stop_teleop` 服务（仅 `deploy` 配置）按同样的规则控制本仓库的参考输出，手柄没有数据时也可用。UFO 页面显示 `Resume reference (A)` / `Pause reference (X)`，这些操作不发送 PICO 按键，也不直接启动或停止机器人 policy；机器人使用 PICO 控制。
+
+PN-Link 配置不采集手柄，只使用终端按键：`N`/`F` 开始/停止采集，`C` 标定，`R` 恢复手部姿态，`A`/`X` 控制跟随和站姿；`A`/`X` 的行为与 `configs/rp1_deploy/` 相同：`A` 平滑过渡到跟随，`X` 平滑过渡回站姿并继续发布。使用手套配置时，按 `X`、`F`、`C`、`R` 都会让双手在 0.3 秒内张开（`deploy.hand_stop: hold` 时保持姿势）。按 `A` 时还须已开始采集且没有命令在执行。UFO 的独立按键通道在参考暂停时仍发送新鲜按键，`A/B/X/Y` 的 policy 行为由消费端决定，停止参考发布本身不等于电机急停。
 
 ---
 
@@ -20,7 +30,7 @@
 
 | 按键 | 行为 |
 | --- | --- |
-| 右 B（`right.secondary`） | 发送 `StartRecording` 请求开始录制（开启录制模块时自动屏蔽右 B 对监督器恢复/门控的干扰） |
+| 右 B（`right.secondary`） | 发送 `StartRecording` 请求开始录制（启用录制后右 B 只用于录制，不影响 `A`） |
 | 左 Y（`left.secondary`） | 发送 `StopRecording` 请求停止并保存录制；若同帧同时按下 B 与 Y，**Y 优先于 B** |
 
 退出遥操作进程时不会擅自向远端发送停止请求，录制结束需显式按下左 `Y`。Viser 侧边栏会同步展示只读「录制 / Recording」状态面板。

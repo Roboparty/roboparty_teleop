@@ -5,7 +5,7 @@
 #           自检以及配置校验基准使用（不会驱动任何仿真器或真机）。
 # 数据流向：PICO XRobot SDK（head + controllers + hands + body）
 #           -> channels: {}（无处理器、无外部输出 Sink，仅用于自检/调试）。
-#           如需实际全身或双臂遥操作，请改用 configs/ 下对应的任务配置
+#           如需实际全身遥操作，请改用 configs/ 下对应的任务配置
 #           （例如 configs/teleop_ros2_28dof.yaml 或 configs/teleop_zmq.yaml）。
 #
 # 典型启动命令：
@@ -38,13 +38,11 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时安全超时与门控（无监督器）
+# 运行时超时（无机器人输出，不需要按 A）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: false         # 关闭同进程监督器（当前无 body 重定向处理器）
   startup_timeout_ms: 5000.0 # 启动等待首帧有效数据的超时上限（ms，须 > 0）
   freshness_timeout_ms: 200.0 # 输入帧新鲜度超时上限（ms，须 > 0）
-  command_gate: controller   # 指令门控：controller（手柄右 A/B 启停，安全默认）| always
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（空配置：无重定向、无输出 Sink）

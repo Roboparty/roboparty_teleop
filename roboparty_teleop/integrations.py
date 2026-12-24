@@ -146,11 +146,3 @@ def create_rp1_gmr(
             f"nbody={int(model.nbody)} nu={int(model.nu)} xml={xml_path}"
         )
     return retargeter
-
-
-def create_roboparty_arm_ik(*, repository: str, visualization: bool = False) -> Any:
-    repository_path = str(Path(repository).expanduser().resolve())
-    if repository_path not in sys.path:
-        sys.path.insert(0, repository_path)
-    module = importlib.import_module("teleop.robot_control.robot_arm_ik")
-    return module.RPOArmIK(Unit_Test=False, Visualization=visualization)

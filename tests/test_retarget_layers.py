@@ -73,11 +73,8 @@ def test_retarget_false_loads_teleop_pico_contract():
         ),
         ({"outputs": ({"type": "sim2real_zmq", "processor": "rp1_gmr", "endpoint": "tcp://*:1"},)}, "retarget outputs"),
         (
-            {
-                "supervision": {"enabled": True, "delayed_after_ms": 100, "stale_after_ms": 150},
-                "command_gate": "always",
-            },
-            "supervision",
+            {"outputs": ({"type": "zmq", "processor": "rp1_gmr", "endpoint": "tcp://*:1"},)},
+            "body channel",
         ),
         ({"processors": ("rp1_gmr",), "processor_options": {"rp1_gmr": dict(GMR_ASSETS)}}, "body processor"),
     ],
@@ -105,13 +102,12 @@ def test_retarget_false_rejects_retarget_dependencies(overrides, match):
 
 
 def test_pico_only_snapshot_allows_empty_robot_fields():
-    snapshot = VisualizationSnapshot.from_pico_frame(_pico_frame(), armed=True)
+    snapshot = VisualizationSnapshot.from_pico_frame(_pico_frame())
     assert snapshot.robot_qpos == ()
     assert snapshot.robot_body_names == ()
     assert len(snapshot.normalized_body) == len(BODY_JOINT_NAMES)
     assert set(snapshot.hands["left"]) == set(HAND_JOINT_NAMES)
     assert "right" in snapshot.controllers
-    assert snapshot.armed is True
 
 
 def test_pipeline_submits_pico_snapshot_without_processors():
@@ -129,7 +125,6 @@ def test_pipeline_submits_pico_snapshot_without_processors():
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(),
         FrameSelector({"body", "hands", "controllers"}),
-        [],
         [],
         observers=[observer],
         frame_snapshot_factory=VisualizationSnapshot.from_pico_frame,

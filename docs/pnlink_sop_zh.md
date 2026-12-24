@@ -201,13 +201,13 @@ X 和 B 都是切换键，不要连按。推理过程中按 X 或 A 也会暂停
 | 情况 | 结果 |
 | --- | --- |
 | 电脑终端按 X | 立即开始用约 2 秒平滑回到默认站姿，之后持续发布站姿 |
-| 过渡途中按 A 或 X | 从当前中间姿态重新开始约 2 秒的过渡，目标位置不会跳变 |
+| 过渡途中改按 X 或 A | 从当前中间姿态开始约 2 秒的反向过渡，目标位置不会跳变 |
 | 动捕数据中断超过 200 ms | 电脑端用约 2 秒平滑退回站姿，之后**不会自动恢复跟随** |
 | 电脑端程序退出或网络中断 | 参考停止；机器人约 1 秒后自行过渡到默认站姿 |
 | 机器人手柄按 B | 暂停推理，电机仍处于使能状态 |
 | 发生危险 | 立即使用物理急停 |
 
-按 X 前，先将焦点切回启动程序的终端。断流时终端会打印 `PICO Body stale; retarget producer paused, Supervisor remains active`，文字中虽然写着 PICO，但同样适用于 PN-Link。
+按 X 前，先将焦点切回启动程序的终端。断流时终端会打印 `Input stale; waiting for new data`，数据恢复后提示 `data is back, press A to resume`。
 
 按 X 或断流后，按以下步骤恢复跟随：
 
@@ -215,9 +215,9 @@ X 和 B 都是切换键，不要连按。推理过程中按 X 或 A 也会暂停
 2. 断流时先排查原因，检查供电、网线和传感器指示灯。
 3. 穿戴者摆出与机器人默认站姿一致的姿势，保持静止并口头确认。
 4. 将焦点切回启动程序的终端，按一次 **A**。过渡期间保持静止，机器人稳定后再逐步增加动作。
-5. 机器人没有恢复跟随时，**先按 X**，再检查终端焦点和动捕设备状态，不要连续按 A。站姿期间话题频率也约为 50 Hz，**不能用频率判断动捕数据是否正常**。
+5. 机器人没有恢复跟随时，先看终端的 `A ignored` 提示，再检查终端焦点和动捕设备状态，不要连续按 A。站姿期间话题频率也约为 50 Hz，**不能用频率判断动捕数据是否正常**。
 
-**断流期间不要按 A。** 供电或网线等原因造成断流时，按一次 A 就会保留跟随请求，数据一到，机器人会自动开始过渡并跟随。已经按下时，按 X 取消。启动后尚未收到数据、按 F 停止采集后，以及 F、C、R 执行期间，按 A 会被忽略。
+**断流期间按 A 会被忽略，请求不会保留。** 终端显示 `A ignored` 和原因，数据恢复后需要重新按 A。启动后尚未收到数据、按 F 停止采集后，以及 F、C、R 执行期间，按 A 同样会被忽略。
 
 以下情况需要重启电脑端程序：更换 `PN_CALIBRATION` 映射文件、修改配置，或按上述步骤仍无法恢复。重新标定不需要重启，但要先由安全员暂停推理，再按 **C**，并重新核对参考。重启前，安全员先按机器人手柄 **B** 暂停推理。重启后电脑端从站姿开始，不会自动跟随，从第 4 节开始，核对参考后再继续第 5 节第 4 步。
 
@@ -235,7 +235,7 @@ uv sync --locked --python /usr/bin/python3 --extra test --extra zmq --extra view
 .venv/bin/python -c "import pinocchio, nlopt; print('ok')"
 ```
 
-出现 `_ARRAY_API not found` 等错误时，说明 Pinocchio 与当前 NumPy 不兼容，**修复前不能使用手套配置**。
+如果电脑安装了 ROS 版 Pinocchio，已加载 ROS 2 的终端会先找到它。它与当前 NumPy 不兼容，上面的命令会报 `_ARRAY_API not found`。请在没有加载 ROS 2 的新终端中检查。程序启动手部求解进程时会自动去掉 ROS 路径，因此实际运行时可以照常加载 ROS 2。新终端中仍然报错时，**修复前不能使用手套配置**。
 
 终端还需要加载提供灵巧手消息的 ROS 2 工作空间，然后启动：
 
@@ -243,7 +243,13 @@ uv sync --locked --python /usr/bin/python3 --extra test --extra zmq --extra view
 .venv/bin/python -m roboparty_teleop --config configs/teleop_modular_pnlink_body_hands.yaml --run
 ```
 
-第 0 节列出的行为同样适用于身体。**灵巧手没有站姿和过渡：** 只在跟随期间（包括按 A 后的 2 秒过渡）发布，按 X 或断流后停发，灵巧手如何保持取决于手部驱动；按 A 后直接跟随当前手势，因此按 A 前先让双手姿势与灵巧手接近。
+第 0 节列出的行为同样适用于身体。双手的行为如下：
+
+- **程序启动后双手就会张开，不需要按 A。** 启动前确认手中没有物体，手指附近没有人。
+- 按 A 后，双手用 0.3 秒过渡到当前手势，不等待身体的 2 秒过渡。
+- **按 X 后双手在 0.3 秒内张开，手中的物体会掉落。** 按 F、C、R 也会先停止跟随，因此双手同样张开。需要停止后继续握住时，在配置中设置 `deploy.hand_stop: hold`。此时启动后双手也不会自动张开。
+- 某只手套的数据无效，或 300 ms 没有更新时，只有这只手停止并保持当前姿势，身体和另一只手继续跟随。终端显示 `press A to resume` 后重新按 A，只恢复停下的手；按 X 则张开双手。
+- 只有身体数据中断时，身体回到站姿，双手仍继续跟随。
 
 双手目标默认发布到 `/dexhand_left/cmd` 和 `/dexhand_right/cmd`，而 `rp1_deploy_new` 的 `start_hand.sh` 订阅 `/hand_<CAN口>/cmd`。两者不一致时，在复制出的配置中修改 `channels.left_hand.output.topic` 和 `channels.right_hand.output.topic`，例如 `/hand_can0/cmd` 和 `/hand_can3/cmd`。左右手对应的 CAN 口以机器人实际接线为准。
 
@@ -263,9 +269,9 @@ uv sync --locked --python /usr/bin/python3 --extra test --extra zmq --extra view
 | `the UDP port is already in use` | 退出占用 8002 端口的外部工具或重复启动的程序 |
 | `press N and wait for capture before C or R` | 采集还没有开始，按 N，等待 `capture started` 后再按 C 或 R |
 | `command N failed` 或 `got no reply` | 检查主节点供电、网线和两端地址，然后重新按 N |
-| `XR source did not produce its first Body frame before timeout` | 60 秒内没有身体数据。检查终端是否显示 `capture started`，以及设备供电、两端的地址和端口 |
+| `XR source did not produce its first frame before timeout` | 60 秒内没有身体数据。检查终端是否显示 `capture started`，以及设备供电、两端的地址和端口 |
 | 能 ping 通，但没有动捕数据 | ping 只说明网络连通，检查主节点的工作模式、目标地址和采集状态 |
-| 按 A 后一直保持站姿，不跟随 | 先按 X 取消请求，确认终端有焦点、动捕数据已恢复，再按一次 A；仍不跟随时按第 6 节重启 |
+| 按 A 后一直保持站姿，不跟随 | 看终端的 `A ignored` 提示，确认终端有焦点、采集正在运行、动捕数据已恢复，再按一次 A；仍不跟随时按第 6 节重启 |
 | `visualization capture requires backend.scaled_human_poses` | PN-Link 不支持预览，将 `visualization.enabled` 改回 `false` |
 | 电脑端有数据，机器人不动 | 检查电机使能、推理状态、两端的 `ROS_DOMAIN_ID` 和机器人网络 |
 | 肢体扭曲或上下漂移 | 停止跟随，检查传感器指示灯、接头和绑带，再按 C 重新标定 |

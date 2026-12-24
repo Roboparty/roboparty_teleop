@@ -4,19 +4,22 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import deque
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import importlib
 import multiprocessing as mp
+from multiprocessing import spawn as mp_spawn
 from multiprocessing.reduction import DupFd
 import os
 from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 import traceback
-from typing import Any, Callable, Literal, Mapping, Sequence
+from typing import Any, Callable, Iterator, Literal, Mapping, Sequence
 
 import numpy as np
 
@@ -176,6 +179,86 @@ def run_binary_worker_loop(
     finally:
         endpoint.close()
         _close_handler(handler)
+
+
+def _root_depth(path: str, roots: Sequence[str]) -> int:
+    """Length of the longest root that contains ``path``, or -1."""
+
+    return max(
+        (len(root) for root in roots if path == root or path.startswith(root + os.sep)),
+        default=-1,
+    )
+
+
+def without_ros_paths(paths: Sequence[str], *, python: str | None = None) -> list[str]:
+    """Drop the entries that a sourced ROS environment added to a search path.
+
+    ROS ships its own Pinocchio, built for NumPy 1. A solver that finds it
+    before the one in its own environment fails to start. ``python`` is the
+    interpreter that will use the path, by default the running one. Its own
+    entries stay, because a conda ROS lives inside the interpreter's prefix.
+    """
+
+    ros_roots = ["/opt/ros"]
+    for name in ("AMENT_PREFIX_PATH", "COLCON_PREFIX_PATH"):
+        ros_roots += [item.rstrip("/") for item in os.environ.get(name, "").split(":")]
+    ros_roots = [root for root in ros_roots if root]
+    if python is None:
+        own_roots = [sys.prefix, sys.base_prefix]
+    else:
+        executable = Path(shutil.which(python) or python).absolute()
+        own_roots = [str(executable.parent.parent), str(executable.resolve().parent.parent)]
+    own_roots = [root.rstrip("/") for root in own_roots]
+    # The most specific root decides: the prefix of /bin/python3 is "/", which
+    # contains every ROS path without owning any of them.
+    return [
+        path
+        for path in paths
+        if _root_depth(path, own_roots) >= _root_depth(path, ros_roots)
+    ]
+
+
+def ros_free_search_path(name: str, *, python: str | None = None) -> str | None:
+    """A path variable without its ROS entries, or ``None`` if nothing is left."""
+
+    entries = [item for item in os.environ.get(name, "").split(":") if item]
+    return ":".join(without_ros_paths(entries, python=python)) or None
+
+
+def _set_environment(values: Mapping[str, str | None]) -> None:
+    for name, value in values.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+
+
+@contextmanager
+def _ros_free_spawn() -> Iterator[None]:
+    """Let a process spawned inside this block start without ROS paths.
+
+    Cleaning up in the child is too late: the loader has read LD_LIBRARY_PATH,
+    and multiprocessing has imported this package from the parent's sys.path.
+    The parent's own sys.path stays as it is, because other threads may be
+    importing ROS modules.
+    """
+
+    names = ("LD_LIBRARY_PATH", "PYTHONPATH")
+    previous = {name: os.environ.get(name) for name in names}
+    get_preparation_data = mp_spawn.get_preparation_data
+
+    def ros_free_preparation_data(name: str) -> dict[str, Any]:
+        data = get_preparation_data(name)
+        data["sys_path"] = without_ros_paths(data["sys_path"])
+        return data
+
+    try:
+        _set_environment({name: ros_free_search_path(name) for name in names})
+        mp_spawn.get_preparation_data = ros_free_preparation_data
+        yield
+    finally:
+        mp_spawn.get_preparation_data = get_preparation_data
+        _set_environment(previous)
 
 
 def _import_factory(factory_path: str) -> Callable[..., LaneHandler]:
@@ -559,12 +642,14 @@ class SpawnLane(_BinaryIPCLane):
         startup_timeout_s: float = 30.0,
         call_timeout_s: float = 1.0,
         max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
+        isolate_from_ros: bool = False,
     ) -> None:
         super().__init__(
             startup_timeout_s=startup_timeout_s,
             call_timeout_s=call_timeout_s,
             max_payload_bytes=max_payload_bytes,
         )
+        self.isolate_from_ros = bool(isolate_from_ros)
         self.worker_factory_path = str(worker_factory_path)
         self.worker_kwargs = dict(worker_kwargs or {})
         self._process: Any | None = None
@@ -612,7 +697,8 @@ class SpawnLane(_BinaryIPCLane):
                 ),
                 daemon=True,
             )
-            proc.start()
+            with _ros_free_spawn() if self.isolate_from_ros else nullcontext():
+                proc.start()
         except Exception:
             for fd in (p2c_r, p2c_w, c2p_r, c2p_w):
                 try:

@@ -3,9 +3,11 @@
 # ------------------------------------------------------------------------------
 # 场景定位：基于 PICO XRobot SDK 的多通道模块化遥操作配置：
 #           全身通过 GMR 同进程重定向至 RP1 28-DoF，左右灵巧手通过 PICO 手柄扳机/握持按键
-#           （controller 后端）同进程映射至 RP-Hand 6 轴指令，并以事件驱动模式发布到 ROS 2。
+#           （controller 后端）同进程映射至 RP-Hand 6 轴指令。
+#           身体固定 50 Hz 发布站姿/过渡/跟随；双手启动后即张开，A 用 0.3 秒过渡到跟随，
+#           跟随中算出一帧就发布一帧，X 用 0.3 秒张开；左右手各自判断数据是否正常。
 # 数据流向：PICO XRobot SDK（body + controllers：姿态/扳机/握持/主副按键）
-#           -> channels.body（GMR 28-DoF -> /tracking/current_reference，best_effort_latest）
+#           -> channels.body（GMR 28-DoF -> /tracking/current_reference，50 Hz，reliable_history_21）
 #           -> channels.left_hand（controller -> /dexhand_left/cmd，reliable_latest）
 #           -> channels.right_hand（controller -> /dexhand_right/cmd，reliable_latest）
 #           （默认关闭本地 3D 可视化与 `/pico/*` 旁路话题）。
@@ -34,7 +36,7 @@ input:
   rate_hz: 50      # 期望输入采样频率（Hz，须 > 0）
   # 采集字段矩阵（Form A）：
   # - body.pose 驱动 GMR 28-DoF 全身重定向
-  # - controllers.trigger/grip 驱动左右灵巧手开合映射；primary/secondary 供监督器右 A 恢复/左 X 停机
+  # - controllers.trigger/grip 驱动左右灵巧手开合映射，controllers.pose 证明手柄数据仍在更新；primary/secondary 供右 A 开始/左 X 停止
   capture:
     body:            { pose: true,  velocity: false, acceleration: false }
     controllers:     { pose: true,  trigger: true,  grip: true,  axis: false, axis_click: false, primary: true,  secondary: true  }
@@ -43,19 +45,18 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、安全门控与事件驱动发布（统一旧版 safety + supervision）
+# 运行时：启停与断流由 Supervisor 统一判断（启动后按右 A 才开始跟随）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: true          # 开启同进程多通道参考流监督器（监控帧龄并管断流停机/恢复）
-  publish_mode: event_driven # 发布调度模式：event_driven（每产出一帧即按通道立即发布，降低多通道延迟）| fixed_rate
-  output_rate_hz: 50         # 监督器标称输出频率（Hz，用于频率统计与超时计算）
+  publish_mode: event_driven # 跟随中手部指令算出后立即发布，张开与过渡时按 output_rate_hz；身体始终按 output_rate_hz 发布（deploy 模式）
+  output_rate_hz: 50         # 身体参考发布频率（Hz，与 rp1_deploy_new 50 Hz 推理周期对齐）
   startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
-  stale_after_ms: 200        # 帧龄达到此值进入 STALE 过期停发（ms，须 > delayed_after_ms）
+  stale_after_ms: 200        # 断流超过此时长：身体平滑退回站姿，恢复后须重新按 A（ms）
+  hand_stale_after_ms: 1000  # 某只手断流超过此时长：只停这只手并保持姿势，恢复后须重新按 A（ms）
   rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（停发直到观测到右 A 恢复边沿；左 X 手动停发）| hold_last
-  command_gate: always       # 指令门控：always（重定向自动运行，输出放行归监督器管理）| controller
+  stale_action: stop         # 仅用于未启用 deploy 的配置；deploy 断流后总是退回站姿
 
 # ------------------------------------------------------------------------------
 # 多通道遥操作定义（全身 GMR + 左手 controller + 右手 controller）
@@ -80,7 +81,7 @@ channels:
     output:
       type: ros2_float_array            # ROS 2 std_msgs/Float32MultiArray 身体参考 Sink
       topic: /tracking/current_reference # 下游跟踪控制器订阅的身体参考话题
-      qos: best_effort_latest           # 低延迟 BEST_EFFORT + KEEP_LAST(1)
+      qos: reliable_history_21           # 真机身体参考：RELIABLE + KEEP_LAST(21)（deploy 要求）
 
   # 2. 左手通道：PICO 左手柄 trigger/grip -> RP-Hand 6 轴指令
   left_hand:
@@ -105,6 +106,18 @@ channels:
       type: ros2_dexhand      # ROS 2 RP-Hand 6 轴灵巧手控制 Sink
       topic: /dexhand_right/cmd # 右灵巧手指令话题
       qos: reliable_latest    # RELIABLE + KEEP_LAST(1)，保证最新手指目标可靠送达
+
+# ------------------------------------------------------------------------------
+# 站立/跟随状态机（站姿保持与平滑过渡）
+# ------------------------------------------------------------------------------
+deploy:
+  enabled: true              # 启动后先发布站姿；按 A 平滑切入跟随，按 X 平滑退回站姿
+  idle_preset: rp1_28dof_stand # 站姿预设，与 rp1_deploy_new 的 joint_default_angle 一致
+  transition_steps: 100      # 站姿 <-> 跟随的插值步数（50 Hz 下为 2 秒）
+  services: true             # 注册 ROS 2 Trigger 服务，作用与 A/X 相同
+  start_service: start_teleop # 切入跟随的服务名
+  stop_service: stop_teleop   # 退回站姿的服务名
+  hand_stop: open            # 启动后和按 X 后 0.3 秒内张开双手（手中物体会掉落）；hold 则不发送指令，保持原姿势
 
 # ------------------------------------------------------------------------------
 # 本地 3D 可视化与 PICO 原始旁路话题（此多通道配置默认关闭以降低负载）

@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .arm_targets import CalibratedArmTargetMapper
 from .config import (
     RP1_BODY_PROCESSORS,
     RP_HAND_PROCESSORS,
@@ -18,17 +17,15 @@ from .config import (
     body_processor_names,
     resolve_retargeter,
 )
-from .integrations import create_roboparty_arm_ik, create_rp1_gmr
+from .integrations import create_rp1_gmr
 from .normalizer import PNLinkFrameNormalizer, XRobotFrameNormalizer
 from .paths import DEFAULT_PN_CALIBRATION
 from .processors import (
     GMRBodyRetargeter,
     MuJoCoFKReferenceBuilder,
     PNMinkBodyRetargeter,
-    PassthroughBodyRetargeter,
     RP1BodyProcessor,
     RPHandProcessor,
-    RobopartyArmIKProcessor,
 )
 from .processors.rp1_fk import (
     RP1Sparse5ReferenceBuilder,
@@ -56,7 +53,7 @@ from .sinks import (
     DEFAULT_DEXHAND_TOPICS,
     Ros2DexHandSink,
     Ros2FloatArraySink,
-    Ros2JointStateSink,
+    Ros2HumanPoseSink,
     Sim2RealMotionZmqSink,
     ZmqSink,
 )
@@ -71,7 +68,6 @@ from .sources import (
 )
 
 
-ARM_JOINT_NAMES = tuple([f"left_motor{i}" for i in range(5)] + [f"right_motor{i}" for i in range(5)])
 _BODY_PROCESSOR_OPTION_KEYS = {
     "align_pelvis_xy_yaw",
     "min_link_height_m",
@@ -107,8 +103,8 @@ def _build_body_backend(
     pn_mink_options = dict(options.pop("pn_mink", {}) or {})
     joint_names = options.pop("joint_names", None)
     if kind == "none":
-        joint_count = len(joint_names) if joint_names else 28
-        return PassthroughBodyRetargeter(joint_count=joint_count)
+        options.clear()
+        return None
     if kind == "pn_mink":
         calibration = pn_mink_options.pop("calibration", None) or DEFAULT_PN_CALIBRATION
         robot_xml = pn_mink_options.pop("robot_xml", None) or options.pop("robot_xml", None)
@@ -236,19 +232,16 @@ def build_processors(
                     backend,
                     name=name,
                     reference_builder=reference_builder,
+                    emit_human_pose=any(
+                        output["type"] == "ros2_human_pose" and output["processor"] == name
+                        for output in config.outputs
+                    ),
                     **shared,
                 )
             )
         elif name in RP_HAND_PROCESSORS:
             side = "left" if name == "rp_hand_left" else "right"
             processors.append(RPHandProcessor(side=side, name=name, **options))
-        elif name == "roboparty_arm_ik":
-            calibration_keys = ("robot_R_source", "waist_offset_m", "recenter_head_translation", "left_local_rotation", "right_local_rotation", "wrist_source")
-            calibration = {key: options.pop(key) for key in calibration_keys if key in options}
-            if "robot_R_source" not in calibration or "waist_offset_m" not in calibration:
-                raise ValueError("roboparty_arm_ik requires explicit robot_R_source and waist_offset_m calibration")
-            mapper = CalibratedArmTargetMapper(**calibration)
-            processors.append(RobopartyArmIKProcessor(factory=create_roboparty_arm_ik, target_mapper=mapper, **options))
     return processors
 
 
@@ -271,8 +264,6 @@ def build_sinks(config: TeleopConfig) -> tuple[dict[str, list[Any]], list[Any]]:
         elif kind in {"sim2real_zmq", "sim2real_motion_zmq"}:
             sink = Sim2RealMotionZmqSink(**values)
         elif kind == "ros2_ufo_latent":
-            if not config.supervision.get("enabled"):
-                raise ValueError("ros2_ufo_latent requires supervision for independent controls")
             if config.source_mode != "callback":
                 raise ValueError("ros2_ufo_latent requires input.mode: callback for coherent PICO snapshots")
             from .sinks.ros2 import Ros2UFOLatentSink
@@ -288,15 +279,14 @@ def build_sinks(config: TeleopConfig) -> tuple[dict[str, list[Any]], list[Any]]:
 
                     values["sparse5_viewer"] = Sparse5Viewer()
             sink = Ros2FloatArraySink(**values)
+        elif kind == "ros2_human_pose":
+            sink = Ros2HumanPoseSink(**values)
         elif kind == "ros2_dexhand":
             if "side" not in values and processor in RP_HAND_PROCESSORS:
                 values["side"] = "left" if processor == "rp_hand_left" else "right"
             if "topic" not in values and values.get("side") in DEFAULT_DEXHAND_TOPICS:
                 values["topic"] = DEFAULT_DEXHAND_TOPICS[values["side"]]
             sink = Ros2DexHandSink(**values)
-        elif kind in {"ros2", "ros2_joint_state"}:
-            values.setdefault("joint_names", ARM_JOINT_NAMES)
-            sink = Ros2JointStateSink(**values)
         else:
             raise ValueError(f"unsupported output type: {kind}")
         routes.setdefault(processor, []).append(sink)
@@ -325,11 +315,13 @@ class UnifiedTeleopRunner:
             from .recording.client import RecordingController
 
             self._recording = RecordingController(config.recording)
-        self._supervision_enabled = bool(config.supervision.get("enabled", False))
         self._supervisor_worker: SupervisedOutputWorker | None = None
+        output_types = {output["type"] for output in config.outputs}
+        self._ufo_output = "ros2_ufo_latent" in output_types
         self._keyboard = KeyboardButtons(
-            on_change=self._on_keyboard_buttons,
-            reference_only=any(output["type"] == "ros2_ufo_latent" for output in config.outputs),
+            on_start=self._on_keyboard_start,
+            on_stop=self._request_stop,
+            reference_only=self._ufo_output,
         )
         self._pnlink_source: PNLinkPollingSource | None = None
         if config.source == "pnlink" and (config.pn or {}).get("provider", "sdk") == "sdk":
@@ -340,7 +332,6 @@ class UnifiedTeleopRunner:
                 "PN-Link: N start capture, F stop capture, C calibrate, R restore hand posture "
                 "(F/C/R first return to stand)"
             )
-        self._last_button_frame: Any | None = None
         self._body_restart_clock = 0
         robot_visualization_config = None
         capture_visualization = False
@@ -375,7 +366,7 @@ class UnifiedTeleopRunner:
                         robot_visualization_config,
                         port=int(config.visualization["port"]),
                     )
-                if self._supervision_enabled:
+                if config.outputs:
                     robot_visualization_config = replace(
                         robot_visualization_config,
                         gmr_health=GMRHealthConfig(
@@ -456,22 +447,21 @@ class UnifiedTeleopRunner:
         )
         self.pipeline = TeleopPipeline(
             normalizer, self._input_selector, self._processors,
-            {} if self._supervision_enabled else routes,
             freshness_timeout_ms=config.freshness_timeout_ms,
-            command_gate="always" if self._supervision_enabled else config.command_gate,
             observers=self._observers,
             frame_snapshot_factory=frame_snapshot_factory,
             visualization_required=bool(
                 config.visualization.get("required", False)
             ),
         )
-        self.pipeline.recording_buttons = self._recording is not None
-        if self._supervision_enabled:
+        if config.outputs:
             supervisor = ReferenceSupervisor(
                 delayed_after_ms=config.supervision["delayed_after_ms"],
                 stale_after_ms=config.supervision["stale_after_ms"],
                 stale_action=config.supervision["stale_action"],
                 rate_window_s=config.supervision["rate_window_s"],
+                # The UFO robot side owns its stand pose and start sequence.
+                start_locked=output_types != {"ros2_ufo_latent"},
             )
             deploy_policy = None
             deploy_services = None
@@ -489,15 +479,42 @@ class UnifiedTeleopRunner:
                     publish_root_pitch_offset=deploy.get("publish_root_pitch_offset", 0.0),
                     publish_root_height_offset=deploy.get("publish_root_height_offset", 0.0),
                     transition_steps=deploy["transition_steps"],
-                    source_timeout_ms=deploy["source_timeout_ms"],
                 )
                 if deploy["services"]:
                     deploy_services = DeployTeleopServices(
-                        deploy_policy,
+                        self._request_start,
+                        self._request_stop,
                         start_service=deploy["start_service"],
                         stop_service=deploy["stop_service"],
                     )
             body_names = body_processor_names(config.processors)
+            hands = [
+                processor
+                for processor in self._processors
+                if isinstance(processor, RPHandProcessor)
+                and processor.open_counts is not None
+                and routes.get(processor.name)
+            ]
+            hand_limit_ms = config.supervision["hand_stale_after_ms"]
+            hand_supervisors = {
+                hand.name: ReferenceSupervisor(
+                    delayed_after_ms=hand_limit_ms / 2.0,
+                    stale_after_ms=hand_limit_ms,
+                    stale_action="stop",
+                )
+                for hand in hands
+            }
+            hand_policies = {}
+            if deploy_policy is not None:
+                from .deploy.hands import HandOutputPolicy
+
+                hand_policies = {
+                    hand.name: HandOutputPolicy(
+                        hand.open_counts,
+                        open_on_stop=config.deploy["hand_stop"] == "open",
+                    )
+                    for hand in hands
+                }
             self._supervisor_worker = SupervisedOutputWorker(
                 supervisor,
                 routes,
@@ -508,13 +525,14 @@ class UnifiedTeleopRunner:
                 deploy_policy=deploy_policy,
                 deploy_services=deploy_services,
                 primary_processor=body_names[0] if body_names else None,
+                hand_supervisors=hand_supervisors,
+                hand_policies=hand_policies,
             )
         self._buffer: LatestFrameBuffer[Any] = LatestFrameBuffer()
         self._source: Any = None
         self._close_errors: list[BaseException] = []
 
     def _open(self) -> None:
-        opened = []
         try:
             if self._recording is not None:
                 self._recording.start()
@@ -524,10 +542,6 @@ class UnifiedTeleopRunner:
                 starter = getattr(processor, "start", None)
                 if starter is not None:
                     starter()
-            if not self._supervision_enabled:
-                for sink in self._sinks:
-                    sink.open()
-                    opened.append(sink)
             if self._supervisor_worker is not None:
                 self._supervisor_worker.start()
         except BaseException:
@@ -543,11 +557,6 @@ class UnifiedTeleopRunner:
             if self._supervisor_worker is not None:
                 try:
                     self._supervisor_worker.stop()
-                except BaseException:
-                    pass
-            for sink in reversed(opened):
-                try:
-                    sink.close()
                 except BaseException:
                     pass
             for observer in reversed(self._observers):
@@ -599,12 +608,6 @@ class UnifiedTeleopRunner:
                 observer.close()
             except BaseException as exc:
                 errors.append(exc)
-        if not self._supervision_enabled:
-            for sink in reversed(self._sinks):
-                try:
-                    sink.close()
-                except BaseException as exc:
-                    errors.append(exc)
         for processor in reversed(getattr(self, "_processors", ())):
             closer = getattr(processor, "close", None)
             if closer is None:
@@ -621,10 +624,7 @@ class UnifiedTeleopRunner:
         self._open()
         try:
             self._keyboard.start()
-            if self.config.source_mode == "polling":
-                self._run_polling()
-            else:
-                self._run_callback(native=self.config.source_mode == "callback")
+            self._run_input_loop()
         except KeyboardInterrupt:
             print("Interrupted; shutting down…", file=sys.stderr)
             raise
@@ -656,7 +656,7 @@ class UnifiedTeleopRunner:
         policy = getattr(self._supervisor_worker, "deploy_policy", None)
         ready = None if policy is None else (lambda: policy.mode == "idle")
         if source.request_command(key, ready=ready) and key != "n":
-            self._keyboard.pulse_left_primary()
+            self._request_stop()
 
     def _startup_clock(self, last_new_frame: float, ever_received: bool) -> float:
         """Keep the first-frame timeout from expiring during a calibration."""
@@ -666,60 +666,55 @@ class UnifiedTeleopRunner:
             return last_new_frame
         return max(last_new_frame, source.calibration_activity_s)
 
-    def _overlay_keyboard_buttons(self, frame: Any | None) -> Any:
-        levels = {
-            "right": self._keyboard.right_primary and self._follow_allowed(),
-            "left": self._keyboard.left_primary,
-        }
-        if self.config.acquisition_plan.enabled("controllers", "primary"):
-            # A missing pad must stay unknown: reporting it as released would
-            # let a held A re-arm output.
-            levels = {side: True for side, pressed in levels.items() if pressed}
-        if frame is None:
-            return SourceFrame(
-                timestamp_ns=0,
-                controllers={
-                    side: {"primary_button": pressed}
-                    for side, pressed in levels.items()
-                },
-            )
-        if not levels:
-            return frame
-        controllers = dict(getattr(frame, "controllers", {}) or {})
-        for side, pressed in levels.items():
-            controllers[side] = {
-                **(controllers.get(side) or {}), "primary_button": pressed
-            }
-        return replace(frame, controllers=controllers)
+    def _request_start(self) -> str | None:
+        """Start following; return why not. Shared by keyboard, web, and service."""
 
-    def _observe_button_levels(self, frame: Any | None, *, from_source: bool = False) -> None:
-        merged = self._overlay_keyboard_buttons(frame)
-        if self._supervisor_worker is not None:
-            gate = self._supervisor_worker
-            if from_source and any(output["type"] == "ros2_ufo_latent" for output in self.config.outputs):
-                # UFO controls already reached the consumer; re-arm must not block SDK ingress on encoding.
-                gate = gate.supervisor
-            recording_active = getattr(self, "_recording", None) is not None
-            gate.observe_buttons(
-                right_primary=self._raw_button(merged, "right", "primary"),
-                right_secondary=(
-                    False
-                    if recording_active
-                    else self._raw_button(merged, "right", "secondary")
-                ),
-                # The consumer may own controller actions; keyboard stop stays local.
-                left_primary=(self._keyboard.left_primary if not self._controller_stop
-                              else self._raw_button(merged, "left", "primary")),
-            )
-        if self.pipeline.recovery_pending:
-            self.pipeline.handle_recovery_frame(merged, body_ready=False)
-
-    def _observe_supervisor_buttons(self, frame: Any) -> None:
-        self._observe_source_sample(frame)
-        self._last_button_frame = frame
         if self._supervisor_worker is None:
+            return "this configuration has no robot output"
+        if not self._follow_allowed():
+            return "PN-Link: wait for capture data or the running command"
+        return self._supervisor_worker.request_start()
+
+    def _request_stop(self) -> None:
+        if self._supervisor_worker is not None:
+            self._supervisor_worker.request_stop()
+
+    def _on_keyboard_start(self) -> None:
+        refusal = self._request_start()
+        if refusal is not None:
+            print(f"A ignored: {refusal}", flush=True)
+
+    def _observe_pad_buttons(self, frame: Any) -> None:
+        """Pass pad levels to the Supervisor on the SDK thread.
+
+        A slow solve therefore cannot delay or lose an A/X press.
+        """
+
+        self._observe_source_sample(frame)
+        worker = self._supervisor_worker
+        if worker is None or frame is None:
             return
-        self._observe_button_levels(frame, from_source=True)
+        # UFO controls already reached the consumer; re-arm must not block SDK
+        # ingress on encoding.
+        observe_buttons = (
+            partial(worker.observe_buttons, wait_for_output=False)
+            if self._ufo_output
+            else worker.observe_buttons
+        )
+        # B starts a recording when that is enabled, and has no role in deploy.
+        ignore_b = self._recording is not None or bool(self.config.deploy.get("enabled"))
+        observe_buttons(
+            right_primary=self._raw_button(frame, "right", "primary"),
+            right_secondary=(
+                False if ignore_b else self._raw_button(frame, "right", "secondary")
+            ),
+            # The consumer may own controller actions; keyboard stop stays local.
+            left_primary=(
+                self._raw_button(frame, "left", "primary")
+                if self._controller_stop
+                else None
+            ),
+        )
 
     def _observe_source_sample(self, frame: Any) -> None:
         if frame is not None:
@@ -734,30 +729,26 @@ class UnifiedTeleopRunner:
                 if callback is not None:
                     callback(frame)
 
-    def _buffer_callback_frame(self, frame: Any) -> None:
-        self._observe_source_sample(frame)
-        self._buffer.put(frame)
-
-    def _on_keyboard_buttons(self) -> None:
-        if self._keyboard.right_primary and not self._follow_allowed():
-            print("PN-Link: A ignored; wait for capture data or the running command", flush=True)
-        self._observe_button_levels(self._last_button_frame)
-
-    def _buffer_supervised_callback_frame(self, frame: Any) -> None:
-        """Latch controller state before latest-frame buffering can conflate it."""
+    def _buffer_native_frame(self, frame: Any) -> None:
+        """Latch pad buttons before latest-frame buffering can conflate them."""
 
         if int(getattr(frame, "received_monotonic_ns", 0) or 0) <= 0:
             frame = replace(frame, received_monotonic_ns=time.monotonic_ns())
-        self._observe_supervisor_buttons(frame)
+        self._observe_pad_buttons(frame)
         self._buffer.put(frame)
 
-    def _produce_supervised_references(
+    def _process_frame(
         self, frame: Any, *, changed_components: frozenset[str]
     ) -> None:
-        assert self._supervisor_worker is not None
         input_observed_monotonic_ns = int(
             getattr(frame, "received_monotonic_ns", 0) or time.monotonic_ns()
         )
+        worker = self._supervisor_worker
+        if worker is not None and not worker.supervisor.released:
+            for processor in self.pipeline.processors:
+                hold = getattr(processor, "hold_position", None)
+                if hold is not None:
+                    hold()
         try:
             references = self.pipeline.handle_source_frame(
                 frame, changed_components=changed_components
@@ -768,6 +759,17 @@ class UnifiedTeleopRunner:
                 if setter is not None:
                     setter(str(exc))
             raise
+        if worker is None:
+            return
+        produced = {reference.processor for reference in references}
+        for processor in self.pipeline.processors:
+            # The hand's data changed but gave no command: it is unusable.
+            if (
+                isinstance(processor, RPHandProcessor)
+                and processor.name not in produced
+                and processor.update_components & changed_components
+            ):
+                worker.mark_hand_lost(processor.name)
         for reference in references:
             if any(output["type"] == "ros2_ufo_latent"
                    and output["processor"] == reference.processor
@@ -776,11 +778,19 @@ class UnifiedTeleopRunner:
                     **reference.metadata,
                     "input_observed_monotonic_ns": input_observed_monotonic_ns,
                 })
-            self._supervisor_worker.observe(
+            worker.observe(
                 reference,
                 input_observed_monotonic_ns=input_observed_monotonic_ns,
             )
-        self._supervisor_worker.raise_if_failed()
+        worker.raise_if_failed()
+
+    def _on_input_stale(self) -> None:
+        """Reset retarget continuity; the Supervisor keeps output locked."""
+
+        if self._supervisor_worker is not None:
+            self._supervisor_worker.mark_stale()
+        self.pipeline.handle_input_stale()
+        print("Input stale; waiting for new data", flush=True)
 
     def _freshness_key(self, frame: Any) -> Any:
         if "body" in self.config.components:
@@ -877,242 +887,27 @@ class UnifiedTeleopRunner:
             acquisition_plan=self._input_selector.acquisition_plan,
         )
 
-    def _run_polling(self) -> None:
-        if self._supervision_enabled:
-            # Supervised polling uses a dedicated input thread so a slow GMR
-            # solve cannot prevent PICO A/B edges from reaching Supervisor.
-            self._run_supervised_callback(native=False)
-            return
-        source = self._build_polling_source()
-        self._source = source
-        source.start()
-        period = 1.0 / self.config.rate_hz
-        last_frame_timestamp = None
-        last_freshness_key = None
-        last_new_frame = time.monotonic()
-        ever_received = False
-        recovery_pending = False
-        component_tracker = SourceComponentTracker(
-            self.config.components,
-            acquisition_plan=self._input_selector.acquisition_plan,
-        )
-        while True:
-            started = time.monotonic()
-            frame = source.poll()
-            self._observe_source_sample(frame)
-            now = time.monotonic()
-            last_new_frame = self._startup_clock(last_new_frame, ever_received)
-            if (
-                ever_received
-                and not recovery_pending
-                and (now - last_new_frame) * 1000
-                > self.config.freshness_timeout_ms
-            ):
-                # Check the gap before the frame that ended it refreshes time.
-                print("XR polling source lost; waiting for PICO right A")
-                self.pipeline.handle_tracking_lost()
-                recovery_pending = True
-            frame_changed = False
-            freshness_changed = False
-            if frame is not None:
-                changed_components = component_tracker.observe(frame)
-                frame_changed = frame.timestamp_ns != last_frame_timestamp
-                if frame_changed:
-                    last_frame_timestamp = frame.timestamp_ns
-                (
-                    changed_components,
-                    freshness_changed,
-                    freshness_key,
-                ) = self._classify_component_changes(
-                    frame, changed_components, last_freshness_key,
-                    allow_clock_reset=(ever_received and (now - last_new_frame) * 1000
-                                       > self.config.freshness_timeout_ms),
-                )
-                if freshness_changed:
-                    last_freshness_key = freshness_key
-                    last_new_frame = now
-                    ever_received = True
+    def _run_input_loop(self) -> None:
+        """Process the newest frame until the source fails or the user exits.
 
-                if recovery_pending and (
-                    frame_changed or freshness_changed or changed_components
-                ):
-                    body_ready = (
-                        (
-                            "body" not in self.config.components
-                            or body_freshness_key(frame) is not None
-                        )
-                        and ever_received
-                        and (now - last_new_frame) * 1000
-                        <= self.config.freshness_timeout_ms
-                    )
-                    if self.pipeline.handle_recovery_frame(
-                        self._overlay_keyboard_buttons(frame), body_ready=body_ready
-                    ):
-                        self.pipeline.handle_source_frame(
-                            frame,
-                            changed_components=changed_components,
-                        )
-                        recovery_pending = False
-                        print("XR processing resumed by PICO right A")
-                    elif changed_components:
-                        self.pipeline.handle_source_frame(
-                            frame, changed_components=changed_components
-                        )
-                elif changed_components:
-                    self.pipeline.handle_source_frame(
-                        frame, changed_components=changed_components
-                    )
+        Every source mode reads the SDK on its own thread, so a slow solve
+        cannot keep A/X from reaching the Supervisor.
+        """
 
-            timeout_ms = (
-                self.config.startup_timeout_ms
-                if not ever_received
-                else self.config.freshness_timeout_ms
-            )
-            if (now - last_new_frame) * 1000 > timeout_ms:
-                if not ever_received:
-                    raise RuntimeError("XR polling source did not produce its first frame before timeout")
-                if not recovery_pending:
-                    print("XR polling source lost; waiting for PICO right A")
-                    self.pipeline.handle_tracking_lost()
-                    recovery_pending = True
-                elif frame is not None:
-                    self.pipeline.handle_recovery_frame(
-                        self._overlay_keyboard_buttons(frame), body_ready=False
-                    )
-            elapsed = time.monotonic() - started
-            time.sleep(max(0.0, period - elapsed))
-
-    def _run_callback(self, *, native: bool) -> None:
-        if self._supervision_enabled:
-            self._run_supervised_callback(native=native)
-            return
-        if native:
+        if self.config.source_mode == "callback":
             self._source = XRobotNativeCallbackSource(
-                self._buffer_callback_frame,
+                self._buffer_native_frame,
                 self.sdk,
                 require_body="body" in self.config.components,
                 emit_without_body=True,
                 acquisition_plan=self._input_selector.acquisition_plan,
             )
         else:
-            polling = self._build_polling_source()
             self._source = PollingCallbackAdapter(
-                polling, self._buffer.put, period_s=1.0/self.config.rate_hz,
-                sample_callback=self._observe_source_sample,
-            )
-        self._source.start()
-        generation = 0
-        ever_received = False
-        recovery_pending = False
-        last_freshness_key = None
-        last_new_frame = time.monotonic()
-        component_tracker = SourceComponentTracker(
-            self.config.components,
-            acquisition_plan=self._input_selector.acquisition_plan,
-        )
-        while True:
-            timeout_ms = self.config.freshness_timeout_ms if ever_received else self.config.startup_timeout_ms
-            frame, next_generation = self._buffer.wait_next(generation, timeout_ms / 1000.0)
-            check_error = getattr(self._source, "raise_if_failed", None)
-            if check_error is not None:
-                check_error()
-            now = time.monotonic()
-            last_new_frame = self._startup_clock(last_new_frame, ever_received)
-            if (
-                ever_received
-                and not recovery_pending
-                and (now - last_new_frame) * 1000
-                > self.config.freshness_timeout_ms
-            ):
-                # A queued frame can arrive after the deadline while processing
-                # was busy. Record the loss before it refreshes the clock.
-                print("XR callback source lost; waiting for PICO right A")
-                self.pipeline.handle_tracking_lost()
-                recovery_pending = True
-            if next_generation > generation and frame is not None:
-                generation = next_generation
-                changed_components = component_tracker.observe(frame)
-                (
-                    changed_components,
-                    freshness_changed,
-                    freshness_key,
-                ) = self._classify_component_changes(
-                    frame, changed_components, last_freshness_key,
-                    allow_clock_reset=(ever_received and (now - last_new_frame) * 1000
-                                       > self.config.freshness_timeout_ms),
-                )
-                if freshness_changed:
-                    last_freshness_key = freshness_key
-                    last_new_frame = now
-                    ever_received = True
-
-                if recovery_pending:
-                    body_ready = (
-                        (
-                            "body" not in self.config.components
-                            or body_freshness_key(frame) is not None
-                        )
-                        and ever_received
-                        and (now - last_new_frame) * 1000
-                        <= self.config.freshness_timeout_ms
-                    )
-                    if self.pipeline.handle_recovery_frame(
-                        self._overlay_keyboard_buttons(frame), body_ready=body_ready
-                    ):
-                        self.pipeline.handle_source_frame(
-                            frame,
-                            changed_components=changed_components,
-                        )
-                        recovery_pending = False
-                        print("XR processing resumed by PICO right A")
-                    elif changed_components:
-                        self.pipeline.handle_source_frame(
-                            frame, changed_components=changed_components
-                        )
-                elif changed_components:
-                    self.pipeline.handle_source_frame(
-                        frame, changed_components=changed_components
-                    )
-
-            if not ever_received and (
-                now - last_new_frame
-            ) * 1000 > self.config.startup_timeout_ms:
-                raise RuntimeError("XR source did not produce its first frame before timeout")
-            if (
-                ever_received
-                and (now - last_new_frame) * 1000
-                > self.config.freshness_timeout_ms
-                and not recovery_pending
-            ):
-                print("XR callback source lost; waiting for PICO right A")
-                self.pipeline.handle_tracking_lost()
-                recovery_pending = True
-            elif (
-                recovery_pending
-                and (now - last_new_frame) * 1000
-                > self.config.freshness_timeout_ms
-                and frame is not None
-            ):
-                self.pipeline.handle_recovery_frame(
-                    self._overlay_keyboard_buttons(frame), body_ready=False
-                )
-
-    def _run_supervised_callback(self, *, native: bool) -> None:
-        if native:
-            self._source = XRobotNativeCallbackSource(
-                self._buffer_supervised_callback_frame,
-                self.sdk,
-                require_body="body" in self.config.components,
-                emit_without_body=True,
-                acquisition_plan=self._input_selector.acquisition_plan,
-            )
-        else:
-            polling = self._build_polling_source()
-            self._source = PollingCallbackAdapter(
-                polling,
+                self._build_polling_source(),
                 self._buffer.put,
                 period_s=1.0 / self.config.rate_hz,
-                sample_callback=self._observe_supervisor_buttons,
+                sample_callback=self._observe_pad_buttons,
             )
         self._source.start()
         generation = 0
@@ -1125,10 +920,12 @@ class UnifiedTeleopRunner:
             acquisition_plan=self._input_selector.acquisition_plan,
         )
         while True:
+            # Wake regularly before the first frame too, to report a failed
+            # source or output at once instead of after the startup timeout.
             timeout_ms = (
                 self.config.freshness_timeout_ms
                 if ever_received
-                else self.config.startup_timeout_ms
+                else min(self.config.startup_timeout_ms, 200.0)
             )
             frame, next_generation = self._buffer.wait_next(
                 generation, timeout_ms / 1000.0
@@ -1144,16 +941,8 @@ class UnifiedTeleopRunner:
                 and (now - last_new_frame) * 1000
                 > self.config.freshness_timeout_ms
             ):
-                # Reset retarget continuity before processing the frame that
-                # ended a long input gap. The Supervisor independently keeps
-                # final output fail-closed until its recovery conditions pass.
-                print(
-                    "PICO Body stale; retarget producer paused, "
-                    "Supervisor remains active"
-                )
-                self.pipeline.handle_input_stale()
-                assert self._supervisor_worker is not None
-                self._supervisor_worker.mark_stale()
+                # Reset before processing the frame that ended the gap.
+                self._on_input_stale()
                 input_stale = True
             if next_generation > generation and frame is not None:
                 generation = next_generation
@@ -1173,26 +962,13 @@ class UnifiedTeleopRunner:
                     ever_received = True
                     input_stale = False
                 if changed_components:
-                    self._produce_supervised_references(
-                        frame, changed_components=changed_components
-                    )
+                    self._process_frame(frame, changed_components=changed_components)
 
             if not ever_received and (
                 now - last_new_frame
             ) * 1000 > self.config.startup_timeout_ms:
                 raise RuntimeError(
-                    "XR source did not produce its first Body frame before timeout"
+                    "XR source did not produce its first frame before timeout"
                 )
-            if (
-                ever_received
-                and (now - last_new_frame) * 1000
-                > self.config.freshness_timeout_ms
-                and not input_stale
-            ):
-                print("PICO Body stale; retarget producer paused, Supervisor remains active")
-                self.pipeline.handle_input_stale()
-                assert self._supervisor_worker is not None
-                self._supervisor_worker.mark_stale()
-                input_stale = True
-            assert self._supervisor_worker is not None
-            self._supervisor_worker.raise_if_failed()
+            if self._supervisor_worker is not None:
+                self._supervisor_worker.raise_if_failed()

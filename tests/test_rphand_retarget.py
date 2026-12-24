@@ -427,7 +427,12 @@ def test_modular_yaml_configs_load_validate_and_build() -> None:
     assert pico_cfg.source == "pico"
     assert pico_cfg.processors == ("rp1_gmr", "rp_hand_left", "rp_hand_right")
     assert pico_cfg.supervision["enabled"] is True
+    # Hands go out at once; the body keeps the stand/blend clock.
     assert pico_cfg.supervision["publish_mode"] == "event_driven"
+    assert pico_cfg.deploy["enabled"] is True
+    assert pico_cfg.deploy["transition_steps"] == 100
+    body_output = next(o for o in pico_cfg.outputs if o["processor"] == "rp1_gmr")
+    assert body_output["qos"] == "reliable_history_21"
 
     pn_cfg = load_config(PROJECT_ROOT / "configs" / "teleop_modular_pnlink_body_hands.yaml")
     assert pn_cfg.source == "pnlink"
@@ -439,7 +444,6 @@ def test_modular_yaml_configs_load_validate_and_build() -> None:
     assert pn_cfg.supervision.get("publish_mode", "fixed_rate") == "fixed_rate"
     assert pn_cfg.deploy["enabled"] is True
     assert pn_cfg.deploy["transition_steps"] == 100
-    assert pn_cfg.deploy["source_timeout_ms"] == pn_cfg.supervision["stale_after_ms"]
 
     # Build sinks for both configs (does not open ROS 2).
     for cfg in (pico_cfg, pn_cfg):
@@ -462,8 +466,7 @@ def test_modular_yaml_configs_load_validate_and_build() -> None:
             "rp_hand_left": {"retargeter": "controller"},
             "rp_hand_right": {"retargeter": "none"},
         },
-        command_gate="always",
-        supervision={"enabled": True, "publish_mode": "event_driven"},
+        supervision={"publish_mode": "event_driven"},
     )
     procs = build_processors(light_cfg)
     assert [p.name for p in procs] == ["rp1_body", "rp_hand_left", "rp_hand_right"]
@@ -480,7 +483,6 @@ def test_modular_yaml_configs_load_validate_and_build() -> None:
                 "rp1_body": {"retargeter": "none"},
                 "rp_hand_left": {"retargeter": "dexpilot"},
             },
-            command_gate="always",
         )
 
 
@@ -508,6 +510,7 @@ def test_supervised_output_worker_multi_channel_body_and_hands() -> None:
     left_sink = _RecordingSink()
     right_sink = _RecordingSink()
     supervisor = ReferenceSupervisor(
+        start_locked=False,
         delayed_after_ms=200.0,
         stale_after_ms=500.0,
         stale_action="stop",
@@ -523,6 +526,15 @@ def test_supervised_output_worker_multi_channel_body_and_hands() -> None:
         output_rate_hz=20.0,
         publish_mode="event_driven",
         primary_processor="rp1_gmr",
+        hand_supervisors={
+            name: ReferenceSupervisor(
+                start_locked=False,
+                delayed_after_ms=200.0,
+                stale_after_ms=500.0,
+                stale_action="stop",
+            )
+            for name in ("rp_hand_left", "rp_hand_right")
+        },
     )
     worker.start()
     try:
@@ -564,6 +576,8 @@ def test_supervised_output_worker_multi_channel_body_and_hands() -> None:
         assert right_sink.payloads, "right hand reference was dropped in multi-channel supervision"
         assert left_sink.payloads[-1]["counts"] == (8000, 1000, 2000, 3000, 4000, 5000)
         assert right_sink.payloads[-1]["counts"] == (8000, 5000, 4000, 3000, 2000, 1000)
+        # Without a deploy block a command is sent once, not repeated.
+        assert len(left_sink.payloads) == len(right_sink.payloads) == 1
 
         # Manual stop gates auxiliary hand output as well as body output.
         worker.observe_buttons(right_primary=False, right_secondary=False, left_primary=True)

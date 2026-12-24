@@ -6,7 +6,7 @@
 #           spawn 独立子进程运行 Mink 求解器，并通过 deploy 状态机以 50 Hz
 #           持续发布站姿或跟随参考：启动后保持站姿，A 跟随，X 回站姿，均平滑过渡。
 # 数据流向：PN-Link SDK（100Hz UDP body.pose）
-#           -> runtime（同进程 50 Hz fixed_rate 监督器，无手柄急停 controller_stop: false）
+#           -> runtime（Supervisor 放行：终端 A 跟随，X 或断流回站姿）
 #           -> channels.body（PN-Mink spawn 子进程求解 + 28-DoF FK 参考，处理器 rp1_body）
 #           -> deploy（rp1_28dof_stand 站姿 + 100 步平滑过渡 + start_teleop/stop_teleop）
 #           -> ros2_float_array（/tracking/current_reference，QoS: reliable_history_21）
@@ -52,20 +52,18 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、固定频率发布与安全门控（统一旧版 safety + supervision）
+# 运行时：启停与断流由 Supervisor 统一判断（启动后保持站姿，按 A 才开始跟随）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停发）
-  publish_mode: fixed_rate   # 固定频率发布（deploy.enabled: true 强制要求，不可用 event_driven）
+  publish_mode: fixed_rate   # 固定频率发布；启用 deploy 时身体始终按 output_rate_hz 发布
   output_rate_hz: 50         # 参考发布频率（Hz，与 rp1_deploy_new 50 Hz 推理周期对齐）
   startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，须 > 0）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
-  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  stale_after_ms: 200        # 断流超过此时长：平滑退回站姿，恢复后须重新按 A（ms，须 > delayed_after_ms）
   rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（断流后由 deploy 平滑退回站姿）| hold_last
-  command_gate: always       # 指令门控：always（监督器全权管理最终发布）
-  controller_stop: false     # PN-Link 无 PICO 手柄，关闭手柄按键急停
+  stale_action: stop         # 仅用于未启用 deploy 的配置；deploy 断流后总是退回站姿
+  controller_stop: false     # PN-Link 没有手柄，用终端 A/X 或服务启停
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（28-DoF PN-Mink 微分 IK 重定向 + ROS 2 输出）
@@ -101,7 +99,6 @@ deploy:
   enabled: true              # 启动后先发布站姿；按 A 平滑切入跟随，按 X 平滑退回站姿
   idle_preset: rp1_28dof_stand # 站姿预设，与 rp1_deploy_new 的 joint_default_angle 一致
   transition_steps: 100      # 站姿 <-> 跟随的插值步数（50 Hz 下为 2 秒）
-  source_timeout_ms: 200     # 动捕中断超过此时长后平滑退回站姿，需重新按 A（ms，与 stale_after_ms 一致）
   services: true             # 注册 ROS 2 Trigger 服务，作用与 A/X 相同
   start_service: start_teleop # 切入跟随的服务名
   stop_service: stop_teleop   # 退回站姿的服务名

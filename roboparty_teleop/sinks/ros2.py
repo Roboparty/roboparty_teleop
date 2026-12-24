@@ -99,32 +99,6 @@ def _finite_values(values: Any, field: str) -> list[float]:
     return result
 
 
-class Ros2JointStateSink(_Ros2Sink):
-    message_module = "sensor_msgs.msg"
-    message_name = "JointState"
-
-    def __init__(self, topic: str, *, joint_names: list[str] | tuple[str, ...] | None = None, node: Any = None, qos: Any = 10) -> None:
-        super().__init__(topic, node=node, qos=qos)
-        self.joint_names = tuple(joint_names or ())
-
-    def _publish(self, payload: Mapping[str, Any]) -> None:
-        names = payload.get("name", payload.get("joint_names", self.joint_names))
-        positions = payload.get("position", payload.get("joint_position"))
-        if names is None or positions is None:
-            raise ValueError("JointState payload requires name/joint_names and position/joint_position")
-        if len(names) != len(positions):
-            raise ValueError("JointState names and positions must have equal length")
-        message = self._message_type()
-        message.name, message.position = list(names), _finite_values(positions, "position")
-        for field in ("velocity", "effort"):
-            if payload.get(field) is not None:
-                values = _finite_values(payload[field], field)
-                if len(values) != len(positions):
-                    raise ValueError(f"JointState {field} and positions must have equal length")
-                setattr(message, field, values)
-        self._publisher.publish(message)
-
-
 class Ros2FloatArraySink(_Ros2Sink):
     message_module = "std_msgs.msg"
     message_name = "Float32MultiArray"
@@ -202,6 +176,56 @@ class Ros2FloatArraySink(_Ros2Sink):
             self._sparse5_publisher.publish(sparse_message)
             if self._sparse5_viewer is not None:
                 self._sparse5_viewer.update_pose(poses)
+
+
+class Ros2HumanPoseSink(_Ros2Sink):
+    """Publish named human joint poses as ``sensor_msgs/MultiDOFJointState``.
+
+    Every transform is a position in metres and an orientation in the frame of
+    ``header.frame_id``, not relative to the parent joint. ``header.stamp`` is
+    the time this computer received the sample.
+    """
+
+    message_module = "sensor_msgs.msg"
+    message_name = "MultiDOFJointState"
+    node_name = "roboparty_teleop_human_sink"
+
+    def _load_ros(self) -> tuple[Any, Any]:
+        rclpy, message_type = super()._load_ros()
+        try:
+            from geometry_msgs.msg import Transform
+        except ImportError as exc:
+            raise SinkError("Ros2HumanPoseSink requires geometry_msgs.msg") from exc
+        self._transform_type = Transform
+        return rclpy, message_type
+
+    def _publish(self, payload: Mapping[str, Any]) -> None:
+        human = payload.get("human_pose")
+        if human is None:
+            raise ValueError("human pose output requires a reference with human_pose")
+        names, positions, orientations = (
+            human["joint_names"], human["position"], human["orientation"]
+        )
+        if not len(names) == len(positions) == len(orientations):
+            raise ValueError("human pose names, positions, and orientations must match")
+        message = self._message_type()
+        stamp = message.header.stamp
+        stamp.sec, stamp.nanosec = divmod(
+            int(human["received_timestamp_ns"]), 1_000_000_000
+        )
+        message.header.frame_id = str(human["frame_id"])
+        message.joint_names = [str(name) for name in names]
+        transforms = []
+        for position, orientation in zip(positions, orientations):
+            transform = self._transform_type()
+            x, y, z = _finite_values(position, "human position")
+            transform.translation.x, transform.translation.y, transform.translation.z = x, y, z
+            w, x, y, z = _finite_values(orientation, "human orientation")
+            rotation = transform.rotation
+            rotation.w, rotation.x, rotation.y, rotation.z = w, x, y, z
+            transforms.append(transform)
+        message.transforms = transforms
+        self._publisher.publish(message)
 
 
 DEFAULT_DEXHAND_TOPICS: dict[str, str] = {

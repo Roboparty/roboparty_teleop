@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 import math
+import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ from ..runtime.lanes import (
     ExternalPythonLane,
     InprocLane,
     SpawnLane,
+    ros_free_search_path,
 )
 from ..runtime.rphand_worker import create_rphand_handler
 from .base import RobotReference
@@ -96,12 +98,17 @@ class RPHandProcessor:
 
         if self.retargeter == "none":
             self.required_components: frozenset[str] = frozenset()
+            self.update_components: frozenset[str] = frozenset()
         elif self.retargeter == "controller":
             self.required_components = frozenset({"controllers"})
+            self.update_components = frozenset(
+                {f"controller:{side}:pose", f"controller:{side}:joy"}
+            )
         else:
             self.required_components = frozenset({"hands"})
+            self.update_components = frozenset({f"hand:{side}"})
 
-        if self.retargeter == "controller":
+        if self.retargeter != "none":
             cfg_source = (
                 DEFAULT_RPHAND_CONTROLLER_CONFIG
                 if controller_config is None and DEFAULT_RPHAND_CONTROLLER_CONFIG.exists()
@@ -110,6 +117,13 @@ class RPHandProcessor:
             self._controller_cfg = load_controller_config(cfg_source, side=self.side)
         else:
             self._controller_cfg = None
+
+        # The open pose of a DexPilot hand comes from the same presets.
+        self.open_counts: tuple[int, ...] | None = (
+            None
+            if self._controller_cfg is None
+            else controller_target((0.0, 0.0), self._controller_cfg)
+        )
 
         self._lane: ExecutionLane | None = None
         self._pending_reset = False
@@ -145,6 +159,7 @@ class RPHandProcessor:
                 worker_kwargs=worker_kwargs,
                 startup_timeout_s=self.startup_timeout_s,
                 call_timeout_s=self.timeout_s,
+                isolate_from_ros=True,
             )
         else:
             assert self.python is not None
@@ -156,10 +171,16 @@ class RPHandProcessor:
             ]
             if isinstance(self.solver_factory, str):
                 args.extend(["--solver-factory", self.solver_factory])
+            env = dict(os.environ)
+            library_path = ros_free_search_path("LD_LIBRARY_PATH", python=self.python)
+            env.pop("LD_LIBRARY_PATH", None)
+            if library_path is not None:
+                env["LD_LIBRARY_PATH"] = library_path
             lane = ExternalPythonLane(
                 python=self.python,
                 worker_script=_WORKER_SCRIPT,
                 worker_args=args,
+                env=env,
                 startup_timeout_s=self.startup_timeout_s,
                 call_timeout_s=self.timeout_s,
             )

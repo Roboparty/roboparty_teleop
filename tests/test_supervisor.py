@@ -31,8 +31,9 @@ def reference(sequence: int, *, source_timestamp_ns: int | None = None):
     )
 
 
-def supervisor(clock: FakeClock, *, stale_action="hold_last"):
+def supervisor(clock: FakeClock, *, stale_action="hold_last", start_locked=False):
     return ReferenceSupervisor(
+        start_locked=start_locked,
         delayed_after_ms=100,
         stale_after_ms=200,
         stale_action=stale_action,
@@ -92,23 +93,171 @@ def test_stale_holds_last_output_until_fresh_reference_and_post_loss_a_edge():
     assert monitor.tick().sequence_id == second.sequence_id
 
 
-def test_a_request_can_be_latched_while_stale_but_needs_fresh_reference():
+def test_a_without_fresh_data_is_ignored_instead_of_remembered():
     clock = FakeClock()
     monitor = supervisor(clock)
-    first = reference(1)
-    second = reference(2)
-
-    monitor.observe(first)
+    monitor.observe(reference(1))
     monitor.tick()
     clock.advance_ms(250)
-    assert monitor.state is ReferenceState.STALE
-    assert not monitor.observe_buttons(right_primary=False)
+    monitor.observe_buttons(right_primary=False)
     assert not monitor.observe_buttons(right_primary=True)
-    assert monitor.state is ReferenceState.STALE
+    assert "No fresh" in monitor.pop_notice()
+    assert monitor.pop_notice() is None
 
-    monitor.observe(second)
-    assert monitor.state is ReferenceState.LIVE
-    assert monitor.tick().sequence_id == second.sequence_id
+    # Data returns much later: nothing may start by itself.
+    clock.advance_ms(30_000)
+    monitor.observe(reference(2))
+    assert not monitor.observe_buttons(right_primary=True)
+    assert monitor.state is ReferenceState.WAIT_REARM
+
+    monitor.observe_buttons(right_primary=False)
+    assert monitor.observe_buttons(right_primary=True)
+    assert monitor.tick().sequence_id == 2
+
+
+def test_output_starts_locked_until_a_is_released_and_pressed():
+    clock = FakeClock()
+    monitor = supervisor(clock, start_locked=True)
+    assert monitor.state is ReferenceState.STARTING
+    # A held since before the program started is not a press.
+    monitor.observe_buttons(right_primary=True)
+    monitor.observe(reference(1))
+    assert not monitor.observe_buttons(right_primary=True)
+    assert monitor.state is ReferenceState.WAIT_START
+    # Nothing was ever sent, so hold_last has nothing to repeat either.
+    assert monitor.tick() is None
+
+    monitor.observe_buttons(right_primary=False)
+    assert monitor.observe_buttons(right_primary=True)
+    assert monitor.tick().sequence_id == 1
+
+
+def test_output_is_locked_by_default():
+    assert not ReferenceSupervisor().released
+
+
+def test_loss_before_the_first_start_still_waits_for_start():
+    clock = FakeClock()
+    monitor = supervisor(clock, start_locked=True)
+    monitor.observe(reference(1))
+    clock.advance_ms(250)
+    assert monitor.state is ReferenceState.STALE
+    assert monitor.tick() is None
+    monitor.observe(reference(2))
+    assert monitor.state is ReferenceState.WAIT_START
+
+
+def test_direct_requests_need_no_prior_release_but_obey_the_same_rules():
+    clock = FakeClock()
+    monitor = supervisor(clock, start_locked=True)
+    assert "No fresh" in monitor.request_start()
+    monitor.observe(reference(1))
+    assert monitor.request_start() is None
+    assert monitor.released
+
+    monitor.request_stop()
+    assert monitor.state is ReferenceState.MANUAL_STOP
+    monitor.observe_buttons(right_primary=None, left_primary=True)
+    assert "still held" in monitor.request_start()
+    monitor.observe_buttons(right_primary=None, left_primary=False)
+    assert monitor.request_start() is None
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_pad_lost_while_x_is_pressed_does_not_block_later_starts(direct):
+    clock = FakeClock()
+    monitor = supervisor(clock)
+    monitor.observe(reference(1))
+    monitor.observe_buttons(right_primary=False, left_primary=True)
+    assert monitor.state is ReferenceState.MANUAL_STOP
+    monitor.observe_buttons(right_primary=False, left_primary=None)
+    if direct:
+        assert monitor.request_start() is None
+    else:
+        assert monitor.observe_buttons(right_primary=True, left_primary=None)
+    assert monitor.released
+    # The pad returns with X still pressed: that stops again.
+    assert not monitor.observe_buttons(right_primary=False, left_primary=True)
+    assert monitor.state is ReferenceState.MANUAL_STOP
+
+
+@pytest.mark.parametrize(
+    "held, reason", [("left_primary", "X"), ("right_secondary", "B")]
+)
+def test_pad_a_is_refused_with_a_reason_while_x_or_b_is_held(held, reason):
+    clock = FakeClock()
+    monitor = supervisor(clock, start_locked=True)
+    monitor.observe(reference(1))
+    monitor.observe_buttons(right_primary=False)
+    for pressed in (False, False, True):
+        assert not monitor.observe_buttons(right_primary=pressed, **{held: True})
+    notice = monitor.pop_notice()
+    assert reason in notice and "still held" in notice
+    # Letting go of X or B does not turn the held A into a start.
+    assert not monitor.observe_buttons(right_primary=True)
+    monitor.observe_buttons(right_primary=False)
+    assert monitor.observe_buttons(right_primary=True)
+
+
+def test_unknown_sample_between_release_and_press_keeps_the_press():
+    """Native callback snapshots may omit the controllers."""
+
+    clock = FakeClock()
+    monitor = supervisor(clock, start_locked=True)
+    monitor.observe(reference(1))
+    monitor.observe_buttons(right_primary=False, left_primary=False)
+    monitor.observe_buttons(right_primary=None, left_primary=None)
+    assert monitor.observe_buttons(right_primary=True, left_primary=False)
+
+
+def test_hold_last_never_repeats_a_pose_from_before_the_latest_start():
+    clock = FakeClock()
+    monitor = supervisor(clock, stale_action="hold_last")
+    monitor.observe(reference(1))
+    assert monitor.tick().sequence_id == 1
+    monitor.request_stop()
+    clock.advance_ms(60_000)
+    monitor.observe(reference(2))
+    clock.advance_ms(195)
+    assert monitor.request_start() is None
+    # The data goes stale before anything was sent after this start.
+    clock.advance_ms(10)
+    assert monitor.tick() is None
+
+
+def test_release_id_changes_only_on_a_real_release():
+    clock = FakeClock()
+    monitor = supervisor(clock, start_locked=True)
+    monitor.observe(reference(1))
+    assert monitor.decide().release_id == 0
+    monitor.request_start()
+    first = monitor.decide().release_id
+    # A while already following is not a new start.
+    monitor.request_start()
+    monitor.observe_buttons(right_primary=False)
+    monitor.observe_buttons(right_primary=True)
+    assert monitor.decide().release_id == first
+
+    # Stop and restart between two output cycles must stay visible.
+    monitor.request_stop()
+    monitor.request_start()
+    assert monitor.released and monitor.decide().release_id == first + 1
+
+
+@pytest.mark.parametrize("field", ["joint_position", "root_position", "body_position"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_non_finite_reference_is_dropped_and_does_not_refresh_age(field, value):
+    from dataclasses import replace
+
+    clock = FakeClock()
+    monitor = supervisor(clock)
+    monitor.observe(reference(1))
+    clock.advance_ms(20)
+    assert not monitor.observe(replace(reference(2), **{field: np.array([[0.0, value]])}))
+    # One bad frame is skipped; following continues with the last good one.
+    assert monitor.tick().sequence_id == 1
+    clock.advance_ms(180)
+    assert monitor.state is ReferenceState.STALE
 
 
 def test_stop_policy_suppresses_output_while_stale_and_waiting_for_rearm():
@@ -171,7 +320,7 @@ def test_rate_uses_only_genuinely_new_references_in_rolling_window():
     assert monitor.health_snapshot().rate_hz == 0.0
 
 
-def test_right_b_cancels_a_request_and_requires_a_new_release_and_press():
+def test_right_b_blocks_a_and_requires_a_new_release_and_press():
     clock = FakeClock()
     monitor = supervisor(clock)
     monitor.observe(reference(1))
@@ -179,11 +328,10 @@ def test_right_b_cancels_a_request_and_requires_a_new_release_and_press():
     clock.advance_ms(250)
     assert monitor.state is ReferenceState.STALE
 
-    monitor.observe_buttons(right_primary=False)
-    monitor.observe_buttons(right_primary=True)
-    monitor.observe_buttons(right_primary=False, right_secondary=True)
     monitor.observe(reference(2))
     assert monitor.state is ReferenceState.WAIT_REARM
+    monitor.observe_buttons(right_primary=False, right_secondary=True)
+    assert not monitor.observe_buttons(right_primary=True, right_secondary=True)
 
     assert not monitor.observe_buttons(right_primary=True)
     assert not monitor.observe_buttons(right_primary=False)
@@ -254,12 +402,10 @@ def test_late_solver_result_is_rejected_using_input_monotonic_time():
     assert monitor.state is ReferenceState.STALE
     assert monitor.tick() is None
 
-    monitor.observe_buttons(right_primary=False)
-    monitor.observe_buttons(right_primary=True)
     assert monitor.observe(
         reference(2), input_observed_monotonic_ns=clock.now_ns
     )
-    assert monitor.state is ReferenceState.LIVE
+    assert monitor.state is ReferenceState.WAIT_REARM
 
 
 def test_mark_stale_requires_rearm_even_before_reference_age_threshold():

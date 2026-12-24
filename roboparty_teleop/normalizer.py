@@ -43,6 +43,16 @@ def valid_xrobot_pose(raw: Any) -> bool:
     return all(math.isfinite(value) for value in values) and sum(value * value for value in values[3:]) > 1e-12
 
 
+def _unit_value_or_none(raw: Any) -> float | None:
+    """An unusable trigger or grip counts as missing, like an unusable pose."""
+
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if 0.0 <= value <= 1.0 else None
+
+
 def xrobot_spatial_vector(raw: Iterable[Any]) -> tuple[float, ...]:
     x, y, z, rx, ry, rz = (float(value) for value in raw)
     return (x, -z, y, rx, -rz, ry)
@@ -95,7 +105,9 @@ class XRobotFrameNormalizer:
         hand_timestamp = int(raw.component_timestamps.get("hands", timestamp))
         head_timestamp = int(raw.component_timestamps.get("head", timestamp))
         body = None
-        if raw.body is not None:
+        # Without a usable body the frame gives no reference; the Supervisor
+        # returns to stand if that lasts longer than its limit.
+        if raw.body is not None and all(valid_xrobot_pose(pose) for pose in raw.body):
             velocities = tuple(xrobot_spatial_vector(row) for row in raw.velocities) if raw.velocities is not None else None
             accelerations = tuple(xrobot_spatial_vector(row) for row in raw.accelerations) if raw.accelerations is not None else None
             body = BodyState(tuple(xrobot_pose(pose, body_timestamp) for pose in raw.body), body_timestamp, velocities, accelerations, raw.imu_timestamps)
@@ -104,8 +116,8 @@ class XRobotFrameNormalizer:
             pose_raw = _state_value(state, "pose")
             controller = ControllerState(
                 pose=xrobot_pose(pose_raw, controller_timestamp) if valid_xrobot_pose(pose_raw) else None,
-                trigger=_state_value(state, "trigger"),
-                grip=_state_value(state, "grip"),
+                trigger=_unit_value_or_none(_state_value(state, "trigger")),
+                grip=_unit_value_or_none(_state_value(state, "grip")),
                 axis=_state_value(state, "axis"),
                 primary=_state_value(state, "primary_button", "primary"),
                 secondary=_state_value(state, "secondary_button", "secondary"),
@@ -159,7 +171,7 @@ class XRobotFrameNormalizer:
                 xrobot_spatial_vector(acceleration) if acceleration is not None else None,
                 tracker_timestamp,
             )
-        return TeleopFrame(timestamp_ns=timestamp, body=body, controllers=controllers, hands=hands, headset=headset, motion_trackers=trackers, sequence=self._sequence, received_timestamp_ns=time.time_ns())
+        return TeleopFrame(timestamp_ns=timestamp, body=body, controllers=controllers, hands=hands, headset=headset, motion_trackers=trackers, sequence=self._sequence, received_timestamp_ns=int(raw.received_wall_time_ns or time.time_ns()))
 
 
 class PNLinkFrameNormalizer:
@@ -237,5 +249,5 @@ class PNLinkFrameNormalizer:
             headset=None,
             motion_trackers={},
             sequence=self._sequence,
-            received_timestamp_ns=time.time_ns(),
+            received_timestamp_ns=int(raw.received_wall_time_ns or time.time_ns()),
         )

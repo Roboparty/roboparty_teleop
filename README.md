@@ -26,13 +26,12 @@ flowchart LR
     subgraph Lanes["Modular Channels & Execution Lanes (inproc / spawn / external_python)"]
       BODY["channels.body\nGMR | FRAX | SOMA | PN-Mink | none"]
       HANDS["channels.left_hand / right_hand\ncontroller | dexpilot | none"]
-      ARMS["channels.dual_arm\narm_ik | none"]
     end
-    SUP["Runtime Supervisor\n(freshness / manual stop / re-arm)\nfixed_rate | event_driven\n+ optional Deploy Blend"]
+    SUP["Runtime Supervisor\n(A start / X stop / freshness)\nfixed_rate | event_driven\n+ optional Deploy Blend"]
   end
 
   subgraph Out["Outputs & Observers"]
-    ROS["ROS 2\n/tracking/current_reference\n/tracking/sparse5_reference\n/dexhand_{left,right}/cmd\n/joint_ref_states"]
+    ROS["ROS 2\n/tracking/current_reference\n/tracking/sparse5_reference\n/dexhand_{left,right}/cmd\nhuman pose (optional)"]
     ZMQ["ZeroMQ\nsim2real JSON\n(tcp://*:28701)"]
     UFO["ROS 2 UFO Latent\n/ufo/live_z & /ufo/pico_control"]
     VIS["Async Viser / MuJoCo\n3D Viewer (:8080)"]
@@ -45,13 +44,11 @@ flowchart LR
   PLAN --> DELTA
   DELTA --> BODY
   DELTA --> HANDS
-  DELTA --> ARMS
   DELTA -.-> PTOP
   DELTA -.-> REC
   BODY --> SUP
   BODY -.-> VIS
   HANDS --> SUP
-  ARMS --> ROS
   SUP --> ROS
   SUP --> ZMQ
   SUP --> UFO
@@ -70,11 +67,10 @@ flowchart LR
 | | `frax` (28-DoF QP IK) | Open-source ready | Single-step ElastiQP with joint-limit, floor & self-collision constraints (`scripts/setup_frax_env.sh`, Python ≥ 3.11) |
 | | `pn_mink` (28-DoF QP IK) | Open-source ready | Differential Mink/DAQP IK for PN-Link (`execution: spawn`) |
 | | `soma` (`HHTools`) | Optional external env | Runs in an isolated Python 3.12 `human-humanoid-tools` env via `HHTOOLS_PYTHON` |
-| | `none` | Open-source ready | Zero-solver passthrough for pipeline/capture debugging |
+| | `none` | Open-source ready | No solver; outputs only the aligned human joints (see [Human Pose Output](#human-pose-output-retargeter-none)) |
 | **Dexterous Hands** | `controller` (RP-Hand) | Open-source ready | Maps controller trigger/grip to 6 integer motor counts `[0, 10000]` in-process |
 | | `dexpilot` (RP-Hand) | Open-source ready | 6-point Pinocchio/NLopt DexPilot for PICO 26-joint or PN 20-joint hands (`uv sync --extra dexpilot`) |
-| **Dual-Arm IK** | `arm_ik` | Optional external repo | Lazy-loads `RPOArmIK` from `ROBOPARTY_XR_REPO` (requires measured calibration) |
-| **Outputs** | `ros2_float_array` / `ros2_dexhand` / `ros2_joint_state` | Open-source ready | System ROS 2 Humble (Ubuntu 22.04) or Jazzy (Ubuntu 24.04) |
+| **Outputs** | `ros2_float_array` / `ros2_dexhand` / `ros2_human_pose` | Open-source ready | System ROS 2 Humble (Ubuntu 22.04) or Jazzy (Ubuntu 24.04) |
 | | `sim2real_zmq` / `zmq` | Open-source ready | `uv sync --extra zmq`; `RealtimeMotionBuffer` JSON protocol |
 | | `ros2_ufo_latent` | Optional external weights | ONNX backward encoder client; weights & robot-side actor are not bundled (see [`docs/ufo_teleop.md`](docs/ufo_teleop.md)) |
 | **Tooling & Ops** | Viser + MuJoCo 3D viewer, offline replay/comparison | Open-source ready | `uv sync --extra viewer`; side-by-side clip comparison at `:8090` |
@@ -331,7 +327,7 @@ Back in the repository root, launch RP1 24-DoF GMR + ROS 2 teleoperation (the wr
 ./scripts/run_ros2.sh
 ```
 
-Open the live 3D browser viewer at `http://localhost:8080`. In another terminal, inspect the published ROS 2 topic:
+Open the live 3D browser viewer at `http://localhost:8080`. Output starts locked: once body tracking is live, press right **A** to start it. In another terminal, inspect the published ROS 2 topic:
 
 ```bash
 project_root="$PWD"
@@ -341,7 +337,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
   --qos-reliability best_effort --qos-durability volatile --once
 ```
 
-A 24-DoF frame publishes 31 floats (`root xyz + quat wxyz + 24 joints`). On standard profiles, left **X** pauses final output; release and press right **A** to resume with a fresh body reference. Press `Ctrl-C` to exit.
+A 24-DoF frame publishes 31 floats (`root xyz + quat wxyz + 24 joints`). Left **X** stops output, and so does a data gap of 200 ms. Release and press right **A** to resume. Press `Ctrl-C` to exit.
 
 ---
 
@@ -356,8 +352,8 @@ Run one profile at a time to avoid contention over the SDK connection, viewer po
 | RP1 28-DoF FRAX + ROS 2 | `scripts/run_ros2_frax_28dof.sh` | 35-D QP IK with floor & self-collision constraints (`.venv-frax`) |
 | RP1 28-DoF SOMA + ROS 2 | `scripts/run_ros2_soma_28dof.sh` | 35-D via isolated HHTools Python 3.12 env |
 | RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink` (`spawn`) + 50 Hz stand/follow blend (terminal **A** / **X**; capture **N** / **F**, calibrate **C**, hand reset **R**) |
-| Modular PICO Body + RP-Hand | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + left/right `controller` hands + `event_driven` ROS 2 |
-| Modular PN-Link Body + RP-Hand | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink` (`spawn`) + left/right `dexpilot` (`spawn`) + 50 Hz body stand/follow blend |
+| Modular PICO Body + RP-Hand | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + left/right `controller` hands (open at startup, sent as soon as computed while following) + 50 Hz body stand/follow blend |
+| Modular PN-Link Body + RP-Hand | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink` (`spawn`) + left/right `dexpilot` (`spawn`, open at startup) + 50 Hz body stand/follow blend |
 | RP1 24/28-DoF GMR + ZMQ | `scripts/run_zmq.sh` / `scripts/run_zmq_28dof.sh` | `sim2real` `RealtimeMotionBuffer` JSON (`tcp://*:28701`) |
 | RP1 28-DoF GMR + Hands Overlay | `scripts/run_zmq_gmr_hands.sh` | ZMQ whole-body reference + PICO hand overlay in viewer |
 | RP1 28-DoF FRAX + ZMQ | `scripts/run_zmq_frax_28dof.sh` | `sim2real` JSON via `.venv-frax` |
@@ -365,7 +361,6 @@ Run one profile at a time to avoid contention over the SDK connection, viewer po
 | Deploy Inference (GMR / SOMA) | `scripts/rp1_deploy/run_local.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` continuous idle/live blend |
 | Deploy Sparse5 | `scripts/rp1_deploy/run_sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
 | UFO RP1 24-DoF + ROS 2 | `bash scripts/run_ros2.sh ufo` | GMR + ONNX latent encoder (`/ufo/live_z` & `/ufo/pico_control`); see [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
-| Dual-Arm IK + ROS 2 | `configs/teleop_dual_arm_ros2.yaml` | 10-DoF `/joint_ref_states` (`sensor_msgs/JointState`), requires external repo & calibration |
 | PICO Raw Topics Only | `scripts/run_pico_topics.sh` | `/pico/*` + Viser viewer (no GMR or MJCF loaded) |
 | Offline Replay Viewer | `scripts/replay_retarget_viewer.py` | Side-by-side 3D browser playback (`http://localhost:8090`) |
 | Record PICO NPZ Clips | `scripts/record_pico_npz.sh` | Saves raw 24-point NPZ + HHTools NPZ under `data/pico/` |
@@ -396,8 +391,8 @@ All shipped configs use the canonical **6+1 section Option B schema** (while rem
 | Top-Level Section | Responsibility |
 | --- | --- |
 | `input` | Input source (`pico` \| `pnlink`), capture mode (`polling` \| `callback` \| `polling_callback`), `rate_hz`, `input.pnlink` connection/replay settings, and `input.capture` field matrix |
-| `runtime` | Unified safety & supervision: `supervision`, `publish_mode` (`fixed_rate` \| `event_driven`), `output_rate_hz`, timeouts (`startup_timeout_ms`, `freshness_timeout_ms`, `delayed_after_ms`, `stale_after_ms`), `stale_action`, `command_gate`, `controller_stop` |
-| `channels` | Per-channel retargeting & routing: `body` (`gmr` \| `pn_mink` \| `frax` \| `soma` \| `none`), `left_hand` / `right_hand` (`controller` \| `dexpilot` \| `none`), `dual_arm` (`arm_ik` \| `none`); each declares `execution` (`inproc` \| `spawn` \| `external_python`), `retarget`, and `output` / `outputs` |
+| `runtime` | Supervisor timing & publishing: `publish_mode` (`fixed_rate` \| `event_driven`), `output_rate_hz`, timeouts (`startup_timeout_ms`, `freshness_timeout_ms`, `delayed_after_ms`, `stale_after_ms`), `stale_action`, `controller_stop` |
+| `channels` | Per-channel retargeting & routing: `body` (`gmr` \| `pn_mink` \| `frax` \| `soma` \| `none`), `left_hand` / `right_hand` (`controller` \| `dexpilot` \| `none`); each declares `execution` (`inproc` \| `spawn` \| `external_python`), `retarget`, and `output` / `outputs` |
 | `deploy` | Smooth idle-stand / live-reference blending state machine (`idle_preset: rp1_28dof_stand \| rp1_28dof_default`, `transition_steps`, `/start_teleop` & `/stop_teleop` Trigger services) |
 | `visualization` | Local Viser / MuJoCo 3D viewer (`robot_config`, `port`, `render_hz`, `required`, `layers`) |
 | `pico_topics` | In-process `/pico/*` ROS 2 topic bridge sharing the single PICO SDK session |
@@ -415,10 +410,8 @@ input:
     controllers: [primary, secondary]
 
 runtime:
-  supervision: true
   output_rate_hz: 50
   stale_after_ms: 200
-  command_gate: always
 
 channels:
   body:
@@ -452,7 +445,8 @@ A complete, loadable, annotated reference template lives at [`configs/reference.
   - `none`: zero-solver passthrough.
   - Publishes `std_msgs/Int32MultiArray` via `ros2_dexhand` (default `/dexhand_left/cmd`, `/dexhand_right/cmd`, QoS `RELIABLE / KEEP_LAST(1) / VOLATILE`).
 - **Execution Lanes (`inproc` / `spawn` / `external_python`)**: `spawn` and `external_python` run workers over a binary IPC pipe (`roboparty_teleop/runtime/lanes.py`, `binary_ipc.py`), isolating solver GIL/crashes and clearing `PYTHONPATH` for `external_python` to avoid ROS Humble vs. Python 3.12 conflicts.
-- **Event-Driven Publishing**: `runtime.publish_mode: event_driven` wakes the output thread immediately upon each solved frame (non-deploy profiles) to minimize multi-channel latency.
+- **Event-Driven Publishing**: `runtime.publish_mode: event_driven` sends each solved frame immediately to minimize multi-channel latency. With `deploy.enabled: true`, the body still publishes at `output_rate_hz`; only the commands of following hands are sent immediately.
+- **Hand Start, Stop, and Loss**: with `deploy.enabled: true` the hands open at startup without **A**, blend to following in 0.3 s, and open within 0.3 s after **X**, so a held object falls (`deploy.hand_stop: hold` keeps the grip and also skips the opening at startup). A hand with bad or missing data stops alone and keeps its pose until **A** (`runtime.hand_stale_after_ms`: 300 ms for PN-Link, 1000 ms for PICO).
 
 ### FRAX Backend
 
@@ -476,15 +470,27 @@ export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_sm
 
 Record calibration or motion clips with `./scripts/record_pico_npz.sh --name calib_stand --duration 5` (see [`data/pico/README.md`](data/pico/README.md)).
 
-### Dual-Arm IK
+### Human Pose Output (`retargeter: none`)
 
-Start from [`configs/teleop_dual_arm_ros2.yaml`](configs/teleop_dual_arm_ros2.yaml). Point `ROBOPARTY_XR_REPO` to the external arm IK repository providing `RPOArmIK`, explicitly choose `wrist_source` (`controller` \| `hand` \| `body`), and replace placeholder `robot_R_source` / `waist_offset_m` calibration before enabling robot output. Publishes `sensor_msgs/JointState` to `/joint_ref_states` (starts disarmed; right **A** arms, right **B** disarms).
+Use this to send the operator's joints without computing any robot joints. Minimal config:
+
+```yaml
+input: {source: pico, mode: polling}
+channels:
+  body:
+    retargeter: none
+    output: {type: ros2_human_pose, topic: /human/body_reference, qos: reliable_latest}
+```
+
+- The message is `sensor_msgs/MultiDOFJointState`: `joint_names` plus one transform per joint, in meters and xyzw quaternions, all in `header.frame_id`. It carries 24 PICO joints or 21 PN-Link joints, not scaled to the robot.
+- It waits for **A** like every other output and has no stand pose. The receiver needs its own timeout and blending; no robot-side receiver is included yet.
+- A retargeted body can add a `ros2_human_pose` output next to its robot output, but not with `deploy.enabled: true`.
 
 ### Optional Remote Recording (`recording:`)
 
 Setting `recording.enabled: true` spawns a dedicated background ROS 2 daemon thread (`RecordingController`) on its own `rclpy.context.Context` with lazy `capture_recorder` imports so recording never blocks the control loop. On PICO sources:
 
-- Right **B** (`right.secondary`, rising edge): starts recording (and is suppressed from triggering supervisor recovery/gating).
+- Right **B** (`right.secondary`, rising edge): starts recording only; it does not affect teleop start/stop.
 - Left **Y** (`left.secondary`, rising edge, takes precedence over B): stops and saves recording.
 - When `visualization.enabled: true`, Viser automatically displays a read-only **Recording** status panel and elapsed timer. Exiting teleop never sends an unsolicited stop request.
 
@@ -496,13 +502,22 @@ For the specialized 24-DoF UFO ONNX backward encoder interface (`/ufo/live_z` + 
 
 ## Transport Contracts & Safety Gating
 
+The Supervisor starts and stops every output. The body and each hand are judged separately:
+
+- Output starts locked, and right **A** starts it. Only the UFO profile starts unlocked.
+- While locked, deploy profiles publish the stand pose and open the hands, even before the first **A**; other profiles send nothing.
+- Left **X** stops everything. Body data older than `runtime.stale_after_ms` (200 ms) stops only the body, and a lost hand stops only that hand (see Hand Start, Stop, and Loss). Release **A** and press it again to resume; channels that still follow are not disturbed.
+- **A** pressed without fresh data is ignored, not remembered. The terminal prints the reason.
+- Terminal **A** / **X**, the web Start/Stop buttons, and the deploy services follow the same rules. PN-Link has no controllers, so use these; its capture must be running.
+
 | Profile | Protocol & QoS | Default Behavior |
 | --- | --- | --- |
-| Generic RP1 ROS 2 | `/tracking/current_reference`, `std_msgs/Float32MultiArray`, `BEST_EFFORT / KEEP_LAST(1)` | Publishes fresh body references; stops on stale/manual stop; right **A** re-arms |
-| RP1 Deploy and PN-Link | `/tracking/current_reference` (35-D) + optional `/tracking/sparse5_reference` (42-D), `RELIABLE / KEEP_LAST(21)`, 50 Hz | Continuously publishes idle stand or 100-frame blended live reference; `/start_teleop` & `/stop_teleop` Trigger services |
+| Generic RP1 ROS 2 | `/tracking/current_reference`, `std_msgs/Float32MultiArray`, `BEST_EFFORT / KEEP_LAST(1)` | Sends nothing until right **A**, then publishes fresh body references until **X** or data loss; no blending |
+| RP1 Deploy and PN-Link | `/tracking/current_reference` (35-D) + optional `/tracking/sparse5_reference` (42-D), `RELIABLE / KEEP_LAST(21)`, 50 Hz | Always publishes: stand pose while stopped, with a 100-step (2 s) blend to and from the live reference; `/start_teleop` & `/stop_teleop` Trigger services |
 | RP1 ZMQ | `tcp://*:28701` (`RealtimeMotionBuffer` JSON) | Includes MuJoCo FK body poses (`build_fk_reference: true`) |
-| RP-Hand ROS 2 | `/dexhand_{left,right}/cmd`, `std_msgs/Int32MultiArray`, `RELIABLE / KEEP_LAST(1)` | 6 integer motor counts in `[0, 10000]` |
-| PICO Raw Topics | `/pico/body/poses`, `/pico/hand/*`, `/pico/controller/*`, `BEST_EFFORT / VOLATILE` | Emits on component delta (no fixed-rate heartbeat) |
+| RP-Hand ROS 2 | `/dexhand_{left,right}/cmd`, `std_msgs/Int32MultiArray`, `RELIABLE / KEEP_LAST(1)` | 6 integer motor counts in `[0, 10000]`; open pose at startup and after **X** with `deploy`; last posture after data loss |
+| Human Pose ROS 2 | Configured topic, e.g. `/human/body_reference`, `sensor_msgs/MultiDOFJointState`, configured QoS | Sends nothing until **A**; stops on **X** or data loss; no stand pose |
+| PICO Raw Topics | `/pico/body/poses`, `/pico/hand/*`, `/pico/controller/*`, `BEST_EFFORT / VOLATILE` | Emits on component delta (no fixed-rate heartbeat); preview/recording only, not gated by the Supervisor |
 
 RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (24 or 28)` in meters and radians, following the canonical joint order in `configs/robots/rp1_{24,28}dof.yaml`. Body freshness is tracked strictly from Body timestamps/IMU/poses; active hand or controller updates never keep a stale Body stream alive. Full controller/keyboard button mappings are documented in [`docs/pico_buttons_zh.md`](docs/pico_buttons_zh.md).
 
@@ -536,7 +551,7 @@ RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (2
 | Cannot import `rclpy` or C extensions | Source ROS 2 (`source scripts/lib/source_ros.sh`) and confirm `.venv/bin/python --version` matches your ROS distro (3.10 for Humble, 3.12 for Jazzy) |
 | Cannot import `xrobotoolkit_sdk` or `.so` missing | Complete step 3; verify `.pth` points to `.venv/vendor/xrobot` and run `ldd` on the extension |
 | `undefined environment variable: XR_SOURCE_MODE` | Export `XR_SOURCE_MODE=polling` before direct CLI runs, or use a wrapper script under `scripts/` |
-| Viewer works but no ROS 2 / ZMQ output | Check Supervisor state (`MANUAL_STOP` / `STALE`), verify fresh Body frames, then release and press right **A** |
+| Viewer works but no ROS 2 / ZMQ output | Check Supervisor state (`WAIT_START` / `WAIT_REARM` / `MANUAL_STOP` / `STALE`), verify fresh Body frames, then release and press right **A**; the terminal prints why a press was ignored |
 | ROS 2 topic visible but no messages arrive | Run `ros2 topic info <topic> --verbose` to check QoS (`best_effort` vs `reliable`), `ROS_DOMAIN_ID`, and DDS discovery settings |
 | Port `8080` or `28701` already in use | Stop duplicate instances or override `visualization.port` / `RP1_ZMQ_ENDPOINT` |
 

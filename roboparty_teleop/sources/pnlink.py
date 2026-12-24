@@ -419,6 +419,39 @@ def _extract_pn_hand_joints(
     return joints
 
 
+def _is_finger_joint(name: str) -> bool:
+    return name not in PN_PARENTS and name.startswith(
+        ("LeftHand", "RightHand", "LeftInHand", "RightInHand")
+    )
+
+
+_HAND_STATE_KEYS = ("active", "is_active", "generation")
+
+
+def _checked_hand(state: Mapping[str, Any], timestamp_ns: int) -> dict[str, Any]:
+    """Return one hand sample stamped with its arrival, or raise if it is unusable."""
+
+    joints = state.get("pn_joints")
+    if joints is None:
+        joints = {
+            name: joint
+            for name, joint in state.items()
+            if name not in _HAND_STATE_KEYS and name != "timestamp_ns"
+        }
+    if not joints:
+        raise ValueError("no joints")
+    for name, joint in joints.items():
+        position = np.asarray(joint["position"], dtype=np.float64)
+        if position.shape != (3,) or not np.all(np.isfinite(position)):
+            raise ValueError(f"PN joint {name!r} position must contain 3 finite values")
+        _normalize_quaternion(joint.get("wxyz", joint.get("quaternion_wxyz")), name)
+    return {
+        **{key: state[key] for key in _HAND_STATE_KEYS if key in state},
+        "pn_joints": joints,
+        "timestamp_ns": timestamp_ns,
+    }
+
+
 class PNLinkPollingSource(Source):
     """Pull-based Perception Neuron source supporting live SDK or JSONL replay."""
 
@@ -474,6 +507,7 @@ class PNLinkPollingSource(Source):
         self._command_history: list[str] = []
         self.auto_start_capture = bool(auto_start_capture)
         self.calibration_delay_s = float(calibration_delay_s)
+        self._bad_sample_s: dict[str, float] = {}
         self._command_lock = threading.RLock()
         self._reset_commands()
 
@@ -599,8 +633,11 @@ class PNLinkPollingSource(Source):
 
         if self.provider != "sdk":
             return True
-        with self._command_lock:
-            return self._capturing and self._pending not in _POSE_BLOCKING_KEYS
+        # No lock: the robot output thread asks this, and _command_lock is held
+        # while progress is printed, which a stalled terminal can block forever.
+        # Read _pending first: a finished command updates _capturing before it.
+        pending = self._pending
+        return self._capturing and pending not in _POSE_BLOCKING_KEYS
 
     @property
     def calibration_activity_s(self) -> float:
@@ -778,8 +815,13 @@ class PNLinkPollingSource(Source):
 
         hands_out: dict[str, Any] = {}
         if self._hands_enabled() and isinstance(hands_payload, Mapping) and hands_payload:
-            hands_out = dict(hands_payload)
-            component_timestamps["hands"] = timestamp_ns
+            for side, state in hands_payload.items():
+                try:
+                    hands_out[side] = _checked_hand(state, timestamp_ns)
+                except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                    self._report_bad_sample(f"{side} hand", exc)
+            if hands_out:
+                component_timestamps["hands"] = timestamp_ns
 
         return SourceFrame(
             timestamp_ns=timestamp_ns,
@@ -790,6 +832,32 @@ class PNLinkPollingSource(Source):
             received_monotonic_ns=received_mono,
             received_wall_time_ns=received_wall,
         )
+
+    def _report_bad_sample(self, channel: str, error: Exception) -> None:
+        now = time.monotonic()
+        if now - self._bad_sample_s.get(channel, -math.inf) >= 1.0:
+            self._bad_sample_s[channel] = now
+            detail = f"missing {error}" if isinstance(error, KeyError) else str(error)
+            print(f"PN-Link: dropped an invalid {channel} sample: {detail}", flush=True)
+
+    def _world_or_none(
+        self,
+        joints: Any,
+        *,
+        position_scale: float | None = None,
+        native_axes: bool | None = None,
+    ) -> dict[str, tuple[np.ndarray, np.ndarray]] | None:
+        """World poses, or ``None`` if this one sample is unusable."""
+
+        try:
+            return pn_local_to_world_fk(
+                joints,
+                position_scale=self.position_scale if position_scale is None else position_scale,
+                native_axes=self.native_axes if native_axes is None else native_axes,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            self._report_bad_sample("body", exc)
+            return None
 
     def _poll_jsonl(self) -> SourceFrame | None:
         if not self._replay_records:
@@ -812,13 +880,13 @@ class PNLinkPollingSource(Source):
         world_body: dict[str, tuple[np.ndarray, np.ndarray]] | None = None
         if self._body_enabled():
             if "local_joints" in record:
-                world_body = pn_local_to_world_fk(
+                world_body = self._world_or_none(
                     record["local_joints"],
                     position_scale=float(record.get("position_scale", self.position_scale)),
                     native_axes=bool(record.get("native_axes", self.native_axes)),
                 )
             elif "joints" in record:
-                world_body = pn_local_to_world_fk(
+                world_body = self._world_or_none(
                     record["joints"],
                     position_scale=float(record.get("position_scale", self.position_scale)),
                     native_axes=bool(record.get("native_axes", self.native_axes)),
@@ -865,16 +933,12 @@ class PNLinkPollingSource(Source):
         hands_payload: dict[str, Any] = {}
         if self._body_enabled() or self._hands_enabled():
             joint_records = _extract_avatar_joints(self._api, latest_avatar)
-            all_world = pn_local_to_world_fk(
-                joint_records,
-                position_scale=self.position_scale,
-                native_axes=self.native_axes,
-            )
-            if self._body_enabled() and set(PN_BODY_JOINT_NAMES).issubset(all_world):
-                world_body = {
-                    name: all_world[name]
-                    for name in PN_BODY_JOINT_NAMES
-                }
+            if self._body_enabled():
+                all_world = self._world_or_none(
+                    [record for record in joint_records if not _is_finger_joint(record.name)]
+                )
+                if all_world is not None and set(PN_BODY_JOINT_NAMES).issubset(all_world):
+                    world_body = {name: all_world[name] for name in PN_BODY_JOINT_NAMES}
             if self._hands_enabled():
                 for side in ("left", "right"):
                     hand_joints = _extract_pn_hand_joints(joint_records, side)

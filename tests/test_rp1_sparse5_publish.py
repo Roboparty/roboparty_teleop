@@ -117,7 +117,7 @@ def test_sparse5_and_dense_reference_follow_the_same_deploy_tick(monkeypatch, tm
         profile["input"]["controllers"] = {"pose": False, "primary": True}
         profile["input"].pop("hands")
     profile["deploy"].update(
-        services=False, transition_steps=3, source_timeout_ms=5000,
+        services=False, transition_steps=3,
         publish_root_height_offset=-0.08, publish_root_pitch_offset=-0.2,
     )
     path = tmp_path / "deploy.yaml"
@@ -210,8 +210,8 @@ def test_sparse5_and_dense_reference_follow_the_same_deploy_tick(monkeypatch, tm
         def ingest_body():
             incoming = source.poll()
             assert incoming is not None
-            runner._observe_supervisor_buttons(incoming)
-            runner._produce_supervised_references(incoming, changed_components=frozenset({"body"}))
+            runner._observe_pad_buttons(incoming)
+            runner._process_frame(incoming, changed_components=frozenset({"body"}))
 
         ingest_body()
 

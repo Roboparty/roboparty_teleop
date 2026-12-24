@@ -29,7 +29,6 @@ from roboparty_teleop.paths import (
 )
 from roboparty_teleop.processors import (
     PNMinkBodyRetargeter,
-    PassthroughBodyRetargeter,
     RP1BodyProcessor,
 )
 from roboparty_teleop.runner import build_processors
@@ -194,6 +193,11 @@ def test_pn_local_to_world_fk_rejects_nonfinite_zero_quat_and_cycles():
 
 def test_pnlink_polling_source_jsonl_replay_generation_and_acquisition_plan(tmp_path):
     replay_file = tmp_path / "pn_replay.jsonl"
+    thumb = {
+        "parent": "LeftHand",
+        "position": [0.1, 0.2, 1.0],
+        "wxyz": [1.0, 0.0, 0.0, 0.0],
+    }
     lines = [
         {
             "timestamp_ns": 10_000_000,
@@ -211,7 +215,7 @@ def test_pnlink_polling_source_jsonl_replay_generation_and_acquisition_plan(tmp_
                     "parent": "Hips",
                 },
             ],
-            "hands": {"left": {"LeftHandThumb1": [[0.1, 0.2, 1.0], [1.0, 0.0, 0.0, 0.0]]}},
+            "hands": {"left": {"LeftHandThumb1": thumb}},
         },
         {
             "timestamp_ns": 20_000_000,
@@ -223,7 +227,7 @@ def test_pnlink_polling_source_jsonl_replay_generation_and_acquisition_plan(tmp_
                     "parent": None,
                 },
             ],
-            "hands": {"left": {"LeftHandThumb1": [[0.1, 0.2, 1.0], [1.0, 0.0, 0.0, 0.0]]}},
+            "hands": {"left": {"LeftHandThumb1": thumb}},
         },
     ]
     replay_file.write_text("\n".join(json.dumps(item) for item in lines) + "\n", encoding="utf-8")
@@ -287,7 +291,10 @@ def test_pnlink_polling_source_jsonl_replay_generation_and_acquisition_plan(tmp_
         hframe = hands_source.poll()
         assert hframe is not None
         assert hframe.body is None
-        assert "left" in hframe.hands
+        assert hframe.hands["left"] == {
+            "pn_joints": {"LeftHandThumb1": thumb},
+            "timestamp_ns": 10_000_000,
+        }
         assert "hands" in hframe.component_timestamps
         assert "body" not in hframe.component_timestamps
 
@@ -459,22 +466,8 @@ def test_pn_mink_out_of_process_lanes_match_inproc(execution):
 
 
 # ---------------------------------------------------------------------------
-# 5. PassthroughBodyRetargeter & Config Validation
+# 5. Config validation
 # ---------------------------------------------------------------------------
-
-
-def test_passthrough_body_retargeter_bypasses_ik():
-    backend = PassthroughBodyRetargeter(joint_count=28)
-    q = backend.retarget({"Hips": ([0.1, 0.2, 0.9], [1.0, 0.0, 0.0, 0.0])})
-    assert q.shape == (35,)
-    assert np.all(np.isfinite(q))
-    np.testing.assert_allclose(q[:3], [0.1, 0.2, 0.9])
-    np.testing.assert_allclose(q[3:7], [1.0, 0.0, 0.0, 0.0])
-    np.testing.assert_allclose(q[7:], np.zeros(28))
-    assert backend.scaled_human_poses({}) is None
-    assert backend.visualization_source() is None
-    backend.on_tracking_lost()
-    backend.close()
 
 
 def test_config_validation_for_pnlink_pn_mink_and_none():
@@ -507,7 +500,7 @@ def test_config_validation_for_pnlink_pn_mink_and_none():
     )
     assert resolve_retargeter("rp1_body", cfg_none.processor_options["rp1_body"]) == "none"
     none_procs = build_processors(cfg_none)
-    assert isinstance(none_procs[0]._backend, PassthroughBodyRetargeter)
+    assert none_procs[0]._backend is None
 
     with pytest.raises(TeleopValidationError, match="input.source"):
         TeleopConfig(source="optitrack", processors=())
@@ -537,7 +530,7 @@ def test_load_teleop_ros2_pnlink_28dof_yaml():
     assert config.supervision.get("publish_mode", "fixed_rate") == "fixed_rate"
     assert config.deploy["enabled"] is True
     assert config.deploy["transition_steps"] == 100
-    assert config.deploy["source_timeout_ms"] == config.supervision["stale_after_ms"]
+    assert config.supervision["stale_after_ms"] == 200.0
     assert config.supervision["output_rate_hz"] == 50.0
     assert config.processor_options["rp1_body"]["retargeter"] == "pn_mink"
     assert Path(config.processor_options["rp1_body"]["pn_mink"]["calibration"]).is_file()

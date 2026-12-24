@@ -25,7 +25,6 @@ def _policy(**overrides) -> DeployReferencePolicy:
         idle_root_orientation=(1.0, 0.0, 0.0, 0.0),
         idle_joint_position=IDLE_JOINTS,
         transition_steps=2,
-        source_timeout_ms=1000.0,
     )
     values.update(overrides)
     return DeployReferencePolicy(**values)
@@ -40,6 +39,29 @@ def _live(*, z: float = 0.9, joints=None) -> dict:
     }
 
 
+_RELEASES: dict[int, int] = {}
+
+
+def _release(policy) -> None:
+    """What the Supervisor reports after an accepted A."""
+
+    _RELEASES[id(policy)] = abs(_RELEASES.get(id(policy), 0)) + 1
+
+
+def _block(policy) -> None:
+    _RELEASES[id(policy)] = -abs(_RELEASES.get(id(policy), 0))
+
+
+def _tick(policy, live):
+    release = _RELEASES.get(id(policy), 0)
+    return policy.tick(live, released=release > 0, release_id=abs(release))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_releases():
+    _RELEASES.clear()
+
+
 def _ankle_pitch_offsets(value: float = 0.05) -> list[float]:
     offsets = [0.0] * 28
     offsets[RP1_28DOF_JOINT_NAMES.index("left_ankle_pitch_joint")] = value
@@ -49,25 +71,24 @@ def _ankle_pitch_offsets(value: float = 0.05) -> list[float]:
 
 def test_idle_publishes_stand_pose_until_start():
     policy = _policy()
-    payload = policy.tick(None, None)
+    payload = _tick(policy, None)
     assert payload["root_position"] == [0.0, 0.0, 0.78]
     assert payload["root_orientation"] == [1.0, 0.0, 0.0, 0.0]
     assert payload["joint_position"] == list(IDLE_JOINTS)
     assert policy.mode == "idle"
-    assert policy.request_start() == "No fresh XR/GMR reference frame is available"
-    assert policy.tick(None, None)["joint_position"] == list(IDLE_JOINTS)
+    # Live data alone never moves the robot.
+    assert _tick(policy, _live())["joint_position"] == list(IDLE_JOINTS)
 
 
 def test_joint_offsets_apply_when_ingest_live_gmr_not_idle():
     offsets = _ankle_pitch_offsets(0.05)
     policy = _policy(publish_joint_offsets=offsets, transition_steps=0)
-    idle = policy.tick(None, None)["joint_position"]
+    idle = _tick(policy, None)["joint_position"]
     assert idle == list(IDLE_JOINTS)
 
     live_joints = [0.4] * 28
-    policy.tick(_live(joints=live_joints), 0.0)
-    policy.request_start()
-    live = policy.tick(_live(joints=live_joints), 0.0)["joint_position"]
+    _release(policy)
+    live = _tick(policy, _live(joints=live_joints))["joint_position"]
     expected_live = list(live_joints)
     expected_live[4] += 0.05
     expected_live[10] += 0.05
@@ -76,13 +97,12 @@ def test_joint_offsets_apply_when_ingest_live_gmr_not_idle():
 
 def test_root_height_offset_applies_when_ingest_live_gmr_not_idle():
     policy = _policy(publish_root_height_offset=-0.15, transition_steps=0)
-    idle = policy.tick(None, None)
+    idle = _tick(policy, None)
     assert idle["root_position"] == [0.0, 0.0, 0.78]
 
     live = _live(z=0.9)
-    policy.tick(live, 0.0)
-    policy.request_start()
-    published = policy.tick(live, 0.0)
+    _release(policy)
+    published = _tick(policy, live)
     assert published["root_position"][2] == pytest.approx(0.75)
     assert published["root_position"][:2] == pytest.approx([0.0, 0.0])
 
@@ -91,7 +111,7 @@ def test_root_pitch_offset_applies_when_ingest_live_gmr_not_idle():
     pitch = -0.05
     policy = _policy(publish_root_pitch_offset=pitch, transition_steps=0)
     baseline = _policy(transition_steps=0)
-    idle = policy.tick(None, None)
+    idle = _tick(policy, None)
     assert idle["root_orientation"] == [1.0, 0.0, 0.0, 0.0]
     assert idle["root_position"] == [0.0, 0.0, 0.78]
     assert idle["joint_position"] == list(IDLE_JOINTS)
@@ -99,69 +119,70 @@ def test_root_pitch_offset_applies_when_ingest_live_gmr_not_idle():
     yaw = math.pi / 2.0
     live = _live()
     live["root_orientation"] = [math.cos(0.5 * yaw), 0.0, 0.0, math.sin(0.5 * yaw)]
-    baseline.tick(live, 0.0)
-    baseline.request_start()
-    aligned = baseline.tick(live, 0.0)
-    policy.tick(live, 0.0)
-    policy.request_start()
-    published = policy.tick(live, 0.0)
+    _release(baseline)
+    aligned = _tick(baseline, live)
+    _release(policy)
+    published = _tick(policy, live)
     assert published["root_orientation"] == pytest.approx(
         list(apply_local_pitch_wxyz(aligned["root_orientation"], pitch))
     )
 
 
-def test_start_requires_fresh_frame_then_blends():
+def test_release_blends_to_live():
     policy = _policy(transition_steps=2)
-    policy.tick(_live(), 0.0)
-    assert policy.request_start() is None
-    first = policy.tick(_live(), 0.0)
-    second = policy.tick(_live(), 0.0)
+    _tick(policy, _live())
+    _release(policy)
+    first = _tick(policy, _live())
+    second = _tick(policy, _live())
     assert first["joint_position"] != list(IDLE_JOINTS)
     assert second["joint_position"] == [0.5] * 28
     assert policy.mode == "live"
     assert policy.following
 
 
-def test_button_start_waits_for_fresh_frame():
+def test_blocked_returns_to_stand_and_only_a_new_release_follows_again():
     policy = _policy(transition_steps=0)
-    policy.observe_buttons(right_primary=False, left_primary=False)
-    policy.observe_buttons(right_primary=True, left_primary=False)
-    idle = policy.tick(None, None)
-    assert idle["joint_position"] == list(IDLE_JOINTS)
-    live = policy.tick(_live(joints=[0.4] * 28), 0.0)
-    assert live["joint_position"] == [0.4] * 28
-    assert policy.following
-
-
-def test_left_primary_and_timeout_return_to_idle():
-    policy = _policy(transition_steps=0, source_timeout_ms=1000.0)
-    policy.tick(_live(), 0.0)
-    policy.request_start()
-    assert policy.tick(_live(), 0.0)["joint_position"] == [0.5] * 28
-    policy.observe_buttons(right_primary=False, left_primary=False)
-    policy.observe_buttons(right_primary=False, left_primary=True)
-    stopped = policy.tick(_live(), 0.0)
+    _release(policy)
+    assert _tick(policy, _live())["joint_position"] == [0.5] * 28
+    _block(policy)
+    for _ in range(3):
+        stopped = _tick(policy, _live())
     assert policy.mode == "idle"
     assert stopped["root_position"][2] == 0.78
+    _release(policy)
+    assert _tick(policy, _live())["joint_position"] == [0.5] * 28
 
-    policy = _policy(transition_steps=0, source_timeout_ms=1000.0)
-    policy.tick(_live(), 0.0)
-    policy.request_start()
-    policy.tick(_live(), 0.0)
-    still_live = policy.tick(_live(), 999.0)
-    assert still_live["joint_position"] == [0.5] * 28
-    timed_out = policy.tick(_live(), 1000.0)
-    assert timed_out["root_position"][2] == 0.78
-    assert policy.mode == "idle"
+
+def test_stop_and_restart_between_two_ticks_blends_instead_of_jumping():
+    policy = _policy(transition_steps=10)
+    _release(policy)
+    for _ in range(10):
+        _tick(policy, _live(joints=[0.5] * 28))
+    assert policy.mode == "live"
+    # The Supervisor stopped and restarted before the next output cycle.
+    _release(policy)
+    moved = _tick(policy, _live(joints=[1.5] * 28))
+    assert policy.mode == "transition"
+    assert moved["joint_position"][0] == pytest.approx(0.6)
+
+
+def test_unusable_live_payload_returns_to_stand_until_a_new_release():
+    policy = _policy(transition_steps=0)
+    _release(policy)
+    _tick(policy, _live())
+    _tick(policy, _live(joints=[0.5] * 27))
+    for _ in range(3):
+        payload = _tick(policy, _live())
+    assert payload["joint_position"] == list(IDLE_JOINTS)
+    assert not policy.live_requested
 
 
 def test_hundred_step_blend_reaches_live():
     policy = _policy(transition_steps=100)
-    policy.tick(_live(joints=[1.0] * 28), 0.0)
-    assert policy.request_start() is None
+    _release(policy)
     last = None
     for _ in range(100):
-        last = policy.tick(_live(joints=[1.0] * 28), 0.0)
+        last = _tick(policy, _live(joints=[1.0] * 28))
         assert last["root_position"][2] >= 0.78
     assert last["joint_position"] == [1.0] * 28
     assert policy.mode == "live"
@@ -172,9 +193,8 @@ def test_yaw_alignment_keeps_live_height():
     live = _live(z=1.1)
     live["root_orientation"] = [math.cos(0.5 * yaw), 0.0, 0.0, math.sin(0.5 * yaw)]
     policy = _policy(transition_steps=0)
-    policy.tick(live, 0.0)
-    policy.request_start()
-    payload = policy.tick(live, 0.0)
+    _release(policy)
+    payload = _tick(policy, live)
     assert payload["root_position"][2] == 1.1
 
 
@@ -182,14 +202,13 @@ def test_live_root_alignment_preserves_millimeter_xy_motion():
     policy = _policy(transition_steps=0)
     first = _live()
 
-    policy.tick(first, 0.0)
-    assert policy.request_start() is None
-    policy.tick(first, 0.0)
+    _release(policy)
+    _tick(policy, first)
 
     moved = _live()
     moved["root_position"][0] += 0.001
     moved["root_position"][1] -= 0.002
-    payload = policy.tick(moved, 0.0)
+    payload = _tick(policy, moved)
 
     assert payload["root_position"] == pytest.approx(
         [0.001, -0.002, 0.9],
@@ -198,9 +217,10 @@ def test_live_root_alignment_preserves_millimeter_xy_motion():
     )
 
 
-def test_services_call_policy_without_ros():
-    policy = _policy(transition_steps=0)
-    services = DeployTeleopServices(policy)
+def test_services_report_the_supervisor_answer_without_ros():
+    refusal = ["No fresh XR/GMR reference frame is available"]
+    stops = []
+    services = DeployTeleopServices(lambda: refusal[0], lambda: stops.append(1))
 
     class Response:
         success = False
@@ -209,9 +229,7 @@ def test_services_call_policy_without_ros():
     failed = services._on_start(None, Response())
     assert failed.success is False
     assert "fresh" in failed.message
-    policy.tick(_live(), 0.0)
-    started = services._on_start(None, Response())
-    assert started.success is True
-    stopped = services._on_stop(None, Response())
-    assert stopped.success is True
-    assert policy.mode in {"idle", "transition"}
+    refusal[0] = None
+    assert services._on_start(None, Response()).success is True
+    assert services._on_stop(None, Response()).success is True
+    assert stops == [1]

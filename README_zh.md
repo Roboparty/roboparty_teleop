@@ -26,13 +26,12 @@ flowchart LR
     subgraph Lanes["模块化通道与执行通道 (inproc / spawn / external_python)"]
       BODY["channels.body\nGMR | FRAX | SOMA | PN-Mink | none"]
       HANDS["channels.left_hand / right_hand\ncontroller | dexpilot | none"]
-      ARMS["channels.dual_arm\narm_ik | none"]
     end
-    SUP["Runtime 监督器\n(新鲜度 / 手动停机 / 恢复门)\nfixed_rate | event_driven\n+ 可选 Deploy 站姿混合"]
+    SUP["Runtime 监督器\n(A 开始 / X 停止 / 新鲜度)\nfixed_rate | event_driven\n+ 可选 Deploy 站姿混合"]
   end
 
   subgraph Out["输出与旁路观测"]
-    ROS["ROS 2\n/tracking/current_reference\n/tracking/sparse5_reference\n/dexhand_{left,right}/cmd\n/joint_ref_states"]
+    ROS["ROS 2\n/tracking/current_reference\n/tracking/sparse5_reference\n/dexhand_{left,right}/cmd\n人体位姿（可选）"]
     ZMQ["ZeroMQ\nsim2real JSON\n(tcp://*:28701)"]
     UFO["ROS 2 UFO Latent\n/ufo/live_z & /ufo/pico_control"]
     VIS["异步 Viser / MuJoCo\n3D 可视化 (:8080)"]
@@ -45,13 +44,11 @@ flowchart LR
   PLAN --> DELTA
   DELTA --> BODY
   DELTA --> HANDS
-  DELTA --> ARMS
   DELTA -.-> PTOP
   DELTA -.-> REC
   BODY --> SUP
   BODY -.-> VIS
   HANDS --> SUP
-  ARMS --> ROS
   SUP --> ROS
   SUP --> ZMQ
   SUP --> UFO
@@ -70,11 +67,10 @@ flowchart LR
 | | `frax`（28-DoF 微分 QP IK） | 开箱即用 | ElastiQP 单步 QP，原生支持关节限位、地面防穿地与碰撞球自碰撞约束（`scripts/setup_frax_env.sh`） |
 | | `pn_mink`（28-DoF 微分 QP IK） | 开箱即用 | 面向 PN-Link 的 Mink/DAQP 求解器（`execution: spawn`） |
 | | `soma`（`HHTools`） | 可选外部环境 | 通过 `HHTOOLS_PYTHON` 在独立 Python 3.12 `human-humanoid-tools` 子进程中运行 |
-| | `none` | 开箱即用 | 无求解器透传模式，便于独立调试采集与链路 |
+| | `none` | 开箱即用 | 无求解器，只输出对齐后的人体关节（见[人体位姿输出](#人体位姿输出retargeter-none)） |
 | **灵巧手重定向** | `controller`（RP-Hand） | 开箱即用 | 同进程将手柄 trigger/grip 映射为 6 路 `[0, 10000]` 整数指令 |
 | | `dexpilot`（RP-Hand） | 开箱即用 | 6 点 Pinocchio/NLopt DexPilot，兼容 PICO 26 关节与 PN 20 关节（`uv sync --extra dexpilot`） |
-| **双臂 IK** | `arm_ik` | 可选外部仓库 | 经 `ROBOPARTY_XR_REPO` 懒加载 `RPOArmIK`，须完成实测坐标标定 |
-| **输出传输** | `ros2_float_array` / `ros2_dexhand` / `ros2_joint_state` | 开箱即用 | 由系统 ROS 2 Humble（Ubuntu 22.04）或 Jazzy（Ubuntu 24.04）提供 |
+| **输出传输** | `ros2_float_array` / `ros2_dexhand` / `ros2_human_pose` | 开箱即用 | 由系统 ROS 2 Humble（Ubuntu 22.04）或 Jazzy（Ubuntu 24.04）提供 |
 | | `sim2real_zmq` / `zmq` | 开箱即用 | `uv sync --extra zmq`；兼容 `RealtimeMotionBuffer` JSON 协议 |
 | | `ros2_ufo_latent` | 可选外部模型与部署端 | ONNX Backward Encoder 封装；模型权重与机器人端 actor 未随仓分发，见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
 | **工具与运维** | Viser + MuJoCo 3D 可视化、离线对比与回放 | 开箱即用 | `uv sync --extra viewer`；`:8090` 浏览器并排对比回放 |
@@ -331,7 +327,7 @@ python -m roboparty_teleop --config configs/teleop_ros2.yaml --check-sdk
 ./scripts/run_ros2.sh
 ```
 
-打开浏览器查看 [Viser 3D 可视化](http://localhost:8080)，并在另一终端观察 ROS 2 话题：
+打开浏览器查看 [Viser 3D 可视化](http://localhost:8080)。启动后输出默认锁定：人体跟踪正常后，按右 **A** 开始。然后在另一终端观察 ROS 2 话题：
 
 ```bash
 project_root="$PWD"
@@ -341,7 +337,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
   --qos-reliability best_effort --qos-durability volatile --once
 ```
 
-24-DoF 消息包含 31 个浮点数（`root xyz + quat wxyz + 24 关节`）。普通 profile 下，左 **X** 暂停最终输出，释放后按右 **A** 使用最新有效参考恢复；`Ctrl-C` 退出。
+24-DoF 消息包含 31 个浮点数（`root xyz + quat wxyz + 24 关节`）。按左 **X** 或断流达到 200 ms 都会停止输出，松开后重新按右 **A** 恢复；`Ctrl-C` 退出。
 
 ---
 
@@ -356,8 +352,8 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 28-DoF FRAX + ROS 2 | `scripts/run_ros2_frax_28dof.sh` | 35-D QP IK（地面与自碰撞约束，`.venv-frax`） |
 | RP1 28-DoF SOMA + ROS 2 | `scripts/run_ros2_soma_28dof.sh` | 35-D，独立 HHTools Python 3.12 环境 |
 | RP1 28-DoF PN-Link + ROS 2 | `configs/teleop_ros2_pnlink_28dof.yaml` | 100 Hz PN-Link + `pn_mink`（`spawn`）+ 50 Hz 站姿/跟随平滑过渡（终端 **A** / **X**；**N** / **F** 采集、**C** 标定、**R** 恢复手部姿态） |
-| 模块化 PICO 全身 + 灵巧手 | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + 左右手 `controller` + `event_driven` ROS 2 |
-| 模块化 PN-Link 全身 + 灵巧手 | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink`（`spawn`）+ 左右手 `dexpilot`（`spawn`）+ 50 Hz 身体站姿/跟随平滑过渡 |
+| 模块化 PICO 全身 + 灵巧手 | `configs/teleop_modular_pico_body_hands.yaml` | GMR 28-DoF + 左右手 `controller`（启动后张开，跟随中算出后立即发布）+ 50 Hz 身体站姿/跟随平滑过渡 |
+| 模块化 PN-Link 全身 + 灵巧手 | `configs/teleop_modular_pnlink_body_hands.yaml` | PN-Link 100 Hz + `pn_mink`（`spawn`）+ 左右手 `dexpilot`（`spawn`，启动后张开）+ 50 Hz 身体站姿/跟随平滑过渡 |
 | RP1 24/28-DoF GMR + ZMQ | `scripts/run_zmq.sh` / `scripts/run_zmq_28dof.sh` | `sim2real` `RealtimeMotionBuffer` JSON（`tcp://*:28701`） |
 | RP1 28-DoF GMR + 手部叠加 | `scripts/run_zmq_gmr_hands.sh` | ZMQ 全身参考 + Viewer 手部骨架叠加 |
 | RP1 28-DoF FRAX + ZMQ | `scripts/run_zmq_frax_28dof.sh` | `sim2real` JSON（`.venv-frax`） |
@@ -365,7 +361,6 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | 真机部署推理（GMR / SOMA） | `scripts/rp1_deploy/run_local.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` 持续站姿/实时参考混合 |
 | 真机部署 Sparse5 | `scripts/rp1_deploy/run_sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
 | UFO RP1 24-DoF + ROS 2 | `bash scripts/run_ros2.sh ufo` | GMR + ONNX 隐向量编码（`/ufo/live_z` 与 `/ufo/pico_control`）；见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
-| 双臂独立 IK + ROS 2 | `configs/teleop_dual_arm_ros2.yaml` | 10-DoF `/joint_ref_states`（`sensor_msgs/JointState`），需外部仓库与标定 |
 | 仅发布 PICO 原始数据 | `scripts/run_pico_topics.sh` | `/pico/*` 与 Viser（不加载 GMR 或 MJCF） |
 | 离线回放对比 | `scripts/replay_retarget_viewer.py` | 浏览器并排 3D 回放（`http://localhost:8090`） |
 | 录制标定 / 动作片段 | `scripts/record_pico_npz.sh` | 生成原始 24 点 NPZ 与 HHTools NPZ（`data/pico/`） |
@@ -396,8 +391,8 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | 顶层字段 | 职责 |
 | --- | --- |
 | `input` | 输入源（`pico` \| `pnlink`）、采集模式（`polling` \| `callback` \| `polling_callback`）、`rate_hz`、`input.pnlink` 连接/回放参数与 `input.capture` 采集矩阵 |
-| `runtime` | 统一安全与监督：`supervision`、`publish_mode`（`fixed_rate` \| `event_driven`）、`output_rate_hz`、超时阈值（`startup_timeout_ms` / `freshness_timeout_ms` / `delayed_after_ms` / `stale_after_ms`）、`stale_action`、`command_gate`、`controller_stop` |
-| `channels` | 按物理通道组织重定向与输出：`body`（`gmr` \| `pn_mink` \| `frax` \| `soma` \| `none`）、`left_hand` / `right_hand`（`controller` \| `dexpilot` \| `none`）、`dual_arm`（`arm_ik` \| `none`）；各通道独立配置 `execution`（`inproc` \| `spawn` \| `external_python`）、`retarget` 与 `output` / `outputs` |
+| `runtime` | 监督器时间阈值与发布方式：`publish_mode`（`fixed_rate` \| `event_driven`）、`output_rate_hz`、超时阈值（`startup_timeout_ms` / `freshness_timeout_ms` / `delayed_after_ms` / `stale_after_ms`）、`stale_action`、`controller_stop` |
+| `channels` | 按物理通道组织重定向与输出：`body`（`gmr` \| `pn_mink` \| `frax` \| `soma` \| `none`）、`left_hand` / `right_hand`（`controller` \| `dexpilot` \| `none`）；各通道独立配置 `execution`（`inproc` \| `spawn` \| `external_python`）、`retarget` 与 `output` / `outputs` |
 | `deploy` | 真机平滑过渡与空闲站姿状态机（`idle_preset: rp1_28dof_stand \| rp1_28dof_default`、`transition_steps`、`/start_teleop` 与 `/stop_teleop` Trigger 服务） |
 | `visualization` | 本地 Viser / MuJoCo 实时 3D 可视化（`robot_config`、`port`、`render_hz`、`required`、`layers`） |
 | `pico_topics` | 同进程共享唯一 PICO SDK 实例发布的 `/pico/*` ROS 2 话题桥接 |
@@ -415,10 +410,8 @@ input:
     controllers: [primary, secondary]
 
 runtime:
-  supervision: true
   output_rate_hz: 50
   stale_after_ms: 200
-  command_gate: always
 
 channels:
   body:
@@ -452,7 +445,8 @@ deploy:
   - `none`：无求解器透传占位；
   - 输出通过 `ros2_dexhand` 以 `std_msgs/Int32MultiArray`（`RELIABLE / KEEP_LAST(1) / VOLATILE`）发布至 `/dexhand_left/cmd` 与 `/dexhand_right/cmd`。
 - **Execution Lanes（`inproc` / `spawn` / `external_python`）**：`spawn` 与 `external_python` 通过二进制管道（`roboparty_teleop/runtime/lanes.py`、`binary_ipc.py`）隔离求解器 GIL 与崩溃，`external_python` 会自动清理 `PYTHONPATH` 以隔离 ROS Humble 系统 Python 与高版本求解器虚拟环境。
-- **事件驱动发布**：非 deploy 模式下可设置 `runtime.publish_mode: event_driven`，每解算出一帧即刻唤醒输出线程发布，降低多通道延迟。
+- **事件驱动发布**：设置 `runtime.publish_mode: event_driven` 后，每解算出一帧立即发布，降低多通道延迟。`deploy.enabled: true` 时身体仍按 `output_rate_hz` 发布，只有跟随中的手部指令立即发布。
+- **灵巧手启停与断流**：`deploy.enabled: true` 时，双手在启动后不按 **A** 就会张开，按 **A** 用 0.3 秒过渡到跟随，按 **X** 在 0.3 秒内张开，手中物体会掉落（`deploy.hand_stop: hold` 保持姿势，启动时也不张开）。某只手的数据无效或中断时，只停这只手并保持姿势，重新按 **A** 才恢复（`runtime.hand_stale_after_ms`：PN-Link 300 ms，PICO 1000 ms）。
 
 ### FRAX 后端
 
@@ -476,15 +470,27 @@ export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_sm
 
 使用 `./scripts/record_pico_npz.sh --name calib_stand --duration 5` 录制标定或测试片段（流程见 [`data/pico/README.md`](data/pico/README.md)）。
 
-### 双臂 IK
+### 人体位姿输出（`retargeter: none`）
 
-参考 [`configs/teleop_dual_arm_ros2.yaml`](configs/teleop_dual_arm_ros2.yaml)。需设置 `ROBOPARTY_XR_REPO` 指向提供 `RPOArmIK` 的外部仓库，显式配置 `wrist_source`（`controller` \| `hand` \| `body`），并用实测值替换 `robot_R_source` 与 `waist_offset_m` 占位标定。向 `/joint_ref_states` 发布 `sensor_msgs/JointState`（初始未使能，右 **A** 使能、右 **B** 禁用）。
+只发送操作员的人体关节，不计算机器人关节。最小配置：
+
+```yaml
+input: {source: pico, mode: polling}
+channels:
+  body:
+    retargeter: none
+    output: {type: ros2_human_pose, topic: /human/body_reference, qos: reliable_latest}
+```
+
+- 消息类型为 `sensor_msgs/MultiDOFJointState`：`joint_names` 加每个关节的 transform，单位为米，四元数为 xyzw，都在 `header.frame_id` 坐标系下。PICO 为 24 个关节，PN-Link 为 21 个关节，未按机器人尺寸缩放。
+- 与其他输出一样，按 **A** 后才发送，且没有站姿。接收端需自行实现超时与平滑过渡；目前还没有机器人侧接收端。
+- 已做重定向的 body 也可以在机器人输出之外再加一个 `ros2_human_pose` 输出，但不能与 `deploy.enabled: true` 同用。
 
 ### 可选远端录制模块（`recording:`）
 
 开启 `recording.enabled: true` 后，系统会启动独立的后台 ROS 2 守护线程（`RecordingController`，独占 `rclpy.context.Context`，懒加载 `capture_recorder` 接口），不阻塞主控制循环：
 
-- 右手柄 **B** 键（`right.secondary` 上升沿）：开始录制（自动屏蔽其对监督器恢复/门控的干扰）；
+- 右手柄 **B** 键（`right.secondary` 上升沿）：只开始录制，不影响遥操作启停；
 - 左手柄 **Y** 键（`left.secondary` 上升沿，优先级高于 B）：停止并保存录制；
 - 开启 `visualization.enabled: true` 时，Viser 侧边栏自动展示只读「录制 / Recording」状态面板与计时器；退出遥操作进程时不会擅自向远端发送未授权停止请求。
 
@@ -496,13 +502,22 @@ export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_sm
 
 ## 传输协议、安全门控与按键约定
 
+所有输出的启停都由 Supervisor 决定，身体和每只手各自判断：
+
+- 启动后默认锁定，按右 **A** 开始。只有 UFO 配置启动后不锁定。
+- 锁定时，deploy 配置发布站姿并让双手张开（首次按 **A** 之前也是如此），其他配置不发送。
+- 按左 **X** 全部停止。Body 数据超过 `runtime.stale_after_ms`（200 ms）未更新时只停身体；某只手断流时只停这只手（见“灵巧手启停与断流”）。之后须松开 **A** 再重新按下才能恢复，仍在跟随的部分不受影响。
+- 没有新鲜数据时按 **A** 无效，也不会被记住；终端会打印原因。
+- 终端 **A** / **X**、网页 Start/Stop 按钮和 deploy 服务遵循同样的规则。PN-Link 没有手柄，使用这些方式启停，且采集必须已在运行。
+
 | Profile | 协议与 QoS | 默认行为 |
 | --- | --- | --- |
-| 普通 RP1 ROS 2 | `/tracking/current_reference`，`std_msgs/Float32MultiArray`，`BEST_EFFORT / KEEP_LAST(1)` | 有新鲜 Body 参考后发布；过期或手动暂停后停发，右 **A** 重新使能 |
-| RP1 Deploy 与 PN-Link | `/tracking/current_reference`（35-D）+ 可选 `/tracking/sparse5_reference`（42-D），`RELIABLE / KEEP_LAST(21)`，50 Hz | 持续发布空闲站姿或 100 帧混合参考；支持 `/start_teleop`、`/stop_teleop` 服务 |
+| 普通 RP1 ROS 2 | `/tracking/current_reference`，`std_msgs/Float32MultiArray`，`BEST_EFFORT / KEEP_LAST(1)` | 按右 **A** 后才发布新鲜 Body 参考，按 **X** 或断流后停发；无平滑过渡 |
+| RP1 Deploy 与 PN-Link | `/tracking/current_reference`（35-D）+ 可选 `/tracking/sparse5_reference`（42-D），`RELIABLE / KEEP_LAST(21)`，50 Hz | 始终发布：停止时为站姿，与实时参考之间用 100 步（2 秒）平滑过渡；支持 `/start_teleop`、`/stop_teleop` 服务 |
 | RP1 ZMQ | `tcp://*:28701`（`RealtimeMotionBuffer` JSON） | 附带 MuJoCo FK 刚体位姿（需 `build_fk_reference: true`） |
-| RP-Hand ROS 2 | `/dexhand_{left,right}/cmd`，`std_msgs/Int32MultiArray`，`RELIABLE / KEEP_LAST(1)` | 6 路 `[0, 10000]` 整数电机计数 |
-| PICO 原始话题 | `/pico/body/poses`、`/pico/hand/*`、`/pico/controller/*`，`BEST_EFFORT / VOLATILE` | 按组件变化发布（不发固定周期心跳） |
+| RP-Hand ROS 2 | `/dexhand_{left,right}/cmd`，`std_msgs/Int32MultiArray`，`RELIABLE / KEEP_LAST(1)` | 6 路 `[0, 10000]` 整数电机计数；启用 `deploy` 时，启动后和按 **X** 后张开；断流后停在最后姿态 |
+| 人体位姿 ROS 2 | 自行配置的话题（如 `/human/body_reference`），`sensor_msgs/MultiDOFJointState`，QoS 按配置 | 按 **A** 后才发送，按 **X** 或断流后停发；没有站姿 |
+| PICO 原始话题 | `/pico/body/poses`、`/pico/hand/*`、`/pico/controller/*`，`BEST_EFFORT / VOLATILE` | 按组件变化发布（不发固定周期心跳）；仅供预览与录制，不受 Supervisor 控制 |
 
 RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 或 28)`，单位分别为米和弧度，关节顺序由 `configs/robots/rp1_{24,28}dof.yaml` 定义。Body 新鲜度严格由 Body 时间戳/IMU/位姿决定，手部或手柄活跃不会延长 Body 有效期。完整手柄与键盘按键说明见 [`docs/pico_buttons_zh.md`](docs/pico_buttons_zh.md)。
 
@@ -536,7 +551,7 @@ RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 �
 | 找不到 `rclpy` 或原生扩展 | 加载对应 ROS 2 环境（`source scripts/lib/source_ros.sh`），并确认 `.venv/bin/python --version` 与发行版匹配（Humble 3.10 / Jazzy 3.12） |
 | 找不到 `xrobotoolkit_sdk` 或 `.so` 缺失 | 按第 3 步构建 SDK，检查 `.pth` 指向 `.venv/vendor/xrobot` 并对扩展运行 `ldd` |
 | `undefined environment variable: XR_SOURCE_MODE` | 直接调用 CLI 前导出 `XR_SOURCE_MODE=polling`，或使用 `scripts/` 下启动脚本 |
-| viewer 正常但无最终参考输出 | 查看 Supervisor 是否处于 `MANUAL_STOP` / `STALE`，确认新 Body 数据恢复后释放并按右 **A** |
+| viewer 正常但无最终参考输出 | 查看 Supervisor 是否处于 `WAIT_START` / `WAIT_REARM` / `MANUAL_STOP` / `STALE`，确认 Body 数据正常后松开并重新按右 **A**；按键被忽略时终端会打印原因 |
 | ROS 话题可见但收不到消息 | 用 `ros2 topic info <topic> --verbose` 核对 QoS（`best_effort` vs `reliable`）、`ROS_DOMAIN_ID` 及 DDS 发现设置 |
 | `8080` / `28701` 端口占用 | 关闭重复入口，或在 YAML 中修改 `visualization.port` / 导出 `RP1_ZMQ_ENDPOINT` |
 
