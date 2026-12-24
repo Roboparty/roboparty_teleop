@@ -206,8 +206,13 @@ class ReferenceSupervisor:
         right_primary: bool | None,
         right_secondary: bool | None = False,
         left_primary: bool | None = False,
+        allow_resume: bool = True,
     ) -> bool:
-        """Observe PICO buttons and return whether final output is active."""
+        """Observe PICO buttons and return whether final output is active.
+
+        ``allow_resume=False`` consumes a right-A press without arming a
+        resume; left-X stop is never masked.
+        """
 
         with self._lock:
             now_ns = self._clock_ns()
@@ -238,11 +243,38 @@ class ReferenceSupervisor:
             if right_primary is False:
                 self._release_observed = True
             elif right_primary is True and self._release_observed:
-                self._resume_requested = True
+                self._resume_requested = allow_resume
                 self._release_observed = False
 
             self._try_resume(now_ns)
             return not self._recovery_pending
+
+    def force_manual_stop(self) -> None:
+        """Enter MANUAL_STOP as if left X had been pressed (control API restore)."""
+
+        with self._lock:
+            self._recovery_pending = True
+            self._manual_stop = True
+            self._release_observed = False
+            self._resume_requested = False
+
+    def request_resume(self) -> str | None:
+        """Resume live output on behalf of a control client.
+
+        Returns ``None`` on success or a reason string. Unlike a button press
+        this does not wait: without a fresh reference it fails immediately.
+        """
+
+        with self._lock:
+            now_ns = self._clock_ns()
+            self._refresh_stale_state(now_ns)
+            if not self._recovery_pending:
+                return None
+            if not self._has_fresh_reference(now_ns):
+                return "No fresh XR/GMR reference frame is available"
+            self._resume_requested = True
+            self._try_resume(now_ns)
+            return None if not self._recovery_pending else "resume did not complete"
 
     def _state(self, now_ns: int) -> ReferenceState:
         self._refresh_stale_state(now_ns)

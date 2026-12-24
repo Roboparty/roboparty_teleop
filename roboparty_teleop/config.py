@@ -866,7 +866,7 @@ class TeleopConfig:
     visualization: Mapping[str, Any] = None
     pico_topics: Mapping[str, Any] = None
     deploy: Mapping[str, Any] = None
-    recording: Mapping[str, Any] = None
+    control: Mapping[str, Any] = None
     channels: Mapping[str, Mapping[str, Any]] = None
     pn: Mapping[str, Any] = None
 
@@ -875,12 +875,6 @@ class TeleopConfig:
         return self.pn
 
     def __post_init__(self) -> None:
-        from .recording.config import validate_recording
-
-        try:
-            object.__setattr__(self, "recording", validate_recording(self.recording))
-        except (TypeError, ValueError) as exc:
-            raise TeleopValidationError(str(exc)) from exc
         object.__setattr__(self, "source", normalize_source(self.source))
         object.__setattr__(self, "pn", _validate_pn_input_options(self.pn))
         if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
@@ -1177,18 +1171,6 @@ class TeleopConfig:
         elif visualization.get("robot_config") and not retarget:
             raise TeleopValidationError("retarget: false cannot set visualization.robot_config")
         object.__setattr__(self, "visualization", visualization)
-        if self.recording["enabled"]:
-            if self.source == "pico" and "controllers" not in self.components:
-                raise TeleopValidationError(
-                    "recording requires 'controllers' in input.components"
-                )
-            if "controllers" in self.components:
-                _require_acquisition_fields(
-                    self.acquisition_plan,
-                    "controllers",
-                    ("secondary",),
-                    "recording",
-                )
         pico_topics = dict(self.pico_topics or {})
         unknown_pico_topics = set(pico_topics) - {"enabled", "required", "topics"}
         if unknown_pico_topics:
@@ -1240,6 +1222,15 @@ class TeleopConfig:
                 outputs=self.outputs,
                 supervision_enabled=bool(supervision.get("enabled", False)),
                 joint_count=joint_count,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "control",
+            validate_control_options(
+                self.control,
+                supervision_enabled=bool(supervision.get("enabled", False)),
+                outputs=self.outputs,
             ),
         )
         object.__setattr__(
@@ -1639,7 +1630,6 @@ def _auto_derive_capture(
     visualization: Mapping[str, Any] | None,
     pico_topics: Mapping[str, Any] | None,
     deploy: Mapping[str, Any] | None,
-    recording: Mapping[str, Any] | None = None,
     source: str,
     retarget: bool,
 ) -> tuple[tuple[str, ...], dict[str, dict[str, bool]]]:
@@ -1712,10 +1702,6 @@ def _auto_derive_capture(
         derived["controllers"].add("primary")
         if not deploy_enabled:
             derived["controllers"].add("secondary")
-
-    rec_enabled = isinstance(recording, Mapping) and recording.get("enabled") is True
-    if rec_enabled and source == "pico":
-        derived["controllers"].add("secondary")
 
     pt_enabled = isinstance(pico_topics, Mapping) and bool(pico_topics.get("enabled", False))
     if pt_enabled:
@@ -1897,8 +1883,86 @@ def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
         "visualization": _to_plain(config.visualization or {}),
         "pico_topics": _to_plain(config.pico_topics or {}),
         "deploy": deploy_dict,
-        "recording": _to_plain(config.recording or {}),
+        "control": _to_plain(config.control or {}),
     }
+
+
+_RECORDING_MIGRATION = (
+    "recording moved to robodata: teleop no longer starts or stops recordings. "
+    "Remove the recording block (or set recording.enabled: false) and bind "
+    "start/stop in robodata; PICO button edges are available on the control "
+    "API event stream (control.enabled: true)."
+)
+
+
+def _accept_legacy_recording_block(raw: Any) -> None:
+    """Silently accept a disabled legacy ``recording:`` block, reject an enabled one."""
+
+    if raw is None:
+        return
+    if not isinstance(raw, Mapping):
+        raise TeleopValidationError("recording must be a mapping. " + _RECORDING_MIGRATION)
+    enabled = raw.get("enabled", False)
+    if type(enabled) is not bool:
+        raise TeleopValidationError("recording.enabled must be true or false")
+    if enabled:
+        raise TeleopValidationError(_RECORDING_MIGRATION)
+
+
+CONTROL_DEFAULTS: dict[str, Any] = {
+    "enabled": False,
+    "command_endpoint": "tcp://127.0.0.1:5590",
+    "status_endpoint": "tcp://127.0.0.1:5591",
+    "status_rate_hz": 10.0,
+    "publish_on_start": False,
+}
+_CONTROL_ENDPOINT_SCHEMES = ("tcp://", "ipc://", "inproc://")
+
+
+def validate_control_options(
+    raw: Any,
+    *,
+    supervision_enabled: bool,
+    outputs: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """Validate the optional top-level ``control:`` block (local ZMQ control API)."""
+
+    if raw is not None and not isinstance(raw, Mapping):
+        raise TeleopValidationError("control must be a mapping")
+    values = dict(raw or {})
+    unknown = set(values) - set(CONTROL_DEFAULTS)
+    if unknown:
+        raise TeleopValidationError(f"unsupported control options: {sorted(unknown)}")
+    merged = {**CONTROL_DEFAULTS, **values}
+    for key in ("enabled", "publish_on_start"):
+        if type(merged[key]) is not bool:
+            raise TeleopValidationError(f"control.{key} must be a boolean")
+    for key in ("command_endpoint", "status_endpoint"):
+        endpoint = merged[key]
+        if not isinstance(endpoint, str) or not endpoint.startswith(_CONTROL_ENDPOINT_SCHEMES):
+            raise TeleopValidationError(
+                f"control.{key} must be a tcp://, ipc:// or inproc:// endpoint"
+            )
+    if merged["command_endpoint"] == merged["status_endpoint"]:
+        raise TeleopValidationError("control.command_endpoint and status_endpoint must differ")
+    rate = merged["status_rate_hz"]
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or rate <= 0:
+        raise TeleopValidationError("control.status_rate_hz must be finite and positive")
+    merged["status_rate_hz"] = float(rate)
+    if merged["enabled"]:
+        if not supervision_enabled:
+            raise TeleopValidationError(
+                "control.enabled requires runtime.supervision.enabled: true "
+                "(the control API drives the supervised output worker)"
+            )
+        if any(
+            isinstance(output, Mapping) and output.get("type") == "ros2_ufo_latent"
+            for output in outputs
+        ):
+            raise TeleopValidationError(
+                "control.enabled is not supported with ros2_ufo_latent outputs"
+            )
+    return merged
 
 
 def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool = False) -> TeleopConfig:
@@ -1916,6 +1980,8 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         raise TeleopValidationError("teleop config root must be a mapping")
     data = expand_config_value(data)
     values = dict(data)
+    if "recording" in values:
+        _accept_legacy_recording_block(values.pop("recording"))
 
     has_runtime = "runtime" in data
     is_option_b_channels = _is_option_b_channels(data)
@@ -2065,6 +2131,10 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         values["pico_topics"] = dict(values["pico_topics"] or {})
     if "deploy" in values:
         values["deploy"] = dict(values["deploy"] or {})
+    if "control" in values:
+        if values["control"] is not None and not isinstance(values["control"], Mapping):
+            raise TeleopValidationError("control must be a mapping")
+        values["control"] = dict(values["control"] or {})
     if sparse5:
         deploy = values.get("deploy", {})
         reference_outputs = [
@@ -2106,7 +2176,6 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
             visualization=values.get("visualization"),
             pico_topics=values.get("pico_topics"),
             deploy=values.get("deploy"),
-            recording=values.get("recording"),
             source=values["source"],
             retarget=eff_retarget,
         )

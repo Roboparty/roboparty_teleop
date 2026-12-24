@@ -12,14 +12,14 @@ PICO (24 点全身 / 26 点手部 / 手柄 / 头显) 或 PN-Link (100 Hz 惯性�
   └─ channels.dual_arm    -> arm_ik | none                      -> Roboparty 10 维双臂关节参考
 ```
 
-各通道共享同一套 canonical 数据合同、组件级变化检测、新鲜度检查与生命周期管理，且彼此保持独立算法与输出契约；同时支持可选的 `deploy` 平滑站姿混合、`visualization` 三层 3D 预览、`pico_topics` 原始话题桥接以及 `recording` 远端录制控制。
+各通道共享同一套 canonical 数据合同、组件级变化检测、新鲜度检查与生命周期管理，且彼此保持独立算法与输出契约；同时支持可选的 `deploy` 平滑站姿混合、`visualization` 三层 3D 预览与 `pico_topics` 原始话题桥接。
 
 ---
 
 ## 2. 完整数据流
 
 ```text
-Option B YAML (input / runtime / channels / deploy / visualization / pico_topics / recording)
+Option B YAML (input / runtime / channels / deploy / visualization / pico_topics)
   -> AcquisitionPlan（polling 模式下在调用 SDK getter 前过滤组件与字段）
   -> Source：
        ├─ PICO: XRobotPollingSource / XRobotNativeCallbackSource / PollingCallbackAdapter
@@ -31,11 +31,10 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
   -> FrameSelector（normalize 后的防御边界）
   -> 依赖路由分发（Observer 在恢复门之前，Processor 在恢复门之后）：
        ├─ [旁路] pico_topics（/pico/* 原始 ROS 2 话题）
-       ├─ [旁路] recording（独立 ROS 2 Context 后台线程 RecordingController，监听 B/Y 边沿）
        ├─ channels.body -> RP1BodyProcessor（GMR / PN-Mink / FRAX / SOMA / none）
        │    ├─ Execution Lane：inproc | spawn | external_python（二进制管道 IPC）
        │    ├─ MuJoCo FK -> 内存 raw RobotReference（31-D / 35-D + 27/31 刚体位姿）
-       │    └─ [旁路] 异步 Viser / MuJoCo Viewer（normalized / scaled / robot_reference + 健康/录制面板）
+       │    └─ [旁路] 异步 Viser / MuJoCo Viewer（normalized / scaled / robot_reference + 健康面板）
        ├─ channels.left_hand / right_hand -> RPHandProcessor（controller / dexpilot / none）
        │    └─ Execution Lane：inproc | spawn | external_python -> 6 路整数计数 [0, 10000]
        └─ channels.dual_arm -> RobopartyArmIKProcessor -> ROS 2 JointState (/joint_ref_states)
@@ -45,11 +44,11 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
             （空闲站姿 / start-stop / 100 帧平滑过渡）-> ROS 2 /tracking/current_reference [+ sparse5]
 ```
 
-在启用监督器（`runtime.supervision: true`）的 RP1 路径中，重定向 producer 不直接持有最终输出 sink，只将有效参考写入同进程内存接口；Supervisor 线程是最终 ROS 2 / ZMQ sink 的唯一 owner。普通模式下由 Supervisor 决定是否放行（支持 `fixed_rate` 定时发布或 `event_driven` 事件驱动立即发布）；`deploy` 模式下始终按 `50 Hz` 持续发布，由 `DeployReferencePolicy` 决定输出空闲站姿、过渡插值还是实时参考。可视化与录制均为旁路，不阻塞控制与发布线程。
+在启用监督器（`runtime.supervision: true`）的 RP1 路径中，重定向 producer 不直接持有最终输出 sink，只将有效参考写入同进程内存接口；Supervisor 线程是最终 ROS 2 / ZMQ sink 的唯一 owner。普通模式下由 Supervisor 决定是否放行（支持 `fixed_rate` 定时发布或 `event_driven` 事件驱动立即发布）；`deploy` 模式下始终按 `50 Hz` 持续发布，由 `DeployReferencePolicy` 决定输出空闲站姿、过渡插值还是实时参考。可视化为旁路，不阻塞控制与发布线程。
 
 ---
 
-## 3. Option B 六段式（+ 可选录制）配置与 Schema 自省
+## 3. Option B 六段式（+ 可选控制接口）配置与 Schema 自省
 
 仓库所有随附 YAML 均采用 **Option B 通道结构**（同时向后兼容旧版顶层 `processing:` / `outputs:` / `safety:` / `supervision:`、`input.components`、`input.pn` 与 `source: xrobot`）：
 
@@ -61,7 +60,7 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
 | `deploy` | 真机平滑过渡与空闲站姿状态机：`enabled`、`idle_preset`（`rp1_28dof_stand \| rp1_28dof_default`）、单字段站姿覆盖、在线偏置、`transition_steps`、`source_timeout_ms`、`/start_teleop` 与 `/stop_teleop` 服务 |
 | `visualization` | Viser / MuJoCo 3D 可视化：`enabled`、`robot_config`、`port`、`render_hz`、`required`、`layers` |
 | `pico_topics` | 同进程 `/pico/*` 原始 ROS 2 话题桥接与自定义话题名覆盖 |
-| `recording`（可选） | 远端 ROS 2 录制客户端配置：`enabled`、`task`、`start_service`、`stop_service`、`status_topic`、`status_timeout_s`、`request_timeout_s` |
+| `control`（可选） | 本机 ZMQ 控制/状态接口：`enabled`、`command_endpoint`、`status_endpoint`、`status_rate_hz`、`publish_on_start`，见第 10 节 |
 
 ### 环境变量语法、JSON Schema 与 CLI 自省
 
@@ -69,7 +68,7 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
 - **全量参考模板**：[`configs/reference.full.yaml`](../configs/reference.full.yaml) 本身是一份可直接加载的权威 Option B 完整配置模板。
 - **Draft-07 JSON Schema**：[`roboparty_teleop/config_schema.py`](../roboparty_teleop/config_schema.py) 生成 [`configs/schema/teleop_config.schema.json`](../configs/schema/teleop_config.schema.json)（单元测试保证代码与 Schema 零漂移），并通过 `.vscode/settings.json` 自动绑定至各 YAML 目录。
 - **CLI 自省命令**：
-  - `python -m roboparty_teleop --describe [PATH]`：按路径查询字段类型、枚举值与中文说明（如 `--describe input.capture`、`--describe channels.body`、`--describe recording`）。
+  - `python -m roboparty_teleop --describe [PATH]`：按路径查询字段类型、枚举值与中文说明（如 `--describe input.capture`、`--describe channels.body`、`--describe control`）。
   - `python -m roboparty_teleop --show-effective --config <yaml>`：展开变量与默认值，输出最终生效的完整 YAML。
 
 ---
@@ -99,7 +98,7 @@ input:
 
 可配置业务字段涵盖 5 类组件共 16 个布尔开关：Body（`pose` / `velocity` / `acceleration`）、Controller（`pose` / `trigger` / `grip` / `axis` / `axis_click` / `primary` / `secondary`）、Hand（`pose` / `active`）、Head（`pose`）与 Motion Tracker（`pose` / `velocity` / `acceleration`）。关闭的字段在 raw 帧中省略，在 canonical 合同中保持 `None`，绝不伪装成真实零值或按键松开。结构元数据（availability/count、全局/Body/IMU/Tracker timestamp、Tracker serial）不开放业务开关，仅在对应组件启用时读取。
 
-当前全身重定向、Viewer、ROS 2 与 ZMQ 仅消费 Body pose，因此随仓配置默认关闭 Body velocity/acceleration。显式开启导数字段时，若 SDK 未提供、形状异常或含 NaN/Inf，source 会限频告警（首次立即提示，随后同字段每 5 秒最多一次）并将其降级为 `None`，不影响有效 pose。配置加载期会严格校验各通道、viewer、`pico_topics`、监督门控与 `recording` 所需的输入字段（例如启用 `recording.enabled: true` 且为 PICO 源时要求采集 `controllers.secondary`）。
+当前全身重定向、Viewer、ROS 2 与 ZMQ 仅消费 Body pose，因此随仓配置默认关闭 Body velocity/acceleration。显式开启导数字段时，若 SDK 未提供、形状异常或含 NaN/Inf，source 会限频告警（首次立即提示，随后同字段每 5 秒最多一次）并将其降级为 `None`，不影响有效 pose。配置加载期会严格校验各通道、viewer、`pico_topics` 与监督门控所需的输入字段。
 
 ### 4.2 Native Callback
 
@@ -123,7 +122,7 @@ SDK 回调给出完整 snapshot，adapter 将其送入单槽 latest-frame buffer
 
 - **Body 变化**：发布 Body topic，只触发依赖 Body 的处理器（GMR / PN-Mink / FRAX / SOMA）。
 - **某侧 Hand 变化**：只发布该侧 Hand active/poses，并触发依赖该侧 Hand 的处理器（如 `RPHandProcessor` `dexpilot` 模式或 `wrist_source: hand` 的双臂 IK）。
-- **某侧 Controller joy/button 变化**：发布该侧 joy，触发依赖按键/扳机的处理器（如 `RPHandProcessor` `controller` 模式、监督器门控或 `recording` `B`/`Y` 边沿），不触发 controller-wrist IK。
+- **某侧 Controller joy/button 变化**：发布该侧 joy，触发依赖按键/扳机的处理器（如 `RPHandProcessor` `controller` 模式、监督器门控；启用控制接口时还会作为原始按键边沿进入 `event` 流），不触发 controller-wrist IK。
 - **某侧 Controller pose 变化**：发布该侧 pose，并触发依赖 controller pose 的处理器。
 - **Head 变化**：仅触发明确依赖 Head 的处理器（如启用 head recenter 的双臂 IK）。
 
@@ -237,7 +236,6 @@ Observer 位于恢复门之前，Processor 位于恢复门之后。Body 新鲜�
 - **`Retarget stream`**：`STARTING`（灰）、`LIVE`（绿，`< delayed_after_ms`）、`DELAYED`（黄）、`STALE/ERROR`（红，`>= stale_after_ms`）；含 `reference age max (1 s)`、`PICO input age max (1 s)` 与 `GMR solve time max (1 s)`（使用本机 `monotonic` / `perf_counter_ns`，仅驻留内存，不改变安全门控）。
 - **`Pipeline`**：输入/重定向生产端状态。
 - **`Supervisor`**：最终输出处于 active、blocked 还是 held，独立着色。
-- **`录制 / Recording`**（启用 `recording.enabled: true` 时自动挂载）：只读录制状态、时长计时器与异常告警。
 
 ---
 
@@ -265,15 +263,17 @@ Option B 在顶层 `runtime:` 下统一配置监督与安全阈值（兼容旧�
 
 ---
 
-## 10. 可选远端录制模块（`recording:`）
+## 10. 控制/状态接口（`control:`）
 
-[`roboparty_teleop/recording/`](../roboparty_teleop/recording/__init__.py) 提供与主控制循环完全解耦的远端 ROS 2 数据采集录制控制：
+录制已迁到 robodata，teleop 不再启停录制。上层编排进程通过本机 ZMQ 接口驱动遥操作，不再注入 stdin 按键或解析日志；完整协议见 [`docs/control_api_zh.md`](control_api_zh.md)。
 
-- **独立 ROS 2 线程与上下文**：`RecordingController`（[`client.py`](../roboparty_teleop/recording/client.py)）仅在专属后台守护线程中运行 `SingleThreadedExecutor`，使用独立的 `rclpy.context.Context` 并懒加载 `rclpy` 与外部 `capture_recorder` 消息/服务接口（`RecordingStatus` / `StartRecording` / `StopRecording`），未启用 `recording.enabled: true` 时零额外依赖。
-- **请求关联状态机**：每次开始录制生成唯一 `request_id`（UUID），追踪 `unknown` / `idle` / `starting` / `recording` / `saving` / `error` 及 `stop-after-start` 挂起态；状态心跳超时（`status_timeout_s`，默认 3.0 s）时仅标记断联，绝不擅自假设远端已停止录制。
-- **手柄触发与优先级**：PICO 模式下监听 `right.secondary`（右 **B**，开始录制）与 `left.secondary`（左 **Y**，停止并保存）上升沿（同帧按下时 **Y 优先于 B**）；开启录制时自动屏蔽右 B 对监督器恢复/门控的干扰。
-- **安全退出约定**：退出遥操作进程时，客户端仅关闭本地后台线程与 ROS 上下文，**绝不擅自向远端发送未授权的停止请求**，录制生命周期由操作员显式按下 Y 键掌控。
-- **Viser 状态面板**：[`panel.py`](../roboparty_teleop/recording/panel.py)（`RecordingPanel`）在启用 `visualization` 时自动挂载只读「录制 / Recording」面板，实时显示连接态、录制状态、时长计时器与缺失话题警告。
+- **启用条件**：`control.enabled: true` 且 `runtime.supervision: true`，需安装 `pyzmq`（`--extra zmq`）；不支持 `ros2_ufo_latent` 输出。默认关闭，关闭时行为与旧版一致。
+- **命令通道（REQ/REP）**：`ping`、`status`、`follow`、`restore`、`publish`、`input_lock`、`pn`，每条回复带回请求 `id` 和结果码。
+- **状态通道（PUB）**：`status` 快照按 `status_rate_hz` 周期发送，关键字段变化时立即补发；`event` 流包含 PICO 原始按键边沿和命令回执。每条负载带 `boot_id` 与单调递增的 `seq`。
+- **发布许可 E**：最终输出（含站姿）的总开关，取值 `off` / `on` / `off_pending`，默认 `off`，保留 robodata“机器人就绪后才发布”的安全模型。
+- **输入锁定 `input_lock`**：只屏蔽本地“开始跟随”输入（PICO 右 A、键盘 A）；停止输入（PICO 左 X、键盘 X）永远生效。
+- **PN 命令**：标定、清零等可能导致参考跳变的命令只在站姿下执行，否则返回 `not_in_stand`。
+- **旧 `recording:` 配置**：缺省、为空或 `enabled: false` 时静默忽略；`enabled: true` 时加载报错并提示迁移方法。
 
 ---
 
@@ -313,7 +313,7 @@ configs/
 - **无硬件开发与单测**：仅需 `uv sync --locked --extra test`（加 `--extra gmr --extra viewer --extra zmq` 可运行 GMR、ZMQ 与离线回放预览），直接执行 `.venv/bin/python -m pytest -q`。
 - **PICO 实时遥操作**：需运行 XRoboToolkit PC Service、连接头显并启用人体/手部跟踪，且已在 `.venv` 中编译固定版本 `xrobotoolkit_sdk`；ROS 2 模式需系统安装 Humble/Jazzy。
 - **PN-Link 实时动捕**：默认使用随仓 SDK，需配置正确网段；换用其他 SDK 版本时导出 `PN_RP1_SDK_DIR`（离线 `jsonl` 回放不加载 SDK）。
-- **可选后端**：FRAX 需运行 `./scripts/setup_frax_env.sh` 创建 `.venv-frax`；SOMA 需独立 `HHTOOLS_PYTHON` 环境；RP-Hand DexPilot 需 `--extra dexpilot`；双臂 IK 需 `ROBOPARTY_XR_REPO` 与实测标定；远端录制需系统存在 `capture_recorder` ROS 2 接口包；UFO 需外部 ONNX 权重与配套部署端。
+- **可选后端**：FRAX 需运行 `./scripts/setup_frax_env.sh` 创建 `.venv-frax`；SOMA 需独立 `HHTOOLS_PYTHON` 环境；RP-Hand DexPilot 需 `--extra dexpilot`；双臂 IK 需 `ROBOPARTY_XR_REPO` 与实测标定；控制/状态接口需 `--extra zmq`；UFO 需外部 ONNX 权重与配套部署端。
 
 ### 当前已知边界
 

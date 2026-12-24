@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README_zh.md)
 
-**RoboParty Teleop** (`roboparty_teleop`) is a modular Python teleoperation framework for the **RP1 humanoid robot** and **RP-Hand dexterous hands**. It connects XR headsets and motion-capture systems (PICO / XRoboToolkit, Noitom PN-Link) to interchangeable whole-body and hand retargeting backends, isolated execution lanes, real-time safety supervision, 3D browser visualization, optional remote recording, and ROS 2 / ZeroMQ outputs.
+**RoboParty Teleop** (`roboparty_teleop`) is a modular Python teleoperation framework for the **RP1 humanoid robot** and **RP-Hand dexterous hands**. It connects XR headsets and motion-capture systems (PICO / XRoboToolkit, Noitom PN-Link) to interchangeable whole-body and hand retargeting backends, isolated execution lanes, real-time safety supervision, 3D browser visualization, a local control/status API, and ROS 2 / ZeroMQ outputs.
 
 This repository is a `uv`-managed Python package (no ament `package.xml` or `colcon build` required). When ROS 2 transport is enabled, `rclpy` and message packages come from the system ROS 2 installation.
 
@@ -37,7 +37,6 @@ flowchart LR
     UFO["ROS 2 UFO Latent\n/ufo/live_z & /ufo/pico_control"]
     VIS["Async Viser / MuJoCo\n3D Viewer (:8080)"]
     PTOP["Optional /pico/*\nROS 2 Topics"]
-    REC["Optional Remote Recording\n(capture_recorder client + panel)"]
   end
 
   PICO --> PLAN
@@ -47,7 +46,6 @@ flowchart LR
   DELTA --> HANDS
   DELTA --> ARMS
   DELTA -.-> PTOP
-  DELTA -.-> REC
   BODY --> SUP
   BODY -.-> VIS
   HANDS --> SUP
@@ -79,7 +77,6 @@ flowchart LR
 | | `ros2_ufo_latent` | Optional external weights | ONNX backward encoder client; weights & robot-side actor are not bundled (see [`docs/ufo_teleop.md`](docs/ufo_teleop.md)) |
 | **Tooling & Ops** | Viser + MuJoCo 3D viewer, offline replay/comparison | Open-source ready | `uv sync --extra viewer`; side-by-side clip comparison at `:8090` |
 | | Option B YAML Schema & CLI introspection | Open-source ready | Draft-07 JSON Schema + `--describe` / `--show-effective` |
-| | Remote recording (`recording:`) | Optional external ROS 2 pkg | Dedicated ROS 2 client + Viser panel targeting external `capture_recorder` service/status interfaces |
 
 ---
 
@@ -401,7 +398,7 @@ All shipped configs use the canonical **6+1 section Option B schema** (while rem
 | `deploy` | Smooth idle-stand / live-reference blending state machine (`idle_preset: rp1_28dof_stand \| rp1_28dof_default`, `transition_steps`, `/start_teleop` & `/stop_teleop` Trigger services) |
 | `visualization` | Local Viser / MuJoCo 3D viewer (`robot_config`, `port`, `render_hz`, `required`, `layers`) |
 | `pico_topics` | In-process `/pico/*` ROS 2 topic bridge sharing the single PICO SDK session |
-| `recording` *(optional)* | Dedicated ROS 2 remote recording client (`start_service`, `stop_service`, `status_topic`, `B`/`Y` rising-edge triggers, Viser status panel) |
+| `control` *(optional)* | Local ZMQ control/status API for an orchestrator such as robodata (`command_endpoint`, `status_endpoint`, `status_rate_hz`, `publish_on_start`); see [`docs/control_api_zh.md`](docs/control_api_zh.md) |
 
 Minimal Option B example:
 
@@ -480,14 +477,6 @@ Record calibration or motion clips with `./scripts/record_pico_npz.sh --name cal
 
 Start from [`configs/teleop_dual_arm_ros2.yaml`](configs/teleop_dual_arm_ros2.yaml). Point `ROBOPARTY_XR_REPO` to the external arm IK repository providing `RPOArmIK`, explicitly choose `wrist_source` (`controller` \| `hand` \| `body`), and replace placeholder `robot_R_source` / `waist_offset_m` calibration before enabling robot output. Publishes `sensor_msgs/JointState` to `/joint_ref_states` (starts disarmed; right **A** arms, right **B** disarms).
 
-### Optional Remote Recording (`recording:`)
-
-Setting `recording.enabled: true` spawns a dedicated background ROS 2 daemon thread (`RecordingController`) on its own `rclpy.context.Context` with lazy `capture_recorder` imports so recording never blocks the control loop. On PICO sources:
-
-- Right **B** (`right.secondary`, rising edge): starts recording (and is suppressed from triggering supervisor recovery/gating).
-- Left **Y** (`left.secondary`, rising edge, takes precedence over B): stops and saves recording.
-- When `visualization.enabled: true`, Viser automatically displays a read-only **Recording** status panel and elapsed timer. Exiting teleop never sends an unsolicited stop request.
-
 ### UFO Latent-Space Teleop
 
 For the specialized 24-DoF UFO ONNX backward encoder interface (`/ufo/live_z` + `/ufo/pico_control`, launched via `bash scripts/run_ros2.sh ufo`), see [`docs/ufo_teleop.md`](docs/ufo_teleop.md).
@@ -547,10 +536,11 @@ RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (2
 - [简体中文 README](README_zh.md) — Complete Chinese guide.
 - [Full Configuration Reference](configs/reference.full.yaml) — Loadable Option B reference with detailed annotations.
 - [Configuration JSON Schema](configs/schema/teleop_config.schema.json) — Draft-07 schema for VS Code completion & validation.
-- [Architecture Guide (Chinese)](docs/architecture_zh.md) — Modular architecture, Option B schema, channels, execution lanes, supervision, and recording.
+- [Architecture Guide (Chinese)](docs/architecture_zh.md) — Modular architecture, Option B schema, channels, execution lanes, and supervision.
 - [Runtime & Wire Contracts](docs/runtime_contract.md) — Detailed pipeline semantics, coordinate safety, input delta rules, and transport contracts.
+- [Control/Status API (Chinese)](docs/control_api_zh.md) — Local ZMQ commands and status stream, publish permission E, `input_lock`, and migrating a legacy `recording:` block.
 - [UFO Teleop Guide](docs/ufo_teleop.md) — Specialized ONNX latent-space teleop interface (`bash scripts/run_ros2.sh ufo`).
-- [PICO Button Reference](docs/pico_buttons_zh.md) — Controller and keyboard mappings across generic, deploy, recording, and UFO profiles.
+- [PICO Button Reference](docs/pico_buttons_zh.md) — Controller and keyboard mappings across generic, deploy, and UFO profiles.
 - [PICO Field SOP (Chinese)](docs/pico_sop_zh.md) — Wearing, calibration, client setup, launch, following, shutdown, and troubleshooting.
 - [PN-Link Field SOP (Chinese)](docs/pnlink_sop_zh.md) — Network, suit calibration, reference checks, following, recovery after data loss, and current limitations.
 - [PICO Clip Recording & Calibration](data/pico/README.md) — NPZ format and HHTools calibration workflow.

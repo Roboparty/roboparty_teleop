@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-**RoboParty Teleop**（`roboparty_teleop`）是面向 **RP1 人形机器人**与 **RP-Hand 灵巧手**的模块化 Python 遥操作框架，统一接入 XR 头显与惯性动捕（PICO / XRoboToolkit、诺亦腾 PN-Link），支持可插拔全身/手部重定向后端、进程隔离执行通道（Execution Lanes）、实时安全监督门控、浏览器 3D 可视化、可选远端录制客户端以及 ROS 2 / ZeroMQ 传输协议。
+**RoboParty Teleop**（`roboparty_teleop`）是面向 **RP1 人形机器人**与 **RP-Hand 灵巧手**的模块化 Python 遥操作框架，统一接入 XR 头显与惯性动捕（PICO / XRoboToolkit、诺亦腾 PN-Link），支持可插拔全身/手部重定向后端、进程隔离执行通道（Execution Lanes）、实时安全监督门控、浏览器 3D 可视化、本机控制/状态接口以及 ROS 2 / ZeroMQ 传输协议。
 
 本项目是通过 `uv` 管理的 Python 包，不包含 ament `package.xml`，**不需要 `colcon build`**；启用 ROS 2 传输时，`rclpy` 与消息包直接由系统 ROS 2 提供。
 
@@ -37,7 +37,6 @@ flowchart LR
     UFO["ROS 2 UFO Latent\n/ufo/live_z & /ufo/pico_control"]
     VIS["异步 Viser / MuJoCo\n3D 可视化 (:8080)"]
     PTOP["可选 /pico/*\nROS 2 原始话题"]
-    REC["可选远端录制客户端\n(capture_recorder + Viser 面板)"]
   end
 
   PICO --> PLAN
@@ -47,7 +46,6 @@ flowchart LR
   DELTA --> HANDS
   DELTA --> ARMS
   DELTA -.-> PTOP
-  DELTA -.-> REC
   BODY --> SUP
   BODY -.-> VIS
   HANDS --> SUP
@@ -79,7 +77,6 @@ flowchart LR
 | | `ros2_ufo_latent` | 可选外部模型与部署端 | ONNX Backward Encoder 封装；模型权重与机器人端 actor 未随仓分发，见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
 | **工具与运维** | Viser + MuJoCo 3D 可视化、离线对比与回放 | 开箱即用 | `uv sync --extra viewer`；`:8090` 浏览器并排对比回放 |
 | | Option B YAML Schema 与 CLI 自省 | 开箱即用 | Draft-07 JSON Schema + `--describe` / `--show-effective` |
-| | 远端录制控制（`recording:`） | 可选外部 ROS 2 接口包 | 独立 ROS 2 后台客户端 + Viser 状态面板，对接外部 `capture_recorder` 服务与心跳话题 |
 
 ---
 
@@ -389,7 +386,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 
 ## 配置结构与模块化后端
 
-### Option B 六段式（+ 可选录制）YAML 结构
+### Option B 六段式YAML 结构
 
 随仓全部配置采用 **Option B 通道结构**（同时向后兼容旧版 `processing` / `outputs` / `safety` / `supervision` 与 `source: xrobot`）：
 
@@ -401,7 +398,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | `deploy` | 真机平滑过渡与空闲站姿状态机（`idle_preset: rp1_28dof_stand \| rp1_28dof_default`、`transition_steps`、`/start_teleop` 与 `/stop_teleop` Trigger 服务） |
 | `visualization` | 本地 Viser / MuJoCo 实时 3D 可视化（`robot_config`、`port`、`render_hz`、`required`、`layers`） |
 | `pico_topics` | 同进程共享唯一 PICO SDK 实例发布的 `/pico/*` ROS 2 话题桥接 |
-| `recording`（可选） | 独立 ROS 2 后台录制客户端（`start_service`、`stop_service`、`status_topic`、`B`/`Y` 触发与 Viser 状态面板） |
+| `control`（可选） | 供 robodata 等上层编排进程使用的本机 ZMQ 控制/状态接口（`command_endpoint`、`status_endpoint`、`status_rate_hz`、`publish_on_start`），见 [`docs/control_api_zh.md`](docs/control_api_zh.md) |
 
 最小示例：
 
@@ -480,14 +477,6 @@ export RP1_SOMA_CALIBRATION="$PWD/configs/soma/rp1_28dof_retarget_calibration_sm
 
 参考 [`configs/teleop_dual_arm_ros2.yaml`](configs/teleop_dual_arm_ros2.yaml)。需设置 `ROBOPARTY_XR_REPO` 指向提供 `RPOArmIK` 的外部仓库，显式配置 `wrist_source`（`controller` \| `hand` \| `body`），并用实测值替换 `robot_R_source` 与 `waist_offset_m` 占位标定。向 `/joint_ref_states` 发布 `sensor_msgs/JointState`（初始未使能，右 **A** 使能、右 **B** 禁用）。
 
-### 可选远端录制模块（`recording:`）
-
-开启 `recording.enabled: true` 后，系统会启动独立的后台 ROS 2 守护线程（`RecordingController`，独占 `rclpy.context.Context`，懒加载 `capture_recorder` 接口），不阻塞主控制循环：
-
-- 右手柄 **B** 键（`right.secondary` 上升沿）：开始录制（自动屏蔽其对监督器恢复/门控的干扰）；
-- 左手柄 **Y** 键（`left.secondary` 上升沿，优先级高于 B）：停止并保存录制；
-- 开启 `visualization.enabled: true` 时，Viser 侧边栏自动展示只读「录制 / Recording」状态面板与计时器；退出遥操作进程时不会擅自向远端发送未授权停止请求。
-
 ### UFO 隐向量遥操作接入
 
 24-DoF UFO ONNX Backward Encoder 专项接口（`/ufo/live_z` 与 `/ufo/pico_control`，通过 `bash scripts/run_ros2.sh ufo` 启动）详见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md)。
@@ -547,10 +536,11 @@ RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 �
 - [English README](README.md) — 英文版项目首页。
 - [全量配置参考](configs/reference.full.yaml) — 可直接加载的 Option B 完整参数参考与中文注释。
 - [配置 JSON Schema](configs/schema/teleop_config.schema.json) — VS Code 补全与校验 Schema（由 `roboparty_teleop/config_schema.py` 生成）。
-- [中文架构说明](docs/architecture_zh.md) — 模块化架构、Option B 配置、通道/执行通道、监督与录制说明。
+- [中文架构说明](docs/architecture_zh.md) — 模块化架构、Option B 配置、通道/执行通道、监督与控制接口说明。
 - [运行契约](docs/runtime_contract.md) — 详细数据流、输入语义、坐标安全与传输契约（英文）。
+- [控制/状态接口](docs/control_api_zh.md) — 本机 ZMQ 命令与状态流、发布许可 E、`input_lock`，以及旧 `recording:` 配置的迁移。
 - [UFO 遥操作专项说明](docs/ufo_teleop.md) — UFO ONNX 隐向量遥操作接入与接口契约（`bash scripts/run_ros2.sh ufo`）。
-- [PICO 手柄按键说明](docs/pico_buttons_zh.md) — 通用、deploy、录制与 UFO 模式下的按键映射。
+- [PICO 手柄按键说明](docs/pico_buttons_zh.md) — 通用、deploy 与 UFO 模式下的按键映射。
 - [PICO 全身遥操作现场 SOP](docs/pico_sop_zh.md) — 佩戴校准、客户端连接、启动、跟随、退出与排障。
 - [PN-Link 全身遥操作现场 SOP](docs/pnlink_sop_zh.md) — 网络、穿戴标定、参考核对、跟随、断流恢复与当前限制。
 - [PICO 录制与 HHTools 标定](data/pico/README.md) — NPZ 格式与标定步骤。

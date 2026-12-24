@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
+import hashlib
+import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -312,6 +315,41 @@ def _teleop_visualization_layers(config: TeleopConfig) -> Any | None:
     return visualization_layers_from_mapping(raw, defaults=TELEOP_LAYER_DEFAULTS)
 
 
+def _build_info(config: TeleopConfig) -> dict[str, Any]:
+    """Identify the running teleop for session metadata (commit + config hash)."""
+
+    from .config import config_to_effective_dict
+
+    info: dict[str, Any] = {}
+    try:
+        from importlib.metadata import version
+
+        info["version"] = version("roboparty-teleop")
+    except Exception:
+        info["version"] = None
+    package_dir = Path(__file__).resolve().parent
+    try:
+        commit = subprocess.run(
+            ["git", "-C", str(package_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=2.0, check=True,
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "-C", str(package_dir), "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True, text=True, timeout=2.0, check=True,
+        ).stdout.strip()
+        info["commit"] = commit or None
+        info["dirty"] = bool(dirty)
+    except Exception:
+        info["commit"] = None
+        info["dirty"] = None
+    try:
+        effective = json.dumps(config_to_effective_dict(config), sort_keys=True, default=str)
+        info["config_sha256"] = hashlib.sha256(effective.encode("utf-8")).hexdigest()
+    except Exception:
+        info["config_sha256"] = None
+    return info
+
+
 class UnifiedTeleopRunner:
     def __init__(self, config: TeleopConfig, *, sdk: Any | None = None) -> None:
         self.config, self.sdk = config, sdk
@@ -319,11 +357,6 @@ class UnifiedTeleopRunner:
             set(config.components), config.acquisition_plan
         )
         self._observers: list[Any] = []
-        self._recording: Any | None = None
-        if config.recording.get("enabled", False):
-            from .recording.client import RecordingController
-
-            self._recording = RecordingController(config.recording)
         self._supervision_enabled = bool(config.supervision.get("enabled", False))
         self._supervisor_worker: SupervisedOutputWorker | None = None
         self._keyboard = KeyboardButtons(
@@ -400,7 +433,6 @@ class UnifiedTeleopRunner:
                         render_hz=render_hz,
                         required=required,
                         keyboard=self._keyboard,
-                        recording_controller=self._recording,
                     )
                 )
             elif layers.any_pico() or layers.scaled_body:
@@ -416,7 +448,6 @@ class UnifiedTeleopRunner:
                         render_hz=render_hz,
                         required=required,
                         keyboard=self._keyboard,
-                        recording_controller=self._recording,
                     )
                 )
             if layers.any_pico() and not capture_visualization:
@@ -455,7 +486,6 @@ class UnifiedTeleopRunner:
                 config.visualization.get("required", False)
             ),
         )
-        self.pipeline.recording_buttons = self._recording is not None
         if self._supervision_enabled:
             supervisor = ReferenceSupervisor(
                 delayed_after_ms=config.supervision["delayed_after_ms"],
@@ -488,6 +518,7 @@ class UnifiedTeleopRunner:
                         stop_service=deploy["stop_service"],
                     )
             body_names = body_processor_names(config.processors)
+            control_enabled = bool((config.control or {}).get("enabled", False))
             self._supervisor_worker = SupervisedOutputWorker(
                 supervisor,
                 routes,
@@ -498,6 +529,31 @@ class UnifiedTeleopRunner:
                 deploy_policy=deploy_policy,
                 deploy_services=deploy_services,
                 primary_processor=body_names[0] if body_names else None,
+                # Without the control API nobody could grant E, so keep the
+                # historical always-publish behaviour.
+                publish_enabled=(
+                    True if not control_enabled
+                    else bool(config.control["publish_on_start"])
+                ),
+            )
+        self._pn_source: Any = None
+        self._control: Any = None
+        self._control_server: Any = None
+        if self._supervisor_worker is not None and (config.control or {}).get("enabled"):
+            from .control import ControlServer, TeleopController
+
+            self._control = TeleopController(
+                self._supervisor_worker,
+                source=config.source,
+                pn_command=(self._send_pn_command if config.source == "pnlink" else None),
+                pn_generation=(self._pn_generation if config.source == "pnlink" else None),
+                build=_build_info(config),
+            )
+            self._control_server = ControlServer(
+                self._control,
+                command_endpoint=config.control["command_endpoint"],
+                status_endpoint=config.control["status_endpoint"],
+                status_rate_hz=config.control["status_rate_hz"],
             )
         self._buffer: LatestFrameBuffer[Any] = LatestFrameBuffer()
         self._source: Any = None
@@ -506,8 +562,6 @@ class UnifiedTeleopRunner:
     def _open(self) -> None:
         opened = []
         try:
-            if self._recording is not None:
-                self._recording.start()
             for observer in self._observers:
                 observer.start()
             for processor in self._processors:
@@ -520,10 +574,12 @@ class UnifiedTeleopRunner:
                     opened.append(sink)
             if self._supervisor_worker is not None:
                 self._supervisor_worker.start()
+            if self._control_server is not None:
+                self._control_server.start()
         except BaseException:
-            if self._recording is not None:
+            if self._control_server is not None:
                 try:
-                    self._recording.close()
+                    self._control_server.stop()
                 except BaseException:
                     pass
             try:
@@ -558,9 +614,9 @@ class UnifiedTeleopRunner:
     def _close(self, *, source_close_timeout_s: float = 2.0) -> None:
         restore_default_signals()
         errors: list[BaseException] = []
-        if getattr(self, "_recording", None) is not None:
+        if getattr(self, "_control_server", None) is not None:
             try:
-                self._recording.close()
+                self._control_server.stop()
             except BaseException as exc:
                 errors.append(exc)
         if self._supervisor_worker is not None:
@@ -668,14 +724,9 @@ class UnifiedTeleopRunner:
             if from_source and any(output["type"] == "ros2_ufo_latent" for output in self.config.outputs):
                 # UFO controls already reached the consumer; re-arm must not block SDK ingress on encoding.
                 gate = gate.supervisor
-            recording_active = getattr(self, "_recording", None) is not None
             gate.observe_buttons(
                 right_primary=self._raw_button(merged, "right", "primary"),
-                right_secondary=(
-                    False
-                    if recording_active
-                    else self._raw_button(merged, "right", "secondary")
-                ),
+                right_secondary=self._raw_button(merged, "right", "secondary"),
                 # The consumer may own controller actions; keyboard stop stays local.
                 left_primary=(self._keyboard.left_primary if not self._controller_stop
                               else self._raw_button(merged, "left", "primary")),
@@ -692,12 +743,9 @@ class UnifiedTeleopRunner:
 
     def _observe_source_sample(self, frame: Any) -> None:
         if frame is not None:
-            recording = getattr(self, "_recording", None)
-            if recording is not None:
-                recording.observe_buttons(
-                    self._raw_button(frame, "right", "secondary"),
-                    self._raw_button(frame, "left", "secondary"),
-                )
+            control = getattr(self, "_control", None)
+            if control is not None:
+                control.observe_source_frame(frame)
             for observer in [*self._observers, *self._source_sinks]:
                 callback = getattr(observer, "on_source_sample", None)
                 if callback is not None:
@@ -823,7 +871,7 @@ class UnifiedTeleopRunner:
             }
             network_fields.update(raw_network)
             network = PNLinkNetworkConfig(**network_fields) if network_fields else PNLinkNetworkConfig()
-            return PNLinkPollingSource(
+            self._pn_source = PNLinkPollingSource(
                 network,
                 sdk_dir=pn.get("sdk_dir"),
                 rate_hz=self.config.rate_hz,
@@ -834,12 +882,23 @@ class UnifiedTeleopRunner:
                 position_scale=float(pn.get("position_scale", 0.01)),
                 native_axes=bool(pn.get("native_axes", True)),
             )
+            return self._pn_source
         return XRobotPollingSource(
             self.sdk,
             require_body="body" in self.config.components,
             emit_without_body=True,
             acquisition_plan=self._input_selector.acquisition_plan,
         )
+
+    def _send_pn_command(self, key: str) -> bool:
+        source = self._pn_source
+        if source is None:
+            return False
+        return bool(source.send_command(key))
+
+    def _pn_generation(self) -> int:
+        source = self._pn_source
+        return 0 if source is None else int(source.generation)
 
     def _run_polling(self) -> None:
         if self._supervision_enabled:
@@ -1157,3 +1216,5 @@ class UnifiedTeleopRunner:
                 input_stale = True
             assert self._supervisor_worker is not None
             self._supervisor_worker.raise_if_failed()
+            if self._control_server is not None:
+                self._control_server.raise_if_failed()

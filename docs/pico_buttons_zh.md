@@ -14,19 +14,6 @@
 
 ---
 
-## 可选远端录制模式（`recording.enabled: true`）
-
-当配置文件开启顶层 `recording.enabled: true` 且输入源为 PICO 时（需采集 `controllers.secondary`），副键用于控制远端 ROS 2 录制客户端（上升沿触发，须先松开再按）：
-
-| 按键 | 行为 |
-| --- | --- |
-| 右 B（`right.secondary`） | 发送 `StartRecording` 请求开始录制（开启录制模块时自动屏蔽右 B 对监督器恢复/门控的干扰） |
-| 左 Y（`left.secondary`） | 发送 `StopRecording` 请求停止并保存录制；若同帧同时按下 B 与 Y，**Y 优先于 B** |
-
-退出遥操作进程时不会擅自向远端发送停止请求，录制结束需显式按下左 `Y`。Viser 侧边栏会同步展示只读「录制 / Recording」状态面板。
-
----
-
 ## UFO 配套 deploy 的 PICO 按键
 
 UFO 配置、外部消费端要求和启动入口见 [UFO 遥操作专项说明](ufo_teleop.md)。UFO 配套 deploy 订阅独立 `/ufo/pico_control` ROS 2 话题：

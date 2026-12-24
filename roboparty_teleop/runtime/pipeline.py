@@ -42,7 +42,6 @@ class TeleopPipeline:
         self._processor_failure_since_s: dict[int, float] = {}
         self._processor_failure_reset: set[int] = set()
         self._recovery_pending = False
-        self.recording_buttons = False
         self._resume_release_observed = False
         self._resume_requested = False
 
@@ -278,7 +277,7 @@ class TeleopPipeline:
 
         primary = self._raw_button(source_frame, "right", "primary")
         secondary = self._raw_button(source_frame, "right", "secondary")
-        if secondary is True and not self.recording_buttons:
+        if secondary is True:
             self._resume_requested = False
             self._resume_release_observed = False
             return False
@@ -384,10 +383,8 @@ class TeleopPipeline:
         if self.command_gate == "controller":
             right = frame.controllers.get("right")
             left = frame.controllers.get("left")
-            if self.recording_buttons and left is not None and left.primary:
-                self.armed = False
-            elif right is not None:
-                if right.secondary and not self.recording_buttons:
+            if right is not None:
+                if right.secondary:
                     self.armed = False
                 elif right.primary:
                     self.armed = True

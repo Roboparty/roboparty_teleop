@@ -93,6 +93,7 @@ class DeployReferencePolicy:
         self._alignment_delta = (1.0, 0.0, 0.0, 0.0)
         self._prev_right = False
         self._prev_left = False
+        self._start_block: str | None = None
 
     @property
     def mode(self) -> str:
@@ -107,6 +108,30 @@ class DeployReferencePolicy:
             return self._mode == _LIVE
 
     @property
+    def waiting_for_live(self) -> bool:
+        with self._lock:
+            return self._waiting_for_live
+
+    @property
+    def in_stand(self) -> bool:
+        """True only when settled in the idle stand with no pending start."""
+
+        with self._lock:
+            return self._mode == _IDLE and not self._waiting_for_live
+
+    def set_start_block(self, reason: str | None) -> None:
+        """Refuse every start request (button, service, API) while ``reason`` is set.
+
+        Setting a block also drops a pending button start so that lifting the
+        block can never turn into a delayed, unrequested follow.
+        """
+
+        with self._lock:
+            self._start_block = None if reason is None else str(reason)
+            if self._start_block is not None:
+                self._waiting_for_live = False
+
+    @property
     def live_requested(self) -> bool:
         """True while following or blending toward live, false in stand."""
 
@@ -119,7 +144,15 @@ class DeployReferencePolicy:
         right_primary: bool | None,
         right_secondary: bool | None = False,
         left_primary: bool | None = False,
+        allow_start: bool = True,
     ) -> bool:
+        """Apply PICO/keyboard primary edges.
+
+        ``allow_start=False`` consumes a right-A rising edge without starting,
+        so a press made while input is locked cannot fire after the unlock.
+        Stop (left X) is never masked.
+        """
+
         del right_secondary
         with self._lock:
             if left_primary is not None:
@@ -129,7 +162,7 @@ class DeployReferencePolicy:
                 self._prev_left = left
             if right_primary is not None:
                 right = bool(right_primary)
-                if right and not self._prev_right:
+                if right and not self._prev_right and allow_start:
                     self._request_start_locked(wait=True)
                 self._prev_right = right
             return self._mode == _LIVE
@@ -171,6 +204,8 @@ class DeployReferencePolicy:
             return self._publish(self._last_published if self._last_published else self._idle)
 
     def _request_start_locked(self, *, wait: bool) -> str | None:
+        if self._start_block is not None:
+            return self._start_block
         live = self._last_live
         if live is not None and self._is_fresh(self._last_live_age_ms):
             self._waiting_for_live = False

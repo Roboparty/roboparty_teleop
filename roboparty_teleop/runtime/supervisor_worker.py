@@ -11,6 +11,7 @@ from .supervisor import ReferenceHealthSnapshot, ReferenceState, ReferenceSuperv
 
 
 VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
+PUBLISH_DISABLED = "publish permission (E) is off"
 _AUXILIARY_HAND_PROCESSORS = frozenset({"rp_hand_left", "rp_hand_right"})
 
 
@@ -29,6 +30,7 @@ class SupervisedOutputWorker:
         deploy_policy: Any | None = None,
         deploy_services: Any | None = None,
         primary_processor: str | None = None,
+        publish_enabled: bool = True,
     ) -> None:
         if output_rate_hz <= 0:
             raise ValueError("output_rate_hz must be positive")
@@ -63,6 +65,121 @@ class SupervisedOutputWorker:
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
         self._last_reported_state: ReferenceState | None = None
+        # Publish permission (E). While off, no final sink receives anything and
+        # every start path is refused; turning it off while following first
+        # blends back to the stand (deploy) and only then closes the gate.
+        self._publish_enabled = bool(publish_enabled)
+        self._publish_off_pending = False
+        self._input_lock = False
+        if not self._publish_enabled and self.deploy_policy is not None:
+            self.deploy_policy.set_start_block(PUBLISH_DISABLED)
+
+    # ----------------------------------------------------------- control API
+    @property
+    def publish_enabled(self) -> bool:
+        with self._output_lock:
+            return self._publish_enabled
+
+    @property
+    def publish_off_pending(self) -> bool:
+        with self._output_lock:
+            return self._publish_off_pending
+
+    @property
+    def input_lock(self) -> bool:
+        with self._output_lock:
+            return self._input_lock
+
+    def set_input_lock(self, locked: bool) -> None:
+        """Mask local follow inputs (PICO right A, keyboard A); stop stays live."""
+
+        with self._output_lock:
+            self._input_lock = bool(locked)
+
+    def set_publish_enabled(self, enabled: bool) -> str:
+        """Switch publish permission E. Returns the resulting gate state.
+
+        ``"on"``/``"off"`` take effect immediately; ``"off_pending"`` means the
+        deploy policy is blending back to the stand and the gate will close
+        once it settles there.
+        """
+
+        with self._output_lock:
+            policy = self.deploy_policy
+            if enabled:
+                self._publish_off_pending = False
+                if self._publish_enabled:
+                    return "on"
+                if policy is None:
+                    # Without a stand policy the first frames after E would be
+                    # live retarget output; require an explicit follow instead.
+                    self.supervisor.force_manual_stop()
+                else:
+                    policy.set_start_block(None)
+                self._publish_enabled = True
+                return "on"
+            if not self._publish_enabled:
+                return "off"
+            if policy is None:
+                self.supervisor.force_manual_stop()
+                self._publish_enabled = False
+                return "off"
+            policy.set_start_block(PUBLISH_DISABLED)
+            if policy.in_stand:
+                self._publish_enabled = False
+                self._publish_off_pending = False
+                return "off"
+            policy.request_stop()
+            self._publish_off_pending = True
+            return "off_pending"
+
+    def request_follow(self) -> str | None:
+        """Start following on behalf of a control client; ``None`` on success."""
+
+        with self._output_lock:
+            if not self._publish_enabled or self._publish_off_pending:
+                return PUBLISH_DISABLED
+            if self.deploy_policy is not None:
+                return self.deploy_policy.request_start(wait=False)
+            return self.supervisor.request_resume()
+
+    def request_restore(self) -> None:
+        """Return to the stand (deploy) or stop final output (supervisor only)."""
+
+        with self._output_lock:
+            if self.deploy_policy is not None:
+                # Already settled in the stand: a no-op blend would only make
+                # in_stand() flicker false and refuse PN commands meanwhile.
+                if not self.deploy_policy.in_stand:
+                    self.deploy_policy.request_stop()
+            else:
+                self.supervisor.force_manual_stop()
+
+    def in_stand(self) -> bool:
+        """Whether it is safe to run a command that may make the reference jump."""
+
+        with self._output_lock:
+            if self.deploy_policy is not None:
+                return self.deploy_policy.in_stand
+            if not self._publish_enabled:
+                return True
+            return self.supervisor.state not in {
+                ReferenceState.LIVE,
+                ReferenceState.DELAYED,
+            }
+
+    def mode(self) -> str:
+        with self._output_lock:
+            if self.deploy_policy is not None:
+                if self.deploy_policy.waiting_for_live:
+                    return "waiting"
+                return {"idle": "stand", "live": "follow"}.get(
+                    self.deploy_policy.mode, self.deploy_policy.mode
+                )
+            state = self.supervisor.state
+            if state in {ReferenceState.LIVE, ReferenceState.DELAYED}:
+                return "follow"
+            return "stopped"
 
     @property
     def error(self) -> BaseException | None:
@@ -135,17 +252,31 @@ class SupervisedOutputWorker:
         left_primary: bool | None = False,
     ) -> bool:
         with self._output_lock:
+            allow_start = self.local_start_allowed_locked()
             if self.deploy_policy is not None:
                 return self.deploy_policy.observe_buttons(
                     right_primary=right_primary,
                     right_secondary=right_secondary,
                     left_primary=left_primary,
+                    allow_start=allow_start,
                 )
             return self.supervisor.observe_buttons(
                 right_primary=right_primary,
                 right_secondary=right_secondary,
                 left_primary=left_primary,
+                allow_resume=allow_start,
             )
+
+    def local_start_allowed(self) -> bool:
+        with self._output_lock:
+            return self.local_start_allowed_locked()
+
+    def local_start_allowed_locked(self) -> bool:
+        return (
+            self._publish_enabled
+            and not self._publish_off_pending
+            and not self._input_lock
+        )
 
     def health_snapshot(self) -> ReferenceHealthSnapshot:
         return self.supervisor.health_snapshot()
@@ -224,6 +355,14 @@ class SupervisedOutputWorker:
                 health = self.supervisor.health_snapshot()
                 self._report_state(health)
                 with self._output_lock:
+                    if (
+                        self._publish_off_pending
+                        and self.deploy_policy is not None
+                        and self.deploy_policy.in_stand
+                    ):
+                        self._publish_enabled = False
+                        self._publish_off_pending = False
+                    publishing = self._publish_enabled
                     if self.deploy_policy is not None:
                         live_reference = self.supervisor.latest_reference()
                         live_payload = (
@@ -237,12 +376,14 @@ class SupervisedOutputWorker:
                         sinks = self.routes.get(processor, ())
                         if not sinks and self.routes:
                             sinks = next(iter(self.routes.values()))
-                        for sink in sinks:
-                            sink.publish(payload)
+                        if publishing:
+                            for sink in sinks:
+                                sink.publish(payload)
                         # Start/stop bypass the Supervisor here, so its state never
                         # leaves WAIT_REARM after a stall. Gate on age instead.
                         publish_aux = (
-                            self.deploy_policy.live_requested
+                            publishing
+                            and self.deploy_policy.live_requested
                             and health.age_ms is not None
                             and health.age_ms < self.supervisor.stale_after_ms
                         )
@@ -250,11 +391,11 @@ class SupervisedOutputWorker:
                             self._drain_aux_references()
                     else:
                         reference = self.supervisor.tick()
-                        if reference is not None:
+                        if reference is not None and publishing:
                             payload = self.encoder(reference)
                             for sink in self.routes.get(reference.processor, ()):
                                 sink.publish(payload)
-                        publish_aux = health.state in {
+                        publish_aux = publishing and health.state in {
                             ReferenceState.LIVE,
                             ReferenceState.DELAYED,
                         }

@@ -166,38 +166,7 @@ X 和 B 都是切换键，不要连按。推理过程中按 X 或 A 也会暂停
 
 以下功能需要修改配置。先复制一份现场配置，不要直接改动仓库里的默认文件。
 
-### 7.1 远端录制
-
-默认关闭，需要机器人端提供 `/recording/start`、`/recording/stop` 服务，并且电脑端已加载 `capture_recorder` 接口。
-
-```bash
-cp configs/rp1_deploy/teleop_ros2_28dof.yaml configs/rp1_deploy/teleop_site.yaml
-```
-
-在 `teleop_site.yaml` 末尾加入：
-
-```yaml
-recording:
-  enabled: true
-  task: "teleop"
-```
-
-加载接口后启动，替换为本机的接口路径：
-
-```bash
-source <接口工作空间>/install/setup.bash && RP1_DEPLOY_CONFIG="$PWD/configs/rp1_deploy/teleop_site.yaml" ./scripts/rp1_deploy/run_local.sh
-```
-
-| PICO 按键 | 功能 |
-| --- | --- |
-| 右 B | 开始录制 |
-| 左 Y | 停止并保存；与右 B 同时按下时以 Y 为准 |
-
-每段的顺序是：**右 B → 终端显示 `state=recording` → 右 A 跟随 → 左 X 回站姿 → 左 Y → 确认 `result=saved`**。同时检查 `error` 和 `missing` 是否为空。
-
-跟随和录制相互独立：X 不会停止录制，**退出电脑端也不会停止机器人端的录制**，退出前必须先按 Y 并确认保存。
-
-### 7.2 灵巧手
+### 7.1 灵巧手
 
 第 4 节的入口只控制身体。身体加双手使用另一份配置：
 
@@ -216,17 +185,16 @@ trigger 对应抓握，grip 对应捏合，幅度见 [controller.yaml](../config
 
 双手目标默认发布到 `/dexhand_left/cmd` 和 `/dexhand_right/cmd`，而 `rp1_deploy_new` 的 `start_hand.sh` 订阅 `/hand_<CAN口>/cmd`。两者不一致时，在复制出的配置中修改 `channels.left_hand.output.topic` 和 `channels.right_hand.output.topic`，例如 `/hand_can0/cmd` 和 `/hand_can3/cmd`。左右手对应的 CAN 口以机器人实际接线为准。
 
-### 7.3 使用 rp1_deploy_wbc
+### 7.2 使用 rp1_deploy_wbc
 
 机器人端改用 `rp1_deploy_wbc` 时，将 `wbc.yaml` 中的 `wbc_runtime_mode` 设为 `teleop`。电脑端改用该仓库的 `tools/start_wbc_teleop_local.sh`，它会以 WBC 专用配置调用本仓库的 `run_local.sh`。启动顺序和按键以该仓库的文档为准。
 
 ## 8. 正常退出
 
 1. 穿戴者按 PICO **左 X**，等待机器人回到站姿。
-2. 正在录制时按**左 Y**，确认 `result=saved`。
-3. 安全员支撑好机器人，按机器人手柄 **B** 暂停推理，确认日志显示 `Inference paused`。
-4. 按机器人手柄 **X** 失能电机。
-5. 在电脑端终端按 Ctrl+C，再关闭头显客户端和 PC Service。
+2. 安全员支撑好机器人，按机器人手柄 **B** 暂停推理，确认日志显示 `Inference paused`。
+3. 按机器人手柄 **X** 失能电机。
+4. 在电脑端终端按 Ctrl+C，再关闭头显客户端和 PC Service。
 
 如果先退出电脑端，`rp1_deploy_new` 会在约 1 秒后回到默认站姿并继续推理，此时电机仍处于使能状态。
 

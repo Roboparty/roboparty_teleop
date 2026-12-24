@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import socket
 import sys
+import threading
 import time
 from typing import Any, Mapping, Sequence
 
@@ -465,6 +466,9 @@ class PNLinkPollingSource(Source):
         self._replay_records: list[dict[str, Any]] = []
         self._replay_index = 0
         self._command_history: list[str] = []
+        # send_command() may run on the control-API thread while poll() runs on
+        # the source thread; the vendor app object is not documented as safe.
+        self._sdk_lock = threading.RLock()
 
     @property
     def generation(self) -> int:
@@ -550,16 +554,17 @@ class PNLinkPollingSource(Source):
         command_name = PN_KEY_COMMANDS.get(normalized)
         if command_name is None:
             return False
-        self._command_history.append(normalized)
-        if normalized in _GENERATION_BUMP_KEYS:
-            self._generation += 1
-        if self.provider == "sdk" and self._app is not None and self._api is not None:
-            command_enum = getattr(self._api.EMCPCommand, command_name)
-            queue_fn = getattr(self._app, "queue_command", None) or getattr(
-                self._app, "queue_server_command", None
-            )
-            if callable(queue_fn):
-                queue_fn(command_enum)
+        with self._sdk_lock:
+            self._command_history.append(normalized)
+            if normalized in _GENERATION_BUMP_KEYS:
+                self._generation += 1
+            if self.provider == "sdk" and self._app is not None and self._api is not None:
+                command_enum = getattr(self._api.EMCPCommand, command_name)
+                queue_fn = getattr(self._app, "queue_command", None) or getattr(
+                    self._app, "queue_server_command", None
+                )
+                if callable(queue_fn):
+                    queue_fn(command_enum)
         return True
 
     def dispatch_key(self, key: str) -> bool:
@@ -703,15 +708,17 @@ class PNLinkPollingSource(Source):
             raise RuntimeError("PNLinkPollingSource must be started before poll()")
         if self.provider == "jsonl":
             return self._poll_jsonl()
-        return self._poll_sdk()
+        with self._sdk_lock:
+            return self._poll_sdk()
 
     def close(self) -> None:
         """Close the PN SDK session or clear replay state."""
 
         self._started = False
-        app = self._app
-        self._app = None
-        self._api = None
+        with self._sdk_lock:
+            app = self._app
+            self._app = None
+            self._api = None
         if app is not None:
             with suppress(Exception):
                 app.close()

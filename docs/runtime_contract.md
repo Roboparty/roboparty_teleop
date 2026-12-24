@@ -7,7 +7,7 @@ Detailed runtime semantics for `roboparty_teleop`. For quickstart, installation,
 ## 1. Current Pipeline
 
 ```text
-Option B YAML (input / runtime / channels / deploy / visualization / pico_topics / recording)
+Option B YAML (input / runtime / channels / deploy / visualization / pico_topics)
   -> AcquisitionPlan (filters components & fields before polling SDK getters)
   -> Source:
        - PICO: XRobotPollingSource / XRobotNativeCallbackSource / PollingCallbackAdapter
@@ -19,11 +19,10 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
   -> FrameSelector (defensive post-normalize boundary)
   -> Dependency-routed observers (pre-gate) and channel processors (post-gate):
        - [observer] raw /pico/* ROS 2 topic bridge
-       - [observer] optional RecordingController (isolated ROS 2 context, B/Y rising-edge triggers)
        - channels.body -> RP1BodyProcessor (gmr | pn_mink | frax | soma | none)
             -> Execution lane (inproc | spawn | external_python over binary IPC)
             -> raw RobotReference (in-memory, 31-D 24-DoF or 35-D 28-DoF + MuJoCo FK)
-            -> asynchronous Viser / MuJoCo observer (normalized / scaled / robot_reference + health & recording panels)
+            -> asynchronous Viser / MuJoCo observer (normalized / scaled / robot_reference + health panels)
        - channels.left_hand / right_hand -> RPHandProcessor (controller | dexpilot | none)
             -> Execution lane (inproc | spawn | external_python)
             -> 6 integer motor counts in [0, 10000]
@@ -51,7 +50,7 @@ Component delivery is independent after each source sample:
 
 - A **Body** delta updates `/pico/body/poses` and Body processors (`gmr`, `pn_mink`, `frax`, `soma`).
 - A **Hand** delta updates only that hand's `/pico/hand/{left,right}/*` topics and processors depending on Hands (`dexpilot` or `wrist_source: hand` dual-arm IK).
-- **Controller pose** and **Controller joy/button** deltas update their own topics independently; only pose deltas trigger controller-wrist arm IK, while joy/button deltas feed `controller` hand retargeting, supervisor gating, and optional recording triggers.
+- **Controller pose** and **Controller joy/button** deltas update their own topics independently; only pose deltas trigger controller-wrist arm IK, while joy/button deltas feed `controller` hand retargeting and supervisor gating.
 - **Auxiliary deltas never refresh Body reference age** or keep a frozen Body stream alive in `ReferenceSupervisor`.
 
 For PICO, this is independent dispatch inside one SDK snapshot rather than separate SDK connections. Because XRobot exposes a dedicated Body timestamp (plus 24 IMU timestamps) but shares a single device-wide timestamp across Hands, Controllers, and Head, auxiliary streams use payload fingerprints: unchanged payloads do not emit heartbeats, and an exactly stationary sample cannot be distinguished from a frozen SDK cache without future per-component timestamps.
@@ -67,13 +66,13 @@ For bilateral arm IK, a change on either wrist recomputes against the latest val
 - **Generic ROS 2 / ZMQ profiles**: a rising edge on left controller primary (**X**) enters `MANUAL_STOP` — retargeting and viewer continue, but no new final publish starts (even if `stale_action: hold_last`). Release **X**, then release and press right **A** to resume with the newest fresh reference. Viewer colors Supervisor state independently from raw retarget stream health.
 - **Deploy inference profiles (`configs/rp1_deploy/` and the shipped PN-Link profiles)**: left/right primary (**X** / **A**), terminal/web **X** / **A**, and `/stop_teleop` / `/start_teleop` Trigger services drive the 100-frame blend between idle stand and live tracking while continuously publishing at 50 Hz. PN-Link has no pads, so only the terminal keys and services apply. Auxiliary hand outputs publish only while following or blending toward live, and stop in stand or after a stall.
 - **UFO profile (`configs/teleop_ufo.yaml`)**: requires `input.mode: callback` (ignoring `XR_SOURCE_MODE`; split-getter polling is rejected) and sets `runtime.controller_stop: false` (legacy alias `supervision.controller_stop: false` remains accepted). PICO **X** is forwarded to the external consumer via `/ufo/pico_control`; terminal/web **X** still pauses local reference publication and **A** re-arms it. Native callbacks publish buttons directly without waiting for encoder locks, and shutdown serializes with ingress so the explicit Stop notification is always the final control message. Full wire specs and consumer requirements are in the [UFO Teleop Guide](ufo_teleop.md).
-- **Remote recording (`recording.enabled: true`)**: right **B** (`right.secondary`) rising edge starts recording and left **Y** (`left.secondary`) rising edge stops and saves (**Y** wins if both fire on the same frame). While `recording.enabled: true`, right **B** is suppressed from supervisor recovery/gating interference.
+- **Control API (`control.enabled: true`, requires `runtime.supervision: true`)**: publish permission E gates every final output, stand included, and starts `off` unless `publish_on_start: true`. `input_lock` masks only the local start-follow inputs (PICO right **A**, terminal **A**); stop inputs (PICO left **X**, terminal **X**) always work. Raw PICO button edges are published on the `event` stream regardless of the lock. Command and status wire formats are in the [Control/Status API guide](control_api_zh.md) (Chinese).
 
 ---
 
 ## 4. Configuration Contract (Option B)
 
-All shipped configs follow the canonical **Option B** schema (`input`, `runtime`, `channels`, `deploy`, `visualization`, `pico_topics`, plus optional `recording`), documented in full in [`configs/reference.full.yaml`](../configs/reference.full.yaml) and validated by [`configs/schema/teleop_config.schema.json`](../configs/schema/teleop_config.schema.json). Legacy top-level `processing`, `outputs`, `safety`, `supervision`, `input.components`, `input.pn`, and `source: xrobot` remain backward-compatible, but `channels:` cannot be mixed with legacy `processing:` / `outputs:` in the same file.
+All shipped configs follow the canonical **Option B** schema (`input`, `runtime`, `channels`, `deploy`, `visualization`, `pico_topics`, plus optional `control`), documented in full in [`configs/reference.full.yaml`](../configs/reference.full.yaml) and validated by [`configs/schema/teleop_config.schema.json`](../configs/schema/teleop_config.schema.json). Legacy top-level `processing`, `outputs`, `safety`, `supervision`, `input.components`, `input.pn`, and `source: xrobot` remain backward-compatible, but `channels:` cannot be mixed with legacy `processing:` / `outputs:` in the same file.
 
 Inspect any field or resolved configuration via CLI:
 
@@ -105,7 +104,6 @@ The `AcquisitionPlan` is compiled before any source is constructed:
 - Missing raw keys stay `None` in the canonical frame rather than synthetic zeroes or `false`.
 - In native `callback` mode (requiring `register_frame_callback`, `clear_frame_callback`, `has_frame_callback`), Python-side filtering applies the same canonical contract, though the current C++ Pybind callback still builds a full snapshot before invoking Python.
 - Shipped RP1 profiles keep Body `velocity` and `acceleration` disabled. If explicitly enabled and missing/malformed/non-finite, the source logs immediately (then at most once per 5 s), stores `None`, and keeps valid Body poses flowing.
-- Load-time validation rejects unsatisfied consumer dependencies (e.g., GMR without `body.pose`, controller-wrist IK without `controllers.pose`, recovery gate without `controllers.primary`/`secondary`, `pico_topics.enabled: true` without full selected component bundles, or PICO `recording.enabled: true` without `controllers.secondary`).
 - Synchronization metadata (availability/count, global/Body/IMU/Tracker timestamps, tracker serials) is read automatically only for enabled components.
 
 ### Channels, Execution Lanes & Outputs
@@ -118,14 +116,6 @@ The `AcquisitionPlan` is compiled before any source is constructed:
   - `sim2real_zmq` binds `tcp://*:28701` and emits `RealtimeMotionBuffer` JSON; requires `build_fk_reference: true`.
   - **Sparse5 (`./scripts/rp1_deploy/run_sparse5.sh`)**: on each 50 Hz tick, publishes the 35-value `/tracking/current_reference` and derives the 42-value `/tracking/sparse5_reference` (`std_msgs/Float32MultiArray`, `RELIABLE KEEP_LAST(21)`), packing 6 bodies (`base_link`, `waist_yaw_link`, `left_wrist_pitch_link`, `right_wrist_pitch_link`, `left_ankle_roll_link`, `right_ankle_roll_link`) as world `x, y, z, qw, qx, qy, qz`, with optional preview at `http://127.0.0.1:8081` (`--no-view` disables preview, `--check` runs preflight only).
 - **PN-Link (`input.source: pnlink`)**: `provider: sdk` loads `mocap_api.py` lazily from `input.pnlink.sdk_dir`, then `PN_RP1_SDK_DIR`, then the bundled `roboparty_teleop/vendor/pnlink` (Linux x86_64 / arm64; vendor terms in its `ORIGIN.md`), while `provider: jsonl` replays recorded streams offline without loading the SDK. Endpoints are validated as distinct unicast IPv4 addresses before UDP bind.
-
-### Optional Remote Recording Contract (`recording:`)
-
-- `RecordingController` runs exclusively on a dedicated background daemon thread with its own `rclpy.context.Context` and lazy `rclpy` / `capture_recorder` imports (`StartRecording`, `StopRecording`, `RecordingStatus`).
-- Every start request carries a correlated UUID `request_id`. Status heartbeat loss (`status_timeout_s`, default `3.0` s) transitions UI/state visibility to disconnected (`unknown`) without assuming remote recording stopped.
-- Exiting the teleop process closes the local background thread and context cleanly and **never sends an unsolicited stop request** to the remote recorder.
-
----
 
 ## 5. Coordinate Safety
 

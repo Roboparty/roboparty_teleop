@@ -75,7 +75,6 @@ def main() -> int:
         "outputs": list(config.outputs),
         "supervision": dict(config.supervision),
         "visualization": dict(config.visualization),
-        "recording": dict(config.recording),
     }
     if args.check_sdk:
         try:
