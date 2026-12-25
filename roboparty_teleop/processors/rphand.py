@@ -56,6 +56,7 @@ class RPHandProcessor:
         name: str | None = None,
         config_path: str | Path | None = None,
         controller_config: str | Path | Mapping[str, Any] | None = None,
+        require_controller_pose: bool = False,
         python: str | Path | None = None,
         timeout_ms: float = 500.0,
         startup_timeout_ms: float = 30000.0,
@@ -74,6 +75,7 @@ class RPHandProcessor:
                 f"RPHandProcessor execution must be 'inproc', 'spawn', or 'external_python', got {execution!r}"
             )
         self.side: HandSide = side
+        self.require_controller_pose = require_controller_pose
         self.retargeter: HandRetargeterMode = retargeter  # type: ignore[assignment]
         self.execution: HandExecutionMode = execution  # type: ignore[assignment]
         self.name: str = name or f"rp_hand_{side}"
@@ -231,6 +233,11 @@ class RPHandProcessor:
             controllers = getattr(frame, "controllers", {}) or {}
             controller = controllers.get(self.side)
             if controller is None:
+                return None
+            # A disconnected SDK can return zero trigger/grip and an invalid pose.
+            # Only output-bound hands need this tracking proof; offline mapping
+            # still accepts trigger/grip alone. Button handling stays independent.
+            if self.require_controller_pose and getattr(controller, "pose", None) is None:
                 return None
             trigger = getattr(controller, "trigger", None)
             grip = getattr(controller, "grip", None)

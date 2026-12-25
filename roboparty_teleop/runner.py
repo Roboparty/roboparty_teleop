@@ -217,6 +217,9 @@ def build_processors(
             )
         elif name in RP_HAND_PROCESSORS:
             side = "left" if name == "rp_hand_left" else "right"
+            options["require_controller_pose"] = any(
+                output["processor"] == name for output in config.outputs
+            )
             processors.append(RPHandProcessor(side=side, name=name, **options))
     return processors
 

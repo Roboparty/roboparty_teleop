@@ -194,103 +194,27 @@ Using `/usr/bin/python3` matches the system ROS 2 native extensions (3.10 on Hum
 
 ### 3. Build and Attach the XRoboToolkit SDK
 
-Keep using the **same terminal** from step 2 and run 3.1–3.3 from the repository root. The build pins two verified commits (using the Axellwppr Pybind fork with native frame callback support and `$ORIGIN` RPATH, plus `pybind11==3.0.1`):
+Keep using the **same terminal** from step 2 and build from the repository root. The build pins two verified commits (using the Axellwppr Pybind fork with native frame callback support and `$ORIGIN` RPATH, plus `pybind11==3.0.1`):
 
 | Component | Upstream Repository | Pinned Commit |
 | --- | --- | --- |
 | Native SDK | [XR-Robotics/XRoboToolkit-PC-Service](https://github.com/XR-Robotics/XRoboToolkit-PC-Service) | `85bac4dbc1fd5cef42c74a160d9c30aa3491f122` |
 | Python binding | [Axellwppr/XRoboToolkit-PC-Service-Pybind](https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind) | `a7ae949849ef335f0fa7bbef1e741c5b35e2124e` |
 
-**3.1 Clone and check out pinned revisions**
+From the project root, set `XROBOT_SRC` to the parent of both Git repositories. Skip the clone commands if the pinned commits are already present. No checkout changes are needed.
 
 ```bash
-export TELEOP_ROOT="$PWD"
 export XROBOT_SRC="$HOME/xrobotoolkit_src_pinned_20260917"
-export XROBOT_NATIVE="$XROBOT_SRC/XRoboToolkit-PC-Service/RoboticsService/PXREARobotSDK"
-export XROBOT_PYBIND="$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
-
 mkdir -p "$XROBOT_SRC"
 git clone https://github.com/XR-Robotics/XRoboToolkit-PC-Service.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service"
 git clone https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
 
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" checkout --detach \
-  85bac4dbc1fd5cef42c74a160d9c30aa3491f122
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" checkout --detach \
-  a7ae949849ef335f0fa7bbef1e741c5b35e2124e
-
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" rev-parse HEAD
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" rev-parse HEAD
+./scripts/setup_pico_sdk.sh
 ```
 
-**3.2 Build the native SDK and stage headers**
-
-```bash
-cmake -S "$XROBOT_NATIVE" -B "$XROBOT_NATIVE/build-teleop" \
-  -DCMAKE_BUILD_TYPE=Release
-cmake --build "$XROBOT_NATIVE/build-teleop" --parallel 2
-
-test -f "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so"
-mkdir -p "$XROBOT_PYBIND/lib" "$XROBOT_PYBIND/include/nlohmann"
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" "$XROBOT_PYBIND/lib/"
-cp "$XROBOT_NATIVE/PXREARobotSDK.h" "$XROBOT_PYBIND/include/"
-cp -r "$XROBOT_NATIVE/nlohmann/." "$XROBOT_PYBIND/include/nlohmann/"
-```
-
-**3.3 Apply the shutdown GIL deadlock fix and build the Python extension**
-
-The pinned Pybind `deinit()` holds the Python GIL while joining the SDK receiver thread, which may itself wait for the GIL in `notifyFrameCallback`. Apply the idempotent patch below before compiling into `.venv/vendor/xrobot/`:
-
-```bash
-"$TELEOP_ROOT/.venv/bin/python" - <<'PY'
-import os
-from pathlib import Path
-
-path = Path(os.environ["XROBOT_PYBIND"]) / "bindings/py_bindings.cpp"
-original = """void deinit() {
-    py::gil_scoped_acquire gil;
-    {
-        std::lock_guard<std::mutex> lock(callbackMutex);
-        FrameCallback = py::function();
-    }
-    PXREADeinit();
-}"""
-fixed = original.replace("    PXREADeinit();",
-    "    // The SDK joins its receiver, which may be waiting for the GIL in notifyFrameCallback.\n"
-    "    py::gil_scoped_release release;\n    PXREADeinit();")
-source = path.read_text()
-if source.count(original) == 1:
-    path.write_text(source.replace(original, fixed))
-elif source.count(fixed) != 1:
-    raise SystemExit("Unexpected SDK deinit implementation; check the pinned binding revision")
-PY
-
-mkdir -p "$TELEOP_ROOT/.venv/vendor/xrobot"
-uv pip install --python "$TELEOP_ROOT/.venv/bin/python" \
-  --target "$TELEOP_ROOT/.venv/sdk-build-deps" 'pybind11==3.0.1'
-
-cmake -S "$XROBOT_PYBIND" -B "$TELEOP_ROOT/.venv/sdk-build" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DPython_EXECUTABLE="$TELEOP_ROOT/.venv/bin/python" \
-  -DPYBIND11_FINDPYTHON=ON \
-  -Dpybind11_DIR="$TELEOP_ROOT/.venv/sdk-build-deps/pybind11/share/cmake/pybind11" \
-  -DPXREA_SDK_LIBRARY="$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$TELEOP_ROOT/.venv/vendor/xrobot" \
-  -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-  '-DCMAKE_INSTALL_RPATH=$ORIGIN'
-cmake --build "$TELEOP_ROOT/.venv/sdk-build" --parallel 2
-
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  "$TELEOP_ROOT/.venv/vendor/xrobot/"
-
-cd "$TELEOP_ROOT"
-teleop_site_packages="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-printf '%s\n' "$TELEOP_ROOT/.venv/vendor/xrobot" \
-  > "$teleop_site_packages/teleop_xrobot_sdk.pth"
-```
-
-> Rebuilding `.venv` requires repeating step 3.3; moving the repository directory requires regenerating `.pth`.
+Stop programs using this environment before rebuilding. The script exports both revisions to a temporary directory and releases the GIL around `PXREADeinit()` there to avoid a shutdown deadlock with the receiver. It builds and tests the native library and callback binding for `.venv/bin/python`, then installs them under `.venv/vendor/xrobot/` with `$ORIGIN` and a `.pth` file. Rerun after moving or recreating the environment. Set `UV_OFFLINE=1` if both commits and `pybind11==3.0.1` are cached.
 
 ### 4. Verify Environment and Assets
 

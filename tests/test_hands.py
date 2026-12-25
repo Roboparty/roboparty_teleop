@@ -145,6 +145,33 @@ def test_runner_marks_only_the_hand_whose_sample_is_unusable():
     assert not left.released and right.released
 
 
+@pytest.mark.parametrize("missing_pose", [None, [0.0] * 7])
+def test_disconnected_controller_defaults_never_arm_a_hand(missing_pose):
+    runner = UnifiedTeleopRunner(load_config(PICO))
+    worker = runner._supervisor_worker
+    tracker = SourceComponentTracker(("controllers",))
+
+    def feed(step, left):
+        frame = SourceFrame(timestamp_ns=step, controllers={"left": left, "right": _pad(step)})
+        runner._process_frame(frame, changed_components=tracker.observe(frame))
+
+    # Before the headset connects the SDK may expose zero axes and no usable pose.
+    disconnected = {"trigger": 0.0, "grip": 0.0}
+    if missing_pose is not None:
+        disconnected["pose"] = missing_pose
+    feed(1, disconnected)
+    hands = worker.control_snapshot().hands
+    assert not hands["left"]["fresh"] and hands["right"]["fresh"]
+    left = worker.hand_supervisors["rp_hand_left"]
+    assert left.latest_reference() is None
+    feed(2, _pad(0.1))
+    assert left.request_start() is None and left.released
+    feed(3, disconnected)
+    assert not left.released and not worker.control_snapshot().hands["left"]["fresh"]
+    feed(4, _pad(0.2))
+    assert not left.released and left.request_start() is None
+
+
 def test_bad_pico_body_frame_is_dropped_and_the_hands_continue():
     runner = UnifiedTeleopRunner(load_config(PICO))
     worker = runner._supervisor_worker

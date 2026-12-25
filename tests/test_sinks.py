@@ -351,6 +351,38 @@ def test_ufo_ros2_keeps_controls_live_when_reference_stops(ufo_ros2_sink):
     assert len(node.sent['/buttons']) == 3  # Repeated close is a no-op.
 
 
+@pytest.mark.parametrize("pico_first", [False, True])
+def test_runner_owns_ros_signal_handling_with_or_without_pico_topics(monkeypatch, pico_first):
+    from roboparty_teleop.tools import pico_topics
+
+    events = []
+    ros = types.SimpleNamespace(
+        ok=lambda: bool(events),
+        init=lambda **kwargs: events.append(kwargs),
+        create_node=lambda name: types.SimpleNamespace(
+            create_publisher=lambda *_: object(), destroy_node=lambda: events.append(name)
+        ),
+        shutdown=lambda: events.append("shutdown"),
+    )
+    monkeypatch.setitem(sys.modules, "rclpy", ros)
+    monkeypatch.setitem(sys.modules, "rclpy.signals", types.SimpleNamespace(
+        SignalHandlerOptions=types.SimpleNamespace(NO="no_handlers")))
+    monkeypatch.setitem(sys.modules, "std_msgs.msg", types.SimpleNamespace(Float32MultiArray=list, Bool=bool))
+    monkeypatch.setitem(sys.modules, "geometry_msgs.msg", types.SimpleNamespace(PoseArray=list, PoseStamped=list))
+    monkeypatch.setitem(sys.modules, "sensor_msgs.msg", types.SimpleNamespace(Joy=list))
+    monkeypatch.setattr(pico_topics, "_tracking_qos", lambda: 1)
+    bridge = pico_topics.PicoTopicBridge(publish=True, subscribe=False)
+    if pico_first:
+        bridge.open()
+    with Ros2FloatArraySink("/tracking/current_reference"):
+        assert events == [{"signal_handler_options": "no_handlers"}]
+    if pico_first:
+        assert "shutdown" not in events
+        bridge.close()
+    assert events[-1] == "shutdown"
+    assert events.count("shutdown") == 1
+
+
 def test_ufo_owns_ros_shutdown_so_ctrl_c_can_publish_stop(ufo_ros2_sink, monkeypatch):
     node, sink, _ = ufo_ros2_sink
     initialized = []

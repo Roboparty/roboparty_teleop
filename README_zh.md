@@ -194,103 +194,27 @@ source .venv/bin/activate
 
 ### 3. 从源码构建并接入 XRoboToolkit SDK
 
-继续在**第 2 步的同一个终端**中从仓库根目录依次执行 3.1–3.3。使用以下两个已验证的固定提交（含原生回调支持、`$ORIGIN` 动态库搜索路径与 `pybind11==3.0.1`）：
+继续在**第 2 步的同一个终端**中从仓库根目录构建。使用以下两个已验证的固定提交（含原生回调支持、`$ORIGIN` 动态库搜索路径与 `pybind11==3.0.1`）：
 
 | 组件 | 源码仓库 | 固定提交 |
 | --- | --- | --- |
 | 原生 SDK | [XR-Robotics/XRoboToolkit-PC-Service](https://github.com/XR-Robotics/XRoboToolkit-PC-Service) | `85bac4dbc1fd5cef42c74a160d9c30aa3491f122` |
 | Python binding | [Axellwppr/XRoboToolkit-PC-Service-Pybind](https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind) | `a7ae949849ef335f0fa7bbef1e741c5b35e2124e` |
 
-**3.1 下载并切换至固定提交**
+从仓库根目录执行。若本机已有下列两个 Git 仓库和对应提交，只需设置 `XROBOT_SRC` 并运行构建脚本，无需重复克隆或切换分支。
 
 ```bash
-export TELEOP_ROOT="$PWD"
 export XROBOT_SRC="$HOME/xrobotoolkit_src_pinned_20260917"
-export XROBOT_NATIVE="$XROBOT_SRC/XRoboToolkit-PC-Service/RoboticsService/PXREARobotSDK"
-export XROBOT_PYBIND="$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
-
 mkdir -p "$XROBOT_SRC"
 git clone https://github.com/XR-Robotics/XRoboToolkit-PC-Service.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service"
 git clone https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
 
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" checkout --detach \
-  85bac4dbc1fd5cef42c74a160d9c30aa3491f122
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" checkout --detach \
-  a7ae949849ef335f0fa7bbef1e741c5b35e2124e
-
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" rev-parse HEAD
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" rev-parse HEAD
+./scripts/setup_pico_sdk.sh
 ```
 
-**3.2 编译原生 SDK 并复制头文件**
-
-```bash
-cmake -S "$XROBOT_NATIVE" -B "$XROBOT_NATIVE/build-teleop" \
-  -DCMAKE_BUILD_TYPE=Release
-cmake --build "$XROBOT_NATIVE/build-teleop" --parallel 2
-
-test -f "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so"
-mkdir -p "$XROBOT_PYBIND/lib" "$XROBOT_PYBIND/include/nlohmann"
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" "$XROBOT_PYBIND/lib/"
-cp "$XROBOT_NATIVE/PXREARobotSDK.h" "$XROBOT_PYBIND/include/"
-cp -r "$XROBOT_NATIVE/nlohmann/." "$XROBOT_PYBIND/include/nlohmann/"
-```
-
-**3.3 修复退出 GIL 死锁并编译 Python 扩展**
-
-固定版本的 `deinit()` 退出时持有 Python GIL 等待接收线程，而接收线程回调也需获取 GIL。先应用幂等补丁再编译至 `.venv/vendor/xrobot/`：
-
-```bash
-"$TELEOP_ROOT/.venv/bin/python" - <<'PY'
-import os
-from pathlib import Path
-
-path = Path(os.environ["XROBOT_PYBIND"]) / "bindings/py_bindings.cpp"
-original = """void deinit() {
-    py::gil_scoped_acquire gil;
-    {
-        std::lock_guard<std::mutex> lock(callbackMutex);
-        FrameCallback = py::function();
-    }
-    PXREADeinit();
-}"""
-fixed = original.replace("    PXREADeinit();",
-    "    // The SDK joins its receiver, which may be waiting for the GIL in notifyFrameCallback.\n"
-    "    py::gil_scoped_release release;\n    PXREADeinit();")
-source = path.read_text()
-if source.count(original) == 1:
-    path.write_text(source.replace(original, fixed))
-elif source.count(fixed) != 1:
-    raise SystemExit("Unexpected SDK deinit implementation; check the pinned binding revision")
-PY
-
-mkdir -p "$TELEOP_ROOT/.venv/vendor/xrobot"
-uv pip install --python "$TELEOP_ROOT/.venv/bin/python" \
-  --target "$TELEOP_ROOT/.venv/sdk-build-deps" 'pybind11==3.0.1'
-
-cmake -S "$XROBOT_PYBIND" -B "$TELEOP_ROOT/.venv/sdk-build" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DPython_EXECUTABLE="$TELEOP_ROOT/.venv/bin/python" \
-  -DPYBIND11_FINDPYTHON=ON \
-  -Dpybind11_DIR="$TELEOP_ROOT/.venv/sdk-build-deps/pybind11/share/cmake/pybind11" \
-  -DPXREA_SDK_LIBRARY="$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$TELEOP_ROOT/.venv/vendor/xrobot" \
-  -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-  '-DCMAKE_INSTALL_RPATH=$ORIGIN'
-cmake --build "$TELEOP_ROOT/.venv/sdk-build" --parallel 2
-
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  "$TELEOP_ROOT/.venv/vendor/xrobot/"
-
-cd "$TELEOP_ROOT"
-teleop_site_packages="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-printf '%s\n' "$TELEOP_ROOT/.venv/vendor/xrobot" \
-  > "$teleop_site_packages/teleop_xrobot_sdk.pth"
-```
-
-> 重建 `.venv` 后需重做 3.3；移动仓库目录后建议重建环境以更新 `.pth` 路径。
+脚本从指定提交导出源码到临时目录，不改动 SDK 检出。在临时副本中对 `deinit()` 加入 GIL 释放，避免退出时与回调线程互等。它为项目 `.venv/bin/python` 编译并验证两个动态库，安装到 `.venv/vendor/xrobot/`，使用 `$ORIGIN` 和 `.pth` 加载。先停止正在使用该环境的程序。重建或移动环境后重新运行脚本。两个提交与 `pybind11==3.0.1` 已缓存时可设置 `UV_OFFLINE=1`。
 
 ### 4. 验证环境和资源
 
