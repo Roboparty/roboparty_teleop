@@ -43,6 +43,16 @@ def valid_xrobot_pose(raw: Any) -> bool:
     return all(math.isfinite(value) for value in values) and sum(value * value for value in values[3:]) > 1e-12
 
 
+def _unit_value_or_none(raw: Any) -> float | None:
+    """An unusable trigger or grip counts as missing, like an unusable pose."""
+
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if 0.0 <= value <= 1.0 else None
+
+
 def xrobot_spatial_vector(raw: Iterable[Any]) -> tuple[float, ...]:
     x, y, z, rx, ry, rz = (float(value) for value in raw)
     return (x, -z, y, rx, -rz, ry)
@@ -95,7 +105,9 @@ class XRobotFrameNormalizer:
         hand_timestamp = int(raw.component_timestamps.get("hands", timestamp))
         head_timestamp = int(raw.component_timestamps.get("head", timestamp))
         body = None
-        if raw.body is not None:
+        # Without a usable body the frame gives no reference; the Supervisor
+        # returns to stand if that lasts longer than its limit.
+        if raw.body is not None and all(valid_xrobot_pose(pose) for pose in raw.body):
             velocities = tuple(xrobot_spatial_vector(row) for row in raw.velocities) if raw.velocities is not None else None
             accelerations = tuple(xrobot_spatial_vector(row) for row in raw.accelerations) if raw.accelerations is not None else None
             body = BodyState(tuple(xrobot_pose(pose, body_timestamp) for pose in raw.body), body_timestamp, velocities, accelerations, raw.imu_timestamps)
@@ -104,8 +116,8 @@ class XRobotFrameNormalizer:
             pose_raw = _state_value(state, "pose")
             controller = ControllerState(
                 pose=xrobot_pose(pose_raw, controller_timestamp) if valid_xrobot_pose(pose_raw) else None,
-                trigger=_state_value(state, "trigger"),
-                grip=_state_value(state, "grip"),
+                trigger=_unit_value_or_none(_state_value(state, "trigger")),
+                grip=_unit_value_or_none(_state_value(state, "grip")),
                 axis=_state_value(state, "axis"),
                 primary=_state_value(state, "primary_button", "primary"),
                 secondary=_state_value(state, "secondary_button", "secondary"),
@@ -159,83 +171,4 @@ class XRobotFrameNormalizer:
                 xrobot_spatial_vector(acceleration) if acceleration is not None else None,
                 tracker_timestamp,
             )
-        return TeleopFrame(timestamp_ns=timestamp, body=body, controllers=controllers, hands=hands, headset=headset, motion_trackers=trackers, sequence=self._sequence, received_timestamp_ns=time.time_ns())
-
-
-class PNLinkFrameNormalizer:
-    """Convert PN-Link canonical world-pose SourceFrames into TeleopFrames."""
-
-    def __init__(self) -> None:
-        self._sequence = 0
-        self._body_fallback_identity: Any = None
-        self._body_fallback_timestamp_ns = 0
-
-    def normalize(self, raw: SourceFrame) -> TeleopFrame:
-        self._sequence += 1
-        timestamp = int(raw.timestamp_ns)
-        body_timestamp = int(raw.component_timestamps.get("body", raw.body_timestamp_ns or 0))
-        if raw.body is not None and body_timestamp == 0:
-            identity = _freeze_body_value(raw.body)
-            if identity != self._body_fallback_identity:
-                self._body_fallback_identity = identity
-                self._body_fallback_timestamp_ns = max(
-                    self._body_fallback_timestamp_ns + 1,
-                    time.monotonic_ns(),
-                )
-            body_timestamp = self._body_fallback_timestamp_ns
-
-        body = None
-        if raw.body is not None:
-            if not isinstance(raw.body, Mapping):
-                raise ValueError("PN-Link SourceFrame.body must be a joint-name mapping")
-            joint_names: list[str] = []
-            poses: list[PoseState] = []
-            for name, pose in raw.body.items():
-                if len(pose) != 2:
-                    raise ValueError(f"PN-Link joint {name!r} must contain (position, quaternion_wxyz)")
-                joint_names.append(str(name))
-                poses.append(
-                    PoseState(
-                        tuple(float(v) for v in pose[0]),
-                        tuple(float(v) for v in pose[1]),
-                        "pn_canonical",
-                        body_timestamp,
-                    )
-                )
-            body = BodyState(tuple(poses), body_timestamp, joint_names=tuple(joint_names))
-
-        hands: dict[str, HandState] = {}
-        hand_timestamp = int(raw.component_timestamps.get("hands", timestamp))
-        for side, state in (raw.hands or {}).items():
-            if side not in ("left", "right"):
-                continue
-            if isinstance(state, HandState):
-                hands[side] = state
-            elif isinstance(state, Mapping):
-                active_raw = state.get("active", state.get("is_active", True))
-                active = None if active_raw is None else bool(active_raw)
-                pn_joints = state.get("pn_joints")
-                if pn_joints is None:
-                    pn_joints = {
-                        k: v
-                        for k, v in state.items()
-                        if k not in ("active", "is_active", "timestamp_ns", "generation")
-                    }
-                hands[side] = HandState(
-                    joints=None,
-                    active=active,
-                    timestamp_ns=int(state.get("timestamp_ns", hand_timestamp)),
-                    pn_joints=pn_joints or None,
-                    generation=state.get("generation"),
-                )
-
-        return TeleopFrame(
-            timestamp_ns=timestamp,
-            body=body,
-            controllers={},
-            hands=hands,
-            headset=None,
-            motion_trackers={},
-            sequence=self._sequence,
-            received_timestamp_ns=time.time_ns(),
-        )
+        return TeleopFrame(timestamp_ns=timestamp, body=body, controllers=controllers, hands=hands, headset=headset, motion_trackers=trackers, sequence=self._sequence, received_timestamp_ns=int(raw.received_wall_time_ns or time.time_ns()))

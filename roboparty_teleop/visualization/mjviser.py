@@ -57,10 +57,13 @@ class MjviserBackend:
         self.model = mujoco.MjModel.from_xml_path(str(config.mjcf_path))
         self.data = mujoco.MjData(self.model)
         self._validate_model()
-        server_options = {"label": f"roboparty-teleop-{config.name}"}
+        server_options = {"host": "127.0.0.1", "label": f"roboparty-teleop-{config.name}"}
         if config.port is not None:
             server_options["port"] = int(config.port)
         self.server = viser.ViserServer(**server_options)
+        if config.port and self.server.get_port() != config.port:
+            self.server.stop()
+            raise RuntimeError(f"requested preview port {config.port} is occupied")
         self.scene = ViserMujocoScene(self.server, self.model, num_envs=1)
         self._configured_camera_target_id: int | None = None
         if self.config.tracked_body_name is not None:
@@ -416,6 +419,7 @@ class AsyncMjviserObserver:
         )
         self.render_hz = float(render_hz)
         self.required = bool(required)
+        self._initialized = threading.Event()
         self._condition = threading.Condition()
         self._snapshot: VisualizationSnapshot | None = None
         self._generation = 0
@@ -437,11 +441,18 @@ class AsyncMjviserObserver:
         with self._condition:
             if self._thread is not None and self._thread.is_alive():
                 return
+            self._initialized.clear()
             self._stop, self._error = False, None
             self._thread = threading.Thread(
                 target=self._run, name="teleop-mjviser", daemon=True
             )
             self._thread.start()
+
+    def wait_ready(self, timeout_s: float = 30.0) -> None:
+        if self.required:
+            if not self._initialized.wait(timeout_s):
+                raise TimeoutError("required viewer did not initialize")
+            self.raise_if_failed()
 
     def submit(self, snapshot: VisualizationSnapshot) -> None:
         if not isinstance(snapshot, VisualizationSnapshot):
@@ -505,6 +516,7 @@ class AsyncMjviserObserver:
         period_s = 1.0 / self.render_hz
         try:
             backend = self.backend_factory(self.config)
+            self._initialized.set()
             while True:
                 with self._condition:
                     if self._stop:
@@ -552,6 +564,7 @@ class AsyncMjviserObserver:
             self._error = exc
             print(f"mjviser observer disabled after error: {exc}", file=sys.stderr)
         finally:
+            self._initialized.set()
             if backend is not None:
                 try:
                     backend.close()

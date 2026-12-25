@@ -11,7 +11,9 @@ Transport is ZeroMQ on the local host:
   ``[topic, json]``. ``status`` carries a full snapshot (periodic and on every
   change); ``event`` carries discrete events such as PICO button edges.
 
-Every published payload has ``schema`` and a per-process monotonically
+When launched with RP_TELEOP_LAUNCH_ID, commands other than ping, status
+and restore must include the top-level boot_id from the verified status.
+Every published payload has ``monotonic_s``, ``schema`` and a per-process monotonically
 increasing ``seq`` so subscribers can detect gaps and restarts (``boot_id``).
 """
 
@@ -32,9 +34,7 @@ OK = "ok"
 BAD_REQUEST = "bad_request"
 UNKNOWN_COMMAND = "unknown_command"
 PUBLISH_DISABLED = "publish_disabled"
-NOT_IN_STAND = "not_in_stand"
 STOP_HELD = "stop_held"
-PN_BUSY = "pn_busy"
 NO_FRESH_FRAME = "no_fresh_frame"
 LEASE_REQUIRED = "lease_required"
 UNSUPPORTED = "unsupported"
@@ -47,27 +47,12 @@ COMMANDS = (
     "restore",
     "publish",
     "input_lock",
-    "pn",
     "lease",
 )
 
 # Optional control lease (``control.lease_timeout_ms`` > 0). The holder renews
-# it periodically; while it is enabled, ``publish enabled=true`` and ``follow``
-# must carry the current ``token``. Losing the lease (timeout, release or a
-# different token acquiring) withdraws publish permission E the same way as
+# it periodically; granting E, unlocking input and requesting follow
+# must carry the current ``token``. Losing the lease (timeout or release) withdraws E like
 # ``publish enabled=false``: blend back to the stand, then close the gate.
 LEASE_ACTIONS = ("acquire", "renew", "release")
 LEASE_TOKEN_MAX_LEN = 128
-
-# PN-Link actions exposed by the ``pn`` command, mapped to the vendor CLI keys
-# understood by :meth:`PNLinkPollingSource.send_command`. Every action can make
-# the retargeted reference jump, so all of them require the stand.
-PN_ACTIONS = {
-    "start_capture": "n",
-    "stop_capture": "f",
-    "calibrate": "c",
-    "clear_drift": "0",
-    "reset_posture": "o",
-    "reset_hands": "r",
-    "zero_position": "z",
-}

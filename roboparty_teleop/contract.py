@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 import math
 from typing import Any, Mapping, Sequence
 
-STOP_HELD = "Local stop (X) is held"
 
 BODY_JOINT_NAMES = ("Pelvis", "Left_Hip", "Right_Hip", "Spine1", "Left_Knee", "Right_Knee", "Spine2", "Left_Ankle", "Right_Ankle", "Spine3", "Left_Foot", "Right_Foot", "Neck", "Left_Collar", "Right_Collar", "Head", "Left_Shoulder", "Right_Shoulder", "Left_Elbow", "Right_Elbow", "Left_Wrist", "Right_Wrist", "Left_Hand", "Right_Hand")
 HAND_JOINT_NAMES = ("Wrist", "Palm", "ThumbMetacarpal", "ThumbProximal", "ThumbDistal", "ThumbTip", "IndexMetacarpal", "IndexProximal", "IndexIntermediate", "IndexDistal", "IndexTip", "MiddleMetacarpal", "MiddleProximal", "MiddleIntermediate", "MiddleDistal", "MiddleTip", "RingMetacarpal", "RingProximal", "RingIntermediate", "RingDistal", "RingTip", "LittleMetacarpal", "LittleProximal", "LittleIntermediate", "LittleDistal", "LittleTip")
@@ -87,7 +86,6 @@ class HandState:
     joints: tuple[PoseState, ...] | None = None
     active: bool | None = None
     timestamp_ns: int = 0
-    pn_joints: Mapping[str, Any] | None = None
     generation: int | None = None
 
     def __post_init__(self) -> None:
@@ -103,10 +101,6 @@ class HandState:
         timestamp = int(self.timestamp_ns)
         if timestamp < 0: raise TeleopValidationError("hand timestamp must be non-negative")
         object.__setattr__(self, "timestamp_ns", timestamp)
-        if self.pn_joints is not None:
-            if not isinstance(self.pn_joints, Mapping):
-                raise TeleopValidationError("hand pn_joints must be a mapping")
-            object.__setattr__(self, "pn_joints", dict(self.pn_joints))
         if self.generation is not None:
             object.__setattr__(self, "generation", int(self.generation))
 
@@ -264,9 +258,6 @@ class TeleopFrame:
             names = BODY_JOINT_NAMES if self.body.joint_names is None else self.body.joint_names
             if body_name in names:
                 return self.body.pose(body_name)
-            pn_name = "LeftHand" if side == "left" else "RightHand"
-            if pn_name in names:
-                return self.body.pose(pn_name)
         return None
 
     @property

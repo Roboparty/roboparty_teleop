@@ -107,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if kind == "frax":
         return _check_frax(info)
+    if kind == "none":
+        return 0
     if kind != "soma":
         return _fail(f"unsupported retargeter {kind!r}")
 

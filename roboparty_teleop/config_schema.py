@@ -21,10 +21,10 @@ SCHEMA_PATH = (
 )
 
 _COMPONENT_DESCRIPTIONS: Mapping[str, str] = {
-    "body": "人体全身 24 关节动捕骨架数据（PICO Body / PN-Link Body）。",
+    "body": "人体全身 24 关节动捕骨架数据（PICO Body Body）。",
     "controllers": "VR 左右手柄位姿与按键输入（用于门控、急停恢复或手柄控灵巧手）。",
-    "hands": "左右手 26 关节（PICO）或 20 关节（PN-Link）手部追踪数据。",
-    "head": "头显 6-DoF 位姿数据（双臂 IK 头部中心重定位等场景使用）。",
+    "hands": "左右手 26 关节（PICO）手部追踪数据。",
+    "head": "头显 6-DoF 位姿数据。",
     "motion_trackers": "外接人体/物体运动追踪器（Motion Trackers）数据。",
 }
 
@@ -35,7 +35,7 @@ _CAPTURE_FIELD_DESCRIPTIONS: Mapping[str, Mapping[str, str]] = {
         "acceleration": "是否采集人体关节线加速度与角加速度（依赖 pose: true）。",
     },
     "controllers": {
-        "pose": "是否采集左右手柄 6-DoF 位姿（用于可视化或双臂 IK 腕部源）。",
+        "pose": "是否采集左右手柄 6-DoF 位姿（用于可视化）。",
         "trigger": "是否采集手柄扳机模拟量 [0, 1]（手柄控灵巧手需要）。",
         "grip": "是否采集手柄握持键模拟量 [0, 1]（手柄控灵巧手需要）。",
         "axis": "是否采集手柄摇杆二维坐标 [x, y]。",
@@ -212,18 +212,15 @@ def build_config_json_schema() -> dict[str, Any]:
         VALID_RETARGETERS,
         VALID_SOURCES,
     )
-    from .deploy.config import DEPLOY_IDLE_PRESETS
+    from .deploy.config import DEPLOY_IDLE_PRESETS, HAND_STOP_MODES
     from .pico_topics_names import TOPICS as PICO_DEFAULT_TOPICS
 
     source_enum = sorted(set(VALID_SOURCES) | {"pico", "xrobot"})
     body_retargeters = sorted(VALID_RETARGETERS)
     hand_retargeters = sorted(VALID_HAND_RETARGETERS)
-    dual_arm_retargeters = ["arm_ik", "none", "roboparty_arm_ik"]
     channel_executions = sorted(VALID_CHANNEL_EXECUTIONS)
     publish_modes = sorted(VALID_PUBLISH_MODES)
-    output_types = sorted(
-        set(RETARGET_OUTPUT_TYPES) | {"ros2_joint_state", "ros2", "zmq"}
-    )
+    output_types = sorted(set(RETARGET_OUTPUT_TYPES) | {"zmq"})
     deploy_idle_presets = sorted(DEPLOY_IDLE_PRESETS)
     component_names = list(COMPONENT_FIELDS.keys())
 
@@ -232,103 +229,6 @@ def build_config_json_schema() -> dict[str, Any]:
         "type": "string",
         "pattern": r"^\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}$",
         "description": "环境变量占位符，支持 ${VAR} 或 ${VAR:-default} 语法。",
-    }
-
-    pnlink_network_def: dict[str, Any] = {
-        "type": "object",
-        "description": "PN-Link 动捕 UDP 网络参数子映射。",
-        "additionalProperties": False,
-        "properties": {
-            "local_ip": {
-                "type": "string",
-                "description": "本机接收 PN-Link 数据的绑定 IP 地址（如 10.42.0.101）。",
-            },
-            "local_port": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 65535,
-                "default": 8002,
-                "description": "本机接收 PN-Link 数据的 UDP 端口。",
-            },
-            "server_ip": {
-                "type": "string",
-                "description": "PN-Link 动捕服务端 IP 地址（如 10.42.0.202）。",
-            },
-            "server_port": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 65535,
-                "default": 8080,
-                "description": "PN-Link 动捕服务端 UDP 端口。",
-            },
-        },
-    }
-
-    pnlink_input_def: dict[str, Any] = {
-        "type": "object",
-        "description": "PN-Link（Noitom Perception Neuron Link）动捕输入源详细配置。",
-        "additionalProperties": False,
-        "properties": {
-            "local_ip": {
-                "type": "string",
-                "description": "本机接收 PN-Link UDP 流的绑定 IP 地址（如 10.42.0.101）。",
-            },
-            "local_port": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 65535,
-                "default": 8002,
-                "description": "本机接收 PN-Link UDP 流的端口号。",
-            },
-            "server_ip": {
-                "type": "string",
-                "description": "PN-Link 服务端 IP 地址（如 10.42.0.202）。",
-            },
-            "server_port": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 65535,
-                "default": 8080,
-                "description": "PN-Link 服务端端口号。",
-            },
-            "network": {
-                "oneOf": [
-                    {"$ref": "#/definitions/pnlinkNetwork"},
-                    {"type": "null"},
-                ],
-                "description": "嵌套网络参数映射（可选，等价于平铺的 local_ip/local_port/server_ip/server_port）。",
-            },
-            "sdk_dir": {
-                "type": "string",
-                "description": "PN-Link SDK 目录路径，支持环境变量（如 ${PN_RP1_SDK_DIR}）；未设置时使用随仓 SDK（roboparty_teleop/vendor/pnlink）。",
-            },
-            "provider": {
-                "type": "string",
-                "enum": ["sdk", "jsonl"],
-                "default": "sdk",
-                "description": "PN-Link 数据提供方：sdk（实时动捕 SDK）或 jsonl（离线 JSONL 录制回放）。",
-            },
-            "replay_path": {
-                "type": "string",
-                "description": "离线 JSONL 回放文件路径；当 provider 为 jsonl 时必填。",
-            },
-            "loop_replay": {
-                "type": "boolean",
-                "default": False,
-                "description": "JSONL 回放到达文件末尾后是否自动循环播放。",
-            },
-            "position_scale": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "default": 1.0,
-                "description": "PN-Link 骨骼位置缩放系数（用于单位换算或比例校正，默认 1.0）。",
-            },
-            "native_axes": {
-                "type": "boolean",
-                "default": False,
-                "description": "是否保留 PN-Link 原生坐标轴而不做标准右手系变换。",
-            },
-        },
     }
 
     channel_execution_def: dict[str, Any] = {
@@ -376,60 +276,6 @@ def build_config_json_schema() -> dict[str, Any]:
                 },
             },
         ],
-    }
-
-    pn_mink_options_def: dict[str, Any] = {
-        "type": "object",
-        "description": "PN-Mink（MuJoCo Mink 微分 IK）全身重定向后端参数。",
-        "additionalProperties": False,
-        "properties": {
-            "calibration": {
-                "type": "string",
-                "description": "PN-Link 操作员骨骼标定文件路径（如 ${PN_CALIBRATION}）。",
-            },
-            "robot_xml": {
-                "type": "string",
-                "description": "PN-Mink 使用的机器人 MJCF XML 路径（未填时继承通道 robot_xml）。",
-            },
-            "execution": {
-                "type": "string",
-                "enum": channel_executions,
-                "default": "inproc",
-                "description": "PN-Mink 求解器执行隔离模式（inproc / spawn / external_python）。",
-            },
-            "python": {
-                "type": "string",
-                "description": "当 execution 为 external_python 时指定的 Python 解释器路径。",
-            },
-            "dt": {
-                "type": "number",
-                "minimum": 0.001,
-                "maximum": 0.1,
-                "default": 0.02,
-                "description": "Mink 微分 IK 积分步长 dt（秒），允许范围 [0.001, 0.1]。",
-            },
-            "solver_backend": {
-                "type": ["string", "null"],
-                "description": "QP 求解器后端名称（如 daqp、quadprog、proxqp、osqp；null 表示自动选择）。",
-            },
-            "verify_sha256": {
-                "type": "boolean",
-                "default": True,
-                "description": "启动时是否校验标定与资产文件的 SHA-256 完整性。",
-            },
-            "timeout_ms": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "default": 500.0,
-                "description": "PN-Mink 单帧求解超时阈值（毫秒）。",
-            },
-            "startup_timeout_ms": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "default": 30000.0,
-                "description": "PN-Mink 子进程启动超时阈值（毫秒）。",
-            },
-        },
     }
 
     frax_options_def: dict[str, Any] = {
@@ -628,7 +474,7 @@ def build_config_json_schema() -> dict[str, Any]:
         "type": "object",
         "description": (
             "全身重定向（Body Retarget）参数集合，涵盖共享对齐参数与 "
-            "GMR / PN-Mink / FRAX / SOMA 后端参数。"
+            "GMR / FRAX / SOMA 后端参数。"
         ),
         "additionalProperties": True,
         "properties": {
@@ -720,10 +566,6 @@ def build_config_json_schema() -> dict[str, Any]:
                 "items": {"type": "string"},
                 "description": "显式覆盖机器人关节名列表（一般由 target_robot / joint_count 自动解析）。",
             },
-            "pn_mink": {
-                "$ref": "#/definitions/pnMinkOptions",
-                "description": "PN-Mink 后端嵌套参数块（retargeter: pn_mink 时使用）。",
-            },
             "frax": {
                 "$ref": "#/definitions/fraxOptions",
                 "description": "FRAX 后端嵌套参数块（retargeter: frax 时使用）。",
@@ -735,23 +577,7 @@ def build_config_json_schema() -> dict[str, Any]:
             # Flat backend parameter aliases for Option B channels.body.retarget
             "calibration": {
                 "type": "string",
-                "description": "操作员标定文件路径（PN-Mink / SOMA 平铺写法）。",
-            },
-            "dt": {
-                "type": "number",
-                "minimum": 0.001,
-                "maximum": 0.1,
-                "default": 0.02,
-                "description": "PN-Mink 微分 IK 积分步长 dt（秒，平铺写法）。",
-            },
-            "solver_backend": {
-                "type": ["string", "null"],
-                "description": "PN-Mink QP 求解器后端名称（平铺写法，如 daqp）。",
-            },
-            "verify_sha256": {
-                "type": "boolean",
-                "default": True,
-                "description": "PN-Mink 资产 SHA-256 校验开关（平铺写法）。",
+                "description": "操作员标定文件路径（SOMA 平铺写法）。",
             },
             "urdf": {
                 "type": "string",
@@ -763,7 +589,7 @@ def build_config_json_schema() -> dict[str, Any]:
             },
             "python": {
                 "type": "string",
-                "description": "外部求解器 Python 解释器路径（FRAX / SOMA / PN-Mink 平铺写法）。",
+                "description": "外部求解器 Python 解释器路径（FRAX / SOMA 平铺写法）。",
             },
         },
     }
@@ -783,7 +609,7 @@ def build_config_json_schema() -> dict[str, Any]:
             },
             "config_path": {
                 "type": "string",
-                "description": "DexPilot 手部重定向配置文件路径（如 ${PN_HAND_DEXPILOT_CONFIG}）。",
+                "description": "DexPilot 手部重定向配置文件路径（如 ${RPHAND_DEXPILOT_CONFIG}）。",
             },
             "python": {
                 "type": "string",
@@ -801,60 +627,9 @@ def build_config_json_schema() -> dict[str, Any]:
                 "default": 30000.0,
                 "description": "DexPilot 子进程启动超时阈值（毫秒，默认 30000）。",
             },
-            "pn_hand_options": {
-                "type": "object",
-                "description": "PN-Link 20 关节手部骨架到 DexPilot 6 关键点转换的可选参数。",
-            },
             "solver_factory": {
                 "type": ["string", "null"],
                 "description": "自定义手部求解器工厂路径（格式 module:callable，主要用于测试或扩展）。",
-            },
-        },
-    }
-
-    dual_arm_retarget_options_def: dict[str, Any] = {
-        "type": "object",
-        "description": "双臂 IK（Roboparty Arm-IK）重定向参数与手眼/腰部标定配置。",
-        "additionalProperties": True,
-        "properties": {
-            "repository": {
-                "type": "string",
-                "description": "Roboparty XR 臂部 IK 代码仓库路径（如 ${ROBOPARTY_XR_REPO}）。",
-            },
-            "visualization": {
-                "type": "boolean",
-                "default": False,
-                "description": "是否启用双臂 IK 求解器自带可视化窗口。",
-            },
-            "wrist_source": {
-                "type": "string",
-                "enum": ["controller", "hand", "body", "auto"],
-                "default": "controller",
-                "description": "双臂腕部目标位姿来源：controller（手柄）、hand（手部追踪）、body（全身腕关节）或 auto。",
-            },
-            "robot_R_source": _matrix3x3_schema(
-                "必填标定：源坐标系到机器人腰部坐标系的 3x3 旋转矩阵。"
-            ),
-            "waist_offset_m": _vec3_schema(
-                "必填标定：机器人腰部坐标原点相对源坐标系的平移偏置 [x, y, z]（米）。",
-                default=[0.0, 0.0, 0.0],
-            ),
-            "recenter_head_translation": {
-                "type": "boolean",
-                "default": True,
-                "description": "是否以头显当前位置为原点重定位腕部平移量（需采集 head.pose）。",
-            },
-            "left_local_rotation": _matrix3x3_schema(
-                "可选标定：左腕末端局部坐标系 3x3 旋转修正矩阵。"
-            ),
-            "right_local_rotation": _matrix3x3_schema(
-                "可选标定：右腕末端局部坐标系 3x3 旋转修正矩阵。"
-            ),
-            "locked_joint_indices": {
-                "type": "array",
-                "items": {"type": "integer", "minimum": 0},
-                "default": [4, 9],
-                "description": "求解后强制锁定置零的臂部关节索引列表（默认 [4, 9]）。",
             },
         },
     }
@@ -870,17 +645,18 @@ def build_config_json_schema() -> dict[str, Any]:
                 "enum": output_types,
                 "description": (
                     "输出 Sink 类型：ros2_float_array（全身参考数组）、ros2_dexhand（灵巧手 6 轴控制）、"
-                    "ros2_ufo_latent（UFO 隐向量编码）、ros2_joint_state（双臂 JointState）、"
-                    "sim2real_zmq / sim2real_motion_zmq（sim2real-rp1 ZMQ 协议）、zmq / ros2（兼容别名）。"
+                    "ros2_ufo_latent（UFO 隐向量编码）、"
+                    "ros2_human_pose（带名字的人体关节位姿，不含机器人关节）、"
+                    "sim2real_zmq / sim2real_motion_zmq（sim2real-rp1 ZMQ 协议）、zmq（通用 JSON）。"
                 ),
             },
             "processor": {
                 "type": "string",
-                "description": "路由来源处理器名称（如 rp1_gmr / rp1_body / rp_hand_left / roboparty_arm_ik；在 channels 内可自动推断）。",
+                "description": "路由来源处理器名称（如 rp1_gmr / rp1_body / rp_hand_left；在 channels 内可自动推断）。",
             },
             "topic": {
                 "type": "string",
-                "description": "ROS 2 发布话题名（如 /tracking/current_reference、/dexhand_left/cmd、/ufo/live_z、/joint_ref_states）。",
+                "description": "ROS 2 发布话题名（如 /tracking/current_reference、/dexhand_left/cmd、/ufo/live_z）。",
             },
             "qos": {
                 "description": (
@@ -910,11 +686,6 @@ def build_config_json_schema() -> dict[str, Any]:
                 "type": "boolean",
                 "default": True,
                 "description": "ZMQ 套接字是否以 bind（服务端绑定）模式打开；false 表示 connect。",
-            },
-            "joint_names": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "ros2_joint_state 输出的关节名称顺序列表。",
             },
             "sparse5_topic": {
                 "type": ["string", "null"],
@@ -1063,7 +834,7 @@ def build_config_json_schema() -> dict[str, Any]:
             "enum": source_enum,
             "default": "pico" if "pico" in source_enum else source_enum[0],
             "description": (
-                "遥操作输入源类型：pico（PICO VR / XRobot SDK）、pnlink（PN-Link 惯性动捕）；"
+                "遥操作输入源类型：pico（PICO VR / XRobot SDK）；"
                 "xrobot 为 pico 的兼容旧别名。"
             ),
         },
@@ -1085,7 +856,7 @@ def build_config_json_schema() -> dict[str, Any]:
             "type": "number",
             "exclusiveMinimum": 0,
             "default": 50.0,
-            "description": "输入源目标采样频率（Hz，如 PICO 常用 50、PN-Link 常用 100）。",
+            "description": "输入源目标采样频率（Hz，如 PICO 常用 50）。",
         },
         "capture": {
             "type": "object",
@@ -1098,14 +869,6 @@ def build_config_json_schema() -> dict[str, Any]:
                 component: _build_capture_component_schema(component, fields)
                 for component, fields in COMPONENT_FIELDS.items()
             },
-        },
-        "pnlink": {
-            "$ref": "#/definitions/pnlinkInput",
-            "description": "PN-Link 动捕源参数块（input.source: pnlink 时使用）。",
-        },
-        "pn": {
-            "$ref": "#/definitions/pnlinkInput",
-            "description": "(兼容旧格式) input.pnlink 的旧别名。",
         },
         "components": {
             "type": "array",
@@ -1127,12 +890,12 @@ def build_config_json_schema() -> dict[str, Any]:
 
     channels_schema: dict[str, Any] = {
         "type": "object",
-        "description": "多通道处理与输出路由配置（Option B 核心块）：按 body / left_hand / right_hand / dual_arm 组织。",
+        "description": "多通道处理与输出路由配置（Option B 核心块）：按 body / left_hand / right_hand 组织。",
         "additionalProperties": False,
         "properties": {
             "body": {
                 "$ref": "#/definitions/bodyChannel",
-                "description": "全身重定向通道（GMR / PN-Mink / FRAX / SOMA / none）。",
+                "description": "全身重定向通道（GMR / FRAX / SOMA / none）。",
             },
             "left_hand": {
                 "$ref": "#/definitions/handChannel",
@@ -1141,10 +904,6 @@ def build_config_json_schema() -> dict[str, Any]:
             "right_hand": {
                 "$ref": "#/definitions/handChannel",
                 "description": "右手灵巧手重定向通道（controller / dexpilot / none）。",
-            },
-            "dual_arm": {
-                "$ref": "#/definitions/dualArmChannel",
-                "description": "双臂 IK 重定向通道（roboparty_arm_ik / arm_ik / none）。",
             },
         },
     }
@@ -1156,8 +915,7 @@ def build_config_json_schema() -> dict[str, Any]:
         "properties": {
             "supervision": {
                 "type": "boolean",
-                "default": True,
-                "description": "是否启用同进程参考帧监控（supervision）与丢帧恢复状态机。",
+                "description": "已弃用并忽略：只要配置了输出就一定由 Supervisor 监督；有输出时写 false 会报错。",
             },
             "publish_mode": {
                 "type": "string",
@@ -1165,7 +923,7 @@ def build_config_json_schema() -> dict[str, Any]:
                 "default": "fixed_rate",
                 "description": (
                     "发布调度模式：fixed_rate（按 output_rate_hz 定时发布）或 "
-                    "event_driven（新解算帧到达即发；不可与 deploy.enabled: true 同用）。"
+                    "event_driven（新解算帧到达即发）。deploy.enabled: true 时身体始终定时发布，本项只决定手部跟随指令；手张开与过渡时仍定时发布。"
                 ),
             },
             "output_rate_hz": {
@@ -1196,13 +954,18 @@ def build_config_json_schema() -> dict[str, Any]:
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "default": 200.0,
-                "description": "参考帧陈旧判定阈值（毫秒，须大于 delayed_after_ms 且不超过 freshness_timeout_ms）。",
+                "description": "身体的断流时间（毫秒）：数据超过此时长没有更新就停止跟随，恢复后须重新按 A；须大于 delayed_after_ms 且不超过 freshness_timeout_ms。",
+            },
+            "hand_stale_after_ms": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "每只手各自的断流时间（毫秒）：超过后只停这只手并保持姿势，恢复后须重新按 A。默认 PICO 1000。",
             },
             "stale_action": {
                 "type": "string",
                 "enum": ["stop", "hold_last"],
                 "default": "stop",
-                "description": "参考帧陈旧时的安全响应：stop（停止发布并等待恢复）或 hold_last（保持最后有效姿态）。",
+                "description": "断流后的身体输出：stop（停止发布）或 hold_last（重复最后姿态）。deploy.enabled: true 时忽略本项，总是退回站姿。",
             },
             "rate_window_s": {
                 "type": "number",
@@ -1213,13 +976,12 @@ def build_config_json_schema() -> dict[str, Any]:
             "command_gate": {
                 "type": "string",
                 "enum": ["always", "controller"],
-                "default": "always",
-                "description": "命令门控方式：always（持续放行，supervision 开启时必需）或 controller（手柄按键解锁）。",
+                "description": "已弃用并忽略：启停由 Supervisor 决定；有输出时写 controller 会报错。",
             },
             "controller_stop": {
                 "type": "boolean",
                 "default": True,
-                "description": "是否启用手柄左 X 键手动急停 / 右 A 键恢复（PN-Link 或外部节点管理按键时设为 false）。",
+                "description": "是否由手柄左 X 键停止输出（不是电机急停）；外部节点管理按键时设为 false。",
             },
         },
     }
@@ -1397,8 +1159,7 @@ def build_config_json_schema() -> dict[str, Any]:
             "source_timeout_ms": {
                 "type": "number",
                 "exclusiveMinimum": 0,
-                "default": 1000.0,
-                "description": "部署模式下参考源中断后触发安全回退的超时时间（毫秒，默认 1000）。",
+                "description": "已弃用并忽略：断流时间统一使用 runtime.stale_after_ms。",
             },
             "services": {
                 "type": "boolean",
@@ -1416,6 +1177,15 @@ def build_config_json_schema() -> dict[str, Any]:
                 "minLength": 1,
                 "default": "stop_teleop",
                 "description": "停止遥操作并平滑退回空闲站姿的 ROS 2 服务名（默认 stop_teleop）。",
+            },
+            "hand_stop": {
+                "type": "string",
+                "enum": list(HAND_STOP_MODES),
+                "default": "open",
+                "description": (
+                    "灵巧手在未跟随时的动作：open（启动后和按 X 后 0.3 秒内张开，手中物体会掉落）或 "
+                    "hold（启动和按 X 时不发送指令，手保持原姿势）。"
+                ),
             },
             "publish_root_height_offset": {
                 "type": ["number", "null"],
@@ -1439,7 +1209,7 @@ def build_config_json_schema() -> dict[str, Any]:
         "type": "object",
         "description": (
             "本机控制/状态 API（ZMQ）：供 robodata 等上层发送带回执的命令（跟随、复原、发布许可 E、"
-            "输入锁定、PN 命令）并订阅状态快照与 PICO 按键事件。需启用 runtime.supervision。"
+            "输入锁定）并订阅状态快照与 PICO 按键事件。需配置受监督的输出。"
         ),
         "additionalProperties": False,
         "properties": {
@@ -1478,8 +1248,8 @@ def build_config_json_schema() -> dict[str, Any]:
                 "default": 0,
                 "description": (
                     "控制权租约超时（毫秒）。0 表示关闭（默认）；启用时须 >= 100。"
-                    "启用后，publish enabled=true 与 follow 必须携带当前租约 token；"
-                    "租约超时、释放或被其他 token 接管时，自动平滑回站姿并在到站后关闭发布许可 E，"
+                    "启用后，发布授权、跟随、解锁均须携带持有者 token，其他实例不能抢占；"
+                    "租约超时或释放时，自动平滑回站姿并在到站后关闭发布许可 E，"
                     "新的持有者必须重新授权。不可与 publish_on_start: true 同时使用。"
                 ),
             },
@@ -1501,7 +1271,7 @@ def build_config_json_schema() -> dict[str, Any]:
             # === Option B Canonical Top-Level Blocks ===
             "input": {
                 "type": "object",
-                "description": "输入源与传感器采集计划配置（PICO / PN-Link、采样模式、频率与采集字段）。",
+                "description": "输入源与传感器采集计划配置（PICO、采样模式、频率与采集字段）。",
                 "additionalProperties": False,
                 "properties": input_properties,
             },
@@ -1558,7 +1328,7 @@ def build_config_json_schema() -> dict[str, Any]:
                     "command_gate": {
                         "type": "string",
                         "enum": ["always", "controller"],
-                        "description": "(兼容旧格式) 命令门控策略，对应 runtime.command_gate。",
+                        "description": "(兼容旧格式) 已弃用并忽略：启停由 Supervisor 决定；有输出时写 controller 会报错。",
                     },
                 },
             },
@@ -1569,8 +1339,7 @@ def build_config_json_schema() -> dict[str, Any]:
                 "properties": {
                     "enabled": {
                         "type": "boolean",
-                        "default": False,
-                        "description": "(兼容旧格式) 是否启用同进程监控，对应 runtime.supervision。",
+                        "description": "(兼容旧格式) 已弃用并忽略：有输出就一定监督；有输出时写 false 会报错。",
                     },
                     "publish_mode": {
                         "type": "string",
@@ -1595,6 +1364,11 @@ def build_config_json_schema() -> dict[str, Any]:
                         "exclusiveMinimum": 0,
                         "default": 200.0,
                         "description": "(兼容旧格式) 陈旧判定阈值（毫秒），对应 runtime.stale_after_ms。",
+                    },
+                    "hand_stale_after_ms": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": "(兼容旧格式) 每只手的断流时间（毫秒），对应 runtime.hand_stale_after_ms。",
                     },
                     "stale_action": {
                         "type": "string",
@@ -1667,7 +1441,7 @@ def build_config_json_schema() -> dict[str, Any]:
             "command_gate": {
                 "type": "string",
                 "enum": ["always", "controller"],
-                "description": "(兼容旧格式) 顶层命令门控模式，请改用 runtime.command_gate。",
+                "description": "(兼容旧格式) 已弃用并忽略：启停由 Supervisor 决定；有输出时写 controller 会报错。",
             },
             "components": {
                 "type": "array",
@@ -1691,22 +1465,14 @@ def build_config_json_schema() -> dict[str, Any]:
                     {"type": "null"},
                 ],
             },
-            "pn": {
-                "$ref": "#/definitions/pnlinkInput",
-                "description": "(兼容旧格式) 顶层 PN-Link 输入配置别名，请改用 input.pnlink。",
-            },
         },
         "definitions": {
             "envVarString": env_var_string_def,
-            "pnlinkNetwork": pnlink_network_def,
-            "pnlinkInput": pnlink_input_def,
             "channelExecution": channel_execution_def,
-            "pnMinkOptions": pn_mink_options_def,
             "fraxOptions": frax_options_def,
             "somaOptions": soma_options_def,
             "bodyRetargetOptions": body_retarget_options_def,
             "handRetargetOptions": hand_retarget_options_def,
-            "dualArmRetargetOptions": dual_arm_retarget_options_def,
             "outputConfig": output_config_def,
             "bodyChannel": _make_channel_def(
                 description="全身（Body）重定向通道配置。",
@@ -1719,12 +1485,6 @@ def build_config_json_schema() -> dict[str, Any]:
                 retargeter_enum=hand_retargeters,
                 default_retargeter="controller",
                 retarget_ref="#/definitions/handRetargetOptions",
-            ),
-            "dualArmChannel": _make_channel_def(
-                description="双臂 IK（Dual-Arm）重定向通道配置。",
-                retargeter_enum=dual_arm_retargeters,
-                default_retargeter="arm_ik",
-                retarget_ref="#/definitions/dualArmRetargetOptions",
             ),
         },
     }

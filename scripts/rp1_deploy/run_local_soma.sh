@@ -101,8 +101,9 @@ echo "Do not also run start_rp1_motion_tracking_teleop_local.sh on this PC."
 echo "Do not also run ./scripts/rp1_deploy/run_local.sh on this PC."
 echo "Start: ros2 service call /start_teleop std_srvs/srv/Trigger '{}'"
 echo "Stop:  ros2 service call /stop_teleop std_srvs/srv/Trigger '{}'"
-echo "PICO: right primary rising = start; left primary rising = stop."
-echo "Keyboard: A = start, X = stop (same edges as the PICO pads)."
+echo "PICO: right A = start; left X = stop."
+echo "Keyboard: A = start, X = stop. Works even when the pads send no data."
+echo "The stand pose is sent until you press A. Without new data for 200 ms the reference returns to stand; press A again after the data is back."
 echo "Viewer: http://localhost:8080"
 exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

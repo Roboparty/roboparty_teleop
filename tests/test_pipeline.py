@@ -3,18 +3,16 @@ import time
 import pytest
 
 from roboparty_teleop.contract import BODY_JOINT_NAMES
-from roboparty_teleop.arm_targets import CalibratedArmTargetMapper
 from roboparty_teleop.normalizer import XRobotFrameNormalizer
 from roboparty_teleop.processors import (
     GMRBodyRetargeter,
     ProcessorFrameError,
+    RPHandProcessor,
     RP1BodyProcessor,
     RP1GMRProcessor,
-    RobopartyArmIKProcessor,
 )
 from roboparty_teleop.runtime import FreshnessWatchdog, HealthState, TeleopPipeline
 from roboparty_teleop.selector import FrameSelector
-from roboparty_teleop.sinks import Sink
 from roboparty_teleop.sources import SourceFrame
 
 
@@ -104,7 +102,7 @@ def test_pipeline_reports_solver_timing_even_on_failure_and_excludes_fk(monkeypa
     durations = []
     processor = RP1GMRProcessor(Solver(), reference_builder=fk)
     pipeline = TeleopPipeline(
-        XRobotFrameNormalizer(), FrameSelector({"body"}), [processor], [],
+        XRobotFrameNormalizer(), FrameSelector({"body"}), [processor],
         observers=[SimpleNamespace(on_gmr_timing=durations.append)],
     )
     assert pipeline.handle_source_frame(full_frame(), changed_components={"body"})
@@ -131,85 +129,15 @@ def test_gmr_splits_floating_base_qpos_for_rp1_protocol():
     assert len(result.joint_position) == 24
 
 
-def test_arm_ik_rejects_unmapped_xrobot_wrist_targets():
-    frame = XRobotFrameNormalizer().normalize(full_frame())
-    with pytest.raises(ValueError, match="robot_waist"):
-        RobopartyArmIKProcessor(solver=object()).process(frame)
-
-
-def test_arm_ik_accepts_explicit_target_mapper():
-    class Solver:
-        def solve_ik(self, left, right):
-            return [1.0] * 10, [0.0] * 10
-
-    mapper = lambda frame: (frame.left_wrist.pose, frame.right_wrist.pose)
-    result = RobopartyArmIKProcessor(Solver(), target_mapper=mapper).process(XRobotFrameNormalizer().normalize(full_frame()))
-    assert len(result.joint_position) == 10
-    assert result.velocity == [0.0] * 10
-    assert result.joint_position[4] == 0.0 and result.joint_position[9] == 0.0
-
-
-def test_arm_mapper_uses_explicit_wrist_source():
-    raw = full_frame()
-    raw = SourceFrame(**{
-        **raw.__dict__,
-        "hands": {
-            side: {"is_active": True, "tracking_state": [raw_pose(9, 9, 9)] * 26}
-            for side in ("left", "right")
-        },
-        "headset_pose": raw_pose(),
-    })
-    frame = XRobotFrameNormalizer().normalize(raw)
-    controller_mapper = CalibratedArmTargetMapper([[1,0,0],[0,1,0],[0,0,1]], [0,0,0], False, wrist_source="controller")
-    hand_mapper = CalibratedArmTargetMapper([[1,0,0],[0,1,0],[0,0,1]], [0,0,0], False, wrist_source="hand")
-    controller_left, _ = controller_mapper(frame)
-    hand_left, _ = hand_mapper(frame)
-    assert controller_left[0, 3] != hand_left[0, 3]
-
-
-def test_arm_processor_update_dependencies_follow_wrist_source_and_head():
-    hand_mapper = CalibratedArmTargetMapper(
-        [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
-        [0, 0, 0],
-        True,
-        wrist_source="hand",
-    )
-    hand_processor = RobopartyArmIKProcessor(
-        solver=object(), target_mapper=hand_mapper
-    )
-    assert hand_processor.update_components == frozenset(
-        {"hand:left", "hand:right", "head"}
-    )
-
-    controller_mapper = CalibratedArmTargetMapper(
-        [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
-        [0, 0, 0],
-        False,
-        wrist_source="controller",
-    )
-    controller_processor = RobopartyArmIKProcessor(
-        solver=object(), target_mapper=controller_mapper
-    )
-    assert controller_processor.update_components == frozenset(
-        {"controller:left:pose", "controller:right:pose"}
-    )
-
-
-def test_pipeline_publishes_both_processor_results():
+def test_pipeline_returns_every_processor_result():
     class Retargeter:
         def retarget(self, poses): return [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] + [0.0] * 24
-    class Solver:
-        def solve_ik(self, left, right): return [0.0] * 10, [0.0] * 10
-    class MemorySink(Sink):
-        def __init__(self): super().__init__(); self.items = []
-        def _open(self): pass
-        def _publish(self, item): self.items.append(item)
-    sink = MemorySink(); sink.open()
-    processors = [RP1GMRProcessor(Retargeter()), RobopartyArmIKProcessor(Solver(), target_mapper=lambda f: (f.left_wrist.pose, f.right_wrist.pose))]
-    pipeline = TeleopPipeline(XRobotFrameNormalizer(), FrameSelector({"body", "controllers"}), processors, [sink])
-    results = pipeline.handle_source_frame(full_frame())
-    assert [result.processor for result in results] == ["rp1_gmr", "roboparty_arm_ik"]
-    assert [item["processor"] for item in sink.items] == ["rp1_gmr", "roboparty_arm_ik"]
+    processors = [RP1GMRProcessor(Retargeter()), RPHandProcessor(side="left", name="rp_hand_left")]
+    pipeline = TeleopPipeline(XRobotFrameNormalizer(), FrameSelector({"body", "controllers"}), processors)
+    source = full_frame()
+    source = SourceFrame(**{**source.__dict__, "controllers": {"left": {"trigger": 0.5, "grip": 0.0}}})
+    results = pipeline.handle_source_frame(source)
+    assert [result.processor for result in results] == ["rp1_gmr", "rp_hand_left"]
 
 
 def test_pipeline_notifies_selected_frame_before_gmr():
@@ -231,14 +159,13 @@ def test_pipeline_notifies_selected_frame_before_gmr():
             pass
 
     class Processor(RP1GMRProcessor):
-        def visualization_snapshot(self, frame, reference, *, armed=False):
+        def visualization_snapshot(self, frame, reference):
             return "snap"
 
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [Processor(Retargeter())],
-        [],
         observers=[Observer()],
     )
     pipeline.handle_source_frame(full_frame())
@@ -247,14 +174,14 @@ def test_pipeline_notifies_selected_frame_before_gmr():
     assert order[2] == ("submit", "snap")
 
 
-def test_visualization_observer_receives_reference_while_disarmed():
+def test_visualization_observer_receives_each_reference():
     class Retargeter:
         def retarget(self, poses):
             return [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] + [0.0] * 24
 
     class Processor(RP1GMRProcessor):
-        def visualization_snapshot(self, frame, reference, *, armed=False):
-            return (frame.sequence_id, reference.processor, armed)
+        def visualization_snapshot(self, frame, reference):
+            return (frame.sequence_id, reference.processor)
 
     class Observer:
         def __init__(self): self.items = []
@@ -264,35 +191,10 @@ def test_visualization_observer_receives_reference_while_disarmed():
     observer = Observer()
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(), FrameSelector({"body"}),
-        [Processor(Retargeter())], [], command_gate="controller", observers=[observer],
+        [Processor(Retargeter())], observers=[observer],
     )
     pipeline.handle_source_frame(full_frame())
-    assert observer.items == [(1, "rp1_gmr", False)]
-
-
-def test_controller_command_gate_starts_disarmed_and_a_b_toggle_output():
-    class Retargeter:
-        def retarget(self, poses):
-            return [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] + [0.0] * 24
-    class MemorySink(Sink):
-        def __init__(self): super().__init__(); self.items = []
-        def _open(self): pass
-        def _publish(self, item): self.items.append(item)
-
-    sink = MemorySink(); sink.open()
-    pipeline = TeleopPipeline(
-        XRobotFrameNormalizer(), FrameSelector({"body", "controllers"}),
-        [RP1GMRProcessor(Retargeter())], [sink], command_gate="controller",
-    )
-    base = full_frame()
-    pipeline.handle_source_frame(base)
-    assert sink.items == []
-    armed = SourceFrame(**{**base.__dict__, "timestamp_ns": 101, "controllers": {**base.controllers, "right": {"pose": raw_pose(), "primary_button": True}}})
-    pipeline.handle_source_frame(armed)
-    assert len(sink.items) == 1
-    disarmed = SourceFrame(**{**base.__dict__, "timestamp_ns": 102, "controllers": {**base.controllers, "right": {"pose": raw_pose(), "secondary_button": True}}})
-    pipeline.handle_source_frame(disarmed)
-    assert len(sink.items) == 1
+    assert observer.items == [(1, "rp1_gmr")]
 
 
 def test_watchdog_states():
@@ -311,7 +213,7 @@ def test_processor_component_freshness_rejects_frozen_body():
 
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(), FrameSelector({"body"}),
-        [RP1GMRProcessor(Retargeter())], [], freshness_timeout_ms=1.0,
+        [RP1GMRProcessor(Retargeter())], freshness_timeout_ms=1.0,
     )
     first = full_frame()
     pipeline.handle_source_frame(first)
@@ -363,7 +265,6 @@ def test_pipeline_reports_bad_gmr_frame_and_processes_next_frame(capsys):
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [RP1GMRProcessor(Retargeter())],
-        [],
         observers=[observer],
     )
 
@@ -400,7 +301,6 @@ def test_failed_processor_does_not_block_another_processor(capsys):
             RP1GMRProcessor(BrokenRetargeter(), name="broken_gmr"),
             RP1GMRProcessor(WorkingRetargeter(), name="working_gmr"),
         ],
-        [],
     )
 
     references = pipeline.handle_source_frame(full_frame())
@@ -442,7 +342,6 @@ def test_continuous_processor_failures_reset_continuity_once(capsys):
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [processor],
-        [],
         freshness_timeout_ms=200.0,
         clock=lambda: now[0],
     )
@@ -498,7 +397,6 @@ def test_successful_recovery_resets_continuity_after_failure_timeout(capsys):
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [processor],
-        [],
         freshness_timeout_ms=200.0,
         clock=lambda: now[0],
     )
@@ -549,7 +447,6 @@ def test_pipeline_reports_bad_fk_frame_and_retries_next_frame(capsys):
                 Retargeter(), reference_builder=ReferenceBuilder()
             )
         ],
-        [],
     )
 
     assert pipeline.handle_source_frame(full_frame()) == []
@@ -574,7 +471,6 @@ def test_optional_producer_visualization_failure_keeps_reference(capsys):
                 visualization_required=False,
             )
         ],
-        [],
         observers=[observer],
         visualization_required=False,
     )
@@ -593,32 +489,18 @@ def test_optional_snapshot_failure_keeps_reference_and_output(capsys):
             return _valid_qpos()
 
     class Processor(RP1GMRProcessor):
-        def visualization_snapshot(self, frame, reference, *, armed=False):
+        def visualization_snapshot(self, frame, reference):
             raise ValueError("bad snapshot")
 
-    class MemorySink(Sink):
-        def __init__(self):
-            super().__init__()
-            self.items = []
-
-        def _open(self):
-            return None
-
-        def _publish(self, item):
-            self.items.append(item)
-
-    sink = MemorySink()
-    sink.open()
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [Processor(Retargeter())],
-        [sink],
         visualization_required=False,
     )
 
     references = pipeline.handle_source_frame(full_frame())
-    assert len(references) == len(sink.items) == 1
+    assert len(references) == 1
     assert pipeline.last_worker_runtime_errors[0]["stage"] == "processor_visualization"
     capsys.readouterr()
 
@@ -629,7 +511,7 @@ def test_optional_observer_submit_failure_keeps_reference_and_output(capsys):
             return _valid_qpos()
 
     class Processor(RP1GMRProcessor):
-        def visualization_snapshot(self, frame, reference, *, armed=False):
+        def visualization_snapshot(self, frame, reference):
             return "snapshot"
 
     class OptionalObserver:
@@ -641,29 +523,15 @@ def test_optional_observer_submit_failure_keeps_reference_and_output(capsys):
         def raise_if_failed(self):
             return None
 
-    class MemorySink(Sink):
-        def __init__(self):
-            super().__init__()
-            self.items = []
-
-        def _open(self):
-            return None
-
-        def _publish(self, item):
-            self.items.append(item)
-
-    sink = MemorySink()
-    sink.open()
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [Processor(Retargeter())],
-        [sink],
         observers=[OptionalObserver()],
     )
 
     references = pipeline.handle_source_frame(full_frame())
-    assert len(references) == len(sink.items) == 1
+    assert len(references) == 1
     assert pipeline.last_worker_runtime_errors[0]["stage"] == "observer_visualization"
     capsys.readouterr()
 
@@ -695,9 +563,8 @@ def test_raw_viewer_snapshot_does_not_clear_same_frame_gmr_error(capsys):
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [RP1GMRProcessor(Retargeter())],
-        [],
         observers=[observer],
-        frame_snapshot_factory=lambda frame, armed=False: "raw-pico-snapshot",
+        frame_snapshot_factory=lambda frame: "raw-pico-snapshot",
     )
 
     assert pipeline.handle_source_frame(full_frame()) == []
@@ -712,7 +579,7 @@ def test_required_observer_submit_failure_remains_fatal():
             return _valid_qpos()
 
     class Processor(RP1GMRProcessor):
-        def visualization_snapshot(self, frame, reference, *, armed=False):
+        def visualization_snapshot(self, frame, reference):
             return "snapshot"
 
     class RequiredObserver:
@@ -728,7 +595,6 @@ def test_required_observer_submit_failure_remains_fatal():
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [Processor(Retargeter())],
-        [],
         observers=[RequiredObserver()],
     )
 
@@ -742,14 +608,13 @@ def test_required_snapshot_failure_remains_fatal():
             return _valid_qpos()
 
     class Processor(RP1GMRProcessor):
-        def visualization_snapshot(self, frame, reference, *, armed=False):
+        def visualization_snapshot(self, frame, reference):
             raise ValueError("required snapshot failed")
 
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [Processor(Retargeter())],
-        [],
         visualization_required=True,
     )
 
@@ -760,7 +625,7 @@ def test_required_snapshot_failure_remains_fatal():
 def test_frame_snapshot_factory_failure_is_recoverable_when_optional(capsys):
     calls = 0
 
-    def snapshot_factory(frame, *, armed=False):
+    def snapshot_factory(frame):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -770,7 +635,6 @@ def test_frame_snapshot_factory_failure_is_recoverable_when_optional(capsys):
     pipeline = TeleopPipeline(
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
-        [],
         [],
         frame_snapshot_factory=snapshot_factory,
         visualization_required=False,
@@ -792,7 +656,6 @@ def test_pipeline_does_not_catch_keyboard_interrupt():
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [RP1GMRProcessor(Retargeter())],
-        [],
     )
 
     with pytest.raises(KeyboardInterrupt):
@@ -806,33 +669,6 @@ def test_gmr_factory_initialization_error_remains_fatal():
     backend = GMRBodyRetargeter(factory=factory)
     with pytest.raises(RuntimeError, match="bad GMR configuration"):
         backend.start()
-
-
-def test_sink_failure_remains_fatal(capsys):
-    class Retargeter:
-        def retarget(self, poses):
-            return _valid_qpos()
-
-    class BrokenSink(Sink):
-        def _open(self):
-            return None
-
-        def _publish(self, item):
-            raise RuntimeError("output transport failed")
-
-    sink = BrokenSink()
-    sink.open()
-    pipeline = TeleopPipeline(
-        XRobotFrameNormalizer(),
-        FrameSelector({"body"}),
-        [RP1GMRProcessor(Retargeter())],
-        [sink],
-    )
-
-    with pytest.raises(RuntimeError, match="output transport failed"):
-        pipeline.handle_source_frame(full_frame())
-    assert pipeline.last_worker_runtime_errors == ()
-    assert capsys.readouterr().err == ""
 
 
 def test_required_producer_visualization_failure_remains_fatal():
@@ -850,7 +686,6 @@ def test_required_producer_visualization_failure_remains_fatal():
                 visualization_required=True,
             )
         ],
-        [],
         visualization_required=True,
     )
 

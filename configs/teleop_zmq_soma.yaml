@@ -34,10 +34,10 @@
 # 输入源与采集计划（PICO XRobot SDK）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
   mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询）| callback（回调）
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
-  # 采集字段矩阵（Form A）：手柄仅读取 primary/secondary（右 A 恢复、左 X 停机），
+  # 采集字段矩阵（Form A）：手柄仅读取 primary/secondary（右 A 开始/恢复、左 X 停发），
   # ZMQ 载荷仍保持 RP1 24-DoF 31 维身体参考协议。
   capture:
     body:            { pose: true,  velocity: false, acceleration: false }
@@ -47,10 +47,9 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# 运行时：启停与断流由 Supervisor 统一判断（启动后按 A 才开始发布）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: true          # 开启同进程参考流监督器（监控原始重定向帧龄并管停机/恢复）
   output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式稳定下发）
   # HHTools CUDA 热身与 PICO 身体追踪上线可能耗时数秒，保留 60 秒启动超时
   startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms）
@@ -60,9 +59,8 @@ runtime:
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
   stale_after_ms: 200        # 帧龄达到此值进入 STALE 过期停发（ms，须 > delayed_after_ms）
   rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
-  # 过期处置策略：stop（停发 ZMQ 直到观测到断流后的松开/右 A 边沿；左 X 手动停发，右 A 恢复）| hold_last
+  # 过期处置策略：stop（停发 ZMQ，数据恢复后松开并重新按 A）| hold_last
   stale_action: stop
-  command_gate: always       # 指令门控：always（重定向自动运行，最终输出恢复由监督器接管）| controller
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（RP1 24-DoF SOMA/HHTools 重定向 -> ZMQ）

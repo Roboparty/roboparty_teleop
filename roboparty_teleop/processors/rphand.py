@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 import math
+import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,13 +19,13 @@ from ..runtime.lanes import (
     ExternalPythonLane,
     InprocLane,
     SpawnLane,
+    ros_free_search_path,
 )
 from ..runtime.rphand_worker import create_rphand_handler
 from .base import RobotReference
 from .hands.controller import controller_target, load_controller_config
 from .hands.dexpilot import TARGET_JOINT_NAMES
 from .hands.pico_hand import hand_state_to_points
-from .hands.pn_hand import pn_hand_to_points
 
 HandSide = Literal["left", "right"]
 HandRetargeterMode = Literal["controller", "dexpilot", "none"]
@@ -41,7 +42,7 @@ class RPHandProcessor:
     - ``none``: passthrough (returns ``None``, loads no solver).
     - ``controller``: runs in-process, maps ``frame.controllers[side]`` trigger/grip
       to six integer motor counts in ``[0, 10000]``.
-    - ``dexpilot``: converts PICO 26-pose or PN 20-joint hand input to ``(6, 3)``
+    - ``dexpilot``: converts PICO 26-pose hand input to ``(6, 3)``
       wrist-local points and solves via ``InprocLane``, ``SpawnLane``, or
       ``ExternalPythonLane``.
     """
@@ -58,7 +59,6 @@ class RPHandProcessor:
         python: str | Path | None = None,
         timeout_ms: float = 500.0,
         startup_timeout_ms: float = 30000.0,
-        pn_hand_options: Mapping[str, Any] | None = None,
         solver_factory: Callable[..., Any] | str | None = None,
     ) -> None:
         retargeter = str(retargeter).strip().lower()
@@ -91,17 +91,21 @@ class RPHandProcessor:
             raise ValueError("timeout_ms must be finite and positive")
         if not math.isfinite(self.startup_timeout_s) or self.startup_timeout_s <= 0:
             raise ValueError("startup_timeout_ms must be finite and positive")
-        self.pn_hand_options = dict(pn_hand_options or {})
         self.solver_factory = solver_factory
 
         if self.retargeter == "none":
             self.required_components: frozenset[str] = frozenset()
+            self.update_components: frozenset[str] = frozenset()
         elif self.retargeter == "controller":
             self.required_components = frozenset({"controllers"})
+            self.update_components = frozenset(
+                {f"controller:{side}:pose", f"controller:{side}:joy"}
+            )
         else:
             self.required_components = frozenset({"hands"})
+            self.update_components = frozenset({f"hand:{side}"})
 
-        if self.retargeter == "controller":
+        if self.retargeter != "none":
             cfg_source = (
                 DEFAULT_RPHAND_CONTROLLER_CONFIG
                 if controller_config is None and DEFAULT_RPHAND_CONTROLLER_CONFIG.exists()
@@ -110,6 +114,13 @@ class RPHandProcessor:
             self._controller_cfg = load_controller_config(cfg_source, side=self.side)
         else:
             self._controller_cfg = None
+
+        # The open pose of a DexPilot hand comes from the same presets.
+        self.open_counts: tuple[int, ...] | None = (
+            None
+            if self._controller_cfg is None
+            else controller_target((0.0, 0.0), self._controller_cfg)
+        )
 
         self._lane: ExecutionLane | None = None
         self._pending_reset = False
@@ -145,6 +156,7 @@ class RPHandProcessor:
                 worker_kwargs=worker_kwargs,
                 startup_timeout_s=self.startup_timeout_s,
                 call_timeout_s=self.timeout_s,
+                isolate_from_ros=True,
             )
         else:
             assert self.python is not None
@@ -156,10 +168,16 @@ class RPHandProcessor:
             ]
             if isinstance(self.solver_factory, str):
                 args.extend(["--solver-factory", self.solver_factory])
+            env = dict(os.environ)
+            library_path = ros_free_search_path("LD_LIBRARY_PATH", python=self.python)
+            env.pop("LD_LIBRARY_PATH", None)
+            if library_path is not None:
+                env["LD_LIBRARY_PATH"] = library_path
             lane = ExternalPythonLane(
                 python=self.python,
                 worker_script=_WORKER_SCRIPT,
                 worker_args=args,
+                env=env,
                 startup_timeout_s=self.startup_timeout_s,
                 call_timeout_s=self.timeout_s,
             )
@@ -199,11 +217,6 @@ class RPHandProcessor:
         joints = getattr(hand, "joints", None)
         if joints is not None:
             return hand_state_to_points(hand, self.side)
-        pn_joints = getattr(hand, "pn_joints", None)
-        if pn_joints is not None:
-            return pn_hand_to_points(pn_joints, self.side, options=self.pn_hand_options)
-        if isinstance(hand, Mapping):
-            return pn_hand_to_points(hand, self.side, options=self.pn_hand_options)
         return None
 
     def process(self, frame: Any) -> RobotReference | None:

@@ -12,6 +12,10 @@ class RobotReference:
 
     Arrays are intentionally typed as ``Any`` here so the core package does not
     require NumPy at import time. Concrete processors may return NumPy arrays.
+
+    ``human_pose`` holds the operator's own joints (``joint_names``,
+    ``position`` in metres, ``orientation`` wxyz, ``frame_id``). It is not scaled
+    to the robot, and a reference may carry only this.
     """
 
     sequence_id: int
@@ -25,6 +29,7 @@ class RobotReference:
     velocity: Any | None = None
     effort: Any | None = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    human_pose: Mapping[str, Any] | None = None
 
 
 class ProcessorFrameError(RuntimeError):

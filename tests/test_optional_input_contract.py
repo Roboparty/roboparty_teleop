@@ -3,7 +3,6 @@ from __future__ import annotations
 from roboparty_teleop.acquisition import AcquisitionPlan
 from roboparty_teleop.contract import ControllerState, HandState, TeleopFrame
 from roboparty_teleop.normalizer import XRobotFrameNormalizer
-from roboparty_teleop.runtime import TeleopPipeline
 from roboparty_teleop.runtime.component_delta import SourceComponentTracker
 from roboparty_teleop.sources import SourceFrame
 
@@ -253,24 +252,3 @@ def test_component_tracker_ignores_inactive_hand_pose_cache_with_active_only_pla
             },
         )
     ) == frozenset()
-
-
-def test_missing_recovery_button_does_not_count_as_release():
-    pipeline = TeleopPipeline(None, None, [], [])
-    pipeline.handle_tracking_lost()
-
-    unknown = SourceFrame(timestamp_ns=1, controllers={"right": {}})
-    pressed = SourceFrame(
-        timestamp_ns=2,
-        controllers={"right": {"primary_button": True}},
-    )
-    released = SourceFrame(
-        timestamp_ns=3,
-        controllers={"right": {"primary_button": False}},
-    )
-
-    assert pipeline.handle_recovery_frame(unknown, body_ready=True) is False
-    assert pipeline._resume_release_observed is False
-    assert pipeline.handle_recovery_frame(pressed, body_ready=True) is False
-    assert pipeline.handle_recovery_frame(released, body_ready=True) is False
-    assert pipeline.handle_recovery_frame(pressed, body_ready=True) is True

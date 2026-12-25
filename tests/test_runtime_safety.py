@@ -60,12 +60,26 @@ def empty_config(**overrides):
     return TeleopConfig(**values)
 
 
+def output_config(**overrides):
+    return empty_config(
+        components=("body", "controllers"),
+        processors=("rp1_body",),
+        processor_options={"rp1_body": {"retargeter": "none"}},
+        outputs=(
+            {"type": "zmq", "processor": "rp1_body", "endpoint": "tcp://127.0.0.1:1"},
+        ),
+        supervision={"delayed_after_ms": 1.0, "stale_after_ms": 5.0},
+        **overrides,
+    )
+
+
 def test_open_failure_rolls_back_already_open_sinks():
-    runner = UnifiedTeleopRunner(empty_config())
+    runner = UnifiedTeleopRunner(output_config())
     first, second = LifecycleSink(), LifecycleSink(fail_open=True)
-    runner._sinks = [first, second]
-    with pytest.raises(RuntimeError, match="open failed"):
+    runner._supervisor_worker.routes = {"rp1_body": [first, second]}
+    with pytest.raises(RuntimeError, match="output worker failed") as error:
         runner._open()
+    assert "open failed" in str(error.value.__cause__)
     assert first.close_calls == 1
     assert not first.opened
 
@@ -75,10 +89,14 @@ def test_close_attempts_every_sink_after_source_and_sink_failures():
         def close(self):
             raise RuntimeError("source close failed")
 
-    runner = UnifiedTeleopRunner(empty_config())
-    first, second = LifecycleSink(fail_close=True), LifecycleSink()
+    runner = UnifiedTeleopRunner(output_config())
+    first, second = LifecycleSink(), LifecycleSink(fail_close=True)
+    for sink in (first, second):
+        sink.publish = lambda _payload: None
+    runner._supervisor_worker.routes = {"rp1_body": [first, second]}
+    runner._supervisor_worker.deploy_policy = None
     runner._source = FailingSource()
-    runner._sinks = [first, second]
+    runner._supervisor_worker.start()
     runner._close()
     assert first.close_calls == second.close_calls == 1
     assert len(runner._close_errors) == 2
@@ -129,7 +147,7 @@ def close(self):
             assert signal.getsignal(getattr(signal, name)) == signal.SIG_DFL
     print("shutdown complete", flush=True)
 
-UnifiedTeleopRunner._run_polling = receive_signal
+UnifiedTeleopRunner._run_input_loop = receive_signal
 UnifiedTeleopRunner._close = close
 cli.main()
 """, signal_name],
@@ -145,10 +163,13 @@ cli.main()
 
 
 def test_output_route_must_name_a_configured_processor():
-    config = empty_config(
+    from dataclasses import replace
+
+    config = replace(
+        output_config(),
         outputs=(
             {"type": "zmq", "processor": "typo", "endpoint": "tcp://127.0.0.1:1"},
-        )
+        ),
     )
     with pytest.raises(ValueError, match="unconfigured processor"):
         build_sinks(config)
@@ -273,3 +294,25 @@ def test_polling_mode_times_out_before_first_frame_and_closes_sdk():
     with pytest.raises(RuntimeError, match="first frame"):
         runner.run()
     assert sdk.closed
+
+
+def test_failing_source_is_reported_without_waiting_for_the_startup_timeout(monkeypatch):
+    class BrokenSource:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def start(self):
+            pass
+
+        def poll(self):
+            raise ValueError("SDK failed")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("roboparty_teleop.runner.XRobotPollingSource", BrokenSource)
+    runner = UnifiedTeleopRunner(empty_config(startup_timeout_ms=30_000.0))
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="polling thread failed"):
+        runner.run()
+    assert time.monotonic() - started < 2.0

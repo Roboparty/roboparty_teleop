@@ -6,7 +6,7 @@
 #           并通过 deploy 状态机提供空闲站姿保持、平滑插值切入/切出及 ROS 2 Trigger 服务。
 #           注意：请勿在同一台机器上同时运行 start_rp1_motion_tracking_teleop_local.sh。
 # 数据流向：PICO XRobot SDK（body + controllers 全量 + hands）
-#           -> runtime（同进程 50Hz fixed_rate 监督器，断流停发）
+#           -> runtime（Supervisor 放行：右 A 跟随，左 X 或断流回站姿）
 #           -> channels.body（GMR 28-DoF 全身重定向 + FK 参考）
 #           -> ros2_float_array（/tracking/current_reference，QoS: reliable_history_21）
 #           -> deploy（rp1_28dof_stand 空闲站姿 + 100 步平滑过渡 + start_teleop/stop_teleop）
@@ -34,7 +34,7 @@
 # 输入源与采集计划（PICO XRobot SDK）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
   mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
   # 采集字段矩阵（Form A）：开启身体位姿、全量手柄与双手字段（供全身重定向、可视化与 /pico/* 复用）。
@@ -46,18 +46,16 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# 运行时：启停与断流由 Supervisor 统一判断（启动后保持站姿，按 A 才开始跟随）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: true          # 启用同进程参考流监督器（deploy.enabled: true 强制要求）
   output_rate_hz: 50         # 监督输出发布频率（Hz，与 rp1_deploy_new 50 Hz 推理周期对齐）
   startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，须 > 0）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
-  stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
+  stale_after_ms: 200        # 断流超过此时长：平滑退回站姿，恢复后须重新按 A（ms，须 > delayed_after_ms）
   rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（停发并交由 deploy 超时安全回退）| hold_last
-  command_gate: always       # 指令门控：always（监督器与 deploy 状态机全权接管发布）
+  stale_action: stop         # 仅用于未启用 deploy 的配置；deploy 断流后总是退回站姿
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（28-DoF 全身 GMR 重定向 + 真机 RELIABLE ROS 2 输出）
@@ -89,7 +87,7 @@ channels:
 # 真机部署状态机（空闲站姿保持、平滑插值过渡与远程启停服务）
 # ------------------------------------------------------------------------------
 deploy:
-  enabled: true              # 启用真机部署状态机
+  enabled: true              # 启动后先发布站姿；按 A 平滑切入跟随，按 X 或断流平滑退回站姿
   # 使用内置 28-DoF 标准站姿预设（与 rp1_deploy_new inference joint_default_angle 完全一致）：
   # 展开为 idle_root_position: [0.0, 0.0, 0.78]、idle_root_orientation: [1.0, 0.0, 0.0, 0.0]
   # 及 28 维默认关节角。如需局部覆写，取消下方任意 idle_* 字段注释即可：
@@ -117,7 +115,6 @@ deploy:
   # #   right_ankle_pitch_joint: -0.1
 
   transition_steps: 100      # 空闲站姿 <-> 实时参考之间平滑插值步数（50Hz 下为 2 秒）
-  source_timeout_ms: 1000    # 参考源中断触发安全回退空闲站姿的超时时间（ms，须 > 0）
   services: true             # 是否注册 ROS 2 Trigger 服务用于远程启停遥操作过渡
   start_service: start_teleop # 启动切入实时遥操作过渡的 ROS 2 服务名
   stop_service: stop_teleop   # 停止遥操作并平滑退回空闲站姿的 ROS 2 服务名

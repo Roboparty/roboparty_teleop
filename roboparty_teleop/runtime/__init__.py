@@ -16,14 +16,6 @@ from .binary_ipc import (
     MSG_RESULT,
     MSG_SHUTDOWN,
 )
-from .channel_policy import (
-    ChannelConfig,
-    ChannelHealth,
-    ChannelState,
-    ControlEvent,
-    MultiChannelPolicy,
-    PolicyDecision,
-)
 from .health import FreshnessWatchdog, HealthState
 from .keyboard import KeyboardButtons
 from .lanes import (
@@ -42,6 +34,7 @@ from .lanes import (
 from .latest_frame import LatestFrameBuffer
 from .pipeline import TeleopPipeline
 from .supervisor import (
+    OutputDecision,
     ReferenceHealthSnapshot,
     ReferenceState,
     ReferenceSupervisor,
@@ -57,10 +50,6 @@ __all__ = [
     "BinaryMessage",
     "BinaryPipeEndpoint",
     "COALESCABLE_MSG_TYPES",
-    "ChannelConfig",
-    "ChannelHealth",
-    "ChannelState",
-    "ControlEvent",
     "DEFAULT_MAX_PAYLOAD_BYTES",
     "ExecutionLane",
     "ExecutionMode",
@@ -83,8 +72,7 @@ __all__ = [
     "MSG_READY",
     "MSG_RESULT",
     "MSG_SHUTDOWN",
-    "MultiChannelPolicy",
-    "PolicyDecision",
+    "OutputDecision",
     "ReferenceHealthSnapshot",
     "ReferenceState",
     "ReferenceSupervisor",

@@ -38,7 +38,6 @@ def _policy(**overrides) -> DeployReferencePolicy:
         idle_root_orientation=(1.0, 0.0, 0.0, 0.0),
         idle_joint_position=IDLE_JOINTS,
         transition_steps=2,
-        source_timeout_ms=1000.0,
     )
     values.update(overrides)
     return DeployReferencePolicy(**values)
@@ -119,83 +118,6 @@ def _deploy_worker(*, publish_enabled: bool, policy: DeployReferencePolicy | Non
 
 
 # --------------------------------------------------------------------------
-# Deploy policy / supervisor primitives
-# --------------------------------------------------------------------------
-
-
-def test_policy_start_block_refuses_every_start_path():
-    policy = _policy()
-    policy.tick(_live_payload(), 0.0)
-    policy.set_start_block("blocked")
-    assert policy.request_start(wait=False) == "blocked"
-    policy.observe_buttons(right_primary=False)
-    policy.observe_buttons(right_primary=True)
-    policy.tick(_live_payload(), 0.0)
-    assert policy.mode == "idle"
-    assert policy.in_stand
-
-    policy.set_start_block(None)
-    assert policy.request_start(wait=False) is None
-    assert policy.mode == "transition"
-
-
-def test_policy_start_block_drops_a_pending_button_start():
-    policy = _policy()
-    policy.observe_buttons(right_primary=False)
-    policy.observe_buttons(right_primary=True)  # no live frame yet -> waits
-    assert policy.waiting_for_live
-    policy.set_start_block("blocked")
-    assert not policy.waiting_for_live
-    policy.set_start_block(None)
-    policy.tick(_live_payload(), 0.0)
-    assert policy.mode == "idle"
-
-
-def test_policy_masked_press_is_consumed_and_never_fires_after_unlock():
-    policy = _policy()
-    policy.tick(_live_payload(), 0.0)
-    policy.observe_buttons(right_primary=False, allow_start=False)
-    policy.observe_buttons(right_primary=True, allow_start=False)
-    # Unlock while the button is still held: no new edge, no start.
-    policy.observe_buttons(right_primary=True, allow_start=True)
-    assert policy.mode == "idle"
-    policy.observe_buttons(right_primary=False)
-    policy.observe_buttons(right_primary=True)
-    assert policy.mode == "transition"
-
-
-def test_policy_stop_is_never_masked():
-    policy = _policy(transition_steps=0)
-    policy.tick(_live_payload(), 0.0)
-    assert policy.request_start() is None
-    assert policy.mode == "live"
-    policy.observe_buttons(right_primary=None, left_primary=False, allow_start=False)
-    policy.observe_buttons(right_primary=None, left_primary=True, allow_start=False)
-    assert policy.mode == "idle"
-
-
-def test_supervisor_masked_resume_and_api_resume():
-    now = [0]
-    supervisor = ReferenceSupervisor(
-        delayed_after_ms=10, stale_after_ms=20, clock_ns=lambda: now[0]
-    )
-    supervisor.observe(_reference(1))
-    supervisor.force_manual_stop()
-    assert supervisor.state is ReferenceState.MANUAL_STOP
-    supervisor.observe_buttons(right_primary=False, allow_resume=False)
-    supervisor.observe_buttons(right_primary=True, allow_resume=False)
-    supervisor.observe(_reference(2))
-    assert supervisor.state is ReferenceState.MANUAL_STOP
-
-    assert supervisor.request_resume() is None
-    assert supervisor.state is ReferenceState.LIVE
-
-    supervisor.force_manual_stop()
-    now[0] = 50_000_000  # 50 ms later: reference is stale
-    assert supervisor.request_resume() is not None
-    assert supervisor.state is ReferenceState.MANUAL_STOP
-
-
 # --------------------------------------------------------------------------
 # Publish permission E and input_lock on the output worker
 # --------------------------------------------------------------------------
@@ -257,18 +179,18 @@ def worker_module_publish_disabled() -> str:
 def test_input_lock_masks_local_follow_but_not_api_or_stop():
     worker, supervisor, sink = _deploy_worker(publish_enabled=True)
     policy = worker.deploy_policy
-    policy.tick(_live_payload(), 0.0)
+    supervisor.observe(_reference(1))
     worker.set_input_lock(True)
     worker.observe_buttons(right_primary=False, right_secondary=None)
     worker.observe_buttons(right_primary=True, right_secondary=None)
     assert policy.mode == "idle"
     # The control API still works while local input is locked.
     assert worker.request_follow() is None
-    assert policy.mode == "transition"
+    assert supervisor.decide().released
     # Stop (left X) passes through the lock.
     worker.observe_buttons(right_primary=None, right_secondary=None, left_primary=False)
     worker.observe_buttons(right_primary=None, right_secondary=None, left_primary=True)
-    assert policy.live_requested is False
+    assert not supervisor.decide().released
 
 
 def test_without_control_api_worker_keeps_always_publish_default():
@@ -293,12 +215,12 @@ def test_supervisor_only_e_on_requires_explicit_follow():
         assert worker.set_publish_enabled(True) == "on"
         time.sleep(0.03)
         assert sink.count() == 0  # MANUAL_STOP until follow
-        assert worker.in_stand()
+        assert worker.control_snapshot().in_stand
         supervisor.observe(_reference(2))
         assert worker.request_follow() is None
         _wait_until(lambda: sink.count() > 0)
         assert worker.mode() == "follow"
-        assert not worker.in_stand()
+        assert not worker.control_snapshot().in_stand
     finally:
         worker.stop()
 
@@ -306,40 +228,6 @@ def test_supervisor_only_e_on_requires_explicit_follow():
 # --------------------------------------------------------------------------
 # Controller (transport independent)
 # --------------------------------------------------------------------------
-
-
-class _FakePN:
-    def __init__(self) -> None:
-        self.keys: list[str] = []
-        self.generation = 0
-
-    def send(self, key: str) -> bool:
-        self.keys.append(key)
-        self.generation += 1
-        return True
-
-
-def test_controller_pn_requires_stand_and_pn_source():
-    worker, _supervisor, _sink = _deploy_worker(publish_enabled=True)
-    no_pn = TeleopController(worker, source="pico")
-    reply = no_pn.handle({"id": "1", "cmd": "pn", "args": {"action": "calibrate"}})
-    assert reply["code"] == P.UNSUPPORTED and reply["id"] == "1"
-
-    pn = _FakePN()
-    controller = TeleopController(
-        worker, source="pnlink", pn_command=pn.send, pn_generation=lambda: pn.generation
-    )
-    ok = controller.handle({"id": "2", "cmd": "pn", "args": {"action": "calibrate"}})
-    assert ok["ok"] and ok["result"]["generation"] == 1 and pn.keys == ["c"]
-
-    worker.deploy_policy.tick(_live_payload(), 0.0)
-    assert worker.request_follow() is None
-    refused = controller.handle({"id": "3", "cmd": "pn", "args": {"action": "zero_position"}})
-    assert refused["code"] == P.NOT_IN_STAND
-    assert pn.keys == ["c"]
-
-    bad = controller.handle({"id": "4", "cmd": "pn", "args": {"action": "explode"}})
-    assert bad["code"] == P.BAD_REQUEST
 
 
 def test_controller_validates_requests_and_reports_codes():
@@ -456,7 +344,6 @@ def _supervised_config(**extra) -> TeleopConfig:
             "rp1_gmr": {"robot_xml": "/tmp/rp1.xml", "ik_config": "/tmp/xrobot_to_rp1.json"}
         },
         outputs=({"type": "zmq", "processor": "rp1_gmr", "endpoint": "tcp://127.0.0.1:28799"},),
-        command_gate="always",
         supervision={
             "enabled": True,
             "output_rate_hz": 50,
@@ -479,12 +366,11 @@ def test_control_defaults_and_validation():
                                     "status_endpoint": "tcp://127.0.0.1:1"})
     with pytest.raises(TeleopValidationError, match="endpoint"):
         _supervised_config(control={"command_endpoint": "127.0.0.1:1"})
-    with pytest.raises(TeleopValidationError, match="requires runtime.supervision"):
+    with pytest.raises(TeleopValidationError, match="requires supervised outputs"):
         TeleopConfig(
             components=("body",),
             processors=("rp1_gmr",),
             processor_options={"rp1_gmr": {"robot_xml": "/tmp/a.xml", "ik_config": "/tmp/a.json"}},
-            outputs=({"type": "zmq", "processor": "rp1_gmr", "endpoint": "tcp://127.0.0.1:28799"},),
             control={"enabled": True},
         )
 
@@ -549,27 +435,6 @@ def test_enabled_legacy_recording_block_is_rejected_with_migration_hint(tmp_path
         load_config(_write_with_recording(tmp_path, {"enabled": "yes"}))
 
 
-def test_regrant_during_return_unblocks_service_and_api_without_auto_start():
-    worker, _, _ = _deploy_worker(publish_enabled=True)
-    policy = worker.deploy_policy
-    policy.tick(_live_payload(), 0.0)
-    assert worker.request_follow() is None
-    for _ in range(2):
-        policy.tick(_live_payload(), 0.0)
-        assert worker.request_follow() is None  # a retry must not restart the blend
-    assert worker.mode() == "follow"
-    assert worker.set_publish_enabled(False) == "off_pending"
-    policy.tick(_live_payload(), 0.0)
-    assert worker.set_publish_enabled(False) == "off_pending"
-    worker.request_restore()
-    assert policy.request_start() == worker_module_publish_disabled()
-    assert worker.set_publish_enabled(True) == "on"
-    policy.tick(_live_payload(), 0.0)
-    assert worker.mode() == "stand"
-    assert policy.request_start() is None  # direct ROS service path
-    assert worker.request_follow() is None
-
-
 @pytest.mark.parametrize("restore_first", [False, True])
 def test_zero_step_return_publishes_final_stand_before_closing(restore_first):
     worker, supervisor, sink = _deploy_worker(
@@ -584,7 +449,7 @@ def test_zero_step_return_publishes_final_stand_before_closing(restore_first):
             worker.request_restore()
         worker.set_publish_enabled(False)
         _wait_until(lambda: not worker.publish_enabled)
-        assert worker.in_stand()
+        assert worker.control_snapshot().in_stand
         assert sink.last()["joint_position"] == IDLE_JOINTS
     finally:
         worker.stop()
@@ -596,14 +461,14 @@ def test_local_stop_wins_over_simultaneous_a_and_api_follow(deploy):
     if not deploy:
         worker.deploy_policy = None
     else:
-        worker.deploy_policy.tick(_live_payload(), 0.0)
+        worker._publish_cycle()
     supervisor.observe(_reference(1))
     controller = TeleopController(worker, source="pico")
     worker.observe_buttons(right_secondary=False, left_primary=True, right_primary=True)
-    assert worker.in_stand()
+    assert worker.control_snapshot().in_stand
     assert controller.handle({"cmd": "follow"})["code"] == P.STOP_HELD
     worker.observe_buttons(right_secondary=False, left_primary=False, right_primary=True)
-    assert worker.in_stand()  # no deferred A edge
+    assert worker.control_snapshot().in_stand  # no deferred A edge
     assert controller.handle({"cmd": "follow"})["ok"]
 
 
@@ -619,8 +484,8 @@ def test_lock_cancels_local_start_waiting_for_a_frame(deploy):
     worker.set_input_lock(False)
     supervisor.observe(_reference(1))
     if deploy:
-        worker.deploy_policy.tick(_live_payload(), 0.0)
-    assert worker.in_stand()
+        worker._publish_cycle()
+    assert worker.control_snapshot().in_stand
     assert worker.request_follow() is None
 
 
@@ -628,14 +493,15 @@ def test_supervisor_only_startup_gate_and_missing_pad_keyboard_stop():
     runner = UnifiedTeleopRunner(_supervised_config(control={"enabled": True}))
     runner._supervisor_worker.observe(_reference(1))
     state = runner._control.snapshot()
-    assert state["reference"]["state"] == "live"
+    assert state["reference"]["state"] == "wait_start"
+    assert state["reference"]["fresh"]
     assert state["mode"] == "stopped" and state["in_stand"] and state["publish"] == "off"
 
     runner = UnifiedTeleopRunner(
         _supervised_config(control={"enabled": True, "publish_on_start": True})
     )
     worker = runner._supervisor_worker
-    assert worker.publish_enabled and worker.supervisor.state is ReferenceState.MANUAL_STOP
+    assert worker.publish_enabled and worker.supervisor.state is ReferenceState.STARTING
     assert runner._control.handle({"cmd": "follow"})["code"] == P.NO_FRESH_FRAME
     worker.observe(_reference(2))
     assert worker.supervisor.tick() is None
@@ -643,17 +509,18 @@ def test_supervisor_only_startup_gate_and_missing_pad_keyboard_stop():
     runner._keyboard.handle_key("x")
     assert worker.mode() == "stopped"
     assert worker.request_follow() is None  # keyboard release with no pad sample
-    runner._observe_supervisor_buttons(SourceFrame(
+    runner._observe_pad_buttons(SourceFrame(
         timestamp_ns=3, controllers={"left": {"primary_button": True}},
     ))
-    runner._observe_supervisor_buttons(SourceFrame(timestamp_ns=4))
     runner._keyboard.handle_key("x")
     assert runner._control.handle({"cmd": "follow"})["code"] == P.STOP_HELD
+    runner._observe_pad_buttons(SourceFrame(timestamp_ns=4))
+    assert runner._control.handle({"cmd": "follow"})["ok"]  # lost pad cannot latch a stop forever
 
 
 def test_supervisor_follow_without_any_reference_does_not_arm():
     supervisor = ReferenceSupervisor()
-    assert supervisor.request_resume() is not None
+    assert supervisor.request_start() is not None
 
 
 def test_control_auto_capture_and_no_pico_stop_delegation(tmp_path):
@@ -688,7 +555,7 @@ def test_inproc_server_rejects_multipart_without_executing_or_losing_rep_socket(
             req.connect(endpoint)
             req.send_multipart([b'{"cmd":"publish","args":{"enabled":true}}', b'extra'])
             assert req.recv_json()["code"] == P.BAD_REQUEST
-            for request in ({"cmd": "restore", "args": []}, {"cmd": "pn", "args": {"action": []}}):
+            for request in ({"cmd": "restore", "args": []}, {"cmd": []}):
                 req.send_json(request)
                 assert req.recv_json()["code"] == P.BAD_REQUEST
         with ControlClient(endpoint) as client:
@@ -696,41 +563,6 @@ def test_inproc_server_rejects_multipart_without_executing_or_losing_rep_socket(
     finally:
         server.stop()
     assert server.error is None
-
-
-def test_pn_dispatch_guards_all_starts_but_does_not_block_stand_output():
-    worker, supervisor, sink = _deploy_worker(publish_enabled=True)
-    entered, release = threading.Event(), threading.Event()
-
-    def send(key):
-        entered.set()
-        assert release.wait(2)
-        raise RuntimeError("SDK unavailable")
-
-    controller = TeleopController(worker, source="pnlink", pn_command=send)
-    replies = []
-    thread = threading.Thread(target=lambda: replies.append(
-        controller.handle({"cmd": "pn", "args": {"action": "calibrate"}})
-    ))
-    supervisor.observe(_reference(1))
-    worker.start()
-    try:
-        thread.start()
-        assert entered.wait(1)
-        count = sink.count()
-        _wait_until(lambda: sink.count() > count, timeout_s=1)
-        assert worker.deploy_policy.request_start() is not None
-        assert controller.handle({"cmd": "follow"})["code"] == P.PN_BUSY
-        worker.observe_buttons(right_primary=True, right_secondary=False)
-        assert worker.in_stand()
-        release.set()
-        thread.join(1)
-        assert replies[0]["code"] == P.INTERNAL_ERROR
-        assert worker.request_follow() is None
-    finally:
-        release.set()
-        thread.join(1)
-        worker.stop()
 
 
 def test_zmq_reference_stream_and_control_gate_together(tmp_path):
@@ -767,3 +599,39 @@ def test_zmq_reference_stream_and_control_gate_together(tmp_path):
     finally:
         runner._control_server.stop()
         worker.stop()
+
+
+def test_managed_start_is_exclusive_but_stop_is_not(monkeypatch):
+    monkeypatch.setenv("RP_TELEOP_LAUNCH_ID", "this-run")
+    runner = UnifiedTeleopRunner(_supervised_config(control={"enabled": True, "lease_timeout_ms": 1500}))
+    control, worker = runner._control, runner._supervisor_worker
+    info = control.handle({"cmd": "status"})["result"]
+    assert info["launch_id"] == "this-run" and info["input_lock"]
+    acquire = {"cmd": "lease", "args": {"action": "acquire", "token": "owner"}}
+    assert control.handle(acquire)["code"] == P.BAD_REQUEST
+    assert control.handle({**acquire, "boot_id": "old"})["code"] == P.BAD_REQUEST
+    assert control.handle({**acquire, "boot_id": info["boot_id"]})["ok"]
+
+    def request(cmd, **args):
+        return control.handle({"cmd": cmd, "boot_id": info["boot_id"], "args": args})
+
+    assert request("publish", enabled=True, token="owner")["ok"]
+    worker.observe(_reference(1))
+    assert request("input_lock", locked=False, token="other")["code"] == P.LEASE_REQUIRED
+    assert runner._service_start() is not None
+    assert request("input_lock", locked=False, token="owner")["ok"]
+    assert runner._service_start() is not None
+    runner._keyboard.handle_key("a")
+    for i, pressed in enumerate((True, False, True)):
+        runner._observe_pad_buttons(SourceFrame(
+            timestamp_ns=i + 1, controllers={"right": {"primary_button": pressed}},
+        ))
+    edges = [e["pressed"] for e in control.drain_events() if e["type"] == "button"]
+    assert edges == [False, True] and not worker.supervisor.released
+    assert request("follow", token="owner")["ok"]
+    runner._request_stop()
+    assert not worker.supervisor.released
+    assert request("follow", token="owner")["ok"]
+    runner._observe_pad_buttons(SourceFrame(timestamp_ns=4, controllers={"left": {"primary_button": True}}))
+    assert request("follow", token="owner")["code"] == P.STOP_HELD
+    assert control.handle({"cmd": "restore"})["ok"]

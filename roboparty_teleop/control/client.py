@@ -17,9 +17,11 @@ class ControlClient:
         endpoint: str = P.DEFAULT_COMMAND_ENDPOINT,
         *,
         timeout_s: float = 2.0,
+        boot_id: str | None = None,
     ) -> None:
         import zmq
 
+        self.boot_id = boot_id
         self._zmq = zmq
         self.endpoint = str(endpoint)
         self.timeout_ms = int(timeout_s * 1000)
@@ -43,6 +45,8 @@ class ControlClient:
             "cmd": cmd,
             "args": dict(args or {}),
         }
+        if self.boot_id is not None:
+            request["boot_id"] = self.boot_id
         sock = self._connect()
         try:
             sock.send(json.dumps(request).encode("utf-8"))

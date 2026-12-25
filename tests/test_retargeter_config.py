@@ -104,9 +104,11 @@ def test_supervision_accepts_rp1_soma_alias():
     config = TeleopConfig(
         components=("body", "controllers"),
         processors=("rp1_soma",),
-        command_gate="always",
         processor_options={"rp1_soma": {"soma": _soma_options()}},
-        supervision={"enabled": True, "delayed_after_ms": 100, "stale_after_ms": 150},
+        outputs=(
+            {"type": "zmq", "processor": "rp1_soma", "endpoint": "tcp://127.0.0.1:28799"},
+        ),
+        supervision={"delayed_after_ms": 100, "stale_after_ms": 150},
     )
     assert config.supervision["enabled"] is True
 
@@ -122,7 +124,7 @@ def test_visualization_accepts_rp1_soma_alias():
 
 
 def test_unknown_retargeter_is_rejected():
-    with pytest.raises(TeleopValidationError, match="gmr, soma, frax, pn_mink or none"):
+    with pytest.raises(TeleopValidationError, match="gmr, soma, frax or none"):
         TeleopConfig(
             processors=("rp1_gmr",),
             processor_options={"rp1_gmr": {"retargeter": "official_soma"}},

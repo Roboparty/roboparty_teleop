@@ -11,8 +11,8 @@ import time
 from typing import Any
 import uuid
 
-from ..contract import STOP_HELD
-from ..runtime.supervisor_worker import PN_BUSY, PUBLISH_DISABLED
+from ..runtime.supervisor import STOP_HELD
+from ..runtime.supervisor_worker import PUBLISH_DISABLED
 from . import protocol as P
 
 _BUTTONS = ("primary", "secondary", "axis_click")
@@ -62,8 +62,7 @@ class TeleopController:
         worker: Any,
         *,
         source: str,
-        pn_command: Callable[[str], bool] | None = None,
-        pn_generation: Callable[[], int] | None = None,
+        launch_id: str | None = None,
         build: Mapping[str, Any] | None = None,
         clock: Callable[[], float] = time.time,
         lease_timeout_s: float = 0.0,
@@ -74,8 +73,7 @@ class TeleopController:
             raise ValueError("lease_timeout_s must be finite and >= 0")
         self.worker = worker
         self.source = str(source)
-        self._pn_command = pn_command
-        self._pn_generation = pn_generation
+        self.launch_id = launch_id
         self.build = dict(build or {})
         self._clock = clock
         self._monotonic = monotonic
@@ -93,6 +91,8 @@ class TeleopController:
         self._lease_token: str | None = None
         self._lease_deadline = 0.0
         self._lease_expired_count = 0
+        if self.lease_enabled:
+            self.worker.check_lease = self.tick_lease
 
     @property
     def lease_enabled(self) -> bool:
@@ -112,6 +112,11 @@ class TeleopController:
         args = request.get("args", {})
         if not isinstance(args, Mapping):
             return _reply(request_id, P.BAD_REQUEST, "args must be a JSON object")
+        if (self.launch_id and command not in ("ping", "status", "restore")) or "boot_id" in request:
+            if request.get("boot_id") != self.boot_id:
+                return _reply(request_id, P.BAD_REQUEST, "wrong teleop instance")
+        if not isinstance(command, str):
+            return _reply(request_id, P.BAD_REQUEST, "cmd must be a string")
         handler = getattr(self, f"_cmd_{command}", None) if command in P.COMMANDS else None
         if handler is None:
             return _reply(request_id, P.UNKNOWN_COMMAND, f"unknown command {command!r}")
@@ -155,8 +160,6 @@ class TeleopController:
             return P.PUBLISH_DISABLED, error, {}
         if error == STOP_HELD:
             return P.STOP_HELD, error, {}
-        if error == PN_BUSY:
-            return P.PN_BUSY, error, {}
         return P.NO_FRESH_FRAME, error, {}
 
     def _cmd_restore(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
@@ -177,38 +180,23 @@ class TeleopController:
             if refused is not None:
                 return refused
             state = self.worker.set_publish_enabled(True)
+        if state != "on":
+            return P.NOT_IN_STAND, "returning to stand", {"publish": state}
         return P.OK, f"publish {state}", {"publish": state}
 
     def _cmd_input_lock(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
         locked = args.get("locked")
         if type(locked) is not bool:
             return P.BAD_REQUEST, "input_lock requires boolean args.locked", {}
-        self.worker.set_input_lock(locked)
+        if not locked:
+            with self._lease_lock:
+                refused = self._lease_gate(args)
+                if refused is not None:
+                    return refused
+                self.worker.set_input_lock(False)
+        else:
+            self.worker.set_input_lock(True)
         return P.OK, "input locked" if locked else "input unlocked", {"input_lock": locked}
-
-    def _cmd_pn(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
-        action = args.get("action")
-        if not isinstance(action, str) or action not in P.PN_ACTIONS:
-            return (
-                P.BAD_REQUEST,
-                f"pn requires args.action in {sorted(P.PN_ACTIONS)}",
-                {},
-            )
-        if self._pn_command is None:
-            return P.UNSUPPORTED, f"source {self.source!r} has no PN-Link commands", {}
-        sent = self.worker.run_in_stand(self._pn_command, P.PN_ACTIONS[action])
-        if sent is None:
-            return (
-                P.NOT_IN_STAND,
-                "PN commands can move the reference; restore to the stand first",
-                {"mode": self.worker.mode()},
-            )
-        if not sent:
-            return P.UNSUPPORTED, f"PN-Link rejected action {action!r}", {}
-        result: dict[str, Any] = {"action": action}
-        if self._pn_generation is not None:
-            result["generation"] = int(self._pn_generation())
-        return P.OK, f"pn {action} sent", result
 
     # --------------------------------------------------------------- lease
     def _cmd_lease(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
@@ -236,10 +224,9 @@ class TeleopController:
                 if held:
                     self._lease_deadline = now + self.lease_timeout_s
                     return P.OK, "lease renewed", self._lease_result_locked(now)
-                previous = self._lease_token
-                # A new holder never inherits E or an ongoing follow: it must
-                # grant E and request follow again itself.
-                publish = self._revoke_locked("takeover" if previous is not None else None)
+                if self._lease_token is not None:
+                    return P.LEASE_REQUIRED, "a different controller holds the lease", {}
+                publish = self._revoke_locked(None)
                 self._lease_token = token
                 self._lease_deadline = now + self.lease_timeout_s
                 self._changed.set()
@@ -247,12 +234,12 @@ class TeleopController:
                     P.OK,
                     "lease acquired",
                     {**self._lease_result_locked(now), "publish": publish,
-                     "took_over": previous is not None},
+                     "took_over": False},
                 )
             if not held:
                 return (
                     P.LEASE_REQUIRED,
-                    "lease not held (expired, released or taken over); acquire it again",
+                    "lease not held by this token",
                     {},
                 )
             if action == "renew":
@@ -297,6 +284,7 @@ class TeleopController:
     def _revoke_locked(self, reason: str | None) -> str:
         """Withdraw E like ``publish enabled=false``: blend to stand, then close."""
 
+        self.worker.set_input_lock(True)
         state = self.worker.set_publish_enabled(False)
         if reason is not None:
             print(
@@ -341,33 +329,31 @@ class TeleopController:
 
     # -------------------------------------------------------------- status
     def snapshot(self) -> dict[str, Any]:
+        timestamp = time.monotonic()
         state = self.worker.control_snapshot()
         health = state.health
         with self._lock:
             last_command = None if self._last_command is None else dict(self._last_command)
-        pn: dict[str, Any] | None = None
-        if self._pn_command is not None:
-            pn = {
-                "generation": (
-                    None if self._pn_generation is None else int(self._pn_generation())
-                ),
-            }
         return {
             "schema": P.STATUS_SCHEMA,
+            "monotonic_s": timestamp,
             "boot_id": self.boot_id,
             "wall_time": self._clock(),
             "mode": state.mode,
+            "released": state.released,
             "in_stand": state.in_stand,
             "publish": state.publish,
             "input_lock": state.input_lock,
             "source": self.source,
             "reference": {
                 "state": health.state.value,
+                "fresh": state.fresh,
                 "age_ms": health.age_ms,
                 "rate_hz": health.rate_hz,
                 "sequence": health.sequence,
             },
-            "pn": pn,
+            "launch_id": self.launch_id,
+            "hands": state.hands,
             "lease": self.lease_snapshot(),
             "last_command": last_command,
             "build": dict(self.build),
@@ -401,8 +387,12 @@ class TeleopController:
                     key = (side, button)
                     previous = self._buttons.get(key)
                     self._buttons[key] = level
-                    if previous is None and not level:
+                    # Do not interpret a held A at connection as a new start.
+                    if previous is None and (not level or (self.lease_enabled and key == ("right", "primary"))):
                         continue
+                    if (self.lease_enabled and key == ("right", "primary") and level
+                            and self._buttons.get(("left", "primary"))):
+                        continue  # Simultaneous X consumes A, even if delivery is delayed.
                     if previous != level:
                         edges.append((side, button, level))
         for side, button, level in edges:
@@ -419,7 +409,10 @@ class TeleopController:
 
     def _emit(self, event: dict[str, Any]) -> None:
         with self._lock:
-            self._events.append({"schema": P.EVENT_SCHEMA, "boot_id": self.boot_id, **event})
+            self._events.append({
+                "schema": P.EVENT_SCHEMA, "boot_id": self.boot_id,
+                "monotonic_s": time.monotonic(), **event,
+            })
 
     def drain_events(self) -> list[dict[str, Any]]:
         with self._lock:

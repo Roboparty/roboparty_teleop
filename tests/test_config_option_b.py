@@ -69,7 +69,8 @@ def test_source_canonicalization_yaml_and_direct(tmp_path: Path) -> None:
     assert normalize_source("pico") == "pico"
     assert normalize_source("xrobot") == "pico"
     assert normalize_source("  XRobot ") == "pico"
-    assert normalize_source("pnlink") == "pnlink"
+    with pytest.raises(TeleopValidationError):
+        normalize_source("pnlink")
 
     pico_cfg = load_config(
         _write_yaml(
@@ -99,19 +100,6 @@ runtime:
     )
     assert legacy_xrobot_cfg.source == "pico"
 
-    pnlink_cfg = load_config(
-        _write_yaml(
-            tmp_path / "pnlink.yaml",
-            """
-input:
-  source: pnlink
-channels: {}
-runtime:
-  supervision: false
-""",
-        )
-    )
-    assert pnlink_cfg.source == "pnlink"
 
     default_cfg = load_config(
         _write_yaml(
@@ -126,7 +114,7 @@ runtime:
         )
     )
     assert default_cfg.source == "pico"
-    assert TeleopConfig(source="xrobot", processors=(), command_gate="always").source == "pico"
+    assert TeleopConfig(source="xrobot", processors=()).source == "pico"
 
 
 @pytest.mark.parametrize("bad_source", ["optitrack", "", 123])
@@ -190,76 +178,6 @@ channels:
 """,
     )
     with pytest.raises(TeleopValidationError, match="STRICT_MISSING_OPT_B_VAR"):
-        load_config(cfg_path)
-
-
-# ---------------------------------------------------------------------------
-# 3. input.pnlink and TeleopConfig.pnlink
-# ---------------------------------------------------------------------------
-
-
-def test_input_pnlink_lowers_to_pn_and_legacy_pn_works(tmp_path: Path) -> None:
-    pnlink_cfg = load_config(
-        _write_yaml(
-            tmp_path / "pnlink.yaml",
-            """
-input:
-  source: pnlink
-  rate_hz: 100.0
-  pnlink:
-    provider: jsonl
-    replay_path: /tmp/pn_recording.jsonl
-    loop_replay: true
-    local_port: 7001
-channels: {}
-runtime:
-  supervision: false
-""",
-        )
-    )
-    assert pnlink_cfg.pn["provider"] == "jsonl"
-    assert pnlink_cfg.pn["replay_path"] == "/tmp/pn_recording.jsonl"
-    assert pnlink_cfg.pn["loop_replay"] is True
-    assert pnlink_cfg.pn["local_port"] == 7001
-    assert pnlink_cfg.pnlink == pnlink_cfg.pn
-
-    legacy_pn_cfg = load_config(
-        _write_yaml(
-            tmp_path / "legacy_pn.yaml",
-            """
-input:
-  source: pnlink
-  pn:
-    provider: sdk
-    server_ip: 127.0.0.1
-    server_port: 7002
-channels: {}
-runtime:
-  supervision: false
-""",
-        )
-    )
-    assert legacy_pn_cfg.pn["provider"] == "sdk"
-    assert legacy_pn_cfg.pn["server_ip"] == "127.0.0.1"
-    assert legacy_pn_cfg.pnlink == legacy_pn_cfg.pn
-
-
-def test_input_pn_and_pnlink_conflict_raises(tmp_path: Path) -> None:
-    cfg_path = _write_yaml(
-        tmp_path / "pn_conflict.yaml",
-        """
-input:
-  source: pnlink
-  pn:
-    provider: sdk
-  pnlink:
-    provider: sdk
-channels: {}
-runtime:
-  supervision: false
-""",
-    )
-    with pytest.raises(TeleopValidationError, match="input.pnlink or legacy input.pn"):
         load_config(cfg_path)
 
 
@@ -378,12 +296,13 @@ channels:
     retarget:
       robot_xml: /tmp/rp1.xml
       ik_config: /tmp/ik.json
+    output:
+      type: sim2real_zmq
+      endpoint: tcp://127.0.0.1:28701
   left_hand:
     retargeter: controller
   right_hand:
     retargeter: dexpilot
-runtime:
-  supervision: true
 """,
         )
     )
@@ -397,50 +316,6 @@ runtime:
     assert plan["hands"]["pose"] is True
     assert plan["hands"]["active"] is True
     assert plan["head"]["pose"] is False
-
-    # PN-Link with body + supervision (controller_stop defaults to false, no controllers required)
-    pn_cfg = load_config(
-        _write_yaml(
-            tmp_path / "auto_pnlink.yaml",
-            """
-input:
-  source: pnlink
-channels:
-  body:
-    retargeter: none
-    retarget:
-      joint_count: 28
-runtime:
-  supervision: true
-""",
-        )
-    )
-    assert pn_cfg.components == ("body",)
-    assert pn_cfg.acquisition_plan.as_dict()["body"]["pose"] is True
-    assert not any(pn_cfg.acquisition_plan.as_dict()["controllers"].values())
-
-    # Dual arm with controller wrists + recenter_head_translation -> head.pose + controllers.pose
-    arm_cfg = load_config(
-        _write_yaml(
-            tmp_path / "auto_arm.yaml",
-            """
-input:
-  source: pico
-channels:
-  dual_arm:
-    retargeter: arm_ik
-    retarget:
-      wrist_source: controller
-      recenter_head_translation: true
-runtime:
-  supervision: false
-  command_gate: always
-""",
-        )
-    )
-    assert set(arm_cfg.components) == {"head", "controllers"}
-    assert arm_cfg.acquisition_plan.as_dict()["head"]["pose"] is True
-    assert arm_cfg.acquisition_plan.as_dict()["controllers"]["pose"] is True
 
 
 def test_input_capture_conflicts_with_legacy_blocks_and_mismatched_components(
@@ -536,9 +411,8 @@ runtime:
     # stale_after_ms auto-syncs freshness_timeout_ms when omitted
     assert cfg.freshness_timeout_ms == pytest.approx(180.0)
     assert cfg.startup_timeout_ms == pytest.approx(7500.0)
-    # command_gate defaults to "always" when supervision is true
-    assert cfg.command_gate == "always"
-    assert cfg.supervision["enabled"] is True
+    # Nothing is sent by this config, so there is nothing to supervise.
+    assert cfg.supervision["enabled"] is False
     assert cfg.supervision["publish_mode"] == "event_driven"
     assert cfg.supervision["output_rate_hz"] == pytest.approx(50.0)
     assert cfg.supervision["stale_after_ms"] == pytest.approx(180.0)
@@ -548,7 +422,7 @@ runtime:
     assert cfg.supervision["rate_window_s"] == pytest.approx(2.5)
 
 
-def test_runtime_omission_rules_and_pnlink_controller_stop_default(
+def test_runtime_omission_rules_and_controller_stop_default(
     tmp_path: Path,
 ) -> None:
     # Pico with default publish_mode: fixed_rate and controller_stop: true -> omitted in supervision dict
@@ -571,73 +445,153 @@ runtime:
 """,
         )
     )
-    assert pico_cfg.command_gate == "always"
-    assert pico_cfg.supervision["enabled"] is True
     assert "publish_mode" not in pico_cfg.supervision
     assert "controller_stop" not in pico_cfg.supervision
 
-    # PN-Link defaults controller_stop to False
-    pn_cfg = load_config(
-        _write_yaml(
-            tmp_path / "runtime_pnlink_defaults.yaml",
-            """
+
+_BODY_TO_ROBOT = """
 input:
-  source: pnlink
-  capture:
-    body: [pose]
+  source: pico
 channels:
   body:
-    retargeter: none
-runtime:
-  supervision: true
+    retargeter: gmr
+    retarget:
+      robot_xml: /tmp/rp1.xml
+      ik_config: /tmp/ik.json
+      joint_count: 28
+    output:
+      type: ros2_float_array
+      topic: /tracking/current_reference
+      qos: reliable_history_21
+"""
+
+
+def test_outputs_are_always_supervised(tmp_path: Path) -> None:
+    cfg = load_config(_write_yaml(tmp_path / "plain.yaml", _BODY_TO_ROBOT))
+    assert cfg.supervision["enabled"] is True
+    assert cfg.supervision["stale_after_ms"] == pytest.approx(200.0)
+
+
+def test_retired_settings_still_load_and_are_reported_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    deploy = "deploy:\n  enabled: true\n  idle_preset: rp1_28dof_stand\n"
+    current = load_config(_write_yaml(tmp_path / "new.yaml", _BODY_TO_ROBOT + deploy))
+    assert capsys.readouterr().err == ""
+
+    old = load_config(
+        _write_yaml(
+            tmp_path / "old.yaml",
+            _BODY_TO_ROBOT
+            + "runtime:\n  supervision: true\n  command_gate: always\n"
+            + "  stale_after_ms: 180\n  delayed_after_ms: 90\n"
+            + deploy
+            + "  source_timeout_ms: 1000\n",
+        )
+    )
+    assert old.deploy == current.deploy
+    assert old.supervision["stale_after_ms"] == pytest.approx(180.0)
+    note = capsys.readouterr().err
+    assert note.count("\n") == 1
+    for text in ("runtime.command_gate", "runtime.supervision", "source_timeout_ms: 1000", "after 180 ms"):
+        assert text in note
+
+
+def test_retired_legacy_blocks_keep_their_other_settings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The format used by the WBC robot repository's operator config."""
+
+    cfg = load_config(
+        _write_yaml(
+            tmp_path / "legacy.yaml",
+            """
+input:
+  source: xrobot
+  components: [body, controllers]
+processing:
+  retarget: true
+  processors: [rp1_gmr]
+  options:
+    rp1_gmr:
+      robot_xml: /tmp/rp1.xml
+      ik_config: /tmp/ik.json
+      joint_count: 28
+outputs:
+- type: ros2_float_array
+  processor: rp1_gmr
+  topic: /tracking/current_reference
+  qos: reliable_history_21
+safety:
+  startup_timeout_ms: 60000
+  freshness_timeout_ms: 300
+  command_gate: always
+supervision:
+  enabled: true
+  output_rate_hz: 40
+  delayed_after_ms: 120
+  stale_after_ms: 260
+deploy:
+  enabled: true
+  idle_preset: rp1_28dof_stand
+  source_timeout_ms: 1000
 """,
         )
     )
-    assert pn_cfg.command_gate == "always"
-    assert pn_cfg.supervision["enabled"] is True
-    assert pn_cfg.supervision["controller_stop"] is False
-    assert "publish_mode" not in pn_cfg.supervision
+    assert cfg.startup_timeout_ms == 60000
+    assert cfg.supervision["enabled"] is True
+    assert cfg.supervision["output_rate_hz"] == 40
+    assert cfg.supervision["delayed_after_ms"] == 120
+    assert cfg.supervision["stale_after_ms"] == 260
+    assert "after 260 ms" in capsys.readouterr().err
 
-    # Explicit command_gate: controller works when supervision is false
-    gated_cfg = load_config(
+
+def test_notice_reports_the_effective_loss_limit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    load_config(
         _write_yaml(
-            tmp_path / "runtime_explicit_gate.yaml",
-            """
-input:
-  source: pico
-  capture:
-    body: [pose]
-    controllers: [primary, secondary]
-channels:
-  body:
-    retargeter: none
-runtime:
-  supervision: false
-  command_gate: controller
-""",
+            tmp_path / "long.yaml",
+            _BODY_TO_ROBOT
+            + "runtime:\n  freshness_timeout_ms: 1000\n"
+            + "deploy:\n  enabled: true\n  idle_preset: rp1_28dof_stand\n"
+            + "  source_timeout_ms: 500\n",
         )
     )
-    assert gated_cfg.command_gate == "controller"
+    assert "after 1000 ms without data" in capsys.readouterr().err
 
-    # Same-process supervision owns recovery gating and rejects command_gate: controller
-    bad_gate_path = _write_yaml(
-        tmp_path / "runtime_supervised_controller_gate.yaml",
-        """
-input:
-  source: pico
-  capture:
-    body: [pose]
-    controllers: [primary, secondary]
-channels:
-  body:
-    retargeter: none
-runtime:
-  supervision: true
-  command_gate: controller
-""",
+
+def test_top_level_supervision_cannot_be_a_switch(tmp_path: Path) -> None:
+    for value in ("false", "true"):
+        with pytest.raises(TeleopValidationError, match="must be a mapping"):
+            load_config(_write_yaml(tmp_path / "top.yaml", _BODY_TO_ROBOT + f"supervision: {value}\n"))
+
+
+def test_old_preview_file_with_unused_limits_still_loads(tmp_path: Path) -> None:
+    text = (
+        "input:\n  source: pico\nchannels: {}\nruntime:\n  supervision: false\n"
+        "  freshness_timeout_ms: 200\n  stale_after_ms: 500\n"
     )
-    with pytest.raises(TeleopValidationError, match="requires command_gate: always"):
-        load_config(bad_gate_path)
+    cfg = load_config(_write_yaml(tmp_path / "preview.yaml", text))
+    assert cfg.supervision["stale_after_ms"] == pytest.approx(200.0)
+
+
+@pytest.mark.parametrize("setting", ["supervision: false", "command_gate: controller"])
+def test_settings_that_bypass_the_supervisor_are_rejected_with_outputs(
+    tmp_path: Path, setting: str
+) -> None:
+    runtime = f"runtime:\n  {setting}\n"
+    with pytest.raises(TeleopValidationError, match="cannot be used with outputs"):
+        load_config(_write_yaml(tmp_path / "bad.yaml", _BODY_TO_ROBOT + runtime))
+    # Without outputs there is nothing to protect, so old preview files load.
+    preview = "input:\n  source: pico\nchannels: {}\n" + runtime
+    assert load_config(_write_yaml(tmp_path / "ok.yaml", preview)).outputs == ()
+
+
+def test_unknown_command_gate_is_still_an_error(tmp_path: Path) -> None:
+    text = "input:\n  source: pico\nchannels: {}\nruntime:\n  command_gate: maybe\n"
+    with pytest.raises(TeleopValidationError, match="controller or always"):
+        load_config(_write_yaml(tmp_path / "gate.yaml", text))
 
 
 def test_runtime_conflicts_with_legacy_safety_or_supervision(tmp_path: Path) -> None:
@@ -696,8 +650,6 @@ channels:
     output:
       type: sim2real_zmq
       endpoint: tcp://127.0.0.1:28701
-runtime:
-  supervision: false
 """,
         )
     )
@@ -706,41 +658,6 @@ runtime:
     assert gmr_cfg.processor_options["rp1_gmr"]["target_robot"] == "rp1_28dof"
     assert gmr_cfg.outputs[0]["processor"] == "rp1_gmr"
     assert gmr_cfg.outputs[0]["type"] == "sim2real_zmq"
-
-    # pn_mink with execution mapping
-    pn_mink_cfg = load_config(
-        _write_yaml(
-            tmp_path / "ch_pn_mink.yaml",
-            """
-input:
-  source: pnlink
-channels:
-  body:
-    retargeter: pn_mink
-    execution:
-      mode: external_python
-      python: /tmp/mink_py
-      timeout_ms: 80.0
-      startup_timeout_ms: 9000.0
-    retarget:
-      calibration: /tmp/cal.json
-      dt: 0.01
-      joint_count: 28
-runtime:
-  supervision: false
-""",
-        )
-    )
-    assert pn_mink_cfg.processors == ("rp1_body",)
-    pn_opts = pn_mink_cfg.processor_options["rp1_body"]["pn_mink"]
-    assert pn_opts["execution"] == "external_python"
-    assert pn_opts["python"] == "/tmp/mink_py"
-    assert pn_opts["calibration"] == "/tmp/cal.json"
-    assert pn_opts["dt"] == pytest.approx(0.01)
-    assert pn_opts["timeout_ms"] == pytest.approx(80.0)
-    assert pn_opts["startup_timeout_ms"] == pytest.approx(9000.0)
-    assert pn_mink_cfg.channels["body"]["execution"] == "external_python"
-    assert pn_mink_cfg.channels["body"]["timeout_ms"] == pytest.approx(80.0)
 
     # frax with execution mapping (python packed into frax sub-dict)
     frax_cfg = load_config(
@@ -760,8 +677,6 @@ channels:
       urdf: /tmp/rp1.urdf
       spheres: /tmp/spheres.yml
       joint_count: 28
-runtime:
-  supervision: false
 """,
         )
     )
@@ -788,8 +703,6 @@ channels:
       robot: rp1_28dof
       calibration: /tmp/soma_cal.yaml
       joint_count: 28
-runtime:
-  supervision: false
 """,
         )
     )
@@ -811,8 +724,6 @@ channels:
     retargeter: none
     retarget:
       joint_count: 28
-runtime:
-  supervision: false
 """,
         )
     )
@@ -820,7 +731,7 @@ runtime:
     assert none_cfg.processor_options["rp1_body"]["retargeter"] == "none"
 
 
-def test_channels_hands_dual_arm_disabled_and_execution_forms(tmp_path: Path) -> None:
+def test_channels_hands_disabled_and_execution_forms(tmp_path: Path) -> None:
     cfg = load_config(
         _write_yaml(
             tmp_path / "ch_multi.yaml",
@@ -849,19 +760,10 @@ channels:
         topic: /dexhand_right/cmd
       - type: ros2_dexhand
         topic: /dexhand_right/cmd_mirror
-  dual_arm:
-    retargeter: arm_ik
-    execution: inproc
-    retarget:
-      wrist_source: controller
-      recenter_head_translation: true
-runtime:
-  supervision: false
-  command_gate: always
 """,
         )
     )
-    assert cfg.processors == ("rp1_body", "rp_hand_left", "rp_hand_right", "roboparty_arm_ik")
+    assert cfg.processors == ("rp1_body", "rp_hand_left", "rp_hand_right")
     assert cfg.processor_options["rp_hand_left"]["retargeter"] == "controller"
     assert cfg.processor_options["rp_hand_left"]["execution"] == "inproc"
     assert cfg.processor_options["rp_hand_right"]["retargeter"] == "dexpilot"
@@ -869,7 +771,6 @@ runtime:
     assert cfg.processor_options["rp_hand_right"]["timeout_ms"] == pytest.approx(45.0)
     assert cfg.processor_options["rp_hand_right"]["startup_timeout_ms"] == pytest.approx(4000.0)
     assert cfg.channels["right_hand"]["timeout_ms"] == pytest.approx(45.0)
-    assert cfg.channels["dual_arm"]["retargeter"] == "arm_ik"
 
     # Outputs: 1 from left_hand + 2 from right_hand
     assert len(cfg.outputs) == 3
@@ -907,21 +808,14 @@ channels:
     output:
       type: ros2_dexhand
       topic: /dexhand_left/cmd
-  dual_arm:
-    retargeter: arm_ik
-    execution: inproc
-    retarget:
-      wrist_source: controller
-      recenter_head_translation: true
-runtime:
-  supervision: false
-  command_gate: always
+  right_hand:
+    retargeter: controller
 """,
         )
     )
     assert disabled_cfg.channels["body"]["enabled"] is False
     assert disabled_cfg.channels["left_hand"]["enabled"] is False
-    assert disabled_cfg.processors == ("roboparty_arm_ik",)
+    assert disabled_cfg.processors == ("rp_hand_right",)
     assert disabled_cfg.outputs == ()
 
     # Hand retargeter: none also works
@@ -935,9 +829,6 @@ channels:
   left_hand:
     retargeter: none
     execution: spawn
-runtime:
-  supervision: false
-  command_gate: always
 """,
         )
     )
@@ -1112,8 +1003,6 @@ def test_inspect_yaml_body_retarget_option_b_preserves_unexpanded_env_vars(
         "UNSET_SOMA_PY",
         "UNSET_FRAX_PY",
         "UNSET_FRAX_URDF",
-        "UNSET_PN_CAL",
-        "UNSET_PN_PY",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -1178,26 +1067,6 @@ channels:
     assert frax_info["frax"]["urdf"] == "${UNSET_FRAX_URDF}"
     assert frax_info["ik_config"] == "${UNSET_IK_CONFIG}"
 
-    pn_mink_info = inspect_yaml_body_retarget(
-        _write_yaml(
-            tmp_path / "inspect_pn_mink.yaml",
-            """
-channels:
-  body:
-    retargeter: pn_mink
-    execution:
-      mode: external_python
-      python: "${UNSET_PN_PY}"
-    retarget:
-      calibration: "${UNSET_PN_CAL}"
-""",
-        )
-    )
-    assert pn_mink_info["processor"] == "rp1_body"
-    assert pn_mink_info["kind"] == "pn_mink"
-    assert pn_mink_info["pn_mink"]["calibration"] == "${UNSET_PN_CAL}"
-    assert pn_mink_info["pn_mink"]["python"] == "${UNSET_PN_PY}"
-
     none_info = inspect_yaml_body_retarget(
         _write_yaml(
             tmp_path / "inspect_none.yaml",
@@ -1242,7 +1111,7 @@ input:
   rate_hz: 60.0
   capture:
     body: [pose]
-    controllers: [trigger, grip, primary, secondary]
+    controllers: [pose, trigger, grip, primary, secondary]
     hands: [pose, active]
 channels:
   body:
@@ -1299,53 +1168,10 @@ runtime:
     assert reloaded.retarget == original.retarget
     assert reloaded.processor_options == original.processor_options
     assert reloaded.outputs == original.outputs
-    assert reloaded.command_gate == original.command_gate
     assert reloaded.supervision == original.supervision
     assert reloaded.visualization == original.visualization
     assert reloaded.pico_topics == original.pico_topics
     assert reloaded.deploy == original.deploy
-    assert reloaded.pn == original.pn
-
-
-def test_config_to_effective_dict_round_trip_pnlink(tmp_path: Path) -> None:
-    original = load_config(
-        _write_yaml(
-            tmp_path / "orig_pnlink.yaml",
-            """
-input:
-  source: pnlink
-  rate_hz: 100.0
-  pnlink:
-    provider: jsonl
-    replay_path: /tmp/sample.jsonl
-    loop_replay: false
-channels:
-  body:
-    retargeter: pn_mink
-    execution:
-      mode: spawn
-      timeout_ms: 60.0
-    retarget:
-      calibration: /tmp/pn_cal.json
-      joint_count: 28
-runtime:
-  supervision: true
-  publish_mode: event_driven
-  stale_after_ms: 250.0
-""",
-        )
-    )
-    effective = config_to_effective_dict(original)
-    _assert_plain_serializable(effective)
-    dumped = yaml.safe_dump(effective, sort_keys=False, allow_unicode=True)
-    reloaded = load_config(_write_yaml(tmp_path / "reloaded_pnlink.yaml", dumped))
-    assert reloaded.source == "pnlink"
-    assert reloaded.pnlink == original.pnlink
-    assert reloaded.processors == original.processors
-    assert reloaded.processor_options == original.processor_options
-    assert reloaded.supervision == original.supervision
-    assert reloaded.acquisition_plan.as_dict() == original.acquisition_plan.as_dict()
-
 
 def test_config_to_effective_dict_round_trip_deploy_enabled(tmp_path: Path) -> None:
     original = load_config(
@@ -1539,10 +1365,6 @@ _DUMMY_ENV_DEFAULTS: dict[str, str] = {
     "SOMA_PYTHON": "/tmp/soma_python",
     "HHTOOLS_PYTHON": "/tmp/hhtools_python",
     "RP1_SOMA_CALIBRATION": "/tmp/rp1_soma_calibration.yaml",
-    "PN_SDK_DIR": "/tmp/pn_sdk",
-    "PN_RP1_SDK_DIR": "/tmp/pn_sdk",
-    "PN_CALIBRATION": "/tmp/pn_calibration.json",
-    "ROBOPARTY_XR_REPO": "/tmp/roboparty_xr_repo",
     "RP1_HUMAN_HEIGHT": "1.75",
     "RP1_ZMQ_ENDPOINT": "tcp://127.0.0.1:28701",
     "UFO_BACKWARD_ONNX": "/tmp/ufo_backward.onnx",
@@ -1550,7 +1372,6 @@ _DUMMY_ENV_DEFAULTS: dict[str, str] = {
     "RPHAND_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "rphand.yaml"),
     "RPHAND_CONTROLLER_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "controller.yaml"),
     "RPHAND_DEXPILOT_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "rp_hand_dexpilot.yaml"),
-    "PN_HAND_DEXPILOT_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "pn_hand_dexpilot.yaml"),
 }
 
 
@@ -1558,9 +1379,6 @@ def _collect_shipped_teleop_yamls() -> list[Path]:
     paths: list[Path] = [PROJECT_ROOT / "roboparty_teleop" / "default.yaml"]
     paths.extend(sorted((PROJECT_ROOT / "configs").glob("teleop_*.yaml")))
     paths.extend(sorted((PROJECT_ROOT / "configs" / "rp1_deploy").glob("*.yaml")))
-    example = PROJECT_ROOT / "configs" / "rp1_and_arms.example.yaml"
-    if example.is_file():
-        paths.append(example)
     reference = PROJECT_ROOT / "configs" / "reference.full.yaml"
     if reference.is_file():
         paths.append(reference)

@@ -15,12 +15,13 @@ from .controller import TeleopController
 
 def _status_key(snapshot: dict[str, Any]) -> tuple[Any, ...]:
     return (
+        tuple((side, h["fresh"]) for side, h in snapshot.get("hands", {}).items()),
         snapshot.get("mode"),
+        snapshot.get("released"),
         snapshot.get("in_stand"),
         snapshot.get("publish"),
         snapshot.get("input_lock"),
         (snapshot.get("reference") or {}).get("state"),
-        (snapshot.get("pn") or {}).get("generation"),
         (snapshot.get("lease") or {}).get("active"),
     )
 
@@ -95,7 +96,7 @@ class ControlServer:
         return self._seq
 
     def _send(self, pub: Any, topic: bytes, payload: dict[str, Any]) -> None:
-        payload = {**payload, "seq": self._next_seq()}
+        payload = {"monotonic_s": time.monotonic(), **payload, "seq": self._next_seq()}
         pub.send_multipart([topic, json.dumps(payload, sort_keys=True).encode("utf-8")])
 
     def _run(self) -> None:

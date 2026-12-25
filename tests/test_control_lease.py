@@ -150,7 +150,7 @@ def test_lease_gates_grant_and_follow_then_expiry_restores_and_closes_e():
         worker.stop()
 
 
-def test_lease_takeover_by_new_token_withdraws_e_and_kills_old_token():
+def test_lease_exclusive_until_expired_then_new_holder_starts_disarmed():
     clock = _Clock()
     worker, supervisor, sink = _deploy_worker(publish_enabled=False)
     controller = _controller(worker, clock, timeout_s=5.0)
@@ -160,18 +160,16 @@ def test_lease_takeover_by_new_token_withdraws_e_and_kills_old_token():
         assert _grant(controller, "old")["ok"]
         _follow(controller, supervisor, worker, "old")
 
-        # A restarted robodata acquires long before the old lease would expire.
-        taken = _lease(controller, "acquire", "new")
-        assert taken["ok"] and taken["result"]["took_over"] is True
-        assert taken["result"]["publish"] in {"off_pending", "off"}
+        # A second instance cannot steal an active lease or withdraw E.
+        assert _lease(controller, "acquire", "new")["code"] == P.LEASE_REQUIRED
+        assert _lease(controller, "renew", "old")["ok"]
+        assert worker.publish_enabled
+        clock.advance(5.1)
+        assert _lease(controller, "acquire", "new")["ok"]
         _wait_closed_in_stand(worker, sink)
-
         assert _lease(controller, "renew", "old")["code"] == P.LEASE_REQUIRED
-        assert controller.handle({"cmd": "follow", "args": {"token": "old"}})["code"] == (
-            P.LEASE_REQUIRED
-        )
         events = [e for e in controller.drain_events() if e["type"] == "lease"]
-        assert [e["state"] for e in events] == ["takeover"]
+        assert [e["state"] for e in events] == ["expired"]
         # The new holder must grant E itself, and following never resumes on its own.
         assert _grant(controller, "new")["ok"]
         time.sleep(0.05)
@@ -193,6 +191,7 @@ def test_lease_release_withdraws_e_and_same_token_acquire_is_a_renewal():
     clock.advance(0.3)
     assert controller.tick_lease() is False
 
+    worker._publish_cycle()  # the stand has actually reached the sink
     released = _lease(controller, "release", "t")
     assert released["ok"] and released["result"]["active"] is False
     assert not worker.publish_enabled  # already in stand, so the gate closes at once
@@ -268,6 +267,7 @@ def test_zmq_lease_expires_without_traffic_and_is_published(tmp_path):
         with ControlClient(cmd, timeout_s=2.0) as client:
             assert client.call("lease", {"action": "acquire", "token": "z"})["ok"]
             assert client.call("publish", {"enabled": True, "token": "z"})["ok"]
+        worker._publish_cycle()
         granted_at = time.monotonic()
         seen_event = seen_status = False
         deadline = time.monotonic() + 3.0

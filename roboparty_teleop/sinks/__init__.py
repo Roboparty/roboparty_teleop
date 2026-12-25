@@ -5,7 +5,12 @@ interface without installing ZMQ or ROS 2.
 """
 
 from .base import Sink, SinkError, SinkState
-from .ros2 import DEFAULT_DEXHAND_TOPICS, Ros2DexHandSink, Ros2FloatArraySink, Ros2JointStateSink
+from .ros2 import (
+    DEFAULT_DEXHAND_TOPICS,
+    Ros2DexHandSink,
+    Ros2FloatArraySink,
+    Ros2HumanPoseSink,
+)
 from .sim2real import (
     DEFAULT_SIM2REAL_MOTION_ENDPOINT,
     Sim2RealMotionZmqSink,
@@ -23,6 +28,6 @@ __all__ = [
     "DEFAULT_SIM2REAL_MOTION_ENDPOINT",
     "DEFAULT_DEXHAND_TOPICS",
     "Ros2DexHandSink",
-    "Ros2JointStateSink",
     "Ros2FloatArraySink",
+    "Ros2HumanPoseSink",
 ]

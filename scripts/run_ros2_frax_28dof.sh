@@ -44,5 +44,7 @@ done
   --teleop-python "${teleop_python}"
 
 echo "Starting RP1 28-DoF FRAX ROS 2 teleop. Viewer: http://localhost:8080."
+echo "Output is locked until you press A. Right A or terminal A=start/resume; left X or terminal X=stop. Ctrl-C=exit."
+echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms; press A again after the data is back."
 exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

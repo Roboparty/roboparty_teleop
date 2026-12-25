@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "roboparty-teleop"
 version = "0.1.0"
-description = "Configurable XR teleoperation pipeline for RP1 full-body GMR and bilateral arm IK"
+description = "Configurable XR teleoperation pipeline for RP1 full-body and hand retargeting"
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.24",
@@ -43,9 +43,6 @@ requires-dist = [
 
 [tool.setuptools.packages.find]
 include = ["roboparty_teleop*"]
-
-[tool.setuptools.package-data]
-"roboparty_teleop.vendor.pnlink" = ["lib/*.so", "ORIGIN.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "roboparty_teleop/tests"]

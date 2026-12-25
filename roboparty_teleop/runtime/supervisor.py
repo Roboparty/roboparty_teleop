@@ -1,4 +1,4 @@
-"""Transport-neutral supervision for raw retargeting references."""
+"""The single decision about whether references may leave for the robot."""
 
 from __future__ import annotations
 
@@ -6,18 +6,51 @@ from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
+import math
 import threading
 import time
-from typing import Callable
+from typing import Any, Callable
 
-from ..contract import STOP_HELD
 from ..processors.base import RobotReference
+
+NO_FRESH_REFERENCE = "No fresh XR/GMR reference frame is available"
+STOP_HELD = "Stop (X) is still held; release it first"
+B_HELD = "B is still held; release it first"
+_VALUE_FIELDS = (
+    "joint_position",
+    "root_position",
+    "root_orientation",
+    "body_position",
+    "body_orientation",
+    "velocity",
+    "effort",
+)
+
+
+def _all_finite(value: Any) -> bool:
+    if value is None:
+        return True
+    if hasattr(value, "tolist"):
+        value = value.tolist()
+    if isinstance(value, (list, tuple)):
+        return all(_all_finite(item) for item in value)
+    return math.isfinite(value)
+
+
+def reference_is_finite(reference: RobotReference) -> bool:
+    """Whether every numeric output field can be sent to a robot."""
+
+    human = reference.human_pose or {}
+    return all(
+        _all_finite(getattr(reference, name)) for name in _VALUE_FIELDS
+    ) and all(_all_finite(human.get(name)) for name in ("position", "orientation"))
 
 
 class ReferenceState(str, Enum):
     """Externally visible state of the raw-reference stream."""
 
     STARTING = "starting"
+    WAIT_START = "wait_start"
     LIVE = "live"
     DELAYED = "delayed"
     STALE = "stale"
@@ -42,16 +75,39 @@ class ReferenceHealthSnapshot:
     sequence: int | None
 
 
+class _Block(Enum):
+    """Why output is withheld until the operator presses A."""
+
+    START = "start"
+    LOSS = "loss"
+    STOP = "stop"
+
+
+@dataclass(frozen=True, slots=True)
+class OutputDecision:
+    """One consistent answer for one output cycle."""
+
+    health: ReferenceHealthSnapshot
+    released: bool
+    release_id: int
+    latest: RobotReference | None
+    output: RobotReference | None
+    lost: bool = False
+
+
 class ReferenceSupervisor:
-    """Validate freshness and gate raw GMR references before final output.
+    """Own freshness, start, stop, and re-arm for every robot-bound output.
 
-    ``observe()`` is called by the GMR producer whenever it finishes a new raw
-    reference. ``tick()`` is called by an independent fixed-rate control loop.
-    The class deliberately knows nothing about ROS 2, ZMQ, or output encoding.
+    ``observe()`` receives each new reference from the producer. ``decide()``
+    is called by the output thread. The class knows nothing about ROS 2, ZMQ,
+    or stand poses: it only answers whether live data may be sent.
 
-    Once the raw stream becomes stale, live output remains disabled until both
-    a genuinely new reference exists and a post-loss right-A release/rising
-    edge has been observed. A held/cached button therefore cannot re-arm output.
+    Output starts locked and is released by A (pad edge, or ``request_start``
+    from the keyboard, web button, or service). X, ``request_stop``, or data
+    older than ``stale_after_ms`` lock it again. A only counts while fresh data
+    exists; it is never remembered for data that arrives later. ``release_id``
+    grows with every release, so an output layer can notice a stop and restart
+    that both happened between two of its cycles.
     """
 
     def __init__(
@@ -61,6 +117,7 @@ class ReferenceSupervisor:
         stale_after_ms: float = 200.0,
         stale_action: StaleAction | str = StaleAction.HOLD_LAST,
         rate_window_s: float = 1.0,
+        start_locked: bool = True,
         clock_ns: Callable[[], int] = time.monotonic_ns,
     ) -> None:
         if delayed_after_ms <= 0:
@@ -84,11 +141,11 @@ class ReferenceSupervisor:
         self._last_receive_ns: int | None = None
         self._receive_times_ns: deque[int] = deque()
 
-        self._recovery_pending = False
+        self._block: _Block | None = _Block.START if start_locked else None
+        self._release_id = 0 if start_locked else 1
         self._release_observed = False
-        self._resume_requested = False
-        self._manual_stop = False
-        self._left_primary_previous = False
+        self._stop_held = False
+        self._notice: str | None = None
 
     @staticmethod
     def _identity(reference: RobotReference) -> tuple[object, int, int, object]:
@@ -106,11 +163,10 @@ class ReferenceSupervisor:
         return max(0.0, (now_ns - self._last_receive_ns) / 1_000_000.0)
 
     def _enter_stale(self) -> None:
-        if self._recovery_pending:
+        if self._block is not None:
             return
-        self._recovery_pending = True
+        self._block = _Block.LOSS
         self._release_observed = False
-        self._resume_requested = False
 
     def _refresh_stale_state(self, now_ns: int) -> None:
         age_ms = self._age_ms(now_ns)
@@ -121,16 +177,46 @@ class ReferenceSupervisor:
         age_ms = self._age_ms(now_ns)
         return age_ms is not None and age_ms < self.stale_after_ms
 
-    def _try_resume(self, now_ns: int) -> None:
-        if (
-            self._recovery_pending
-            and self._resume_requested
-            and self._has_fresh_reference(now_ns)
-        ):
-            self._recovery_pending = False
-            self._release_observed = False
-            self._resume_requested = False
-            self._manual_stop = False
+    def _release(self, now_ns: int) -> str | None:
+        """Unlock output, or return why this start request does not count."""
+
+        if self._block is None:
+            return None
+        if self._stop_held:
+            return STOP_HELD
+        if not self._has_fresh_reference(now_ns):
+            return NO_FRESH_REFERENCE
+        self._block = None
+        self._release_id += 1
+        # hold_last may only repeat something sent since this release.
+        self._last_output_reference = None
+        return None
+
+    def _stop(self) -> None:
+        self._block = _Block.STOP
+        self._release_observed = False
+
+    def request_start(self) -> str | None:
+        """Deliberate start from a keyboard, web button, or service.
+
+        Return ``None`` when output is released, else the reason it is not.
+        """
+
+        with self._lock:
+            now_ns = self._clock_ns()
+            self._refresh_stale_state(now_ns)
+            return self._release(now_ns)
+
+    def request_stop(self) -> None:
+        with self._lock:
+            self._stop()
+
+    def pop_notice(self) -> str | None:
+        """Return the latest reason a pad A press was ignored, once."""
+
+        with self._lock:
+            notice, self._notice = self._notice, None
+            return notice
 
     def _prune_rate_samples(self, now_ns: int) -> None:
         cutoff = now_ns - self._rate_window_ns
@@ -147,10 +233,26 @@ class ReferenceSupervisor:
         return (len(self._receive_times_ns) - 1) * 1_000_000_000.0 / elapsed_ns
 
     def mark_stale(self) -> None:
-        """Force output into the post-loss recovery gate."""
+        """Lock output after the input loop detected a loss."""
 
         with self._lock:
             self._enter_stale()
+
+    def mark_lost(self) -> None:
+        """Lock output because the newest sample is unusable.
+
+        The older data stops counting as fresh, so A needs a new good sample.
+        """
+
+        with self._lock:
+            self._enter_stale()
+            self._last_receive_ns = None
+
+    @property
+    def released(self) -> bool:
+        """Whether live references may currently be sent."""
+
+        return self.decide().released
 
     def latest_reference(self) -> RobotReference | None:
         """Return the newest raw reference without applying the output gate."""
@@ -164,7 +266,9 @@ class ReferenceSupervisor:
         *,
         input_observed_monotonic_ns: int | None = None,
     ) -> bool:
-        """Store a new raw reference, returning ``False`` for a duplicate.
+        """Store a new raw reference, returning ``False`` if it was not accepted.
+
+        Duplicates, late solver results, and non-finite values are dropped.
 
         Staleness is evaluated before replacing the previous receive time. This
         catches a producer that resumes after a long gap even if no control tick
@@ -173,6 +277,8 @@ class ReferenceSupervisor:
 
         if not isinstance(reference, RobotReference):
             raise TypeError("reference must be a RobotReference")
+        if not reference_is_finite(reference):
+            return False
         with self._lock:
             now_ns = self._clock_ns()
             self._refresh_stale_state(now_ns)
@@ -198,7 +304,6 @@ class ReferenceSupervisor:
             self._last_receive_ns = reference_time_ns
             self._receive_times_ns.append(now_ns)
             self._prune_rate_samples(now_ns)
-            self._try_resume(now_ns)
             return True
 
     def observe_buttons(
@@ -207,102 +312,52 @@ class ReferenceSupervisor:
         right_primary: bool | None,
         right_secondary: bool | None = False,
         left_primary: bool | None = False,
-        allow_resume: bool = True,
+        start_allowed: bool = True,
     ) -> bool:
-        """Observe PICO buttons and return whether final output is active.
+        """Observe pad button levels and return whether output is released.
 
-        ``allow_resume=False`` consumes a right-A press without arming a
-        resume; left-X stop is never masked.
+        ``None`` means unknown: for A it is neither a press nor a release. An
+        unknown X is not held, so a pad that dies with X pressed cannot block
+        every later start; if it returns with X pressed, that stops again.
+
+        With ``start_allowed=False`` an A press is used up without starting, so
+        holding it cannot start output later.
         """
 
         with self._lock:
             now_ns = self._clock_ns()
             self._refresh_stale_state(now_ns)
-            left_rise = False
-            if left_primary is not None:
-                left_primary = bool(left_primary)
-                left_rise = left_primary and not self._left_primary_previous
-                self._left_primary_previous = left_primary
-            if left_rise:
-                self._recovery_pending = True
-                self._manual_stop = True
-                self._release_observed = False
-                self._resume_requested = False
+            a_pressed = right_primary is True and self._release_observed
+            if right_primary is not None:
+                self._release_observed = right_primary is False
+            stop_pressed = left_primary is True and not self._stop_held
+            self._stop_held = left_primary is True
+            if stop_pressed:
+                self._stop()
                 return False
-            if self._manual_stop and self._left_primary_previous:
-                # A held stop button has priority over a simultaneous resume.
-                self._release_observed = False
-                self._resume_requested = False
-                return False
-            if not self._recovery_pending:
-                return True
-
-            if right_secondary is True:
-                self._release_observed = False
-                self._resume_requested = False
-                return False
-            if right_primary is False:
-                self._release_observed = True
-            elif right_primary is True and self._release_observed:
-                self._resume_requested = allow_resume
-                self._release_observed = False
-
-            self._try_resume(now_ns)
-            return not self._recovery_pending
-
-    def cancel_pending_start(self) -> None:
-        with self._lock:
-            self._resume_requested = False
-
-    def force_manual_stop(self) -> None:
-        """Enter MANUAL_STOP as if left X had been pressed (control API restore)."""
-
-        with self._lock:
-            self._recovery_pending = True
-            self._manual_stop = True
-            self._release_observed = False
-            self._resume_requested = False
-
-    def request_resume(self) -> str | None:
-        """Resume live output on behalf of a control client.
-
-        Returns ``None`` on success or a reason string. Unlike a button press
-        this does not wait: without a fresh reference it fails immediately.
-        """
-
-        with self._lock:
-            now_ns = self._clock_ns()
-            self._refresh_stale_state(now_ns)
-            if self._left_primary_previous:
-                return STOP_HELD
-            if not self._has_fresh_reference(now_ns):
-                return "No fresh XR/GMR reference frame is available"
-            if not self._recovery_pending:
-                return None
-            self._resume_requested = True
-            self._try_resume(now_ns)
-            return None if not self._recovery_pending else "resume did not complete"
+            if self._block is not None and a_pressed and start_allowed:
+                refusal = B_HELD if right_secondary is True else self._release(now_ns)
+                if refusal is not None:
+                    self._notice = f"A ignored: {refusal}"
+            return self._block is None
 
     def _state(self, now_ns: int) -> ReferenceState:
         self._refresh_stale_state(now_ns)
-        if self._last_receive_ns is None:
-            if self._manual_stop:
-                return ReferenceState.MANUAL_STOP
+        if self._block is _Block.STOP:
+            return ReferenceState.MANUAL_STOP
+        age_ms = self._age_ms(now_ns)
+        if age_ms is None:
             return (
                 ReferenceState.STALE
-                if self._recovery_pending
+                if self._block is _Block.LOSS
                 else ReferenceState.STARTING
             )
-        age_ms = self._age_ms(now_ns)
-        assert age_ms is not None
-        if self._recovery_pending:
-            if self._manual_stop:
-                return ReferenceState.MANUAL_STOP
-            if age_ms >= self.stale_after_ms:
-                return ReferenceState.STALE
-            return ReferenceState.WAIT_REARM
         if age_ms >= self.stale_after_ms:
             return ReferenceState.STALE
+        if self._block is _Block.START:
+            return ReferenceState.WAIT_START
+        if self._block is _Block.LOSS:
+            return ReferenceState.WAIT_REARM
         if age_ms >= self.delayed_after_ms:
             return ReferenceState.DELAYED
         return ReferenceState.LIVE
@@ -326,17 +381,30 @@ class ReferenceSupervisor:
     def state(self) -> ReferenceState:
         return self.health_snapshot().state
 
-    def tick(self) -> RobotReference | None:
-        """Return the final reference for one fixed-rate output cycle."""
+    def decide(self) -> OutputDecision:
+        """Return the release decision and references for one output cycle."""
 
         with self._lock:
-            now_ns = self._clock_ns()
-            state = self._state(now_ns)
-            if state in {ReferenceState.LIVE, ReferenceState.DELAYED}:
+            health = self.health_snapshot()
+            released = health.state in {ReferenceState.LIVE, ReferenceState.DELAYED}
+            if released:
                 self._last_output_reference = self._latest_reference
-                return self._latest_reference
-            if state is ReferenceState.MANUAL_STOP:
-                return None
-            if self.stale_action is StaleAction.HOLD_LAST:
-                return self._last_output_reference
-            return None
+            hold = (
+                self.stale_action is StaleAction.HOLD_LAST
+                and self._block is _Block.LOSS
+            )
+            return OutputDecision(
+                health=health,
+                released=released,
+                release_id=self._release_id,
+                latest=self._latest_reference,
+                output=(
+                    self._last_output_reference if released or hold else None
+                ),
+                lost=self._block is _Block.LOSS,
+            )
+
+    def tick(self) -> RobotReference | None:
+        """Return the reference a config without a stand pose may send now."""
+
+        return self.decide().output

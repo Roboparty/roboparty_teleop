@@ -5,7 +5,6 @@
 #       5 组非线性连杆被动耦合查找表、电机计数全量程及参考展示预设；
 #       被 DexPilot 求解器、电机计数映射及预览共用。
 # 引用配置：configs/hands/rp_hand_dexpilot.yaml（hand_model_profile: rphand.yaml）
-#           configs/hands/pn_hand_dexpilot.yaml（hand_model_profile: rphand.yaml）
 # 环境变量：${RPHAND_CONFIG}（默认指向本文件）
 # 加载入口：roboparty_teleop/processors/hands/hand_model.py（HandModelProfile.load）
 # ==============================================================================

@@ -32,70 +32,6 @@ class BodyRetargeter(Protocol):
         """Release worker or native solver resources."""
 
 
-class PassthroughBodyRetargeter:
-    """Zero-dependency ``retargeter: none`` backend that bypasses IK solvers."""
-
-    def __init__(
-        self,
-        *,
-        joint_count: int = 28,
-        default_qpos: Any | None = None,
-    ) -> None:
-        self._joint_count = int(joint_count)
-        if self._joint_count < 0:
-            raise ValueError("joint_count must be non-negative")
-        if default_qpos is not None:
-            q = np.asarray(default_qpos, dtype=np.float64).reshape(-1)
-            if q.size != self._joint_count + 7 or not np.all(np.isfinite(q)):
-                raise ValueError(
-                    f"default_qpos must have {self._joint_count + 7} finite values"
-                )
-            self._base_qpos = q.copy()
-        else:
-            self._base_qpos = np.zeros(self._joint_count + 7, dtype=np.float64)
-            self._base_qpos[2] = 0.78
-            self._base_qpos[3] = 1.0
-        self._last_duration_ms: float | None = 0.0
-
-    @property
-    def last_gmr_duration_ms(self) -> float | None:
-        return self._last_duration_ms
-
-    def start(self) -> None:
-        pass
-
-    def retarget(self, aligned_poses: Mapping[str, Any]) -> np.ndarray:
-        qpos = self._base_qpos.copy()
-        root_pose = aligned_poses.get("Pelvis") or aligned_poses.get("Hips")
-        if root_pose is not None and len(root_pose) == 2:
-            pos = np.asarray(root_pose[0], dtype=np.float64).reshape(-1)
-            quat = np.asarray(root_pose[1], dtype=np.float64).reshape(-1)
-            if pos.shape == (3,) and np.all(np.isfinite(pos)):
-                qpos[:3] = pos
-            if quat.shape == (4,) and np.all(np.isfinite(quat)):
-                norm = float(np.linalg.norm(quat))
-                if norm >= 1e-8:
-                    qpos[3:7] = quat / norm
-        return qpos
-
-    def scaled_human_poses(self, aligned_poses: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        del aligned_poses
-        return None
-
-    def scale_for_anchor(self, anchor: str) -> float:
-        del anchor
-        return 1.0
-
-    def on_tracking_lost(self) -> None:
-        pass
-
-    def visualization_source(self) -> Any:
-        return None
-
-    def close(self) -> None:
-        pass
-
-
 def human_visualization_layer(
     body: Mapping[str, Any],
     *,
@@ -310,7 +246,11 @@ def robot_visualization_layer(source: Any, qpos: Any, extra: Mapping[str, Any]) 
 
 
 class RP1BodyProcessor:
-    """Align a 24-point body and emit a 31-D RP1 reference via a retarget backend."""
+    """Align the operator body and emit an RP1 reference via a retarget backend.
+
+    With ``backend=None`` (``retargeter: none``) there is no robot reference:
+    the result carries only the aligned human joint poses.
+    """
 
     required_components = frozenset({"body"})
     update_components = frozenset({"body"})
@@ -329,8 +269,10 @@ class RP1BodyProcessor:
         capture_visualization: bool = False,
         visualization_required: bool = False,
         joint_count: int = 24,
+        emit_human_pose: bool = False,
     ) -> None:
         self.name = str(name)
+        self._emit_human_pose = bool(emit_human_pose) or backend is None
         self._backend = backend
         self._reference_builder = reference_builder
         self._joint_count = joint_count
@@ -355,6 +297,16 @@ class RP1BodyProcessor:
             return None
         return getattr(self._backend, "last_gmr_duration_ms", None)
 
+    def hold_position(self) -> None:
+        """Keep the pelvis XY/yaw where it was last sent.
+
+        Called for each frame while output is blocked, so walking around before
+        pressing A cannot become a position jump. Only effective with
+        ``align_pelvis_xy_yaw``.
+        """
+
+        self._body_aligner.reset_continuity()
+
     def on_tracking_lost(self) -> None:
         self._body_aligner.reset_continuity()
         callback = getattr(self._backend, "on_tracking_lost", None)
@@ -378,6 +330,19 @@ class RP1BodyProcessor:
         self._runtime_errors.clear()
         return errors
 
+    def _human_pose(
+        self, frame: Any, poses: Mapping[str, Any]
+    ) -> dict[str, Any] | None:
+        if not self._emit_human_pose:
+            return None
+        return {
+            "joint_names": tuple(poses),
+            "position": np.stack([pose[0] for pose in poses.values()]),
+            "orientation": np.stack([pose[1] for pose in poses.values()]),
+            "frame_id": frame.body.poses[0].frame_id,
+            "received_timestamp_ns": frame.received_timestamp_ns,
+        }
+
     def process(self, frame: Any) -> RobotReference:
         self._retarget_attempted = False
         self._runtime_errors.clear()
@@ -388,6 +353,15 @@ class RP1BodyProcessor:
             alignment = self._body_aligner.process(body_pose_dict)
         except Exception as exc:
             raise ProcessorFrameError(self.name, "alignment", exc) from exc
+        human_pose = self._human_pose(frame, alignment.poses)
+        if self._backend is None:
+            return RobotReference(
+                sequence_id=frame.sequence_id,
+                source_timestamp_ns=frame.source_timestamp_ns,
+                processor=self.name,
+                metadata={"body_timestamp_ns": body.timestamp_ns},
+                human_pose=human_pose,
+            )
         try:
             self._retarget_attempted = True
             qpos = np.asarray(
@@ -470,14 +444,13 @@ class RP1BodyProcessor:
             body_position=extra.get("body_position"),
             body_orientation=extra.get("body_orientation"),
             metadata=processor_metadata,
+            human_pose=human_pose,
         )
 
     def visualization_snapshot(
         self,
         frame: Any,
         reference: RobotReference,
-        *,
-        armed: bool = False,
     ) -> Any | None:
         """Build the viewer snapshot while keeping its schema out of the pipeline."""
 
@@ -551,5 +524,4 @@ class RP1BodyProcessor:
             scaled_body=pose_map("scaled_body", require_complete=False),
             hands=hands_from_frame(frame),
             controllers=controllers_from_frame(frame),
-            armed=bool(armed),
         )

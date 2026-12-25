@@ -1,10 +1,8 @@
-"""Optional ROS 2 Trigger services for the deploy reference policy."""
+"""Optional ROS 2 Trigger services that start and stop following."""
 
 from __future__ import annotations
 
-from typing import Any
-
-from .policy import DeployReferencePolicy
+from typing import Any, Callable
 
 
 class DeployTeleopServices:
@@ -12,12 +10,14 @@ class DeployTeleopServices:
 
     def __init__(
         self,
-        policy: DeployReferencePolicy,
+        request_start: Callable[[], str | None],
+        request_stop: Callable[[], None],
         *,
         start_service: str = "start_teleop",
         stop_service: str = "stop_teleop",
     ) -> None:
-        self.policy = policy
+        self._request_start = request_start
+        self._request_stop = request_stop
         self.start_service = str(start_service)
         self.stop_service = str(stop_service)
         self._rclpy: Any = None
@@ -61,7 +61,7 @@ class DeployTeleopServices:
 
     def _on_start(self, request: Any, response: Any) -> Any:
         del request
-        error = self.policy.request_start(wait=False)
+        error = self._request_start()
         if error is None:
             response.success = True
             response.message = "Teleop reference transition started"
@@ -72,7 +72,7 @@ class DeployTeleopServices:
 
     def _on_stop(self, request: Any, response: Any) -> Any:
         del request
-        self.policy.request_stop()
+        self._request_stop()
         response.success = True
         response.message = "Transitioning to the default reference"
         return response

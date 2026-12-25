@@ -27,6 +27,7 @@ PICO (native callback) -> GMR (RP1 24-DoF) -> MuJoCo FK 参考 -> ONNX Backward 
 - **GMR 参数**：复用官方 GMR 的人体缩放和两阶段 IK，配置每阶段首次求解后 `max_iter: 5`、`velocity_limit: 9.42477796076938`（`3π rad/s`）；保留 RP1 映射（[`assets/gmr/xrobot_to_rp1_ufo.json`](../assets/gmr/xrobot_to_rp1_ufo.json)）与前 10 帧脚部最低高度标定（`robot_height_target: 0.04`、`robot_height_bootstrap_frames: 10`）。必须保持 `align_pelvis_xy_yaw: false` 与 `height_strategy: none`，避免与共享对齐器重复修正（实现细节见 [`roboparty_teleop/processors/gmr.py`](../roboparty_teleop/processors/gmr.py)）。
 - **强制原生 `callback` 输入**：`input.mode: callback` 固定从 SDK 快照原子读取整组按键与 Body 位姿/IMU 时间戳，避免 polling 逐个 getter 混读不同帧；`XR_SOURCE_MODE` 不会覆盖该配置。自定义 UFO YAML 也必须显式设置 `input.mode: callback`，并配合已修复退出 GIL 死锁的 Axellwppr Pybind SDK 构建（构建步骤见 [中文 README](../README_zh.md#3-从源码构建并接入-xrobotoolkit-sdk) / [English README](../README.md#3-build-and-attach-the-xrobotoolkit-sdk)）。
 - **外部按键接管**：配置设置 `runtime.controller_stop: false`，将 PICO 手柄按键交由机器人部署端处理；网页与终端的 `X` / `A` 仍可控制本仓库的参考流发布与恢复。
+- **启停规则**：唯一输出为 `ros2_ufo_latent` 时，参考流启动即发布，无需先按 `A`。参考数据中断达到 `runtime.stale_after_ms`（200 ms）或人工暂停后停止发布，数据恢复后须重新按 `A`；没有新鲜数据时按 `A` 会被忽略；手柄 `B` 按住期间，手柄 `A` 也不会恢复发布。按键转发不受影响。
 - **设备时间回退保护**：设备时间戳回退时先按断流处理；超过新鲜度阈值后，需连续两帧设备时间向前推进才重新建立基准。重复缓存帧和正常跟踪中的乱序帧会被丢弃；恢复参考发布仍需释放并重新按 `A`。
 
 ---

@@ -4,7 +4,7 @@
 # 场景定位：RP1 28-DoF 人形机器人全身遥操作通用 ROS 2 开发/仿真配置（未启用真机 deploy
 #           状态机，发布低延迟 best_effort_latest 35 维运动参考，并同步桥接 /pico/* 话题）。
 # 数据流向：PICO XRobot SDK（body + controllers 全量 + hands）
-#           -> runtime（同进程 50Hz 监督器，断流停发 + 左 X 急停 / 右 A 恢复）
+#           -> runtime（Supervisor 放行：右 A 开始，左 X 或断流停发）
 #           -> channels.body（GMR 28-DoF 全身重定向 + FK 参考）
 #           -> ros2_float_array（/tracking/current_reference，QoS: best_effort_latest）
 #           + MjviserBackend 本地 3D 可视化 + pico_topics（非强制 /pico/* 话题桥接）。
@@ -30,7 +30,7 @@
 # 输入源与采集计划（PICO XRobot SDK）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
   mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
   # 采集字段矩阵（Form A）：开启身体位姿、全量手柄字段与双手追踪（供可视化及 /pico/* 话题复用）。
@@ -42,18 +42,16 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# 运行时：启停与断流由 Supervisor 统一判断（启动后按 A 才开始发布）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: true          # 启用同进程参考流监督器（监控帧龄并接管断流停机/恢复）
   output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式下按此频率稳定发布）
   startup_timeout_ms: 60000  # 启动等待首帧有效数据的超时上限（ms，等待 PICO 追踪就绪）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms，须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 延迟告警（ms，须 > 0）
   stale_after_ms: 200        # 帧龄达到此值判定 STALE 过期（ms，须 > delayed_after_ms）
   rate_window_s: 1.0         # 实际参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（停发并等待恢复边沿）| hold_last
-  command_gate: always       # 指令门控：always（监督器接管最终发布与恢复）
+  stale_action: stop         # 过期处置策略：stop（停发，数据恢复后重新按 A）| hold_last
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（28-DoF 全身 GMR 重定向 + ROS 2 输出）

@@ -65,9 +65,12 @@ if "$ufo_profile"; then
     fi
   fi
   echo "UFO: ROS domain ${ROS_DOMAIN_ID}; height ${RP1_HUMAN_HEIGHT:-unset} m. Connect and calibrate PICO before Y reset."
+  echo "UFO: output is not locked; references are sent as soon as data is valid. Terminal X=stop reference; A=resume. PICO buttons control the robot policy."
 fi
 
-echo "Starting RP1 ROS 2 teleop with ${teleop_config}. Viewer: http://localhost:8080."
-echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Web/terminal X=stop reference; A=resume/re-arm. PICO policy buttons follow the selected profile. Ctrl-C=exit."
+echo "Starting RP1 ROS 2 teleop with ${teleop_config}. Viewer, if enabled: http://localhost:8080."
+echo "Except with the UFO profile, output is locked until you press A. Right A or terminal A=start/resume; left X or terminal X=stop. Ctrl-C=exit."
+echo "Until then, a config with deploy sends the stand pose; other configs send nothing."
+echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms; press A again after the data is back."
 exec "${teleop_python}" -m roboparty_teleop \
   --config "${teleop_config}" --check-sdk --run

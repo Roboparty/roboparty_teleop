@@ -6,7 +6,6 @@ from .protocol import (
     DEFAULT_COMMAND_ENDPOINT,
     DEFAULT_STATUS_ENDPOINT,
     EVENT_SCHEMA,
-    PN_ACTIONS,
     PROTOCOL_VERSION,
     STATUS_SCHEMA,
 )
@@ -18,7 +17,6 @@ __all__ = [
     "DEFAULT_COMMAND_ENDPOINT",
     "DEFAULT_STATUS_ENDPOINT",
     "EVENT_SCHEMA",
-    "PN_ACTIONS",
     "PROTOCOL_VERSION",
     "STATUS_SCHEMA",
     "TeleopController",

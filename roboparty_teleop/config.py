@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 from typing import Any, Mapping, Sequence
 
 from .acquisition import AcquisitionPlan, COMPONENT_FIELDS, _SAFE_DEFAULTS
@@ -18,15 +19,16 @@ from .processors.rp1_fk import resolve_rp1_layout
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
 RP_HAND_PROCESSORS = frozenset({"rp_hand_left", "rp_hand_right"})
-VALID_PROCESSORS = RP1_BODY_PROCESSORS | RP_HAND_PROCESSORS | {"roboparty_arm_ik"}
-VALID_SOURCES = frozenset({"pico", "pnlink"})
+VALID_PROCESSORS = RP1_BODY_PROCESSORS | RP_HAND_PROCESSORS
+DEFAULT_PROCESSORS = ("rp1_gmr",)
+VALID_SOURCES = frozenset({"pico"})
 _SOURCE_ALIASES = {"xrobot": "pico"}
-VALID_RETARGETERS = frozenset({"gmr", "soma", "frax", "pn_mink", "none"})
+VALID_RETARGETERS = frozenset({"gmr", "soma", "frax", "none"})
 VALID_HAND_RETARGETERS = frozenset({"controller", "dexpilot", "none"})
 VALID_PUBLISH_MODES = frozenset({"fixed_rate", "event_driven"})
-VALID_CHANNEL_NAMES = frozenset({"body", "left_hand", "right_hand", "dual_arm"})
+VALID_CHANNEL_NAMES = frozenset({"body", "left_hand", "right_hand"})
 VALID_CHANNEL_RETARGETERS = frozenset(
-    {"gmr", "pn_mink", "frax", "soma", "dexpilot", "controller", "arm_ik", "none"}
+    {"gmr", "frax", "soma", "dexpilot", "controller", "none"}
 )
 VALID_CHANNEL_EXECUTIONS = frozenset({"inproc", "spawn", "external_python"})
 _VALID_CHANNEL_FIELDS = frozenset(
@@ -50,34 +52,27 @@ _VALID_EXECUTION_FIELDS = frozenset(
     {"mode", "python", "timeout_ms", "startup_timeout_ms"}
 )
 _CHANNEL_ALLOWED_RETARGETERS = {
-    "body": frozenset({"gmr", "pn_mink", "frax", "soma", "none"}),
+    "body": frozenset({"gmr", "frax", "soma", "none"}),
     "left_hand": frozenset({"controller", "dexpilot", "none"}),
     "right_hand": frozenset({"controller", "dexpilot", "none"}),
-    "dual_arm": frozenset({"arm_ik", "none"}),
 }
 _VALID_RUNTIME_KEYS = frozenset(
     {
-        "supervision",
         "publish_mode",
         "output_rate_hz",
         "startup_timeout_ms",
         "freshness_timeout_ms",
         "delayed_after_ms",
         "stale_after_ms",
+        "hand_stale_after_ms",
         "stale_action",
         "rate_window_s",
-        "command_gate",
         "controller_stop",
     }
 )
-_PN_MINK_PACK_KEYS = (
-    "calibration",
-    "dt",
-    "solver_backend",
-    "verify_sha256",
-    "timeout_ms",
-    "startup_timeout_ms",
-)
+# PICO only shows that its controller cache changed,
+# so a still hand needs a longer limit.
+_HAND_STALE_AFTER_MS = {"pico": 1000.0}
 _SOMA_PACK_KEYS = (
     "robot",
     "calibration",
@@ -104,37 +99,18 @@ _FRAX_PACK_KEYS = (
     "self_collision",
     "self_collision_rows",
 )
-_VALID_PN_INPUT_FIELDS = frozenset(
-    {
-        "local_ip",
-        "local_port",
-        "server_ip",
-        "server_port",
-        "network",
-        "sdk_dir",
-        "provider",
-        "replay_path",
-        "loop_replay",
-        "position_scale",
-        "native_axes",
-    }
-)
-_VALID_PN_MINK_FIELDS = frozenset(
-    {
-        "calibration",
-        "robot_xml",
-        "execution",
-        "python",
-        "dt",
-        "solver_backend",
-        "verify_sha256",
-        "timeout_ms",
-        "startup_timeout_ms",
-    }
-)
 RETARGET_OUTPUT_TYPES = frozenset(
-    {"sim2real_zmq", "sim2real_motion_zmq", "ros2_float_array", "ros2_ufo_latent", "ros2_dexhand"}
+    {
+        "sim2real_zmq",
+        "sim2real_motion_zmq",
+        "ros2_float_array",
+        "ros2_ufo_latent",
+        "ros2_dexhand",
+        "ros2_human_pose",
+    }
 )
+# ``retargeter: none`` has no robot joints; only these can carry its human pose.
+HUMAN_POSE_OUTPUT_TYPES = frozenset({"ros2_human_pose", "zmq"})
 DEFAULT_PICO_VISUALIZATION_LAYERS = {
     "pico_body": True,
     "pico_hands": True,
@@ -185,14 +161,14 @@ def _config_bool(value: Any, name: str) -> bool:
 
 
 def resolve_retargeter(processor_name: str, options: Mapping[str, Any] | None = None) -> str:
-    """Return ``gmr``, ``soma``, ``frax``, ``pn_mink`` or ``none`` for one body processor."""
+    """Return ``gmr``, ``soma``, ``frax``, or ``none`` for one body processor."""
 
     options = dict(options or {})
     explicit = options.get("retargeter")
     kind = None if explicit is None else str(explicit).strip().lower()
     if kind is not None and kind not in VALID_RETARGETERS:
         raise TeleopValidationError(
-            f"retargeter must be gmr, soma, frax, pn_mink or none, got {explicit!r}"
+            f"retargeter must be gmr, soma, frax or none, got {explicit!r}"
         )
     if processor_name == "rp1_soma":
         if kind is not None and kind != "soma":
@@ -253,103 +229,6 @@ def validate_frax_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
     if missing:
         raise TeleopValidationError("frax retargeter requires " + ", ".join(missing))
     return frax
-
-
-def validate_pn_mink_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Validate options for the ``pn_mink`` body retargeter."""
-
-    options = dict(options or {})
-    raw = options.get("pn_mink")
-    if raw is None:
-        pn_mink: dict[str, Any] = {}
-    elif isinstance(raw, Mapping):
-        pn_mink = dict(raw)
-    else:
-        raise TeleopValidationError("pn_mink retargeter requires a pn_mink options mapping")
-
-    unknown = set(pn_mink) - _VALID_PN_MINK_FIELDS
-    if unknown:
-        raise TeleopValidationError(
-            f"unsupported pn_mink options: {sorted(unknown)}"
-        )
-
-    execution = pn_mink.get("execution", "inproc")
-    if not isinstance(execution, str) or execution not in VALID_CHANNEL_EXECUTIONS:
-        raise TeleopValidationError(
-            f"pn_mink.execution must be one of {sorted(VALID_CHANNEL_EXECUTIONS)}, got {execution!r}"
-        )
-    pn_mink["execution"] = execution
-
-    if execution == "external_python":
-        py = pn_mink.get("python")
-        if py is None or (isinstance(py, str) and not py.strip()):
-            raise TeleopValidationError(
-                "pn_mink.execution 'external_python' requires pn_mink.python"
-            )
-
-    if "calibration" in pn_mink:
-        cal = pn_mink["calibration"]
-        if cal is None or (isinstance(cal, str) and not cal.strip()):
-            raise TeleopValidationError("pn_mink.calibration must be a non-empty path")
-
-    if "dt" in pn_mink:
-        raw_dt = pn_mink["dt"]
-        if isinstance(raw_dt, bool):
-            raise TeleopValidationError("pn_mink.dt must be a number in [0.001, 0.1]")
-        try:
-            dt = float(raw_dt)
-        except (TypeError, ValueError) as exc:
-            raise TeleopValidationError("pn_mink.dt must be a number in [0.001, 0.1]") from exc
-        if not math.isfinite(dt) or not 0.001 <= dt <= 0.1:
-            raise TeleopValidationError("pn_mink.dt must be in [0.001, 0.1]")
-        pn_mink["dt"] = dt
-
-    for timeout_key in ("timeout_ms", "startup_timeout_ms"):
-        if timeout_key in pn_mink:
-            raw_val = pn_mink[timeout_key]
-            if isinstance(raw_val, bool):
-                raise TeleopValidationError(f"pn_mink.{timeout_key} must be a positive number")
-            try:
-                val = float(raw_val)
-            except (TypeError, ValueError) as exc:
-                raise TeleopValidationError(
-                    f"pn_mink.{timeout_key} must be a positive number"
-                ) from exc
-            if not math.isfinite(val) or val <= 0:
-                raise TeleopValidationError(f"pn_mink.{timeout_key} must be positive")
-            pn_mink[timeout_key] = val
-
-    if "verify_sha256" in pn_mink:
-        pn_mink["verify_sha256"] = _config_bool(
-            pn_mink["verify_sha256"], "pn_mink.verify_sha256"
-        )
-    return pn_mink
-
-
-def _validate_pn_input_options(raw_pn: Any) -> dict[str, Any]:
-    if raw_pn is None:
-        return {}
-    if not isinstance(raw_pn, Mapping):
-        raise TeleopValidationError("input.pn must be a mapping")
-    pn = dict(raw_pn)
-    unknown = set(pn) - _VALID_PN_INPUT_FIELDS
-    if unknown:
-        raise TeleopValidationError(f"unsupported input.pn options: {sorted(unknown)}")
-    provider = str(pn.get("provider", "sdk")).strip().lower()
-    if provider not in {"sdk", "jsonl"}:
-        raise TeleopValidationError(
-            f"input.pn.provider must be 'sdk' or 'jsonl', got {pn.get('provider')!r}"
-        )
-    pn["provider"] = provider
-    if provider == "jsonl":
-        replay_path = pn.get("replay_path")
-        if replay_path is None or (isinstance(replay_path, str) and not replay_path.strip()):
-            raise TeleopValidationError(
-                "input.pn.provider 'jsonl' requires input.pn.replay_path"
-            )
-    if "network" in pn and pn["network"] is not None and not isinstance(pn["network"], Mapping):
-        raise TeleopValidationError("input.pn.network must be a mapping")
-    return pn
 
 
 def expand_config_value(value: Any, environ: Mapping[str, str] | None = None) -> Any:
@@ -413,31 +292,7 @@ def _compile_option_b_body_options(
     opts["retargeter"] = retargeter
     if entry.get("robot") is not None and "target_robot" not in opts:
         opts["target_robot"] = entry["robot"]
-    if retargeter == "pn_mink":
-        raw_sub = opts.get("pn_mink")
-        if raw_sub is None:
-            opts.pop("pn_mink", None)
-            sub: dict[str, Any] = {}
-        elif isinstance(raw_sub, Mapping):
-            sub = dict(opts.pop("pn_mink"))
-        else:
-            return opts
-        for key in _PN_MINK_PACK_KEYS:
-            if key in opts:
-                sub[key] = opts.pop(key)
-        if "execution" in opts:
-            sub["execution"] = opts.pop("execution")
-        if "python" in opts:
-            sub["python"] = opts.pop("python")
-        if has_explicit_execution:
-            sub["execution"] = exec_mode
-        else:
-            sub.setdefault("execution", exec_mode)
-        for key in ("python", "timeout_ms", "startup_timeout_ms"):
-            if key in exec_cfg:
-                sub[key] = exec_cfg[key]
-        opts["pn_mink"] = sub
-    elif retargeter == "soma":
+    if retargeter == "soma":
         raw_sub = opts.get("soma")
         if raw_sub is None:
             opts.pop("soma", None)
@@ -498,7 +353,6 @@ def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
             "kind": kind,
             "soma": dict(options.get("soma") or {}),
             "frax": dict(options.get("frax") or {}),
-            "pn_mink": dict(options.get("pn_mink") or {}),
             "robot_xml": options.get("robot_xml"),
             "ik_config": options.get("ik_config"),
         }
@@ -541,7 +395,7 @@ def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
             has_explicit_exec = False
         processor_name = raw_body.get("processor")
         if not processor_name:
-            if retargeter in {"pn_mink", "none"} or any(
+            if retargeter == "none" or any(
                 str(o.get("type")) == "ros2_ufo_latent" for o in raw_outputs
             ):
                 processor_name = "rp1_body"
@@ -563,7 +417,6 @@ def inspect_yaml_body_retarget(path: str | Path) -> dict[str, Any]:
             "kind": kind,
             "soma": dict(options.get("soma") or {}),
             "frax": dict(options.get("frax") or {}),
-            "pn_mink": dict(options.get("pn_mink") or {}),
             "robot_xml": options.get("robot_xml"),
             "ik_config": options.get("ik_config"),
         }
@@ -588,8 +441,6 @@ def _validate_configured_retargeter(
             validate_soma_options(options)
         elif kind == "frax":
             validate_frax_options(options)
-        elif kind == "pn_mink":
-            validate_pn_mink_options(options)
         elif kind == "none":
             continue
         elif kind == "gmr":
@@ -707,54 +558,6 @@ def _validate_processor_components(
                 ("pose",),
                 f"{name} dexpilot retargeter",
             )
-    if "roboparty_arm_ik" not in processors:
-        return
-    raw_options = processor_options.get("roboparty_arm_ik") or {}
-    if not isinstance(raw_options, Mapping):
-        raise TeleopValidationError("roboparty_arm_ik options must be a mapping")
-    options = dict(raw_options)
-    wrist_source = str(options.get("wrist_source", "controller"))
-    required_component = {
-        "controller": "controllers",
-        "hand": "hands",
-        "body": "body",
-    }.get(wrist_source)
-    if required_component is None:
-        raise TeleopValidationError(
-            "roboparty_arm_ik.wrist_source must be controller, hand, or body"
-        )
-    if required_component not in selected:
-        raise TeleopValidationError(
-            f"roboparty_arm_ik wrist_source {wrist_source!r} requires "
-            f"{required_component!r} in input.components"
-        )
-    required_fields = {
-        "controller": ("pose",),
-        "hand": ("pose", "active"),
-        "body": ("pose",),
-    }[wrist_source]
-    _require_acquisition_fields(
-        acquisition_plan,
-        required_component,
-        required_fields,
-        f"roboparty_arm_ik wrist_source {wrist_source!r}",
-    )
-    recenter = _config_bool(
-        options.get("recenter_head_translation", True),
-        "roboparty_arm_ik.recenter_head_translation",
-    )
-    if recenter and "head" not in selected:
-        raise TeleopValidationError(
-            "roboparty_arm_ik recenter_head_translation requires 'head' in "
-            "input.components"
-        )
-    if recenter:
-        _require_acquisition_fields(
-            acquisition_plan,
-            "head",
-            ("pose",),
-            "roboparty_arm_ik recenter_head_translation",
-        )
 
 
 def _validate_channels_config(
@@ -854,29 +657,22 @@ class TeleopConfig:
     body_input: Mapping[str, bool] | None = None
     input_fields: Mapping[str, Any] | None = None
     acquisition_plan: AcquisitionPlan = field(init=False, repr=False)
-    processors: tuple[str, ...] = ("rp1_gmr", "roboparty_arm_ik")
+    processors: tuple[str, ...] = DEFAULT_PROCESSORS
     retarget: bool | None = None
     processor_options: Mapping[str, Mapping[str, Any]] = None
     outputs: tuple[Mapping[str, Any], ...] = ()
     body_joint_names: tuple[str, ...] = BODY_JOINT_NAMES
     position_units: str = "m"
     quaternion_order: str = "wxyz"
-    command_gate: str | None = None
     supervision: Mapping[str, Any] = None
     visualization: Mapping[str, Any] = None
     pico_topics: Mapping[str, Any] = None
     deploy: Mapping[str, Any] = None
     control: Mapping[str, Any] = None
     channels: Mapping[str, Mapping[str, Any]] = None
-    pn: Mapping[str, Any] = None
-
-    @property
-    def pnlink(self) -> Mapping[str, Any]:
-        return self.pn
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source", normalize_source(self.source))
-        object.__setattr__(self, "pn", _validate_pn_input_options(self.pn))
         if self.rate_hz <= 0 or self.freshness_timeout_ms <= 0 or self.startup_timeout_ms <= 0:
             raise TeleopValidationError("rate_hz and safety timeouts must be positive")
         if self.position_units != "m":
@@ -893,14 +689,6 @@ class TeleopConfig:
             raise TeleopValidationError("components contains an unsupported input")
         if set(self.processors) - VALID_PROCESSORS:
             raise TeleopValidationError("processors contains an unsupported processor")
-        command_gate = self.command_gate
-        if command_gate is None:
-            command_gate = (
-                "controller" if "controllers" in self.components else "always"
-            )
-        if command_gate not in {"controller", "always"}:
-            raise TeleopValidationError("command_gate must be controller or always")
-        object.__setattr__(self, "command_gate", command_gate)
         object.__setattr__(self, "components", tuple(self.components))
         if self.input_fields is None:
             raw_input_fields: dict[str, Any] = {}
@@ -933,25 +721,9 @@ class TeleopConfig:
             "body_input",
             normalized_input_fields["body"],
         )
-        if self.command_gate == "controller":
-            _require_acquisition_fields(
-                self.acquisition_plan,
-                "controllers",
-                ("primary", "secondary"),
-                "safety.command_gate: controller",
-            )
         object.__setattr__(self, "processors", tuple(self.processors))
-        object.__setattr__(self, "outputs", tuple(self.outputs))
+        object.__setattr__(self, "outputs", tuple(self.outputs or ()))
         processor_options = dict(self.processor_options or {})
-        arm_options = processor_options.get("roboparty_arm_ik")
-        if isinstance(arm_options, Mapping):
-            arm_options = dict(arm_options)
-            if "recenter_head_translation" in arm_options:
-                arm_options["recenter_head_translation"] = _config_bool(
-                    arm_options["recenter_head_translation"],
-                    "roboparty_arm_ik.recenter_head_translation",
-                )
-            processor_options["roboparty_arm_ik"] = arm_options
         object.__setattr__(self, "processor_options", processor_options)
         _validate_processor_components(
             self.processors,
@@ -983,12 +755,32 @@ class TeleopConfig:
                 raise TeleopValidationError(
                     "retarget: false cannot configure retarget outputs: " + ", ".join(blocked)
                 )
+        human_only = bool(body_names) and (
+            resolve_retargeter(body_names[0], self.processor_options.get(body_names[0]) or {})
+            == "none"
+        )
+        for output in self.outputs:
+            output_type, processor = str(output.get("type")), output.get("processor")
+            if output_type == "ros2_human_pose" and processor not in body_names:
+                raise TeleopValidationError(
+                    "ros2_human_pose needs the body channel as its processor"
+                )
+            if (
+                human_only
+                and processor in body_names
+                and output_type not in HUMAN_POSE_OUTPUT_TYPES
+            ):
+                raise TeleopValidationError(
+                    f"retargeter: none has no robot joints and cannot feed {output_type}; "
+                    "use ros2_human_pose"
+                )
         supervision = dict(self.supervision or {})
         unknown_supervision = set(supervision) - {
             "enabled",
             "output_rate_hz",
             "delayed_after_ms",
             "stale_after_ms",
+            "hand_stale_after_ms",
             "stale_action",
             "rate_window_s",
             "controller_stop",
@@ -1011,71 +803,100 @@ class TeleopConfig:
                 self.deploy.get("enabled", False), "deploy.enabled"
             )
         )
-        if publish_mode == "event_driven" and deploy_enabled:
+        if self.outputs and not _config_bool(
+            supervision.get("enabled", True), "supervision.enabled"
+        ):
             raise TeleopValidationError(
-                "supervision.publish_mode 'event_driven' cannot be used when deploy.enabled is true"
+                "supervision cannot be disabled for a config with outputs"
             )
-        if supervision.get("enabled", False):
+        # Every robot-bound output goes through the Supervisor.
+        supervision["enabled"] = bool(self.outputs)
+        if supervision["enabled"]:
             if not retarget:
-                raise TeleopValidationError("retarget: false cannot enable supervision")
+                raise TeleopValidationError(
+                    "outputs require an enabled body channel, which the Supervisor tracks"
+                )
             non_hand_processors = [
                 name for name in self.processors if name not in RP_HAND_PROCESSORS
             ]
             if len(non_hand_processors) != 1 or len(body_processor_names(self.processors)) != 1:
                 raise TeleopValidationError(
-                    "same-process supervision currently requires exactly one RP1 body processor"
-                )
-            if self.command_gate != "always":
-                raise TeleopValidationError(
-                    "same-process supervision owns recovery gating and requires command_gate: always"
+                    "outputs require exactly one RP1 body processor"
                 )
             if "body" not in self.components or (
                 self.source == "pico" and "controllers" not in self.components
             ):
                 raise TeleopValidationError(
-                    "same-process supervision requires body and controllers components"
+                    "outputs require body and controllers components"
                 )
             _require_acquisition_fields(
                 self.acquisition_plan,
                 "body",
                 ("pose",),
-                "same-process supervision",
+                "output supervision",
             )
             if "controllers" in self.components:
                 _require_acquisition_fields(
                     self.acquisition_plan,
                     "controllers",
                     ("primary",) if deploy_enabled else ("primary", "secondary"),
-                    "same-process supervision",
+                    "output supervision",
                 )
-            output_rate = float(supervision.get("output_rate_hz", self.rate_hz))
-            delayed = float(supervision.get("delayed_after_ms", self.freshness_timeout_ms / 2.0))
-            stale = float(supervision.get("stale_after_ms", self.freshness_timeout_ms))
-            rate_window = float(supervision.get("rate_window_s", 1.0))
-            stale_action = str(supervision.get("stale_action", "stop"))
-            if output_rate <= 0:
-                raise TeleopValidationError("supervision output_rate_hz must be positive")
-            if delayed <= 0 or stale <= delayed:
-                raise TeleopValidationError(
-                    "supervision stale_after_ms must exceed positive delayed_after_ms"
-                )
-            if stale > self.freshness_timeout_ms:
-                raise TeleopValidationError(
-                    "supervision stale_after_ms cannot exceed safety freshness_timeout_ms"
-                )
-            if rate_window <= 0:
-                raise TeleopValidationError("supervision rate_window_s must be positive")
-            if stale_action not in {"stop", "hold_last"}:
-                raise TeleopValidationError(
-                    "supervision stale_action must be stop or hold_last"
-                )
-            supervision.update(
-                output_rate_hz=output_rate,
-                delayed_after_ms=delayed,
-                stale_after_ms=stale,
-                stale_action=stale_action,
-                rate_window_s=rate_window,
+                if any(
+                    str(
+                        (self.processor_options.get(name) or {}).get("retargeter", "controller")
+                    ).strip().lower() == "controller"
+                    for name in hand_processor_names(self.processors)
+                    if any(output.get("processor") == name for output in self.outputs)
+                ):
+                    # A steadily held trigger does not change; the pose always does.
+                    _require_acquisition_fields(
+                        self.acquisition_plan,
+                        "controllers",
+                        ("pose",),
+                        "hand supervision with retargeter: controller",
+                    )
+        else:
+            # Nothing is sent, so only the viewer's delay colours use these limits.
+            freshness = float(self.freshness_timeout_ms)
+            if not 0 < float(supervision.get("delayed_after_ms", freshness / 2.0)) < float(
+                supervision.get("stale_after_ms", freshness)
+            ) <= freshness:
+                supervision.pop("delayed_after_ms", None)
+                supervision.pop("stale_after_ms", None)
+        output_rate = float(supervision.get("output_rate_hz", self.rate_hz))
+        delayed = float(supervision.get("delayed_after_ms", self.freshness_timeout_ms / 2.0))
+        stale = float(supervision.get("stale_after_ms", self.freshness_timeout_ms))
+        rate_window = float(supervision.get("rate_window_s", 1.0))
+        stale_action = str(supervision.get("stale_action", "stop"))
+        if output_rate <= 0:
+            raise TeleopValidationError("supervision output_rate_hz must be positive")
+        if delayed <= 0 or stale <= delayed:
+            raise TeleopValidationError(
+                "supervision stale_after_ms must exceed positive delayed_after_ms"
             )
+        if stale > self.freshness_timeout_ms:
+            raise TeleopValidationError(
+                "supervision stale_after_ms cannot exceed safety freshness_timeout_ms"
+            )
+        hand_stale = _positive_finite_float(
+            supervision.get("hand_stale_after_ms", _HAND_STALE_AFTER_MS[self.source]),
+            "supervision hand_stale_after_ms",
+        )
+        if rate_window <= 0:
+            raise TeleopValidationError("supervision rate_window_s must be positive")
+        if stale_action not in {"stop", "hold_last"}:
+            raise TeleopValidationError(
+                "supervision stale_action must be stop or hold_last"
+            )
+        supervision.update(
+            output_rate_hz=output_rate,
+            delayed_after_ms=delayed,
+            stale_after_ms=stale,
+            hand_stale_after_ms=hand_stale,
+            stale_action=stale_action,
+            rate_window_s=rate_window,
+        )
         object.__setattr__(self, "supervision", supervision)
         visualization = dict(self.visualization or {})
         unknown_visualization = set(visualization) - {
@@ -1122,6 +943,10 @@ class TeleopConfig:
                 if (layers["scaled_body"] or layers["robot_reference"]) and not retarget:
                     raise TeleopValidationError(
                         "scaled_body and robot_reference require processing.retarget: true"
+                    )
+                if (layers["scaled_body"] or layers["robot_reference"]) and human_only:
+                    raise TeleopValidationError(
+                        "retargeter: none cannot show the scaled_body or robot_reference layer"
                     )
                 if layers["robot_reference"] and not visualization.get("robot_config"):
                     raise TeleopValidationError("robot_reference requires visualization.robot_config")
@@ -1220,7 +1045,6 @@ class TeleopConfig:
                 self.deploy,
                 retarget=retarget,
                 outputs=self.outputs,
-                supervision_enabled=bool(supervision.get("enabled", False)),
                 joint_count=joint_count,
             ),
         )
@@ -1229,7 +1053,7 @@ class TeleopConfig:
             "control",
             validate_control_options(
                 self.control,
-                supervision_enabled=bool(supervision.get("enabled", False)),
+                supervision_enabled=bool(self.outputs),
                 outputs=self.outputs,
             ),
         )
@@ -1326,6 +1150,49 @@ def _is_option_b_channels(data: Mapping[str, Any]) -> bool:
     return False
 
 
+def _retire_old_keys(data: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Remove settings the Supervisor replaced, so old YAML files still load.
+
+    Return the ignored settings, and those among them that asked for output
+    without the Supervisor. The latter are an error for a config with outputs.
+    """
+
+    notes: list[str] = []
+    unsafe: list[str] = []
+
+    def take(block: str | None, key: str) -> Any:
+        if block is None:
+            return data.pop(key, None)
+        raw = data.get(block)
+        if not isinstance(raw, Mapping) or key not in raw:
+            return None
+        data[block] = {name: value for name, value in raw.items() if name != key}
+        return raw[key]
+
+    for block in ("runtime", "safety", None):
+        gate = take(block, "command_gate")
+        if gate is None:
+            continue
+        name = "command_gate" if block is None else f"{block}.command_gate"
+        if gate not in {"always", "controller"}:
+            raise TeleopValidationError(f"{name} must be controller or always")
+        if gate == "controller":
+            unsafe.append(f"{name}: controller")
+        notes.append(f"{name}: {gate}")
+    for block, key in (("runtime", "supervision"), ("supervision", "enabled")):
+        enabled = take(block, key)
+        if enabled is None:
+            continue
+        name = f"{block}.{key}"
+        if not _config_bool(enabled, name):
+            unsafe.append(f"{name}: false")
+        notes.append(f"{name}: {str(enabled).lower()}")
+    timeout = take("deploy", "source_timeout_ms")
+    if timeout is not None:
+        notes.append(f"deploy.source_timeout_ms: {timeout}")
+    return notes, unsafe
+
+
 def _lower_runtime_block(
     raw_runtime: Any,
     *,
@@ -1354,12 +1221,6 @@ def _lower_runtime_block(
     else:
         values["freshness_timeout_ms"] = values.get("freshness_timeout_ms", 200.0)
 
-    sup_enabled = _config_bool(runtime.get("supervision", False), "runtime.supervision")
-    if "command_gate" in runtime:
-        values["command_gate"] = runtime["command_gate"]
-    else:
-        values["command_gate"] = "always" if sup_enabled else values.get("command_gate", None)
-
     publish_mode: str | None = None
     if "publish_mode" in runtime:
         raw_pm = runtime["publish_mode"]
@@ -1373,28 +1234,26 @@ def _lower_runtime_block(
         if type(runtime["controller_stop"]) is not bool:
             raise TeleopValidationError("runtime.controller_stop must be a boolean")
 
-    if sup_enabled:
-        supervision: dict[str, Any] = {"enabled": True}
-        for key in (
-            "output_rate_hz",
-            "delayed_after_ms",
-            "stale_after_ms",
-            "stale_action",
-            "rate_window_s",
-        ):
-            if key in runtime and runtime[key] is not None:
-                supervision[key] = runtime[key]
-        if publish_mode is not None and publish_mode != "fixed_rate":
-            supervision["publish_mode"] = publish_mode
-        if "controller_stop" in runtime:
-            effective_controller_stop = runtime["controller_stop"]
-        else:
-            effective_controller_stop = source != "pnlink"
-        if effective_controller_stop is False:
-            supervision["controller_stop"] = False
-        values["supervision"] = supervision
+    supervision: dict[str, Any] = {}
+    for key in (
+        "output_rate_hz",
+        "delayed_after_ms",
+        "stale_after_ms",
+        "hand_stale_after_ms",
+        "stale_action",
+        "rate_window_s",
+    ):
+        if key in runtime and runtime[key] is not None:
+            supervision[key] = runtime[key]
+    if publish_mode is not None and publish_mode != "fixed_rate":
+        supervision["publish_mode"] = publish_mode
+    if "controller_stop" in runtime:
+        effective_controller_stop = runtime["controller_stop"]
     else:
-        values["supervision"] = {"enabled": False}
+        effective_controller_stop = True
+    if effective_controller_stop is False:
+        supervision["controller_stop"] = False
+    values["supervision"] = supervision
 
 
 def _compile_option_b_channels(
@@ -1446,9 +1305,7 @@ def _compile_option_b_channels(
             )
 
         if "retargeter" not in entry or entry["retargeter"] is None:
-            if ch_name == "dual_arm":
-                retargeter = "arm_ik"
-            elif ch_name in {"left_hand", "right_hand"}:
+            if ch_name in {"left_hand", "right_hand"}:
                 retargeter = "controller"
             else:
                 retargeter = "none" if explicit_retarget is False else "gmr"
@@ -1578,7 +1435,7 @@ def _compile_option_b_channels(
         if entry.get("processor"):
             processor_name = str(entry["processor"])
         elif ch_name == "body":
-            if retargeter in {"pn_mink", "none"} or any(
+            if retargeter == "none" or any(
                 str(out.get("type")) == "ros2_ufo_latent" for out in ch_outputs
             ):
                 processor_name = "rp1_body"
@@ -1586,10 +1443,8 @@ def _compile_option_b_channels(
                 processor_name = "rp1_gmr"
         elif ch_name == "left_hand":
             processor_name = "rp_hand_left"
-        elif ch_name == "right_hand":
-            processor_name = "rp_hand_right"
         else:
-            processor_name = "roboparty_arm_ik"
+            processor_name = "rp_hand_right"
 
         compiled_processors.append(processor_name)
 
@@ -1602,15 +1457,13 @@ def _compile_option_b_channels(
                 exec_cfg,
                 has_explicit_execution=has_explicit_execution,
             )
-        elif ch_name in {"left_hand", "right_hand"}:
+        else:
             compiled_opts = dict(retarget_opts)
             compiled_opts["retargeter"] = retargeter
             compiled_opts["execution"] = exec_mode
             for key in ("python", "timeout_ms", "startup_timeout_ms"):
                 if key in exec_cfg:
                     compiled_opts[key] = exec_cfg[key]
-        else:
-            compiled_opts = dict(retarget_opts)
 
         compiled_processor_options[processor_name] = compiled_opts
 
@@ -1631,8 +1484,7 @@ def _auto_derive_capture(
     *,
     processors: Sequence[str],
     processor_options: Mapping[str, Mapping[str, Any]],
-    supervision: Mapping[str, Any] | None,
-    command_gate: str | None,
+    has_outputs: bool,
     visualization: Mapping[str, Any] | None,
     pico_topics: Mapping[str, Any] | None,
     deploy: Mapping[str, Any] | None,
@@ -1650,31 +1502,15 @@ def _auto_derive_capture(
         retargeter = str(opts.get("retargeter", "controller")).strip().lower()
         if retargeter == "controller":
             derived["controllers"].update(("trigger", "grip"))
+            if has_outputs:
+                derived["controllers"].add("pose")
         elif retargeter == "dexpilot":
             derived["hands"].update(("pose", "active"))
 
-    if "roboparty_arm_ik" in processors:
-        raw_arm = processor_options.get("roboparty_arm_ik") or {}
-        if isinstance(raw_arm, Mapping):
-            wrist_source = str(raw_arm.get("wrist_source", "controller"))
-            if wrist_source == "controller":
-                derived["controllers"].add("pose")
-            elif wrist_source == "hand":
-                derived["hands"].update(("pose", "active"))
-            elif wrist_source == "body":
-                derived["body"].add("pose")
-            recenter = _config_bool(
-                raw_arm.get("recenter_head_translation", True),
-                "roboparty_arm_ik.recenter_head_translation",
-            )
-            if recenter:
-                derived["head"].add("pose")
-
-    sup_enabled = isinstance(supervision, Mapping) and bool(supervision.get("enabled", False))
     deploy_enabled = isinstance(deploy, Mapping) and _config_bool(
         deploy.get("enabled", False), "deploy.enabled"
     )
-    if sup_enabled:
+    if has_outputs:
         derived["body"].add("pose")
         if source == "pico":
             derived["controllers"].add("primary")
@@ -1702,12 +1538,7 @@ def _auto_derive_capture(
             if layers.get("pico_controllers"):
                 derived["controllers"].add("pose")
 
-    if command_gate == "controller":
-        derived["controllers"].update(("primary", "secondary"))
-    elif command_gate is None and derived["controllers"]:
-        derived["controllers"].update(("primary", "secondary"))
-
-    if sup_enabled and derived["controllers"]:
+    if has_outputs and derived["controllers"]:
         derived["controllers"].add("primary")
         if not deploy_enabled:
             derived["controllers"].add("secondary")
@@ -1749,8 +1580,6 @@ def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
         "rate_hz": float(config.rate_hz),
         "capture": config.acquisition_plan.as_dict(),
     }
-    if config.source == "pnlink" or config.pn:
-        input_dict["pnlink"] = _to_plain(config.pn)
 
     def _outputs_for(proc_name: str) -> list[dict[str, Any]]:
         return [
@@ -1773,15 +1602,6 @@ def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
         retargeter = resolve_retargeter(proc_name, opts)
         ch_meta = config.channels.get("body") or {}
         exec_val: Any = str(ch_meta.get("execution", "inproc"))
-        if retargeter == "pn_mink" and isinstance(opts.get("pn_mink"), dict):
-            sub = opts["pn_mink"]
-            mode = str(sub.get("execution", exec_val))
-            extra = {
-                k: sub[k]
-                for k in ("python", "timeout_ms", "startup_timeout_ms")
-                if k in sub
-            }
-            exec_val = {"mode": mode, **extra} if extra else mode
         retarget_dict = {k: v for k, v in opts.items() if k != "retargeter"}
         entry: dict[str, Any] = {
             "enabled": True,
@@ -1825,20 +1645,6 @@ def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
             _attach_outputs(entry, _outputs_for(proc_name))
             channels_dict[ch_name] = entry
 
-    if "roboparty_arm_ik" in config.processors:
-        proc_name = "roboparty_arm_ik"
-        opts = _to_plain(config.processor_options.get(proc_name) or {})
-        ch_meta = config.channels.get("dual_arm") or {}
-        entry = {
-            "enabled": True,
-            "retargeter": str(ch_meta.get("retargeter", "arm_ik")),
-            "processor": proc_name,
-            "execution": str(ch_meta.get("execution", "inproc")),
-            "retarget": opts,
-        }
-        _attach_outputs(entry, _outputs_for(proc_name))
-        channels_dict["dual_arm"] = entry
-
     for ch_name, ch_meta in (config.channels or {}).items():
         if ch_name not in channels_dict:
             channels_dict[ch_name] = {
@@ -1852,7 +1658,6 @@ def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
 
     sup = config.supervision or {}
     runtime_dict: dict[str, Any] = {
-        "supervision": bool(sup.get("enabled", False)),
         "publish_mode": str(sup.get("publish_mode", "fixed_rate")),
         "output_rate_hz": float(sup.get("output_rate_hz", config.rate_hz)),
         "startup_timeout_ms": float(config.startup_timeout_ms),
@@ -1863,14 +1668,12 @@ def config_to_effective_dict(config: TeleopConfig) -> dict[str, Any]:
         "stale_after_ms": float(
             sup.get("stale_after_ms", float(config.freshness_timeout_ms))
         ),
+        "hand_stale_after_ms": float(
+            sup.get("hand_stale_after_ms", _HAND_STALE_AFTER_MS[config.source])
+        ),
         "stale_action": str(sup.get("stale_action", "stop")),
         "rate_window_s": float(sup.get("rate_window_s", 1.0)),
-        "command_gate": str(config.command_gate),
-        "controller_stop": bool(
-            sup["controller_stop"]
-            if "controller_stop" in sup
-            else (config.source != "pnlink")
-        ),
+        "controller_stop": bool(sup.get("controller_stop", True)),
     }
 
     deploy_dict = _to_plain(config.deploy or {})
@@ -1982,7 +1785,7 @@ def validate_control_options(
     if merged["enabled"]:
         if not supervision_enabled:
             raise TeleopValidationError(
-                "control.enabled requires runtime.supervision.enabled: true "
+                "control.enabled requires supervised outputs "
                 "(the control API drives the supervised output worker)"
             )
         if any(
@@ -2009,6 +1812,13 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
     if not isinstance(data, Mapping):
         raise TeleopValidationError("teleop config root must be a mapping")
     data = expand_config_value(data)
+    data = dict(data)
+    retired, unsafe = _retire_old_keys(data)
+    legacy_supervision = data.get("supervision")
+    if legacy_supervision is not None and not isinstance(legacy_supervision, Mapping):
+        raise TeleopValidationError(
+            "top-level supervision must be a mapping of limits; it cannot be switched off"
+        )
     values = dict(data)
     if "recording" in values:
         _accept_legacy_recording_block(values.pop("recording"))
@@ -2040,8 +1850,6 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
             "rate_hz",
             "components",
             "capture",
-            "pn",
-            "pnlink",
             *COMPONENT_FIELDS,
         }
         if unknown_input:
@@ -2051,14 +1859,6 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         values["source"] = source_config.get("source", values.get("source", "pico"))
         values["source_mode"] = source_config.get("mode", values.get("source_mode", "polling"))
         values["rate_hz"] = source_config.get("rate_hz", values.get("rate_hz", 50.0))
-        if "pn" in source_config and "pnlink" in source_config:
-            raise TeleopValidationError(
-                "configure either input.pnlink or legacy input.pn, not both"
-            )
-        if "pnlink" in source_config:
-            values["pn"] = source_config.get("pnlink")
-        elif "pn" in source_config:
-            values["pn"] = source_config.get("pn")
 
         configured_fields = {
             component: source_config[component]
@@ -2119,9 +1919,6 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
             values["startup_timeout_ms"] = safety.get(
                 "startup_timeout_ms", values.get("startup_timeout_ms", 5000.0)
             )
-            values["command_gate"] = safety.get(
-                "command_gate", values.get("command_gate")
-            )
         if "supervision" in values:
             values["supervision"] = dict(values["supervision"] or {})
 
@@ -2157,6 +1954,11 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         if "outputs" in values:
             values["outputs"] = tuple(values["outputs"] or ())
 
+    if unsafe and values.get("outputs"):
+        raise TeleopValidationError(
+            f"{', '.join(unsafe)} cannot be used with outputs: the Supervisor "
+            "always decides about start and stop. Remove the setting."
+        )
     if "pico_topics" in values:
         values["pico_topics"] = dict(values["pico_topics"] or {})
     if "deploy" in values:
@@ -2177,6 +1979,8 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         output = {**reference_outputs[0], "sparse5_topic": "/tracking/sparse5_reference"}
         if sparse5_view:
             output["sparse5_view"] = True
+        if hand_processor_names(values.get("processors", ())):
+            print(f"{source}: --sparse5 sends only the body; hand outputs are off", file=sys.stderr)
         values["outputs"] = (output,)
         values["visualization"] = {"enabled": False}
         values["pico_topics"] = {"enabled": False}
@@ -2191,7 +1995,7 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         and not has_explicit_components
         and not has_legacy_component_blocks
     ):
-        eff_processors = values.get("processors", ("rp1_gmr", "roboparty_arm_ik"))
+        eff_processors = values.get("processors", DEFAULT_PROCESSORS)
         eff_processor_options = values.get("processor_options") or {}
         eff_retarget = (
             bool(body_processor_names(eff_processors))
@@ -2201,8 +2005,7 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         derived_components, derived_fields = _auto_derive_capture(
             processors=eff_processors,
             processor_options=eff_processor_options,
-            supervision=values.get("supervision"),
-            command_gate=values.get("command_gate"),
+            has_outputs=bool(values.get("outputs")),
             visualization=values.get("visualization"),
             pico_topics=values.get("pico_topics"),
             deploy=values.get("deploy"),
@@ -2213,4 +2016,13 @@ def load_config(path: str | Path, *, sparse5: bool = False, sparse5_view: bool =
         values["components"] = derived_components
         values["input_fields"] = derived_fields
 
-    return TeleopConfig(**values)
+    config = TeleopConfig(**values)
+    if retired:
+        limit = config.supervision.get("stale_after_ms")
+        effect = "" if limit is None else f" (output now stops after {limit:g} ms without data)"
+        print(
+            f"{source}: ignored settings that the Supervisor replaced: "
+            + "; ".join(retired) + effect,
+            file=sys.stderr,
+        )
+    return config

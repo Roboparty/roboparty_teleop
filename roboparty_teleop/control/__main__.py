@@ -5,7 +5,6 @@ Examples::
     python -m roboparty_teleop.control status
     python -m roboparty_teleop.control publish enabled=true
     python -m roboparty_teleop.control follow
-    python -m roboparty_teleop.control pn action=calibrate
     python -m roboparty_teleop.control watch        # print status/event stream
     python -m roboparty_teleop.control hold token=me  # keep a control lease alive
     python -m roboparty_teleop.control publish enabled=true token=me
@@ -57,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m roboparty_teleop.control")
     parser.add_argument("cmd", choices=[*P.COMMANDS, "watch", "hold"])
     parser.add_argument("args", nargs="*", help="key=value arguments")
+    parser.add_argument("--boot-id", help="Bind commands to the verified status boot_id")
     parser.add_argument("--endpoint", default=P.DEFAULT_COMMAND_ENDPOINT)
     parser.add_argument("--status-endpoint", default=P.DEFAULT_STATUS_ENDPOINT)
     parser.add_argument("--timeout", type=float, default=2.0)
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         args[key] = _parse_value(value)
     from .client import ControlClient
 
-    with ControlClient(options.endpoint, timeout_s=options.timeout) as client:
+    with ControlClient(options.endpoint, timeout_s=options.timeout, boot_id=options.boot_id) as client:
         if options.cmd == "hold":
             return _hold(client, str(args.get("token") or f"cli-{os.getpid()}"))
         reply = client.call(options.cmd, args)

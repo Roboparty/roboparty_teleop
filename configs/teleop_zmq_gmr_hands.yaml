@@ -32,12 +32,12 @@
 # 输入源与采集计划（PICO XRobot SDK：全身 + 手柄全量 + 双手追踪）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
   mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询）| callback（回调）
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
   # 采集字段矩阵（Form A）：
   # - hands 仅用于 3D 可视化与可选 /pico/hand/* 发布（握持手柄时 PICO 通常关闭手部追踪，放下手柄可激活）
-  # - controllers 用于断流后右 A 恢复/左 X 停机及可选 /pico/controller/* 发布
+  # - controllers 供右 A/左 X 启停及可选 /pico/controller/* 发布
   # - body.pose 驱动 GMR 28-DoF 重定向，ZMQ 仍仅输出 3 + 4 + 28 = 35 维身体参考
   capture:
     body:            { pose: true,  velocity: false, acceleration: false }
@@ -47,18 +47,16 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时监督、安全门控与发布调度（统一旧版 safety + supervision）
+# 运行时：启停与断流由 Supervisor 统一判断（启动后按 A 才开始发布）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: true          # 开启同进程参考流监督器（监控帧龄并负责断流停机/右 A 恢复）
   output_rate_hz: 50         # 监督输出发布频率（Hz，fixed_rate 模式稳定下发）
   startup_timeout_ms: 60000  # 启动首帧等待超时上限（ms）
   freshness_timeout_ms: 200  # 安全新鲜度超时阈值（ms；须 >= stale_after_ms）
   delayed_after_ms: 100      # 帧龄达到此值进入 DELAYED 黄色告警（ms；<100 ms 为 LIVE 绿色）
   stale_after_ms: 200        # 帧龄达到此值进入 STALE 红色过期（ms；须 > delayed_after_ms）
   rate_window_s: 1.0         # 参考流帧率滑动统计窗口（秒，须 > 0）
-  stale_action: stop         # 过期处置策略：stop（停发直到右 A 恢复，左 X 手动停发）| hold_last
-  command_gate: always       # 指令门控：always（GMR 自动运行，发布门控归监督器）| controller
+  stale_action: stop         # 过期处置策略：stop（停发，数据恢复后重新按 A）| hold_last
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（RP1 28-DoF GMR 全身重定向 -> ZMQ）
@@ -66,7 +64,7 @@ runtime:
 channels:
   body:
     enabled: true            # 启用全身重定向通道
-    retargeter: gmr          # 重定向后端：gmr | soma | frax | pn_mink | none
+    retargeter: gmr          # 重定向后端：gmr | soma | frax
     robot: rp1_3_28dof       # 目标机器人布局预设（RP1 28-DoF）
     execution: inproc        # 执行模式：inproc（同进程）| spawn | external_python
     retarget:

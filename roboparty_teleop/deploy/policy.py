@@ -1,4 +1,4 @@
-"""Idle stand, start/stop, and blend policy for RP1 deploy inference."""
+"""Stand pose and smooth transitions for a real RP1."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import math
 import threading
 from typing import Any, Mapping, Sequence
 
-from ..contract import STOP_HELD
 from .frames import (
     align_live_vector,
     apply_local_pitch_wxyz,
@@ -24,17 +23,17 @@ _IDLE = "idle"
 _TO_LIVE = "to_live"
 _LIVE = "live"
 _TO_IDLE = "to_idle"
-_NO_FRESH_FRAME = "No fresh XR/GMR reference frame is available"
 
 
 class DeployReferencePolicy:
-    """Always-on reference publisher independent of Supervisor gating.
+    """Turn the Supervisor's decision into a pose that is safe to send every tick.
 
-    The Supervisor still tracks GMR health for the viewer. This policy owns the
-    pose sent to ``rp1_deploy_new`` inference: idle stand until start, a
-    fixed-step blend, then aligned live frames. Live GMR frames receive the
-    configured root/joint offsets at ingest; the idle stand is left unchanged.
-    A source timeout or stop blends back to the idle stand.
+    The Supervisor alone decides whether to follow. This policy decides how the
+    robot gets there: stand until released, blend to the aligned live frames
+    over a fixed number of steps, and blend back to the stand when blocked. It
+    always returns a pose, because the robot expects a continuous stream. Live
+    frames receive the configured root/joint offsets at ingest; the idle stand
+    is left unchanged.
     """
 
     def __init__(
@@ -48,12 +47,9 @@ class DeployReferencePolicy:
         publish_root_pitch_offset: float = 0.0,
         publish_root_height_offset: float = 0.0,
         transition_steps: int = 100,
-        source_timeout_ms: float = 1000.0,
     ) -> None:
         if transition_steps < 0:
             raise ValueError("transition_steps cannot be negative")
-        if source_timeout_ms <= 0:
-            raise ValueError("source_timeout_ms must be positive")
         joints = [float(value) for value in idle_joint_position]
         if len(joints) not in {24, 28}:
             raise ValueError("idle_joint_position must contain 24 or 28 joints")
@@ -64,7 +60,6 @@ class DeployReferencePolicy:
                 raise ValueError("publish_joint_offsets must match idle_joint_position")
         self.processor = str(processor)
         self.transition_steps = int(transition_steps)
-        self.source_timeout_ms = float(source_timeout_ms)
         self._joint_count = len(joints)
         self._publish_joint_offsets = offsets
         self._publish_root_pitch_offset = float(publish_root_pitch_offset)
@@ -83,18 +78,13 @@ class DeployReferencePolicy:
         self._lock = threading.RLock()
         self._mode = _IDLE
         self._pending = "idle"
-        self._waiting_for_live = False
+        self._release_id = 0
         self._last_published = list(self._idle)
-        self._last_live: list[float] | None = None
-        self._last_live_age_ms: float | None = None
         self._transition_anchor = list(self._idle)
         self._transition_target = list(self._idle)
         self._transition_index = 0
         self._source_origin = list(self._idle[:3])
         self._alignment_delta = (1.0, 0.0, 0.0, 0.0)
-        self._prev_right = False
-        self._prev_left = False
-        self._start_block: str | None = None
 
     @property
     def mode(self) -> str:
@@ -109,93 +99,32 @@ class DeployReferencePolicy:
             return self._mode == _LIVE
 
     @property
-    def waiting_for_live(self) -> bool:
-        with self._lock:
-            return self._waiting_for_live
-
-    @property
-    def in_stand(self) -> bool:
-        """True only when settled in the idle stand with no pending start."""
-
-        with self._lock:
-            return self._mode == _IDLE and not self._waiting_for_live
-
-    def cancel_pending_start(self) -> None:
-        with self._lock:
-            self._waiting_for_live = False
-
-    def set_start_block(self, reason: str | None) -> None:
-        """Refuse every start request (button, service, API) while ``reason`` is set.
-
-        Setting a block also drops a pending button start so that lifting the
-        block can never turn into a delayed, unrequested follow.
-        """
-
-        with self._lock:
-            self._start_block = None if reason is None else str(reason)
-            if self._start_block is not None:
-                self._waiting_for_live = False
-
-    @property
     def live_requested(self) -> bool:
         """True while following or blending toward live, false in stand."""
 
         with self._lock:
             return self._mode in {_LIVE, _TO_LIVE}
 
-    def observe_buttons(
-        self,
-        *,
-        right_primary: bool | None,
-        right_secondary: bool | None = False,
-        left_primary: bool | None = False,
-        allow_start: bool = True,
-    ) -> bool:
-        """Apply PICO/keyboard primary edges.
-
-        ``allow_start=False`` consumes a right-A rising edge without starting,
-        so a press made while input is locked cannot fire after the unlock.
-        Stop (left X) is never masked.
-        """
-
-        del right_secondary
-        with self._lock:
-            if left_primary is not None:
-                left = bool(left_primary)
-                if left and not self._prev_left:
-                    self._request_stop_locked()
-                self._prev_left = left
-            if right_primary is not None:
-                right = bool(right_primary)
-                if right and not self._prev_right and allow_start:
-                    self._request_start_locked(wait=True)
-                self._prev_right = right
-            return self._mode == _LIVE
-
-    def request_start(self, *, wait: bool = False) -> str | None:
-        with self._lock:
-            return self._request_start_locked(wait=wait)
-
-    def request_stop(self) -> None:
-        with self._lock:
-            self._request_stop_locked()
-
     def tick(
         self,
         live_payload: Mapping[str, Any] | None,
-        live_age_ms: float | None,
+        *,
+        released: bool,
+        release_id: int,
     ) -> dict[str, Any]:
+        """Return the pose for this output cycle.
+
+        Only a new ``release_id`` starts a blend to live. A stop and restart
+        between two ticks therefore still blends instead of jumping.
+        """
+
         with self._lock:
             live = self._ingest_live(payload_vector(live_payload, joint_count=self._joint_count))
-            self._last_live = live
-            self._last_live_age_ms = live_age_ms
-            fresh = self._is_fresh(live_age_ms) and live is not None
-
-            if self._waiting_for_live and fresh:
+            follow = released and live is not None
+            if follow and release_id != self._release_id:
+                self._release_id = release_id
                 self._begin_switch("live", live)
-                self._waiting_for_live = False
-
-            if self._mode in {_LIVE, _TO_LIVE} and not fresh:
+            elif not follow and self._mode in {_LIVE, _TO_LIVE}:
                 self._begin_switch("idle", self._idle)
                 return self._publish(self._last_published)
 
@@ -207,30 +136,6 @@ class DeployReferencePolicy:
             if self._mode == _LIVE:
                 return self._publish(self._align(live))
             return self._publish(self._last_published if self._last_published else self._idle)
-
-    def _request_start_locked(self, *, wait: bool) -> str | None:
-        if self._start_block is not None:
-            return self._start_block
-        if self._prev_left:
-            return STOP_HELD
-        live = self._last_live
-        if live is not None and self._is_fresh(self._last_live_age_ms):
-            self._waiting_for_live = False
-            if not self.live_requested:
-                self._begin_switch("live", live)
-            return None
-        if wait:
-            self._waiting_for_live = True
-            return None
-        return _NO_FRESH_FRAME
-
-    def _request_stop_locked(self) -> None:
-        self._waiting_for_live = False
-        if self._mode not in {_IDLE, _TO_IDLE}:
-            self._begin_switch("idle", self._idle)
-
-    def _is_fresh(self, age_ms: float | None) -> bool:
-        return age_ms is not None and age_ms < self.source_timeout_ms
 
     def _ingest_live(self, live: list[float] | None) -> list[float] | None:
         if live is None:

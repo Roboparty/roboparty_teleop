@@ -1,4 +1,4 @@
-"""Runtime orchestration independent of source and output transport."""
+"""Turn source frames into references; sending them is the output worker's job."""
 
 from dataclasses import asdict
 import json
@@ -15,10 +15,8 @@ class TeleopPipeline:
         normalizer: Any,
         selector: Any,
         processors: list[Any],
-        sinks: list[Any] | dict[str, list[Any]],
         *,
         freshness_timeout_ms: float = 200.0,
-        command_gate: str = "always",
         encoder: Callable[[Any], dict] | None = None,
         observers: list[Any] | None = None,
         frame_snapshot_factory: Callable[..., Any] | None = None,
@@ -26,13 +24,11 @@ class TeleopPipeline:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.normalizer, self.selector = normalizer, selector
-        self.processors, self.sinks = processors, sinks
+        self.processors = processors
         self.watchdog = FreshnessWatchdog(freshness_timeout_ms)
         self._freshness_timeout_s = freshness_timeout_ms / 1000.0
         self._component_freshness: dict[tuple[str, str], tuple[int, float]] = {}
         self.encoder = encoder or self._encode_reference
-        self.command_gate = command_gate
-        self.armed = command_gate == "always"
         self.observers = list(observers or ())
         self.frame_snapshot_factory = frame_snapshot_factory
         self.visualization_required = bool(visualization_required)
@@ -41,13 +37,7 @@ class TeleopPipeline:
         self._processor_last_success_s: dict[int, float] = {}
         self._processor_failure_since_s: dict[int, float] = {}
         self._processor_failure_reset: set[int] = set()
-        self._recovery_pending = False
-        self._resume_release_observed = False
-        self._resume_requested = False
-
-    @property
-    def recovery_pending(self) -> bool:
-        return self._recovery_pending
+        self._input_stale = False
 
     @property
     def last_worker_runtime_errors(self) -> tuple[dict[str, Any], ...]:
@@ -219,93 +209,23 @@ class TeleopPipeline:
                     error=exc,
                 )
 
-    def handle_tracking_lost(self) -> None:
-        """Freeze processing until a post-loss right-A edge and fresh Body."""
-
-        self.watchdog.reset()
-        self._component_freshness.clear()
-        self._clear_processor_failure_tracking()
-        was_pending = self._recovery_pending
-        self._recovery_pending = True
-        if not was_pending:
-            # A cached/held button must not resume control. Observe release
-            # after the loss before accepting the next right-A rising edge.
-            self._resume_release_observed = False
-            self._resume_requested = False
-        if self.command_gate == "controller":
-            self.armed = False
-        if not was_pending:
-            for processor in self.processors:
-                callback = getattr(processor, "on_tracking_lost", None)
-                if callback is not None:
-                    callback()
-        self._set_observer_status(
-            "tracking lost; release and press right A to request recovery"
-        )
-
     def handle_input_stale(self) -> None:
-        """Reset producer continuity without owning final-output recovery."""
+        """Reset producer continuity; the Supervisor decides about output."""
 
+        self._input_stale = True
         self.watchdog.reset()
         self._component_freshness.clear()
         self._clear_processor_failure_tracking()
+        body_selected = "body" in self.selector.components
         for processor in self.processors:
+            # Only the body is stale. A hand solver that restarts while the hand
+            # still follows can jump across its whole range.
+            if body_selected and "body" not in self._processor_update_components(processor):
+                continue
             callback = getattr(processor, "on_tracking_lost", None)
             if callback is not None:
                 callback()
-        self._set_observer_status("PICO Body stale; retarget producer waiting")
-
-    @staticmethod
-    def _raw_button(source_frame: Any, side: str, name: str) -> bool | None:
-        controller = getattr(source_frame, "controllers", {}).get(side)
-        if controller is None:
-            return None
-        if isinstance(controller, dict):
-            for key in (f"{name}_button", name):
-                if key in controller:
-                    value = controller[key]
-                    return None if value is None else bool(value)
-            return None
-        value = getattr(controller, name, None)
-        return None if value is None else bool(value)
-
-    def handle_recovery_frame(self, source_frame: Any, *, body_ready: bool) -> bool:
-        """Latch a right-A edge, then resume when a fresh Body frame exists."""
-
-        if not self._recovery_pending:
-            return True
-
-        primary = self._raw_button(source_frame, "right", "primary")
-        secondary = self._raw_button(source_frame, "right", "secondary")
-        if secondary is True:
-            self._resume_requested = False
-            self._resume_release_observed = False
-            return False
-        if primary is False:
-            self._resume_release_observed = True
-        elif primary is True and self._resume_release_observed:
-            self._resume_requested = True
-            self._resume_release_observed = False
-
-        if not self._resume_requested:
-            status = (
-                "PICO Body ready; release and press right A to resume"
-                if body_ready
-                else "tracking lost; release and press right A to request recovery"
-            )
-            self._set_observer_status(status)
-            return False
-        if not body_ready:
-            self._set_observer_status(
-                "recovery requested; waiting for fresh PICO Body data"
-            )
-            return False
-
-        self._recovery_pending = False
-        self._resume_release_observed = False
-        self._resume_requested = False
-        self._set_observer_status("live")
-        return True
+        self._set_observer_status("input stale; waiting for new data")
 
     @staticmethod
     def _encode_reference(reference: Any) -> dict:
@@ -370,8 +290,6 @@ class TeleopPipeline:
         self._last_worker_runtime_errors = []
         frame = self.selector.select(self.normalizer.normalize(source_frame))
         self._notify_selected_frame(frame, changes)
-        if self._recovery_pending:
-            return []
         body_selected = "body" in self.selector.components
         primary_fresh = (
             (changes is None or "body" in changes) and frame.body is not None
@@ -380,14 +298,9 @@ class TeleopPipeline:
         )
         if primary_fresh:
             self.watchdog.observe()
-        if self.command_gate == "controller":
-            right = frame.controllers.get("right")
-            left = frame.controllers.get("left")
-            if right is not None:
-                if right.secondary:
-                    self.armed = False
-                elif right.primary:
-                    self.armed = True
+            if self._input_stale:
+                self._input_stale = False
+                self._set_observer_status("live")
         now = self._clock()
         processor_references = []
         for processor in self.processors:
@@ -449,7 +362,7 @@ class TeleopPipeline:
             if snapshot_factory is None:
                 continue
             try:
-                snapshot = snapshot_factory(frame, reference, armed=self.armed)
+                snapshot = snapshot_factory(frame, reference)
             except Exception as exc:
                 if self.visualization_required:
                     raise
@@ -470,7 +383,7 @@ class TeleopPipeline:
             )
         if not submitted and self.frame_snapshot_factory is not None:
             try:
-                snapshot = self.frame_snapshot_factory(frame, armed=self.armed)
+                snapshot = self.frame_snapshot_factory(frame)
             except Exception as exc:
                 if self.visualization_required:
                     raise
@@ -490,11 +403,4 @@ class TeleopPipeline:
         # A raw Pico fallback snapshot is not a successful retarget result and
         # must not clear a failure reported earlier in this same frame.
         self._restore_worker_runtime_error_health()
-        for reference in references:
-            if not self.armed:
-                continue
-            payload = self.encoder(reference)
-            sinks = self.sinks.get(reference.processor, ()) if isinstance(self.sinks, dict) else self.sinks
-            for sink in sinks:
-                sink.publish(payload)
         return references

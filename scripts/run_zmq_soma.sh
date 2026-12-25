@@ -59,6 +59,7 @@ done
 echo "Starting RP1 SOMA/HHTools ZMQ teleop at ${RP1_ZMQ_ENDPOINT}. Viewer: http://localhost:8080."
 echo "HHTools python: ${HHTOOLS_PYTHON}"
 echo "Calibration: ${RP1_SOMA_CALIBRATION}"
-echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms. Left X=stop output; right A=resume/re-arm. Ctrl-C=exit."
+echo "Output is locked until you press A. Right A or terminal A=start/resume; left X or terminal X=stop. Ctrl-C=exit."
+echo "Retarget health: green <100 ms, amber 100-200 ms, red/stopped >=200 ms; press A again after the data is back."
 exec "${teleop_python}" -m roboparty_teleop \
   --config "${config_path}" --check-sdk --run

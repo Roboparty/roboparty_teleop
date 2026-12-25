@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -263,34 +264,6 @@ def test_no_body_profile_uses_auxiliary_component_changes_as_freshness():
     assert fresh is False
 
 
-@pytest.mark.parametrize(
-    "components, options, message",
-    [
-        (
-            ("head", "controllers"),
-            {"wrist_source": "hand", "recenter_head_translation": False},
-            "requires 'hands'",
-        ),
-        (
-            ("controllers",),
-            {"wrist_source": "controller", "recenter_head_translation": True},
-            "requires 'head'",
-        ),
-    ],
-)
-def test_arm_processor_dependencies_are_validated_in_config(
-    components, options, message
-):
-    with pytest.raises(TeleopValidationError, match=message):
-        TeleopConfig(
-            components=components,
-            processors=("roboparty_arm_ik",),
-            processor_options={"roboparty_arm_ik": options},
-            outputs=(),
-            retarget=False,
-        )
-
-
 class _RecordingProcessor:
     def __init__(
         self,
@@ -337,7 +310,6 @@ def test_pipeline_runs_only_processors_depending_on_changed_components():
         XRobotFrameNormalizer(),
         FrameSelector({"body", "hands", "controllers"}),
         [body, hand, controller_pose],
-        [],
         observers=[observer],
     )
 
@@ -372,7 +344,6 @@ def test_routed_body_pose_change_survives_a_frozen_sdk_timestamp():
         XRobotFrameNormalizer(),
         FrameSelector({"body"}),
         [body],
-        [],
         freshness_timeout_ms=1.0,
     )
 
@@ -383,52 +354,6 @@ def test_routed_body_pose_change_survives_a_frozen_sdk_timestamp():
     )
 
     assert len(body.frames) == 2
-
-
-def test_observer_stays_live_during_recovery_without_replaying_processors():
-    body = _RecordingProcessor("body", frozenset({"body"}), frozenset({"body"}))
-    hand = _RecordingProcessor(
-        "hand", frozenset({"hands"}), frozenset({"hands"})
-    )
-    observer = _ComponentObserver()
-    pipeline = TeleopPipeline(
-        XRobotFrameNormalizer(),
-        FrameSelector({"body", "hands", "controllers"}),
-        [body, hand],
-        [],
-        observers=[observer],
-    )
-
-    pipeline.handle_tracking_lost()
-    pipeline.handle_source_frame(
-        _frame(1, hand_x=0.1),
-        changed_components={"hands", "hand:left"},
-    )
-    assert observer.updates == [frozenset({"hands", "hand:left"})]
-    assert body.frames == [] and hand.frames == []
-
-    released = _frame(2, hand_x=0.1, primary=False)
-    pressed = _frame(3, hand_x=0.1, primary=True)
-    assert pipeline.handle_recovery_frame(released, body_ready=True) is False
-    assert pipeline.handle_recovery_frame(pressed, body_ready=True) is True
-    references = pipeline.handle_source_frame(
-        pressed,
-        changed_components={"controllers", "controller:right:joy"},
-    )
-
-    assert references == []
-    assert body.frames == [] and hand.frames == []
-    assert observer.updates[-1] == frozenset(
-        {"controllers", "controller:right:joy"}
-    )
-    assert observer.full_frames == 0
-
-    references = pipeline.handle_source_frame(
-        _frame(4, body_x=0.1, hand_x=0.1, primary=True),
-        changed_components={"body"},
-    )
-    assert [reference.processor for reference in references] == ["body"]
-    assert len(body.frames) == 1 and hand.frames == []
 
 
 def _wait_until(predicate, timeout_s: float = 1.0) -> None:
@@ -466,6 +391,7 @@ def test_supervised_runner_observes_aux_changes_without_rerunning_body(
         def __init__(self) -> None:
             self.references = []
             self.buttons = []
+            self.supervisor = SimpleNamespace(released=True)
 
         def observe(self, reference, **_kwargs):
             self.references.append(reference)
@@ -489,8 +415,9 @@ def test_supervised_runner_observes_aux_changes_without_rerunning_body(
                 "ik_config": "/tmp/gmr.json",
             }
         },
-        outputs=(),
-        command_gate="always",
+        outputs=(
+            {"type": "zmq", "processor": "rp1_gmr", "endpoint": "tcp://127.0.0.1:28799"},
+        ),
         freshness_timeout_ms=500.0,
         startup_timeout_ms=500.0,
         supervision={
@@ -510,7 +437,6 @@ def test_supervised_runner_observes_aux_changes_without_rerunning_body(
         XRobotFrameNormalizer(),
         FrameSelector({"body", "controllers", "hands"}),
         [body_processor],
-        {},
         observers=[observer],
     )
     runner._observers = [observer]
@@ -524,7 +450,7 @@ def test_supervised_runner_observes_aux_changes_without_rerunning_body(
 
     def run():
         try:
-            runner._run_supervised_callback(native=True)
+            runner._run_input_loop()
         except BaseException as exc:
             errors.append(exc)
 

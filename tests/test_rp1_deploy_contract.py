@@ -45,7 +45,6 @@ def _deploy_options(**overrides):
         "idle_root_orientation": list(IDLE_QUAT),
         "idle_joint_position": list(IDLE_JOINTS),
         "transition_steps": 100,
-        "source_timeout_ms": 1000,
         "services": False,
     }
     values.update(overrides)
@@ -65,7 +64,6 @@ def _valid_deploy_values(**overrides):
                 "qos": "reliable_history_21",
             },
         ),
-        "command_gate": "always",
         "supervision": {
             "enabled": True,
             "output_rate_hz": 50,
@@ -118,7 +116,9 @@ def test_deploy_yaml_matches_inference_35d_contract(monkeypatch):
     assert deploy["publish_root_height_offset"] == 0.0
     assert deploy["publish_root_pitch_offset"] == 0.0
     assert deploy["transition_steps"] == 100
-    assert deploy["source_timeout_ms"] == 1000.0
+    # One limit decides about data loss for every output.
+    assert "source_timeout_ms" not in deploy
+    assert config.supervision["stale_after_ms"] == 200.0
     assert deploy["services"] is True
     assert deploy["start_service"] == "start_teleop"
     assert deploy["stop_service"] == "stop_teleop"
@@ -161,7 +161,7 @@ def test_deploy_body_input_is_pose_only(monkeypatch):
     }
 
 
-def test_runner_wires_deploy_policy_and_keeps_buttons_off_supervisor():
+def test_runner_wires_deploy_policy_to_the_supervisor():
     config = TeleopConfig(**_valid_deploy_values())
     runner = UnifiedTeleopRunner(config)
     worker = runner._supervisor_worker
@@ -174,13 +174,13 @@ def test_runner_wires_deploy_policy_and_keeps_buttons_off_supervisor():
     assert worker.deploy_policy._publish_root_height_offset == 0.0
     worker.observe_buttons(right_primary=False, right_secondary=False, left_primary=False)
     worker.observe_buttons(right_primary=False, right_secondary=False, left_primary=True)
-    assert runner._supervisor_worker.supervisor.health_snapshot().state.value != "manual_stop"
+    assert worker.supervisor.health_snapshot().state.value == "manual_stop"
 
 
 @pytest.mark.parametrize(
     "overrides, message",
     [
-        ({"deploy": _deploy_options(), "supervision": {"enabled": False}}, "supervision.enabled"),
+        ({"deploy": _deploy_options(), "supervision": {"enabled": False}}, "supervision cannot be disabled"),
         (
             {
                 "outputs": (

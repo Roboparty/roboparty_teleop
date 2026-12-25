@@ -36,12 +36,13 @@ _DEPLOY_KEYS = frozenset(
         "publish_root_pitch_offset",
         "publish_root_height_offset",
         "transition_steps",
-        "source_timeout_ms",
         "services",
         "start_service",
         "stop_service",
+        "hand_stop",
     }
 )
+HAND_STOP_MODES = ("open", "hold")
 
 
 def _float_tuple(value: Any, name: str, length: int) -> tuple[float, ...]:
@@ -104,7 +105,6 @@ def validate_deploy_options(
     *,
     retarget: bool,
     outputs: Sequence[Mapping[str, Any] | Any],
-    supervision_enabled: bool,
     joint_count: int | None = None,
 ) -> dict[str, Any]:
     if raw is None:
@@ -131,13 +131,18 @@ def validate_deploy_options(
                 data[key] = preset_values[key]
     if not retarget:
         raise TeleopValidationError("deploy.enabled requires processing.retarget: true")
-    if not supervision_enabled:
-        raise TeleopValidationError("deploy.enabled requires supervision.enabled: true")
     ros2_outputs = [
         output
         for output in outputs
         if isinstance(output, Mapping) and str(output.get("type")) == "ros2_float_array"
     ]
+    if any(
+        isinstance(output, Mapping) and str(output.get("type")) == "ros2_human_pose"
+        for output in outputs
+    ):
+        raise TeleopValidationError(
+            "deploy.enabled cannot feed ros2_human_pose: the stand pose exists only as robot joints"
+        )
     if not ros2_outputs:
         raise TeleopValidationError("deploy.enabled requires a ros2_float_array output")
     qos = ros2_outputs[0].get("qos")
@@ -157,15 +162,17 @@ def validate_deploy_options(
             "deploy.idle_joint_position length does not match processor joint_count"
         )
     steps = int(data.get("transition_steps", 100))
-    timeout_ms = float(data.get("source_timeout_ms", 1000.0))
     if steps < 0:
         raise TeleopValidationError("deploy.transition_steps cannot be negative")
-    if timeout_ms <= 0:
-        raise TeleopValidationError("deploy.source_timeout_ms must be positive")
     start_service = str(data.get("start_service", "start_teleop")).strip()
     stop_service = str(data.get("stop_service", "stop_teleop")).strip()
     if not start_service or not stop_service:
         raise TeleopValidationError("deploy start/stop service names cannot be empty")
+    hand_stop = data.get("hand_stop", "open")
+    if hand_stop not in HAND_STOP_MODES:
+        raise TeleopValidationError(
+            f"deploy.hand_stop must be one of {list(HAND_STOP_MODES)}, got {hand_stop!r}"
+        )
     joint_names, _ = resolve_rp1_layout(joint_count=len(joints))
     return {
         "enabled": True,
@@ -187,8 +194,8 @@ def validate_deploy_options(
             "publish_root_height_offset",
         ),
         "transition_steps": steps,
-        "source_timeout_ms": timeout_ms,
         "services": bool(data.get("services", True)),
         "start_service": start_service,
         "stop_service": stop_service,
+        "hand_stop": hand_stop,
     }

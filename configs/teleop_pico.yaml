@@ -26,7 +26,7 @@
 # 输入源与采集计划（PICO XRobot SDK）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
   mode: polling              # 采集模式：polling（官方 Getter 轮询）| callback
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
   # 采集字段矩阵（Form A）：开启全部 /pico/* 话题与原始图层所需的身体、全量手柄与双手字段。
@@ -38,13 +38,11 @@ input:
     motion_trackers: { pose: false, velocity: false, acceleration: false }
 
 # ------------------------------------------------------------------------------
-# 运行时安全超时与门控（无重定向、无监督器）
+# 运行时超时（无重定向、无机器人输出，不需要按 A）
 # ------------------------------------------------------------------------------
 runtime:
-  supervision: false         # retarget 为 false 时不可启用同进程监督器
   startup_timeout_ms: 5000   # 启动等待首帧有效数据的超时上限（ms，须 > 0）
   freshness_timeout_ms: 200  # 输入帧新鲜度超时上限（ms，须 > 0）
-  command_gate: controller   # 默认门控策略：controller（手柄按键门控）
 
 # ------------------------------------------------------------------------------
 # 遥操作通道定义（空配置：关闭重定向、无机器人输出 Sink）

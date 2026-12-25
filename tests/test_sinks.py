@@ -8,7 +8,6 @@ import pytest
 from roboparty_teleop.processors import RobotReference
 from roboparty_teleop.sinks import (
     Ros2FloatArraySink,
-    Ros2JointStateSink,
     Sim2RealMotionZmqSink,
     Sink,
     SinkError,
@@ -149,62 +148,6 @@ def test_sim2real_motion_payload_reads_layout_and_timestamps_from_metadata():
 def test_sim2real_motion_payload_rejects_missing_mismatched_or_nonfinite_data(overrides, message):
     with pytest.raises(ValueError, match=message):
         build_sim2real_motion_payload(_sim2real_reference(**overrides))
-
-
-def test_ros2_sink_maps_joint_state_without_importing_real_ros():
-    class Message:
-        def __init__(self):
-            self.name = []
-            self.position = []
-            self.velocity = []
-            self.effort = []
-
-    class Publisher:
-        def __init__(self):
-            self.messages = []
-
-        def publish(self, message):
-            self.messages.append(message)
-
-    class Node:
-        def __init__(self):
-            self.publisher = Publisher()
-            self.destroyed = False
-
-        def create_publisher(self, message_type, topic, qos):
-            assert topic == "/joint_ref_states"
-            return self.publisher
-
-        def destroy_node(self):
-            self.destroyed = True
-
-    fake_rclpy = types.SimpleNamespace(ok=lambda: True)
-    fake_sensor = types.ModuleType("sensor_msgs.msg")
-    fake_sensor.JointState = Message
-    old_rclpy = sys.modules.get("rclpy")
-    old_sensor = sys.modules.get("sensor_msgs.msg")
-    sys.modules["rclpy"] = fake_rclpy
-    sys.modules["sensor_msgs.msg"] = fake_sensor
-    try:
-        node = Node()
-        sink = Ros2JointStateSink("/joint_ref_states", node=node)
-        sink.open()
-        sink.publish({"joint_names": ["j0"], "position": [0.2], "effort": [0.0]})
-        message = node.publisher.messages[0]
-        assert message.name == ["j0"]
-        assert message.position == [0.2]
-        assert message.effort == [0.0]
-        sink.close()
-        assert not node.destroyed
-    finally:
-        if old_rclpy is None:
-            sys.modules.pop("rclpy", None)
-        else:
-            sys.modules["rclpy"] = old_rclpy
-        if old_sensor is None:
-            sys.modules.pop("sensor_msgs.msg", None)
-        else:
-            sys.modules["sensor_msgs.msg"] = old_sensor
 
 
 def test_rp1_float_array_sink_publishes_exactly_31_values():
@@ -454,7 +397,7 @@ def test_ufo_encoder_failure_sends_stop_after_b_ingress(ufo_ros2_sink, monkeypat
             closed.set()
     monkeypatch.setattr(node, 'destroy_publisher', destroyed)
     worker = SupervisedOutputWorker(
-        ReferenceSupervisor(delayed_after_ms=100, stale_after_ms=200, stale_action='stop'),
+        ReferenceSupervisor(start_locked=False, delayed_after_ms=100, stale_after_ms=200, stale_action='stop'),
         {'rp1_gmr': [sink]},
         lambda reference: {'metadata': {'input_observed_monotonic_ns': now[0]}},
         output_rate_hz=50,
@@ -490,7 +433,7 @@ def test_ufo_stop_precedes_join_timeout_without_closing_encoder(ufo_ros2_sink, m
     entered, release = threading.Event(), threading.Event()
     resets = []
     worker = SupervisedOutputWorker(
-        ReferenceSupervisor(delayed_after_ms=100, stale_after_ms=200, stale_action='stop'),
+        ReferenceSupervisor(start_locked=False, delayed_after_ms=100, stale_after_ms=200, stale_action='stop'),
         {'rp1_gmr': [sink]},
         lambda reference: {'metadata': {'input_observed_monotonic_ns': now[0]}}, output_rate_hz=50)
     worker.start()
@@ -543,7 +486,7 @@ def test_ufo_buttons_reach_consumer_while_encoder_is_blocked(ufo_ros2_sink, monk
         processor_options={'rp1_gmr': {'robot_xml': '/tmp/unused.xml', 'ik_config': '/tmp/unused.json'}},
         outputs=({'type': 'ros2_ufo_latent', 'processor': 'rp1_gmr', 'topic': '/z',
                   'control_topic': '/buttons', 'model': 'm', 'robot_xml': 'r', 'checkpoint_id': '05'},),
-        command_gate='always', supervision={'enabled': True, 'controller_stop': False,
+        supervision={'controller_stop': False,
             'output_rate_hz': 50, 'delayed_after_ms': 100, 'stale_after_ms': 200, 'stale_action': 'stop'}))
     runner._source_sinks = [sink]
     worker = runner._supervisor_worker
@@ -562,7 +505,7 @@ def test_ufo_buttons_reach_consumer_while_encoder_is_blocked(ufo_ros2_sink, monk
         try:
             # First a normal frame, then B. Neither callback may wait for encoding.
             for sequence, pressed in enumerate((False, True, False), 1):
-                runner._buffer_supervised_callback_frame(SourceFrame(
+                runner._buffer_native_frame(SourceFrame(
                     timestamp_ns=sequence, received_monotonic_ns=now[0], controllers={
                         'right': {'primary': False, 'secondary': pressed},
                         'left': {'primary': False, 'secondary': False}}))

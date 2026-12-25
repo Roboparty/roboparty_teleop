@@ -1,4 +1,4 @@
-"""Optional viser controls that emit the same A/X edges as the PICO pads."""
+"""Optional viser buttons for the same start and stop requests as the keyboard."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def attach_keyboard_gui(gui: Any, keyboard: Any) -> None:
     stop = add_button("Pause reference (X)" if reference_only else "Stop (X)")
     on_start = getattr(start, "on_click", None)
     if on_start is not None:
-        on_start(lambda _: keyboard.pulse_right_primary())
+        on_start(lambda _: keyboard.press_start())
     on_stop = getattr(stop, "on_click", None)
     if on_stop is not None:
-        on_stop(lambda _: keyboard.pulse_left_primary())
+        on_stop(lambda _: keyboard.press_stop())

@@ -90,7 +90,6 @@ class VisualizationSnapshot:
     scaled_body: BodyPoses = field(default_factory=dict)
     hands: Mapping[str, BodyPoses] = field(default_factory=dict)
     controllers: BodyPoses = field(default_factory=dict)
-    armed: bool = False
 
     def __post_init__(self) -> None:
         sequence_id, timestamp = int(self.sequence_id), int(self.source_timestamp_ns)
@@ -161,7 +160,6 @@ class VisualizationSnapshot:
         reference: Any,
         *,
         scaled_body: Mapping[str, Any] | None = None,
-        armed: bool = False,
     ) -> "VisualizationSnapshot":
         body = getattr(frame, "body", None)
         normalized = body.to_named_pose_dict() if body is not None else {}
@@ -190,11 +188,10 @@ class VisualizationSnapshot:
             scaled_body=scaled_body or {},
             hands=hands_from_frame(frame),
             controllers=controllers_from_frame(frame),
-            armed=armed,
         )
 
     @classmethod
-    def from_pico_frame(cls, frame: Any, *, armed: bool = False) -> "VisualizationSnapshot":
+    def from_pico_frame(cls, frame: Any) -> "VisualizationSnapshot":
         """Build a robot-free snapshot from a selected Pico TeleopFrame."""
 
         body = getattr(frame, "body", None)
@@ -207,5 +204,4 @@ class VisualizationSnapshot:
             normalized_body=normalized,
             hands=hands_from_frame(frame),
             controllers=controllers_from_frame(frame),
-            armed=armed,
         )
