@@ -189,6 +189,8 @@ channels:
     # --- GMR 后端参数（当前激活）---
     retarget:
       joint_count: 28              # RP1 主动关节自由度：28 或 24
+      skeleton: none               # PICO 骨架统一：none（关闭）| uniform_scale（统一大小）| standard_bones（统一骨长）；
+                                   # 启用后，RP1 28-DoF 的 GMR / FRAX 必须配 actual_human_height 1.70 和 min_link_height_m -0.015
       actual_human_height: 1.75    # 操作员真实身高（米），用于人体到机器人的骨骼尺度缩放
       build_fk_reference: true     # 是否经 MuJoCo 正运动学计算全身刚体位姿参考（可视化与 ZMQ/ROS2 协议需要）
       align_pelvis_xy_yaw: true    # 是否将首帧/恢复帧的骨盆水平坐标 XY 与偏航角 Yaw 对齐到世界原点

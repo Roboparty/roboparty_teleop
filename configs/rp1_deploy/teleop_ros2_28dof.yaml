@@ -68,7 +68,8 @@ channels:
     execution: inproc        # 执行模式：inproc（同进程低延迟求解）
     retarget:
       joint_count: 28                     # RP1 主动关节自由度（28-DoF）
-      actual_human_height: 1.75           # 操作员实际身高（米）
+      skeleton: none                      # 骨架统一：none（关闭）| uniform_scale（统一大小）| standard_bones（统一骨长）
+      actual_human_height: 1.75           # skeleton 为 none 时保持 1.75；启用后必须填 1.70；都不要改成操作员身高
       build_fk_reference: true            # 是否经 MuJoCo 正运动学计算各刚体位姿参考
       align_pelvis_xy_yaw: true           # 是否将初始/恢复骨盆水平位置 XY 与偏航角 Yaw 对齐到原点
       min_link_height_m: -0.015           # 最低连杆允许高度下限（米；原默认 -0.15，真机收紧至 -0.015）

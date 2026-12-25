@@ -15,6 +15,7 @@ from .contract import BODY_JOINT_NAMES, TeleopValidationError
 from .deploy.config import validate_deploy_options
 from .paths import resolve_config_environment
 from .pico_topics_names import resolve_topic_names
+from .processors.body_skeleton import SKELETON_HUMAN_HEIGHT_M, build_skeleton
 from .processors.rp1_fk import resolve_rp1_layout
 
 RP1_BODY_PROCESSORS = frozenset({"rp1_gmr", "rp1_soma", "rp1_body"})
@@ -471,6 +472,36 @@ def _validate_configured_retargeter(
                 )
 
 
+def _validate_skeleton(
+    processors: Sequence[str],
+    processor_options: Mapping[str, Mapping[str, Any]],
+    source: str,
+) -> None:
+    for name in body_processor_names(processors):
+        options = processor_options.get(name) or {}
+        try:
+            skeleton = build_skeleton(options.get("skeleton"))
+        except (KeyError, OSError, TypeError, ValueError) as exc:
+            raise TeleopValidationError(f"{name}.skeleton: {exc}") from exc
+        if skeleton is None:
+            continue
+        if source != "pico":
+            raise TeleopValidationError(f"{name}.skeleton requires input.source: pico")
+        kind = resolve_retargeter(name, options)
+        joints, _bodies = resolve_rp1_layout(
+            target_robot=options.get("target_robot"), joint_count=options.get("joint_count")
+        )
+        if kind in {"gmr", "frax"} and len(joints) == 28:
+            height = options.get("actual_human_height", 1.75)
+            if kind == "frax":
+                height = (options.get("frax") or {}).get("human_height", height)
+            if not math.isclose(float(height), SKELETON_HUMAN_HEIGHT_M):
+                raise TeleopValidationError(
+                    f"{name}.skeleton already fixes the operator's size; set actual_human_height "
+                    f"to {SKELETON_HUMAN_HEIGHT_M:.2f}, not to the operator's height"
+                )
+
+
 def parse_teleop_visualization_layers(raw: Any) -> dict[str, bool] | None:
     """Return canonical teleop layers, or ``None`` when the YAML omitted them."""
 
@@ -732,6 +763,7 @@ class TeleopConfig:
             self.acquisition_plan,
         )
         _validate_configured_retargeter(self.processors, self.processor_options)
+        _validate_skeleton(self.processors, self.processor_options, self.source)
         body_names = body_processor_names(self.processors)
         if self.retarget is None:
             retarget = bool(body_names)

@@ -38,6 +38,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from roboparty_teleop.config import body_processor_names, load_config, resolve_retargeter  # noqa: E402
 from roboparty_teleop.contract import BODY_JOINT_NAMES  # noqa: E402
 from roboparty_teleop.processors.body_alignment import LiveBodyAligner  # noqa: E402
+from roboparty_teleop.processors.body_skeleton import build_skeleton  # noqa: E402
 from roboparty_teleop.processors.pico_motion import CANONICAL_TO_PICO  # noqa: E402
 from roboparty_teleop.processors.rp1_fk import resolve_rp1_layout  # noqa: E402
 from roboparty_teleop.runner import _build_body_backend  # noqa: E402
@@ -158,6 +159,7 @@ def run_config(path: Path, positions: np.ndarray, quaternions: np.ndarray, rate:
     if "height_bootstrap_frames" in aligner_args:  # RP1BodyProcessor's name for it
         aligner_args["bootstrap_frames"] = aligner_args.pop("height_bootstrap_frames")
     aligner = LiveBodyAligner(**aligner_args)
+    skeleton = build_skeleton(options.pop("skeleton", None))
     for key in ("build_fk_reference", "capture_visualization", "visualization_required", "joint_count", *_SHARED_KEYS):
         options.pop(key, None)
     options["joint_names"] = joint_names
@@ -170,6 +172,8 @@ def run_config(path: Path, positions: np.ndarray, quaternions: np.ndarray, rate:
     try:
         for k in range(len(positions)):
             body = {joint: [positions[k, j], quaternions[k, j]] for j, joint in enumerate(BODY_JOINT_NAMES)}
+            if skeleton is not None:
+                body = skeleton.process(body)
             aligned = aligner.process(body).poses
             t0 = time.perf_counter()
             qpos = np.asarray(backend.retarget(aligned), dtype=np.float64)

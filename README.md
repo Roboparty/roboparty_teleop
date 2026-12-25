@@ -62,6 +62,7 @@ flowchart LR
 | | `frax` (28-DoF QP IK) | Open-source ready | Single-step ElastiQP with joint-limit, floor & self-collision constraints (`scripts/setup_frax_env.sh`, Python ≥ 3.11) |
 | | `soma` (`HHTools`) | Optional external env | Runs in an isolated Python 3.12 `human-humanoid-tools` env via `HHTOOLS_PYTHON` |
 | | `none` | Open-source ready | No solver; outputs only the aligned human joints (see [Human Pose Output](#human-pose-output-retargeter-none)) |
+| | `skeleton` (optional) | Open-source ready | Brings operators of different size to one skeleton before retargeting: `uniform_scale` (one factor) or `standard_bones` (template bone lengths); see [architecture section 6.2](docs/architecture_zh.md#62-骨架统一channelsbodyretargetskeleton) |
 | **Dexterous Hands** | `controller` (RP-Hand) | Open-source ready | Maps controller trigger/grip to 6 integer motor counts `[0, 10000]` in-process |
 | | `dexpilot` (RP-Hand) | Open-source ready | 6-point Pinocchio/NLopt DexPilot for PICO 26-joint hands (`uv sync --extra dexpilot`) |
 | **Outputs** | `ros2_float_array` / `ros2_dexhand` / `ros2_human_pose` | Open-source ready | System ROS 2 Humble (Ubuntu 22.04) or Jazzy (Ubuntu 24.04) |

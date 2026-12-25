@@ -155,7 +155,33 @@ Observer 与 Processor 都不受 Supervisor 启停影响。Body 新鲜度严格�
 | `soma` | `rp1_gmr` | `external_python`（`HHTOOLS_PYTHON`） | 映射 24 点至 HHTools canonical 关节名并在独立 Python 3.12 进程运行 `NewtonBasicPipeline`，按关节名重排回 RP1 合同；默认 `persist_ik_solver: true`、`apply_feet_stabilizer: false`、`clip_floor_snap: false` |
 | `none` | `rp1_body` | `inproc` | 不加载任何 IK 求解器，不输出机器人关节；只输出对齐后的人体关节，可接 `ros2_human_pose` 或通用 `zmq`，接机器人关节输出会在加载时报错 |
 
-### 6.2 执行通道（Execution Lanes）与二进制 IPC
+### 6.2 骨架统一（`channels.body.retarget.skeleton`）
+
+不同操作员的 PICO 骨架大小不同。骨架统一在贴地对齐之前处理 24 个关节的位置，旋转不变，对所有后端和 `ros2_human_pose` 生效；`/pico/*` 原始话题和录制文件不受影响。只支持 `input.source: pico`。
+
+| 方式 | 做法 | 适用 |
+| --- | --- | --- |
+| `none`（默认） | 使用 PICO 原始骨架 | 保持原有行为 |
+| `uniform_scale` | 所有位置乘 `0.794 / 操作员腿长`，身材比例不变 | 驱动 RP1 |
+| `standard_bones` | 骨盆位置乘同一比例，每根骨换成模板长度，方向不变；双手位置会移动，合掌等接触动作会变形 | 输出人体关节，或策略直接读人体姿态 |
+
+腿长是 PICO 关节的髋到膝加膝到踝，左右平均，在第一帧可用数据上测定，之后不变。重新校准、重新穿戴或换人后须重启程序；腿长变化超过 2% 时会拒绝该帧，启用 `deploy` 时机器人回到站姿。
+
+各后端的配套设置：
+
+- **28-DoF 的 `gmr` / `frax`**：`actual_human_height` 必须为 `1.70`（否则加载时报错），并把 `min_link_height_m` 设为 `-0.015`；沿用 `-0.15` 时参考姿态会低约 11 cm。
+- **`soma`**：本身已按操作员骨长归一，无需开启。
+- **24-DoF**：没有标定过配套身高，不要套用 `1.70`。
+
+模板 `assets/pico/standard_skeleton.json` 取自一名操作员的一段站立录制，左右取平均，不是人群平均，也不是 SMPL。需要改标准腿长或换模板时写成对象：
+
+```yaml
+skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSETS}/pico/standard_skeleton.json"}
+```
+
+新增方式：在 `processors/body_skeleton.py` 写一个带 `name` 和 `process(body)` 的类，加入 `SKELETON_METHODS`，再运行 `python -m roboparty_teleop.config_schema --write` 更新配置 Schema。
+
+### 6.3 执行通道（Execution Lanes）与二进制 IPC
 
 [`roboparty_teleop/runtime/lanes.py`](../roboparty_teleop/runtime/lanes.py) 与 [`binary_ipc.py`](../roboparty_teleop/runtime/binary_ipc.py) 为通道处理器提供三种统一隔离模型（通过 `channels.<name>.execution` 配置字符串简写或 `{ mode, python, timeout_ms, startup_timeout_ms }`）：
 
@@ -163,7 +189,7 @@ Observer 与 Processor 都不受 Supervisor 启停影响。Body 新鲜度严格�
 - **`SpawnLane` (`spawn`)**：使用当前 Python 解释器拉起独立 `spawn` 子进程，通过二进制管道传递 NumPy 数组与元数据（`MSG_FRAME` / `MSG_RESULT` / `MSG_ERROR` / `FLAG_RESET`），隔离 GIL 竞争与求解器崩溃，适合 `dexpilot`。
 - **`ExternalPythonLane` (`external_python`)**：使用指定外部 Python 解释器拉起独立子进程，并自动清理宿主 `PYTHONPATH`（`hhtools_worker_env`），彻底隔离 Ubuntu 22.04 ROS 2 Humble 系统 Python 3.10 与 Python 3.12 求解器环境（如 FRAX / JAX、HHTools、独立 DexPilot 环境）。
 
-### 6.3 MuJoCo FK、ZMQ、人体关节位姿与 UFO 编码接口
+### 6.4 MuJoCo FK、ZMQ、人体关节位姿与 UFO 编码接口
 
 - **MuJoCo FK（`MuJoCoFKReferenceBuilder`）**：启动时校验模型 `nq`（24-DoF 为 31、28-DoF 为 35）、唯一 free joint 位于 `qpos[0:7]`、电机关节名称与地址严格一致，每帧 `mj_forward` 生成 27（24-DoF）或 31（28-DoF）个 `body_pos_w` / `body_quat_w`。
 - **sim2real ZMQ（`sim2real_zmq`）**：默认绑定 `tcp://*:28701`，发送无 topic 前缀的单帧 JSON（`seq`, `publish_t_ns`, `smplx_t_ns`, `pico_recv_time_ns`, `motion_first_frame`, `joint_names`, `body_names`, `joint_pos`, `body_pos_w`, `body_quat_w`），要求 `build_fk_reference: true`。

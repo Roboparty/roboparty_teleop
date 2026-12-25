@@ -26,6 +26,7 @@ DEFAULT_RP1_28DOF_URDF = ROBOT_ASSETS_DIR / "rp1_description" / "urdf" / "rp1.ur
 DEFAULT_RP1_28DOF_FRAX_SPHERES = ASSETS_DIR / "frax" / "rp1_28dof_spheres.yml"
 # Separate Python >= 3.11 environment from scripts/setup_frax_env.sh.
 DEFAULT_FRAX_PYTHON = PROJECT_ROOT / ".venv-frax" / "bin" / "python"
+DEFAULT_SKELETON_TEMPLATE = ASSETS_DIR / "pico" / "standard_skeleton.json"
 
 HAND_ASSETS_DIR = ASSETS_DIR / "hands"
 RPHAND_ASSETS_DIR = HAND_ASSETS_DIR / "rphand"

@@ -68,6 +68,7 @@ from .sources import (
 
 
 _BODY_PROCESSOR_OPTION_KEYS = {
+    "skeleton",
     "align_pelvis_xy_yaw",
     "min_link_height_m",
     "height_strategy",

@@ -1,0 +1,28 @@
+{
+  "description": "Bone lengths (child joint: metres) of one PICO operator standing still with arms out (data/pico/raw/calib_stand.npz), left/right averaged and scaled to a 0.794 m leg. Not a population average, and not SMPL.",
+  "bone_length_m": {
+    "Left_Hip": 0.1056,
+    "Right_Hip": 0.1056,
+    "Spine1": 0.1214,
+    "Left_Knee": 0.3811,
+    "Right_Knee": 0.3811,
+    "Spine2": 0.1402,
+    "Left_Ankle": 0.4129,
+    "Right_Ankle": 0.4129,
+    "Spine3": 0.0573,
+    "Left_Foot": 0.1312,
+    "Right_Foot": 0.1312,
+    "Neck": 0.2126,
+    "Left_Collar": 0.1358,
+    "Right_Collar": 0.1358,
+    "Head": 0.0926,
+    "Left_Shoulder": 0.1136,
+    "Right_Shoulder": 0.1136,
+    "Left_Elbow": 0.2382,
+    "Right_Elbow": 0.2382,
+    "Left_Wrist": 0.2263,
+    "Right_Wrist": 0.2263,
+    "Left_Hand": 0.0879,
+    "Right_Hand": 0.0879
+  }
+}
