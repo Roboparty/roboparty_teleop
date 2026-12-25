@@ -668,13 +668,33 @@ class PNLinkPollingSource(Source):
             hands_payload=hands_payload,
         )
 
-    def _poll_sdk(self) -> SourceFrame | None:
+    def _latest_sdk_avatar(self) -> Any:
         if self._app is None or self._api is None:
             return None
         latest_avatar = None
         for event in self._app.poll_next_event():
             if event.event_type == self._api.MCPEventType.AvatarUpdated:
                 latest_avatar = event.event_data.avatar_handle
+        return latest_avatar
+
+    def poll_local_joints(self) -> list[PNJointRecord] | None:
+        """Return the newest SDK avatar as local joint records, or ``None``.
+
+        Drains the same SDK event queue as :meth:`poll`; use one or the other.
+        """
+
+        if not self._started:
+            raise RuntimeError("PNLinkPollingSource must be started before poll_local_joints()")
+        if self.provider != "sdk":
+            raise RuntimeError("poll_local_joints() needs provider='sdk'")
+        with self._sdk_lock:
+            latest_avatar = self._latest_sdk_avatar()
+            if latest_avatar is None:
+                return None
+            return _extract_avatar_joints(self._api, latest_avatar)
+
+    def _poll_sdk(self) -> SourceFrame | None:
+        latest_avatar = self._latest_sdk_avatar()
         if latest_avatar is None:
             return None
 
