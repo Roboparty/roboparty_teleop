@@ -19,7 +19,7 @@
 2. PICO 与电脑的无线网络互通，电脑与机器人的网络互通。
 3. 机器人已吊挂或支撑，周围留出动作空间，急停可用。
 4. 穿戴者与安全员约定好口令：开始、回站姿、急停。
-5. [teleop_ros2_28dof.yaml](../configs/rp1_deploy/teleop_ros2_28dof.yaml) 中的 `actual_human_height` 默认为 `1.75`（米），应改为穿戴者的实际身高。
+5. [teleop_ros2_28dof.yaml](../configs/rp1_deploy/teleop_ros2_28dof.yaml) 中的 `actual_human_height` 默认为 `1.75`（米），**不要改成穿戴者的身高**：身高差异会因此放大。不同身高的人共用时，按 [7.4 节](#74-不同身高的人共用骨架统一)启用骨架统一。PICO 头显里的身高仍按实际填写。
 
 ## 2. 启动 PC Service
 
@@ -51,7 +51,7 @@
 
 ![按头显提示完成校准](assets/pico_sop/08-calibration.png)
 
-追踪器移位或重新穿戴后，需要重新校准，并**重启电脑端程序**。
+追踪器移位、重新穿戴或换人后，需要重新校准，并**重启电脑端程序**。
 
 ### 3.3 连接客户端
 
@@ -87,7 +87,9 @@ ip -br -4 address
 ./scripts/rp1_deploy/run_local.sh --check
 ```
 
-输出的 JSON 中不应出现任何 `*_error` 字段。检查通过后启动：
+输出的 JSON 中不应出现任何 `*_error` 字段。
+
+启动前，穿戴者先**站直并保持静止**，直到预览里出现骨架后再过 1–2 秒。程序在收到数据约 0.6 秒后确定地面高度，之后不再更新；这时弯腰会让参考姿态一直偏高。检查通过后启动：
 
 ```bash
 ./scripts/rp1_deploy/run_local.sh
@@ -227,7 +229,18 @@ trigger 对应抓握，grip 对应捏合，幅度见 [controller.yaml](../config
 
 ### 7.3 使用 rp1_deploy_wbc
 
-机器人端改用 `rp1_deploy_wbc` 时，将 `wbc.yaml` 中的 `wbc_runtime_mode` 设为 `teleop`。电脑端改用该仓库的 `tools/start_wbc_teleop_local.sh`，它会以 WBC 专用配置调用本仓库的 `run_local.sh`。启动顺序和按键以该仓库的文档为准。
+机器人端改用 `rp1_deploy_wbc` 时，将 `wbc.yaml` 中的 `wbc_runtime_mode` 设为 `teleop`。电脑端改用该仓库的 `tools/start_wbc_teleop_local.sh`，它会以 WBC 专用配置调用本仓库的 `run_local.sh`。启动顺序和按键以该仓库的文档为准。需要骨架统一时，在 WBC 专用配置 `teleop_wbc_28dof.yaml` 里开启，方法同 7.4 节。
+
+### 7.4 不同身高的人共用（骨架统一）
+
+默认关闭。首次启用先吊挂测试。在现场配置的 `retarget` 下修改两行：
+
+```yaml
+skeleton: uniform_scale
+actual_human_height: 1.70
+```
+
+启动后终端会打印测得的腿长和比例，例如 `Skeleton uniform_scale: operator leg 0.850 m, scale 0.934`。换人、重新穿戴或重新校准后必须重启电脑端程序；否则数据会被拒绝，机器人停在站姿，终端提示 `PICO leg length changed`。另一种方式 `standard_bones` 及其限制见[架构说明 6.2 节](architecture_zh.md#62-骨架统一channelsbodyretargetskeleton)。
 
 ## 8. 正常退出
 

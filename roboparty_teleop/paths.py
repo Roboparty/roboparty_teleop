@@ -28,6 +28,7 @@ DEFAULT_RP1_28DOF_FRAX_SPHERES = ASSETS_DIR / "frax" / "rp1_28dof_spheres.yml"
 DEFAULT_FRAX_PYTHON = PROJECT_ROOT / ".venv-frax" / "bin" / "python"
 DEFAULT_PN_CALIBRATION = ASSETS_DIR / "pn" / "pn_axis_to_rp1_28dof_current.json"
 DEFAULT_PN_NEUTRAL_CALIBRATION = ASSETS_DIR / "pn" / "pn_axis_to_rp1_28dof_neutral.json"
+DEFAULT_SKELETON_TEMPLATE = ASSETS_DIR / "pico" / "standard_skeleton.json"
 DEFAULT_PN_RP1_SDK_DIR = PACKAGE_ROOT / "vendor" / "pnlink"
 
 HAND_ASSETS_DIR = ASSETS_DIR / "hands"

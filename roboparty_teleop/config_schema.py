@@ -214,10 +214,12 @@ def build_config_json_schema() -> dict[str, Any]:
     )
     from .deploy.config import DEPLOY_IDLE_PRESETS, HAND_STOP_MODES
     from .pico_topics_names import TOPICS as PICO_DEFAULT_TOPICS
+    from .processors.body_skeleton import SKELETON_METHODS
     from .recording.config import RECORDING_DEFAULTS
 
     source_enum = sorted(set(VALID_SOURCES) | {"pico", "xrobot"})
     body_retargeters = sorted(VALID_RETARGETERS)
+    skeleton_methods = ["none", *SKELETON_METHODS]
     hand_retargeters = sorted(VALID_HAND_RETARGETERS)
     channel_executions = sorted(VALID_CHANNEL_EXECUTIONS)
     publish_modes = sorted(VALID_PUBLISH_MODES)
@@ -651,8 +653,42 @@ def build_config_json_schema() -> dict[str, Any]:
                 "enum": [24, 28],
                 "description": "RP1 机器人全身主动关节数量（24 或 28）。",
             },
+            "skeleton": {
+                "default": "none",
+                "description": (
+                    "PICO 骨架统一方式：none（关闭）、uniform_scale（统一大小：整体乘一个比例）"
+                    "或 standard_bones（统一骨长：每根骨换成模板长度）。可写方式名，也可写配置对象。"
+                ),
+                "oneOf": [
+                    {"type": "string", "enum": skeleton_methods},
+                    {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["method"],
+                        "properties": {
+                            "method": {
+                                "type": "string",
+                                "enum": skeleton_methods,
+                                "description": "统一方式。",
+                            },
+                            "leg_length_m": {
+                                "type": "number",
+                                "minimum": 0.3,
+                                "maximum": 1.5,
+                                "default": 0.794,
+                                "description": "标准腿长（米）：PICO 关节的髋到膝加膝到踝。",
+                            },
+                            "template": {
+                                "type": "string",
+                                "description": "standard_bones 的骨长模板 JSON，默认 assets/pico/standard_skeleton.json。",
+                            },
+                        },
+                    },
+                ],
+            },
             "actual_human_height": _env_var_or_number(
-                "操作员真实身高（米），用于人体到机器人的骨骼比例缩放（如 1.75 或 ${RP1_HUMAN_HEIGHT}）。",
+                "操作员真实身高（米），用于人体到机器人的骨骼比例缩放（如 1.75 或 ${RP1_HUMAN_HEIGHT}）；"
+                "启用 skeleton 后，RP1 28-DoF 的 GMR / FRAX 必须填 1.70，并配合 min_link_height_m: -0.015。",
                 default=1.75,
                 exclusive_minimum=0,
             ),

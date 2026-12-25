@@ -10,6 +10,7 @@ import numpy as np
 from ..contract import BODY_JOINT_NAMES
 from .base import ProcessorFrameError, RobotReference, require_components
 from .body_alignment import LiveBodyAligner
+from .body_skeleton import build_skeleton
 
 
 class BodyRetargeter(Protocol):
@@ -262,6 +263,7 @@ class RP1BodyProcessor:
         name: str = "rp1_gmr",
         reference_builder: Callable[[Any, Any], dict[str, Any]] | None = None,
         body_aligner: LiveBodyAligner | None = None,
+        skeleton: str | Mapping[str, Any] | None = None,
         align_pelvis_xy_yaw: bool = True,
         min_link_height_m: float = 0.01,
         height_strategy: str = "bootstrap",
@@ -280,6 +282,7 @@ class RP1BodyProcessor:
         self._visualization_required = bool(visualization_required)
         self._runtime_errors: deque[ProcessorFrameError] = deque(maxlen=32)
         self._retarget_attempted = False
+        self._skeleton = build_skeleton(skeleton)
         self._body_aligner = body_aligner or LiveBodyAligner(
             align_pelvis_xy_yaw=align_pelvis_xy_yaw,
             min_link_height_m=min_link_height_m,
@@ -350,7 +353,8 @@ class RP1BodyProcessor:
         body = frame.body
         body_pose_dict = body.to_named_pose_dict()
         try:
-            alignment = self._body_aligner.process(body_pose_dict)
+            poses = body_pose_dict if self._skeleton is None else self._skeleton.process(body_pose_dict)
+            alignment = self._body_aligner.process(poses)
         except Exception as exc:
             raise ProcessorFrameError(self.name, "alignment", exc) from exc
         human_pose = self._human_pose(frame, alignment.poses)

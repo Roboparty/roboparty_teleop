@@ -15,7 +15,8 @@ class RobotReference:
 
     ``human_pose`` holds the operator's own joints (``joint_names``,
     ``position`` in metres, ``orientation`` wxyz, ``frame_id``). It is not scaled
-    to the robot, and a reference may carry only this.
+    to the robot; the ``skeleton`` option may have brought it to a standard size.
+    A reference may carry only this.
     """
 
     sequence_id: int

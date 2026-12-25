@@ -68,6 +68,7 @@ flowchart LR
 | | `pn_mink`（28-DoF 微分 QP IK） | 开箱即用 | 面向 PN-Link 的 Mink/DAQP 求解器（`execution: spawn`） |
 | | `soma`（`HHTools`） | 可选外部环境 | 通过 `HHTOOLS_PYTHON` 在独立 Python 3.12 `human-humanoid-tools` 子进程中运行 |
 | | `none` | 开箱即用 | 无求解器，只输出对齐后的人体关节（见[人体位姿输出](#人体位姿输出retargeter-none)） |
+| | `skeleton`（可选） | 开箱即用 | 重定向前统一不同操作员的骨架：`uniform_scale`（统一大小）或 `standard_bones`（统一骨长），见[架构说明 6.2 节](docs/architecture_zh.md#62-骨架统一channelsbodyretargetskeleton) |
 | **灵巧手重定向** | `controller`（RP-Hand） | 开箱即用 | 同进程将手柄 trigger/grip 映射为 6 路 `[0, 10000]` 整数指令 |
 | | `dexpilot`（RP-Hand） | 开箱即用 | 6 点 Pinocchio/NLopt DexPilot，兼容 PICO 26 关节与 PN 20 关节（`uv sync --extra dexpilot`） |
 | **输出传输** | `ros2_float_array` / `ros2_dexhand` / `ros2_human_pose` | 开箱即用 | 由系统 ROS 2 Humble（Ubuntu 22.04）或 Jazzy（Ubuntu 24.04）提供 |
