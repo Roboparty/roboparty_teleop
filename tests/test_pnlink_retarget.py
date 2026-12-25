@@ -538,6 +538,8 @@ def test_load_teleop_ros2_pnlink_28dof_yaml():
     assert config.deploy["enabled"] is True
     assert config.deploy["transition_steps"] == 100
     assert config.deploy["source_timeout_ms"] == config.supervision["stale_after_ms"]
+    # Same height correction as the legacy rp_teleop pn.yaml root_z_offset_m.
+    assert config.deploy["publish_root_height_offset"] == -0.02
     assert config.supervision["output_rate_hz"] == 50.0
     assert config.processor_options["rp1_body"]["retargeter"] == "pn_mink"
     assert Path(config.processor_options["rp1_body"]["pn_mink"]["calibration"]).is_file()

@@ -100,6 +100,9 @@ deploy:
   idle_preset: rp1_28dof_stand # 站姿预设，与 rp1_deploy_new 的 joint_default_angle 一致
   transition_steps: 100      # 站姿 <-> 跟随的插值步数（50 Hz 下为 2 秒）
   source_timeout_ms: 200     # 动捕中断超过此时长后平滑退回站姿，需重新按 A（ms，与 stale_after_ms 一致）
+  # 根部高度偏置（米）：IK 之后、A/X 对齐之前叠加到跟随帧，站姿不受影响。
+  # 沿用旧 rp_teleop configs/processors/pn.yaml 的 root_z_offset_m（原始 demo -0.04，本地拟合 -0.02）；换穿戴者时检查最终脚位。
+  publish_root_height_offset: -0.02
   services: true             # 注册 ROS 2 Trigger 服务，作用与 A/X 相同
   start_service: start_teleop # 切入跟随的服务名
   stop_service: stop_teleop   # 退回站姿的服务名
