@@ -270,6 +270,33 @@ def test_runner_marks_only_the_hand_whose_sample_is_unusable():
     assert not left.released and right.released
 
 
+@pytest.mark.parametrize("missing_pose", [None, [0.0] * 7])
+def test_disconnected_controller_defaults_never_arm_a_hand(missing_pose):
+    runner = UnifiedTeleopRunner(load_config(PICO))
+    worker = runner._supervisor_worker
+    tracker = SourceComponentTracker(("controllers",))
+
+    def feed(step, left):
+        frame = SourceFrame(timestamp_ns=step, controllers={"left": left, "right": _pad(step)})
+        runner._process_frame(frame, changed_components=tracker.observe(frame))
+
+    # Before the headset connects the SDK may expose zero axes and no usable pose.
+    disconnected = {"trigger": 0.0, "grip": 0.0}
+    if missing_pose is not None:
+        disconnected["pose"] = missing_pose
+    feed(1, disconnected)
+    hands = worker.control_snapshot().hands
+    assert not hands["left"]["fresh"] and hands["right"]["fresh"]
+    left = worker.hand_supervisors["rp_hand_left"]
+    assert left.latest_reference() is None
+    feed(2, _pad(0.1))
+    assert left.request_start() is None and left.released
+    feed(3, disconnected)
+    assert not left.released and not worker.control_snapshot().hands["left"]["fresh"]
+    feed(4, _pad(0.2))
+    assert not left.released and left.request_start() is None
+
+
 def test_bad_pico_body_frame_is_dropped_and_the_hands_continue():
     runner = UnifiedTeleopRunner(load_config(PICO))
     worker = runner._supervisor_worker
@@ -283,13 +310,14 @@ def test_bad_pico_body_frame_is_dropped_and_the_hands_continue():
     assert worker.hand_supervisors["rp_hand_left"].latest_reference() is not None
 
 
-def test_body_loss_does_not_restart_the_hand_solvers():
-    runner = UnifiedTeleopRunner(load_config(PNLINK))
+@pytest.mark.parametrize("config, body", [(PICO, "rp1_gmr"), (PNLINK, "rp1_body")])
+def test_body_loss_does_not_restart_the_hand_solvers(config, body):
+    runner = UnifiedTeleopRunner(load_config(config))
     resets = []
     for processor in runner.pipeline.processors:
         processor.on_tracking_lost = lambda name=processor.name: resets.append(name)
     runner._on_input_stale()
-    assert resets == ["rp1_body"]
+    assert resets == [body]
 
 
 def test_pad_buttons_reach_a_hand_next_to_a_ufo_output():
@@ -351,7 +379,8 @@ def _edited(tmp_path, source, old, new):
     return path
 
 
-def test_hand_options_defaults_and_effective_config(tmp_path):
+def test_hand_options_defaults_and_effective_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("XR_SOURCE_MODE", "polling")
     pn, pico = load_config(PNLINK), load_config(PICO)
     assert pn.supervision["hand_stale_after_ms"] == 300.0
     assert pico.supervision["hand_stale_after_ms"] == 1000.0
@@ -359,9 +388,12 @@ def test_hand_options_defaults_and_effective_config(tmp_path):
     effective = config_to_effective_dict(pn)
     assert effective["runtime"]["hand_stale_after_ms"] == 300.0
     assert effective["deploy"]["hand_stop"] == "open"
+    assert config_to_effective_dict(pico)["runtime"]["hand_stale_after_ms"] == 1000.0
 
-    body_only = load_config(CONFIGS / "teleop_ros2_pnlink_28dof.yaml")
-    assert body_only.supervision["hand_stale_after_ms"] == 300.0
+    body_only = load_config(CONFIGS / "teleop_ros2_28dof.yaml")
+    assert body_only.supervision["hand_stale_after_ms"] == 1000.0
+    pn_body_only = load_config(CONFIGS / "teleop_ros2_pnlink_28dof.yaml")
+    assert pn_body_only.supervision["hand_stale_after_ms"] == 300.0
 
     held = load_config(_edited(tmp_path, PICO, "hand_stop: open", "hand_stop: hold"))
     policies = UnifiedTeleopRunner(held)._supervisor_worker.hand_policies

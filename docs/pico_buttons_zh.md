@@ -16,24 +16,15 @@
 - 某只手的数据无效，或中断达到 `runtime.hand_stale_after_ms`（PICO 1000 ms，PN-Link 300 ms）时，只停这只手并保持姿势，不会张开。数据恢复后重新按 `A` 才继续。
 - 没有新鲜数据时按 `A` 会被忽略，终端打印原因；数据恢复后需要再按一次。
 - `X` 优先于 `A`；按住 `X` 时 `A` 无效（UFO 配置的手柄 `X` 不参与本仓库的启停）。跟随中再按 `A` 只恢复因断流停下的手，不影响正在跟随的身体和手。
-- 未启用 `deploy` 且未启用录制的配置中，按住右 `B` 时 `A` 无效；`deploy` 配置中右 `B` 没有作用。
+- 未启用 `deploy` 的配置中，按住右 `B` 时 `A` 无效；`deploy` 配置中右 `B` 没有作用。
 
 启动进程的终端 `A`/`X`、Viser 页面的按钮和 `/start_teleop`、`/stop_teleop` 服务（仅 `deploy` 配置）按同样的规则控制本仓库的参考输出，手柄没有数据时也可用。UFO 页面显示 `Resume reference (A)` / `Pause reference (X)`，这些操作不发送 PICO 按键，也不直接启动或停止机器人 policy；机器人使用 PICO 控制。
 
-PN-Link 配置不采集手柄，只使用终端按键：`N`/`F` 开始/停止采集，`C` 标定，`R` 恢复手部姿态，`A`/`X` 控制跟随和站姿；`A`/`X` 的行为与 `configs/rp1_deploy/` 相同：`A` 平滑过渡到跟随，`X` 平滑过渡回站姿并继续发布。使用手套配置时，按 `X`、`F`、`C`、`R` 都会让双手在 0.3 秒内张开（`deploy.hand_stop: hold` 时保持姿势）。按 `A` 时还须已开始采集且没有命令在执行。UFO 的独立按键通道在参考暂停时仍发送新鲜按键，`A/B/X/Y` 的 policy 行为由消费端决定，停止参考发布本身不等于电机急停。
+PN-Link 配置不采集手柄，只使用终端按键：`N`/`F` 开始/停止采集，`C` 标定，`R` 恢复手部姿态，`A`/`X` 控制跟随和站姿；`A`/`X` 的行为与 `configs/rp1_deploy/` 相同：`A` 平滑过渡到跟随，`X` 平滑过渡回站姿并继续发布。使用手套配置时，按 `X`、`F`、`C`、`R` 都会让双手在 0.3 秒内张开（`deploy.hand_stop: hold` 时保持姿势）。按 `A` 时还须已开始采集且没有命令在执行，RoboData 的 `follow` 命令同样受此限制（返回 `pn_busy`）。UFO 的独立按键通道在参考暂停时仍发送新鲜按键，`A/B/X/Y` 的 policy 行为由消费端决定，停止参考发布本身不等于电机急停。
 
----
+## RoboData 托管模式
 
-## 可选远端录制模式（`recording.enabled: true`）
-
-当配置文件开启顶层 `recording.enabled: true` 且输入源为 PICO 时（需采集 `controllers.secondary`），副键用于控制远端 ROS 2 录制客户端（上升沿触发，须先松开再按）：
-
-| 按键 | 行为 |
-| --- | --- |
-| 右 B（`right.secondary`） | 发送 `StartRecording` 请求开始录制（启用录制后右 B 只用于录制，不影响 `A`） |
-| 左 Y（`left.secondary`） | 发送 `StopRecording` 请求停止并保存录制；若同帧同时按下 B 与 Y，**Y 优先于 B** |
-
-退出遥操作进程时不会擅自向远端发送停止请求，录制结束需显式按下左 `Y`。Viser 侧边栏会同步展示只读「录制 / Recording」状态面板。
+启用控制租约后，A 只上报按键，RoboData 按准备清单和批次状态决定是否请求跟随。X 仍在本地停止。B 和 Y 由 RoboData 映射为开始录制与停止保存。终端、Viser 和 ROS 不能绕过授权启动。详见[控制接口](control_api_zh.md)。
 
 ---
 

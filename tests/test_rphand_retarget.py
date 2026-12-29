@@ -396,28 +396,39 @@ def test_rphand_processor_dexpilot_lanes_and_resets(execution: str) -> None:
         )
         assert proc.process(frame_lost) is None
 
-        # 3. PN 20-joint input after tracking loss triggers reset_count == 1.
-        pn_joints = _make_pn_20_joints("right", include_explicit_tips=False)
-        frame_pn = TeleopFrame(
+        # 3. PICO input after tracking loss triggers reset_count == 1.
+        frame_resumed = TeleopFrame(
             timestamp_ns=3000,
             sequence=3,
-            hands={"right": HandState(joints=None, active=True, timestamp_ns=3000, pn_joints=pn_joints, generation=1)},
+            hands={"right": _make_pico_hand_state("right", generation=1)},
         )
-        ref_pn = proc.process(frame_pn)
-        assert ref_pn is not None
-        assert ref_pn.metadata["reset"] is True
-        assert ref_pn.joint_position[0] == 1000  # 0.1 * reset_count(1) * 10000
+        ref_resumed = proc.process(frame_resumed)
+        assert ref_resumed is not None
+        assert ref_resumed.metadata["reset"] is True
+        assert ref_resumed.joint_position[0] == 1000  # 0.1 * reset_count(1) * 10000
 
         # 4. Generation change (1 -> 2) triggers reset_count == 2.
         frame_gen2 = TeleopFrame(
             timestamp_ns=4000,
             sequence=4,
-            hands={"right": HandState(joints=None, active=True, timestamp_ns=4000, pn_joints=pn_joints, generation=2)},
+            hands={"right": _make_pico_hand_state("right", generation=2)},
         )
         ref_gen2 = proc.process(frame_gen2)
         assert ref_gen2 is not None
         assert ref_gen2.metadata["reset"] is True
         assert ref_gen2.joint_position[0] == 2000  # 0.1 * reset_count(2) * 10000
+
+        # 5. PN-Link 20-joint input (generation 2 -> 3) goes through the same lane.
+        pn_joints = _make_pn_20_joints("right", include_explicit_tips=False)
+        frame_pn = TeleopFrame(
+            timestamp_ns=5000,
+            sequence=5,
+            hands={"right": HandState(joints=None, active=True, timestamp_ns=5000, pn_joints=pn_joints, generation=3)},
+        )
+        ref_pn = proc.process(frame_pn)
+        assert ref_pn is not None
+        assert ref_pn.metadata["reset"] is True
+        assert ref_pn.joint_position[0] == 3000  # 0.1 * reset_count(3) * 10000
     finally:
         proc.close()
 
@@ -476,7 +487,7 @@ def test_modular_yaml_configs_load_validate_and_build() -> None:
     # Validation rejects missing required component for hand retargeter.
     with pytest.raises(TeleopValidationError, match="requires 'hands'"):
         TeleopConfig(
-            source="pnlink",
+            source="pico",
             components=("body",),
             processors=("rp1_body", "rp_hand_left"),
             processor_options={
@@ -661,7 +672,7 @@ def test_thumb_flexion_side_coupling_behavior_and_validation(
 
     # Validation rejects bool, out-of-range, and non-finite coupling before importing DexPilot.
     def _write_cfg(coupling: Any) -> Path:
-        doc = yaml.safe_load(DEFAULT_PN_HAND_DEXPILOT_CONFIG.read_text(encoding="utf-8"))
+        doc = yaml.safe_load(DEFAULT_RPHAND_DEXPILOT_CONFIG.read_text(encoding="utf-8"))
         doc["hand_model_profile"] = str(DEFAULT_RPHAND_CONFIG)
         doc["left"]["urdf_path"] = str(DEFAULT_RPHAND_LEFT_URDF)
         doc["left"]["thumb_flexion_side_coupling"] = coupling

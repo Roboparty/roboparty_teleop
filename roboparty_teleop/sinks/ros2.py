@@ -69,7 +69,12 @@ class _Ros2Sink(Sink[Mapping[str, Any]]):
         try:
             if self.node is None:
                 if not self._rclpy.ok():
-                    self._rclpy.init(); self._owns_context = True
+                    from rclpy.signals import SignalHandlerOptions
+
+                    # The runner handles signals. Keep DDS alive until services and
+                    # publishers have stopped, including the final UFO stop message.
+                    self._rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+                    self._owns_context = True
                 self.node = self._rclpy.create_node(self.node_name); self._owns_node = True
             qos = resolve_ros2_qos(self.qos)
             self._publisher = self.node.create_publisher(self._message_type, self.topic, qos)
@@ -326,14 +331,6 @@ class Ros2UFOLatentSink(_Ros2Sink):
         self._dimension_type, self._control_type = MultiArrayDimension, UInt64MultiArray
         with self._control_lock:
             self._last_control = None
-        if self.node is None:
-            import rclpy
-            from rclpy.signals import SignalHandlerOptions
-
-            if not rclpy.ok():
-                # Keep DDS alive until close() has sent stop, including on Ctrl+C.
-                rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-                self._owns_context = True
         super()._open()
         try:
             self._controls = self.node.create_publisher(UInt64MultiArray, self.control_topic, 10)

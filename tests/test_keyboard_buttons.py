@@ -18,10 +18,12 @@ from roboparty_teleop.sources import SourceFrame
 from roboparty_teleop.visualization.keyboard_gui import attach_keyboard_gui
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+PICO_CONFIGS = ("rp1_deploy/teleop_ros2_28dof.yaml", "teleop_modular_pico_body_hands.yaml")
 PNLINK_CONFIGS = (
     "teleop_ros2_pnlink_28dof.yaml",
     "teleop_modular_pnlink_body_hands.yaml",
 )
+DEPLOY_CONFIGS = (*PICO_CONFIGS, *PNLINK_CONFIGS)
 
 IDLE_JOINTS = (
     -0.1, 0.0, 0.0, -0.3, -0.2, 0.0,
@@ -145,7 +147,7 @@ def test_keyboard_x_stops_while_the_pad_holds_a():
     assert supervisor.state is ReferenceState.MANUAL_STOP
 
 
-@pytest.mark.parametrize("name", PNLINK_CONFIGS)
+@pytest.mark.parametrize("name", DEPLOY_CONFIGS)
 @pytest.mark.parametrize("controller_stop", [False, True])
 def test_keyboard_a_resumes_after_each_x_without_captured_controllers(
     name, controller_stop
@@ -173,7 +175,7 @@ def test_keyboard_a_resumes_after_each_x_without_captured_controllers(
         assert supervisor.tick() is not None
 
 
-@pytest.mark.parametrize("name", PNLINK_CONFIGS)
+@pytest.mark.parametrize("name", DEPLOY_CONFIGS)
 def test_keyboard_a_resumes_after_stall_without_captured_controllers(name):
     runner, supervisor, feed = _keyboard_gate(load_config(CONFIGS / name))
     feed()
@@ -186,8 +188,8 @@ def test_keyboard_a_resumes_after_stall_without_captured_controllers(name):
     assert supervisor.state is ReferenceState.LIVE
 
 
-def _pn_follow(name):
-    """Shipped PN-Link config driven by real keys, one 50 Hz tick at a time."""
+def _deploy_follow(name):
+    """Shipped PICO or PN-Link config driven by real keys, one 50 Hz tick at a time."""
 
     runner = UnifiedTeleopRunner(load_config(CONFIGS / name))
     worker = runner._supervisor_worker
@@ -243,9 +245,9 @@ def _max_step(frames):
 _SMOOTH_STEP = 0.0171
 
 
-@pytest.mark.parametrize("name", PNLINK_CONFIGS)
-def test_pnlink_stands_until_a_then_blends_both_ways(name):
-    press, policy, tick = _pn_follow(name)
+@pytest.mark.parametrize("name", DEPLOY_CONFIGS)
+def test_deploy_stands_until_a_then_blends_both_ways(name):
+    press, policy, tick = _deploy_follow(name)
     frames = tick(5)
     assert policy.mode == "idle"
     assert frames[-1][7:] == pytest.approx(IDLE_JOINTS)
@@ -268,9 +270,9 @@ def test_pnlink_stands_until_a_then_blends_both_ways(name):
     assert _max_step(frames) <= _SMOOTH_STEP
 
 
-@pytest.mark.parametrize("name", PNLINK_CONFIGS)
-def test_pnlink_interrupted_transitions_do_not_jump(name):
-    press, policy, tick = _pn_follow(name)
+@pytest.mark.parametrize("name", DEPLOY_CONFIGS)
+def test_deploy_interrupted_transitions_do_not_jump(name):
+    press, policy, tick = _deploy_follow(name)
     frames = tick(1)
     for key, count in (("a", 40), ("x", 30), ("a", 10), ("a", 60), ("x", 50), ("a", 100)):
         press(key)
@@ -280,9 +282,9 @@ def test_pnlink_interrupted_transitions_do_not_jump(name):
     assert _max_step(frames) <= _SMOOTH_STEP
 
 
-@pytest.mark.parametrize("name", PNLINK_CONFIGS)
-def test_pnlink_data_loss_returns_to_stand_until_a(name):
-    press, policy, tick = _pn_follow(name)
+@pytest.mark.parametrize("name", DEPLOY_CONFIGS)
+def test_deploy_data_loss_returns_to_stand_until_a(name):
+    press, policy, tick = _deploy_follow(name)
     frames = tick(1)
     press("a")
     frames += tick(120)
@@ -349,3 +351,8 @@ def test_attach_keyboard_gui_wires_a_and_x_buttons(reference_only):
     gui.buttons[0].handler(None)
     gui.buttons[1].handler(None)
     assert clicks == ["start", "stop"]
+
+
+@pytest.fixture(autouse=True)
+def _pico_polling(monkeypatch):
+    monkeypatch.setenv("XR_SOURCE_MODE", "polling")

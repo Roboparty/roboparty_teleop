@@ -12,14 +12,14 @@ PICO (24 点全身 / 26 点手部 / 手柄 / 头显) 或 PN-Link (100 Hz 惯性�
   └─ channels.right_hand  -> controller | dexpilot | none       -> RP-Hand 右手 6 路整数指令 [0, 10000]
 ```
 
-各通道共享同一套 canonical 数据合同、组件级变化检测、新鲜度检查与生命周期管理，且彼此保持独立算法与输出契约；输出的启停由 `ReferenceSupervisor` 决定，身体和每只手各有一个；同时支持可选的 `deploy` 平滑站姿混合、`visualization` 三层 3D 预览、`pico_topics` 原始话题桥接以及 `recording` 远端录制控制。
+各通道共享同一套 canonical 数据合同、组件级变化检测、新鲜度检查与生命周期管理，且彼此保持独立算法与输出契约；输出的启停由 `ReferenceSupervisor` 决定，身体和每只手各有一个；同时支持可选的 `deploy` 平滑站姿混合、`visualization` 三层 3D 预览、`pico_topics` 原始话题桥接以及 `control` 控制接口。
 
 ---
 
 ## 2. 完整数据流
 
 ```text
-Option B YAML (input / runtime / channels / deploy / visualization / pico_topics / recording)
+Option B YAML (input / runtime / channels / deploy / visualization / pico_topics / control)
   -> AcquisitionPlan（polling 模式下在调用 SDK getter 前过滤组件与字段）
   -> Source：
        ├─ PICO: XRobotPollingSource / XRobotNativeCallbackSource / PollingCallbackAdapter
@@ -31,11 +31,10 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
   -> FrameSelector（normalize 后的防御边界）
   -> 依赖路由分发（Observer 与 Processor 始终运行，不受启停影响）：
        ├─ [旁路] pico_topics（/pico/* 原始 ROS 2 话题）
-       ├─ [旁路] recording（独立 ROS 2 Context 后台线程 RecordingController，监听 B/Y 边沿）
        ├─ channels.body -> RP1BodyProcessor（GMR / PN-Mink / FRAX / SOMA / none）
        │    ├─ Execution Lane：inproc | spawn | external_python（二进制管道 IPC）
        │    ├─ MuJoCo FK -> 内存 raw RobotReference（31-D / 35-D + 27/31 刚体位姿；none 只含人体关节位姿）
-       │    └─ [旁路] 异步 Viser / MuJoCo Viewer（normalized / scaled / robot_reference + 健康/录制面板）
+       │    └─ [旁路] 异步 Viser / MuJoCo Viewer（normalized / scaled / robot_reference + 健康面板）
        └─ channels.left_hand / right_hand -> RPHandProcessor（controller / dexpilot / none）
             └─ Execution Lane：inproc | spawn | external_python -> 6 路整数计数 [0, 10000]
   -> ReferenceSupervisor（启停判断，身体和每只手各一个）-> SupervisedOutputWorker（独立输出线程）：
@@ -45,11 +44,11 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
             （空闲站姿 / 100 帧平滑过渡）-> ROS 2 /tracking/current_reference [+ sparse5]
 ```
 
-只要配置了输出，Supervisor 就自动启用。主循环只有一个（`UnifiedTeleopRunner._run_input_loop`）：重定向 producer 不持有输出 sink，只将有效参考写入同进程内存接口；输出线程是最终 ROS 2 / ZMQ sink 的唯一 owner。Supervisor 决定实时参考能否放行；`deploy.enabled` 只决定机器人如何运动。普通模式下，未放行的输出直接不发送（支持 `fixed_rate` 定时发布或 `event_driven` 事件驱动立即发布）；`deploy` 模式下身体始终按 `output_rate_hz`（随仓配置为 50 Hz）持续发布，由 `DeployReferencePolicy` 生成空闲站姿、过渡插值或实时参考。可视化、录制与 `/pico/*` 原始话题均为旁路，不受 Supervisor 启停影响，也不阻塞控制与发布线程。
+只要配置了输出，Supervisor 就自动启用。主循环只有一个（`UnifiedTeleopRunner._run_input_loop`）：重定向 producer 不持有输出 sink，只将有效参考写入同进程内存接口；输出线程是最终 ROS 2 / ZMQ sink 的唯一 owner。Supervisor 决定实时参考能否放行；`deploy.enabled` 只决定机器人如何运动。普通模式下，未放行的输出直接不发送（支持 `fixed_rate` 定时发布或 `event_driven` 事件驱动立即发布）；`deploy` 模式下身体始终按 `output_rate_hz`（随仓配置为 50 Hz）持续发布，由 `DeployReferencePolicy` 生成空闲站姿、过渡插值或实时参考。可视化与 `/pico/*` 原始话题均为旁路，不受 Supervisor 启停影响，也不阻塞控制与发布线程。
 
 ---
 
-## 3. Option B 六段式（+ 可选录制）配置与 Schema 自省
+## 3. Option B 六段式（+ 可选控制接口）配置与 Schema 自省
 
 仓库所有随附 YAML 均采用 **Option B 通道结构**（同时向后兼容旧版顶层 `processing:` / `outputs:` / `safety:` / `supervision:`、`input.components`、`input.pn` 与 `source: xrobot`）：
 
@@ -61,7 +60,6 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
 | `deploy` | 真机平滑过渡与空闲站姿状态机：`enabled`、`idle_preset`（`rp1_28dof_stand \| rp1_28dof_default`）、单字段站姿覆盖、在线偏置、`transition_steps`、`/start_teleop` 与 `/stop_teleop` 服务 |
 | `visualization` | Viser / MuJoCo 3D 可视化：`enabled`、`robot_config`、`port`、`render_hz`、`required`、`layers` |
 | `pico_topics` | 同进程 `/pico/*` 原始 ROS 2 话题桥接与自定义话题名覆盖 |
-| `recording`（可选） | 远端 ROS 2 录制客户端配置：`enabled`、`task`、`start_service`、`stop_service`、`status_topic`、`status_timeout_s`、`request_timeout_s` |
 
 ### 环境变量语法、JSON Schema 与 CLI 自省
 
@@ -69,7 +67,7 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
 - **全量参考模板**：[`configs/reference.full.yaml`](../configs/reference.full.yaml) 本身是一份可直接加载的权威 Option B 完整配置模板。
 - **Draft-07 JSON Schema**：[`roboparty_teleop/config_schema.py`](../roboparty_teleop/config_schema.py) 生成 [`configs/schema/teleop_config.schema.json`](../configs/schema/teleop_config.schema.json)（单元测试保证代码与 Schema 零漂移），并通过 `.vscode/settings.json` 自动绑定至各 YAML 目录。
 - **CLI 自省命令**：
-  - `python -m roboparty_teleop --describe [PATH]`：按路径查询字段类型、枚举值与中文说明（如 `--describe input.capture`、`--describe channels.body`、`--describe recording`）。
+  - `python -m roboparty_teleop --describe [PATH]`：按路径查询字段类型、枚举值与中文说明（如 `--describe input.capture`、`--describe channels.body`、`--describe control`）。
   - `python -m roboparty_teleop --show-effective --config <yaml>`：展开变量与默认值，输出最终生效的完整 YAML。
 
 ---
@@ -99,7 +97,7 @@ input:
 
 可配置业务字段涵盖 5 类组件共 16 个布尔开关：Body（`pose` / `velocity` / `acceleration`）、Controller（`pose` / `trigger` / `grip` / `axis` / `axis_click` / `primary` / `secondary`）、Hand（`pose` / `active`）、Head（`pose`）与 Motion Tracker（`pose` / `velocity` / `acceleration`）。关闭的字段在 raw 帧中省略，在 canonical 合同中保持 `None`，绝不伪装成真实零值或按键松开。结构元数据（availability/count、全局/Body/IMU/Tracker timestamp、Tracker serial）不开放业务开关，仅在对应组件启用时读取。
 
-当前全身重定向、Viewer、ROS 2 与 ZMQ 仅消费 Body pose，因此随仓配置默认关闭 Body velocity/acceleration。显式开启导数字段时，若 SDK 未提供、形状异常或含 NaN/Inf，source 会限频告警（首次立即提示，随后同字段每 5 秒最多一次）并将其降级为 `None`，不影响有效 pose。配置加载期会严格校验各通道、viewer、`pico_topics`、Supervisor 与 `recording` 所需的输入字段（例如 PICO 源配置了输出时要求采集 `controllers.primary`，未启用 `deploy` 时还要求 `controllers.secondary`；启用 `recording.enabled: true` 且为 PICO 源时要求采集 `controllers.secondary`）。
+当前全身重定向、Viewer、ROS 2 与 ZMQ 仅消费 Body pose，因此随仓配置默认关闭 Body velocity/acceleration。显式开启导数字段时，若 SDK 未提供、形状异常或含 NaN/Inf，source 会限频告警（首次立即提示，随后同字段每 5 秒最多一次）并将其降级为 `None`，不影响有效 pose。配置加载期会严格校验各通道、viewer、`pico_topics`、Supervisor 与 `control` 所需的输入字段（例如 PICO 源配置了输出时要求采集 `controllers.primary`，未启用 `deploy` 时还要求 `controllers.secondary`）。
 
 ### 4.2 Native Callback
 
@@ -123,7 +121,7 @@ SDK 回调给出完整 snapshot，adapter 将其送入单槽 latest-frame buffer
 
 - **Body 变化**：发布 Body topic，只触发依赖 Body 的处理器（GMR / PN-Mink / FRAX / SOMA）。
 - **某侧 Hand 变化**：只发布该侧 Hand active/poses，并触发依赖该侧 Hand 的处理器（如 `RPHandProcessor` `dexpilot` 模式）。
-- **某侧 Controller joy/button 变化**：发布该侧 joy，触发依赖按键/扳机的处理器（如 `RPHandProcessor` `controller` 模式）。Supervisor 与 `recording` 的按键由采集线程直接读取，不等待求解。
+- **某侧 Controller joy/button 变化**：发布该侧 joy，触发依赖按键/扳机的处理器（如 `RPHandProcessor` `controller` 模式）。Supervisor 与 `control` 的按键由采集线程直接读取，不等待求解。
 - **某侧 Controller pose 变化**：发布该侧 pose，并触发依赖 controller pose 的处理器。
 - **Head 变化**：仅触发明确依赖 Head 的处理器。
 
@@ -268,7 +266,6 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 - **`Retarget stream`**：`STARTING`（灰）、`LIVE`（绿，`< delayed_after_ms`）、`DELAYED`（黄）、`STALE/ERROR`（红，`>= stale_after_ms`）；含 `reference age max (1 s)`、`PICO input age max (1 s)` 与 `GMR solve time max (1 s)`（使用本机 `monotonic` / `perf_counter_ns`，仅驻留内存，不改变安全门控）。
 - **`Pipeline`**：输入/重定向生产端状态。
 - **`Supervisor`**：显示状态、操作提示与最终输出（普通配置为 active / blocked / held，deploy 配置为 following / stand pose），独立着色；状态变化同时打印到终端。
-- **`录制 / Recording`**（启用 `recording.enabled: true` 时自动挂载）：只读录制状态、时长计时器与异常告警。
 
 ---
 
@@ -288,8 +285,8 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 启停与断流语义：
 
 - **启动 (`WAIT_START`)**：输出初始锁定，收到新鲜数据后提示按 A 开始。例外：唯一输出为 `ros2_ufo_latent` 的配置启动即放行。
-- **A 的规则**：右 A 须先松开再按下，且按下时存在新鲜数据；否则本次按键被忽略并打印原因，不会留到数据恢复后生效。按住左 X 时 A 无效；跟随中再按 A 只恢复因断流停下的手，不影响仍在跟随的部分。未启用 `deploy` 且未启用录制的配置中，按住右 B 时 A 也无效。
-- **直接请求**：终端 `A` / `X`、网页 Start / Stop 按钮与 `/start_teleop`、`/stop_teleop` 服务遵循同样的规则，手柄没有数据时也可用。PN-Link 还要求已开始采集且没有命令在执行。
+- **A 的规则**：右 A 须先松开再按下，且按下时存在新鲜数据；否则本次按键被忽略并打印原因，不会留到数据恢复后生效。按住左 X 时 A 无效；跟随中再按 A 只恢复因断流停下的手，不影响仍在跟随的部分。未启用 `deploy` 的配置中，按住右 B 时 A 也无效。
+- **直接请求**：终端 `A` / `X`、网页 Start / Stop 按钮与 `/start_teleop`、`/stop_teleop` 服务遵循同样的规则，手柄没有数据时也可用。PN-Link 还要求已开始采集且没有命令在执行，控制接口的 `follow` 同样受此限制（返回 `pn_busy`）。
 
 - **手动停止 (`MANUAL_STOP`)**：左 X 上升沿立即停止实时参考（retarget 与 viewer 继续更新，即使配置 `hold_last` 也不重发旧帧；左 X 与右 A 同帧时停止优先）。普通配置停止发布，`deploy` 配置平滑退回站姿。恢复须松开左 X，再松开并重新按右 A。
 - **过时等待恢复 (`STALE` -> `WAIT_REARM`)**：Body 过时后停止实时参考并重置重定向连续状态（UFO 保留 IK 状态与高度基线直至重启）；新 Body 返回后求解与 viewer 自动恢复，但最终输出仍保持阻断，直到再次按 A。没有输出的纯预览配置在数据恢复后自动继续，无需按 A。
@@ -298,15 +295,9 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 
 ---
 
-## 10. 可选远端录制模块（`recording:`）
+## 10. 控制接口与录制边界
 
-[`roboparty_teleop/recording/`](../roboparty_teleop/recording/__init__.py) 提供与主控制循环完全解耦的远端 ROS 2 数据采集录制控制：
-
-- **独立 ROS 2 线程与上下文**：`RecordingController`（[`client.py`](../roboparty_teleop/recording/client.py)）仅在专属后台守护线程中运行 `SingleThreadedExecutor`，使用独立的 `rclpy.context.Context` 并懒加载 `rclpy` 与外部 `capture_recorder` 消息/服务接口（`RecordingStatus` / `StartRecording` / `StopRecording`），未启用 `recording.enabled: true` 时零额外依赖。
-- **请求关联状态机**：每次开始录制生成唯一 `request_id`（UUID），追踪 `unknown` / `idle` / `starting` / `recording` / `saving` / `error` 及 `stop-after-start` 挂起态；状态心跳超时（`status_timeout_s`，默认 3.0 s）时仅标记断联，绝不擅自假设远端已停止录制。
-- **手柄触发与优先级**：PICO 模式下监听 `right.secondary`（右 **B**，开始录制）与 `left.secondary`（左 **Y**，停止并保存）上升沿（同帧按下时 **Y 优先于 B**）；启用录制后右 B 只用于开始录制，不影响 Supervisor 启停。
-- **安全退出约定**：退出遥操作进程时，客户端仅关闭本地后台线程与 ROS 上下文，**绝不擅自向远端发送未授权的停止请求**，录制生命周期由操作员显式按下 Y 键掌控。
-- **Viser 状态面板**：[`panel.py`](../roboparty_teleop/recording/panel.py)（`RecordingPanel`）在启用 `visualization` 时自动挂载只读「录制 / Recording」面板，实时显示连接态、录制状态、时长计时器与缺失话题警告。
+`control` 提供命令回执、状态快照、PICO 按键边沿和独占租约。托管时本地不能开始跟随，停止不依赖租约。RoboData 负责会话、开停录、验收与回放。详见[控制协议](control_api_zh.md)。
 
 ---
 
@@ -347,7 +338,7 @@ configs/
 - **无硬件开发与单测**：仅需 `uv sync --locked --extra test`（加 `--extra gmr --extra viewer --extra zmq` 可运行 GMR、ZMQ 与离线回放预览），直接执行 `.venv/bin/python -m pytest -q`。
 - **PICO 实时遥操作**：需运行 XRoboToolkit PC Service、连接头显并启用人体/手部跟踪，且已在 `.venv` 中编译固定版本 `xrobotoolkit_sdk`；ROS 2 模式需系统安装 Humble/Jazzy。
 - **PN-Link 实时动捕**：默认使用随仓 SDK，需配置正确网段；换用其他 SDK 版本时导出 `PN_RP1_SDK_DIR`（离线 `jsonl` 回放不加载 SDK）。
-- **可选后端**：FRAX 需运行 `./scripts/setup_frax_env.sh` 创建 `.venv-frax`；SOMA 需独立 `HHTOOLS_PYTHON` 环境；RP-Hand DexPilot 需 `--extra dexpilot`；远端录制需系统存在 `capture_recorder` ROS 2 接口包；UFO 需外部 ONNX 权重与配套部署端。
+- **可选后端**：FRAX 需运行 `./scripts/setup_frax_env.sh` 创建 `.venv-frax`；SOMA 需独立 `HHTOOLS_PYTHON` 环境；RP-Hand DexPilot 需 `--extra dexpilot`；UFO 需外部 ONNX 权重与配套部署端。
 
 ### 当前已知边界
 

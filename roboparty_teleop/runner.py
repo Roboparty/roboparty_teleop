@@ -5,6 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
+import hashlib
+import json
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -242,6 +246,9 @@ def build_processors(
             )
         elif name in RP_HAND_PROCESSORS:
             side = "left" if name == "rp_hand_left" else "right"
+            options["require_controller_pose"] = any(
+                output["processor"] == name for output in config.outputs
+            )
             processors.append(RPHandProcessor(side=side, name=name, **options))
     return processors
 
@@ -304,6 +311,41 @@ def _teleop_visualization_layers(config: TeleopConfig) -> Any | None:
     return visualization_layers_from_mapping(raw, defaults=TELEOP_LAYER_DEFAULTS)
 
 
+def _build_info(config: TeleopConfig) -> dict[str, Any]:
+    """Identify the running teleop for session metadata (commit + config hash)."""
+
+    from .config import config_to_effective_dict
+
+    info: dict[str, Any] = {}
+    try:
+        from importlib.metadata import version
+
+        info["version"] = version("roboparty-teleop")
+    except Exception:
+        info["version"] = None
+    package_dir = Path(__file__).resolve().parent
+    try:
+        commit = subprocess.run(
+            ["git", "-C", str(package_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=2.0, check=True,
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "-C", str(package_dir), "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True, text=True, timeout=2.0, check=True,
+        ).stdout.strip()
+        info["commit"] = commit or None
+        info["dirty"] = bool(dirty)
+    except Exception:
+        info["commit"] = None
+        info["dirty"] = None
+    try:
+        effective = json.dumps(config_to_effective_dict(config), sort_keys=True, default=str)
+        info["config_sha256"] = hashlib.sha256(effective.encode("utf-8")).hexdigest()
+    except Exception:
+        info["config_sha256"] = None
+    return info
+
+
 class UnifiedTeleopRunner:
     def __init__(self, config: TeleopConfig, *, sdk: Any | None = None) -> None:
         self.config, self.sdk = config, sdk
@@ -311,11 +353,6 @@ class UnifiedTeleopRunner:
             set(config.components), config.acquisition_plan
         )
         self._observers: list[Any] = []
-        self._recording: Any | None = None
-        if config.recording.get("enabled", False):
-            from .recording.client import RecordingController
-
-            self._recording = RecordingController(config.recording)
         self._supervisor_worker: SupervisedOutputWorker | None = None
         output_types = {output["type"] for output in config.outputs}
         self._ufo_output = "ros2_ufo_latent" in output_types
@@ -402,7 +439,6 @@ class UnifiedTeleopRunner:
                         render_hz=render_hz,
                         required=required,
                         keyboard=self._keyboard,
-                        recording_controller=self._recording,
                     )
                 )
             elif layers.any_pico() or layers.scaled_body:
@@ -418,7 +454,6 @@ class UnifiedTeleopRunner:
                         render_hz=render_hz,
                         required=required,
                         keyboard=self._keyboard,
-                        recording_controller=self._recording,
                     )
                 )
             if layers.any_pico() and not capture_visualization:
@@ -483,7 +518,7 @@ class UnifiedTeleopRunner:
                 )
                 if deploy["services"]:
                     deploy_services = DeployTeleopServices(
-                        self._request_start,
+                        self._service_start,
                         self._request_stop,
                         start_service=deploy["start_service"],
                         stop_service=deploy["stop_service"],
@@ -528,6 +563,28 @@ class UnifiedTeleopRunner:
                 primary_processor=body_names[0] if body_names else None,
                 hand_supervisors=hand_supervisors,
                 hand_policies=hand_policies,
+                publish_enabled=not config.control["enabled"] or config.control["publish_on_start"],
+                managed=config.control["enabled"] and config.control["lease_timeout_ms"] > 0,
+            )
+            # The control API calls request_follow directly; gate it here too.
+            self._supervisor_worker.follow_allowed = self._follow_allowed
+        self._control: Any = None
+        self._control_server: Any = None
+        if self._supervisor_worker is not None and (config.control or {}).get("enabled"):
+            from .control import ControlServer, TeleopController
+
+            self._control = TeleopController(
+                self._supervisor_worker,
+                source=config.source,
+                build=_build_info(config),
+                launch_id=os.environ.get("RP_TELEOP_LAUNCH_ID"),
+                lease_timeout_s=float(config.control.get("lease_timeout_ms", 0.0)) / 1000.0,
+            )
+            self._control_server = ControlServer(
+                self._control,
+                command_endpoint=config.control["command_endpoint"],
+                status_endpoint=config.control["status_endpoint"],
+                status_rate_hz=config.control["status_rate_hz"],
             )
         self._buffer: LatestFrameBuffer[Any] = LatestFrameBuffer()
         self._source: Any = None
@@ -535,20 +592,22 @@ class UnifiedTeleopRunner:
 
     def _open(self) -> None:
         try:
-            if self._recording is not None:
-                self._recording.start()
             for observer in self._observers:
                 observer.start()
+                if hasattr(observer, "wait_ready"):
+                    observer.wait_ready()
             for processor in self._processors:
                 starter = getattr(processor, "start", None)
                 if starter is not None:
                     starter()
             if self._supervisor_worker is not None:
                 self._supervisor_worker.start()
+            if self._control_server is not None:
+                self._control_server.start()
         except BaseException:
-            if self._recording is not None:
+            if self._control_server is not None:
                 try:
-                    self._recording.close()
+                    self._control_server.stop()
                 except BaseException:
                     pass
             try:
@@ -578,9 +637,9 @@ class UnifiedTeleopRunner:
     def _close(self, *, source_close_timeout_s: float = 2.0) -> None:
         restore_default_signals()
         errors: list[BaseException] = []
-        if getattr(self, "_recording", None) is not None:
+        if getattr(self, "_control_server", None) is not None:
             try:
-                self._recording.close()
+                self._control_server.stop()
             except BaseException as exc:
                 errors.append(exc)
         if self._supervisor_worker is not None:
@@ -646,6 +705,12 @@ class UnifiedTeleopRunner:
         value = getattr(controller, name, None)
         return None if value is None else bool(value)
 
+    def _service_start(self) -> str | None:
+        # ROS Trigger carries no lease. A supervised stop is always allowed.
+        if self.config.control["enabled"] and self.config.control["lease_timeout_ms"]:
+            return "start requires the control lease"
+        return self._request_start()
+
     def _follow_allowed(self) -> bool:
         source = getattr(self, "_pnlink_source", None)
         return source is None or source.follow_allowed
@@ -702,8 +767,7 @@ class UnifiedTeleopRunner:
             if self._ufo_output
             else worker.observe_buttons
         )
-        # B starts a recording when that is enabled, and has no role in deploy.
-        ignore_b = self._recording is not None or bool(self.config.deploy.get("enabled"))
+        ignore_b = bool(self.config.deploy.get("enabled"))
         observe_buttons(
             right_primary=self._raw_button(frame, "right", "primary"),
             right_secondary=(
@@ -719,12 +783,9 @@ class UnifiedTeleopRunner:
 
     def _observe_source_sample(self, frame: Any) -> None:
         if frame is not None:
-            recording = getattr(self, "_recording", None)
-            if recording is not None:
-                recording.observe_buttons(
-                    self._raw_button(frame, "right", "secondary"),
-                    self._raw_button(frame, "left", "secondary"),
-                )
+            control = getattr(self, "_control", None)
+            if control is not None:
+                control.observe_source_frame(frame)
             for observer in [*self._observers, *self._source_sinks]:
                 callback = getattr(observer, "on_source_sample", None)
                 if callback is not None:
@@ -931,6 +992,8 @@ class UnifiedTeleopRunner:
             frame, next_generation = self._buffer.wait_next(
                 generation, timeout_ms / 1000.0
             )
+            if self._control_server is not None:
+                self._control_server.raise_if_failed()
             check_error = getattr(self._source, "raise_if_failed", None)
             if check_error is not None:
                 check_error()

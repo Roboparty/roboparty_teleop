@@ -46,7 +46,7 @@
 #                   安装 Red Hat YAML 扩展即可获得实时字段补全、类型校验与中文悬停文档。
 #   - 查询字段文档：.venv/bin/python -m roboparty_teleop --describe [路径]
 #                   示例：--describe / --describe input.capture / --describe runtime
-#                        --describe channels.body.retarget / --describe deploy / --describe recording
+#                        --describe channels.body.retarget / --describe deploy / --describe control
 #   - 查看生效配置：.venv/bin/python -m roboparty_teleop --show-effective --config configs/reference.full.yaml
 #   - 校验配置加载：.venv/bin/python -m roboparty_teleop --config configs/reference.full.yaml --check-sdk
 # ==============================================================================
@@ -110,7 +110,7 @@ input:
   #
   # 【写法 C：完全省略 input.capture（自动推导）】
   #   - 当 Option B 配置中同时省略 capture 与旧版 components 时，config.py 会根据
-  #     channels、输出、visualization.layers、pico_topics、deploy 与 recording
+  #     channels、输出、visualization.layers、pico_topics、deploy 与 control
   #     自动推导最小必需采集字段集合。
   #
   # 全部 5 组件 / 16 字段明细：
@@ -138,7 +138,7 @@ input:
 #   - 按 X 立即停止（手柄左 X、终端 X、网页 Stop 或 deploy.stop_service）。
 #   - 身体数据超过 stale_after_ms 没有更新时自动停止。
 #   - 停止后须松开并重新按 A。没有新鲜数据时按 A 会被忽略，不会保留到数据恢复。
-#   - A 与 X 同时按下时以 X 为准。未启用 deploy 和 recording 时，按住右 B 期间按 A 无效。
+#   - A 与 X 同时按下时以 X 为准。未启用 deploy 时，按住右 B 期间按 A 无效。
 #   - 停止后：未启用 deploy 时不再发送（断流且 stale_action: hold_last 时除外）；
 #     启用 deploy 时身体平滑退回站姿，双手按 deploy.hand_stop 张开或保持。
 #   - 左右手各自判断断流（hand_stale_after_ms），A / X 同时作用于身体和双手。
@@ -488,20 +488,11 @@ pico_topics:
   # 还支持 publish / view / view_port / show_body / show_controllers / duration 选项。
 
 # ==============================================================================
-# 第七段（可选）：recording —— 远端 ROS 2 数据采集录制控制与 Viser 状态面板
-# （通过独立后台 ROS 2 线程与 capture_recorder 服务/状态话题通信，零阻塞主控制循环；
-#   退出遥操作时不会擅自向远端发送未授权停止请求，录制生命周期由显式 Y 键掌控。）
-# ==============================================================================
-recording:
-  # 是否启用远端 ROS 2 录制客户端（布尔，默认 false；启用且输入源为 pico 时要求采集 controllers.secondary）：
-  #   - 手柄按键约定（上升沿触发，需先松开再按；Y 键优先于 B 键）：
-  #       * 右手柄 B 键（right.secondary）：开始录制（启用录制后不影响按 A）
-  #       * 左手柄 Y 键（left.secondary） ：停止并保存录制
-  #   - 启用 visualization 时，Viser 侧边栏自动挂载只读「录制 / Recording」状态面板与计时器。
+# 第七段（可选）：本机控制 API。托管时由 RoboData 的 overlay 设置端点与租约。
+control:
   enabled: false
-  task: ""                                   # 可选默认录制任务标签（字符串，支持 ${VAR:-default} 环境变量）
-  start_service: /recording/start            # 远端 StartRecording ROS 2 服务绝对路径名（须以 / 开头）
-  stop_service: /recording/stop              # 远端 StopRecording ROS 2 服务绝对路径名（须以 / 开头）
-  status_topic: /recording/status            # 远端 RecordingStatus 心跳话题绝对路径名（RELIABLE + TRANSIENT_LOCAL）
-  status_timeout_s: 3.0                      # 状态心跳超时判定阈值（秒，有限正数，默认 3.0）
-  request_timeout_s: 45.0                    # Start/Stop 服务调用响应超时阈值（秒，有限正数，默认 45.0）
+  command_endpoint: tcp://127.0.0.1:5590
+  status_endpoint: tcp://127.0.0.1:5591
+  status_rate_hz: 10
+  publish_on_start: false
+  lease_timeout_ms: 0  # 0 禁用租约；RoboData 使用 1500 ms

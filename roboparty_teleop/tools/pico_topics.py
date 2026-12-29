@@ -278,7 +278,11 @@ class PicoTopicBridge:
         self._rclpy = rclpy
         self._PoseArray, self._PoseStamped, self._Bool, self._Joy = PoseArray, PoseStamped, Bool, Joy
         if not rclpy.ok():
-            rclpy.init()
+            from rclpy.signals import SignalHandlerOptions
+
+            # The observer can be first to initialize the shared ROS context.
+            # Do not tear it down on SIGINT while deploy services are spinning.
+            rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
             self._owns_context = True
         self._node = rclpy.create_node(self.node_name)
         qos = _tracking_qos()

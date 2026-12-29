@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import queue
 import threading
 import time
@@ -41,6 +41,22 @@ _STATE_HINTS = {
 }
 
 
+PUBLISH_DISABLED = "publish permission is off"
+PN_BUSY = "PN-Link: wait for capture data or the running command"
+
+
+@dataclass(frozen=True, slots=True)
+class ControlSnapshot:
+    mode: str
+    in_stand: bool
+    publish: str
+    input_lock: bool
+    health: ReferenceHealthSnapshot
+    fresh: bool
+    released: bool
+    hands: dict[str, dict[str, Any]]
+
+
 class SupervisedOutputWorker:
     """Apply the Supervisor's decision to every sink, apart from the solvers.
 
@@ -69,6 +85,8 @@ class SupervisedOutputWorker:
         primary_processor: str | None = None,
         hand_supervisors: Mapping[str, ReferenceSupervisor] | None = None,
         hand_policies: Mapping[str, HandOutputPolicy] | None = None,
+        publish_enabled: bool = True,
+        managed: bool = False,
     ) -> None:
         if output_rate_hz <= 0:
             raise ValueError("output_rate_hz must be positive")
@@ -101,12 +119,90 @@ class SupervisedOutputWorker:
         self._wakeup = threading.Event()
         self._ready = threading.Event()
         self._output_lock = threading.RLock()
+        self._managed = managed
+        self.check_lease: Callable[[], bool] | None = None
+        # Source gate shared by every follow path (A/terminal/service and the
+        # control API): PN-Link withholds poses while capture is stopped or a
+        # N/F/C/R command such as calibration is running. Must not block.
+        self.follow_allowed: Callable[[], bool] | None = None
+        self._input_lock = managed
+        self._publish_enabled = publish_enabled
+        self._publish_off_pending = False
+        self._stand_sent = False
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
         self._last_reported_state: ReferenceState | None = None
         self._last_printed: str | None = None
         self._messages: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._printer: threading.Thread | None = None
+
+    @property
+    def publish_enabled(self) -> bool:
+        with self._output_lock:
+            return self._publish_enabled
+
+    @property
+    def publish_off_pending(self) -> bool:
+        with self._output_lock:
+            return self._publish_off_pending
+
+    @property
+    def input_lock(self) -> bool:
+        with self._output_lock:
+            return self._input_lock
+
+    def set_input_lock(self, locked: bool) -> None:
+        with self._output_lock:
+            self._input_lock = locked
+
+    def _gate(self) -> str:
+        if self._publish_off_pending:
+            return "off_pending"
+        return "on" if self._publish_enabled else "off"
+
+    def set_publish_enabled(self, enabled: bool) -> str:
+        with self._output_lock:
+            if enabled:
+                if self._publish_off_pending:
+                    return self._gate()  # never cancel a safety blend with a new grant
+                if not self._publish_enabled:
+                    self._stand_sent = False
+                self._publish_enabled = True
+                self._publish_off_pending = False
+            elif self._gate() == "on":
+                self.request_stop()
+                if self.deploy_policy is None or self._settled():
+                    self._publish_enabled = False
+                else:
+                    self._publish_off_pending = True
+            return self._gate()
+
+    def _settled(self) -> bool:
+        return self._stand_sent and all(p.stopped for p in self.hand_policies.values())
+
+    def mode(self) -> str:
+        with self._output_lock:
+            if self.deploy_policy is None:
+                return "follow" if self.supervisor.decide().released else "stopped"
+            mode = self.deploy_policy.mode
+            return {"idle": "stand", "live": "follow"}.get(mode, mode)
+
+    def control_snapshot(self) -> ControlSnapshot:
+        with self._output_lock:
+            health = self.supervisor.health_snapshot()
+            mode = self.mode()
+            hands = {}
+            for name, hand in self.hand_supervisors.items():
+                h = hand.health_snapshot()
+                hands[name.removeprefix("rp_hand_")] = {
+                    "state": h.state.value, "age_ms": h.age_ms, "rate_hz": h.rate_hz,
+                    "fresh": h.age_ms is not None and h.age_ms < hand.stale_after_ms,
+                }
+            return ControlSnapshot(
+                mode, mode in {"stand", "stopped"}, self._gate(), self._input_lock, health,
+                health.age_ms is not None and health.age_ms < self.supervisor.stale_after_ms,
+                self.supervisor.released, hands,
+            )
 
     @property
     def error(self) -> BaseException | None:
@@ -165,7 +261,11 @@ class SupervisedOutputWorker:
 
     def mark_stale(self) -> None:
         with self._output_lock:
-            self.supervisor.mark_stale()
+            if self._managed:
+                # An explicit loss invalidates even a recently received body frame.
+                self.supervisor.mark_lost()
+            else:
+                self.supervisor.mark_stale()
 
     def mark_hand_lost(self, processor: str) -> None:
         """Stop one hand after a sample that gave no usable command."""
@@ -191,7 +291,11 @@ class SupervisedOutputWorker:
         """
 
         with self._output_lock if wait_for_output else nullcontext():
+            # A is a raw button event in managed mode. Only the lease holder
+            # can turn it into a follow. X still reaches every supervisor here.
+            allow_start = not self._managed and not self._input_lock and self._gate() == "on"
             released = self.supervisor.observe_buttons(
+                start_allowed=allow_start,
                 right_primary=right_primary,
                 right_secondary=right_secondary,
                 left_primary=left_primary,
@@ -202,12 +306,29 @@ class SupervisedOutputWorker:
                     right_secondary=right_secondary,
                     left_primary=left_primary,
                     # An A that the body refused must not start the hands.
-                    start_allowed=released,
+                    start_allowed=allow_start and released,
                 )
             return released
 
     def request_start(self) -> str | None:
         with self._output_lock:
+            if self._managed or self._input_lock:
+                return "local start is locked"
+            return self.request_follow()
+
+    def request_follow(self) -> str | None:
+        with self._output_lock:
+            if self._gate() != "on":
+                return PUBLISH_DISABLED
+            if self.follow_allowed is not None and not self.follow_allowed():
+                return PN_BUSY
+            if self._managed and self.deploy_policy is not None and not self._stand_sent and not self.supervisor.released:
+                return "waiting for the stand"
+            if self._managed:
+                for hand in self.hand_supervisors.values():
+                    age = hand.health_snapshot().age_ms
+                    if age is None or age >= hand.stale_after_ms:
+                        return "hand input is not fresh"
             refusal = self.supervisor.request_start()
             if refusal is None:
                 # A channel that already follows is left alone, so A resumes a
@@ -217,6 +338,9 @@ class SupervisedOutputWorker:
                     if hand_refusal is not None:
                         self._messages.put(f"{name}: A ignored: {hand_refusal}")
             return refusal
+
+    def request_restore(self) -> None:
+        self.request_stop()
 
     def request_stop(self) -> None:
         """Stop; no live reference is sent after this returns."""
@@ -314,7 +438,11 @@ class SupervisedOutputWorker:
         )
 
     def _publish_hands(self, *, arrived_only: bool = False) -> None:
+        if not self._publish_enabled:
+            return
         for name, supervisor in self.hand_supervisors.items():
+            if self._managed and not self.supervisor.released and supervisor.released:
+                supervisor.request_stop()
             decision = supervisor.decide()
             self._report_hand(name, supervisor, decision)
             reference = decision.latest
@@ -353,14 +481,22 @@ class SupervisedOutputWorker:
                 sink.publish(payload)
 
     def _publish_cycle(self) -> None:
+        # Expiry cannot rely solely on the ZMQ thread. Always take the lease
+        # lock before (never inside) the output lock, like the command handlers.
+        if self.check_lease is not None:
+            self.check_lease()
         for observer in self.observers:
             checker = getattr(observer, "raise_if_failed", None)
             if checker is not None:
                 checker()
         with self._output_lock:
             decision = self.supervisor.decide()
-            self._publish_body(decision)
-            self._publish_hands()
+            if self._publish_enabled:
+                self._publish_body(decision)
+                self._stand_sent = self.deploy_policy is not None and self.deploy_policy.mode == "idle"
+                self._publish_hands()
+                if self._publish_off_pending and self._settled():
+                    self._publish_enabled = self._publish_off_pending = False
             if self.deploy_services is not None:
                 self.deploy_services.spin_once()
         self._report_state(decision)

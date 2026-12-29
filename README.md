@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README_zh.md)
 
-**RoboParty Teleop** (`roboparty_teleop`) is a modular Python teleoperation framework for the **RP1 humanoid robot** and **RP-Hand dexterous hands**. It connects XR headsets and motion-capture systems (PICO / XRoboToolkit, Noitom PN-Link) to interchangeable whole-body and hand retargeting backends, isolated execution lanes, real-time safety supervision, 3D browser visualization, optional remote recording, and ROS 2 / ZeroMQ outputs.
+**RoboParty Teleop** (`roboparty_teleop`) is a modular Python teleoperation framework for the **RP1 humanoid robot** and **RP-Hand dexterous hands**. It connects XR headsets and motion-capture systems (PICO / XRoboToolkit, Noitom PN-Link) to interchangeable whole-body and hand retargeting backends, isolated execution lanes, real-time safety supervision, 3D browser visualization, an optional control API, and ROS 2 / ZeroMQ outputs.
 
 This repository is a `uv`-managed Python package (no ament `package.xml` or `colcon build` required). When ROS 2 transport is enabled, `rclpy` and message packages come from the system ROS 2 installation.
 
@@ -36,7 +36,6 @@ flowchart LR
     UFO["ROS 2 UFO Latent\n/ufo/live_z & /ufo/pico_control"]
     VIS["Async Viser / MuJoCo\n3D Viewer (:8080)"]
     PTOP["Optional /pico/*\nROS 2 Topics"]
-    REC["Optional Remote Recording\n(capture_recorder client + panel)"]
   end
 
   PICO --> PLAN
@@ -45,7 +44,6 @@ flowchart LR
   DELTA --> BODY
   DELTA --> HANDS
   DELTA -.-> PTOP
-  DELTA -.-> REC
   BODY --> SUP
   BODY -.-> VIS
   HANDS --> SUP
@@ -76,7 +74,6 @@ flowchart LR
 | | `ros2_ufo_latent` | Optional external weights | ONNX backward encoder client; weights & robot-side actor are not bundled (see [`docs/ufo_teleop.md`](docs/ufo_teleop.md)) |
 | **Tooling & Ops** | Viser + MuJoCo 3D viewer, offline replay/comparison | Open-source ready | `uv sync --extra viewer`; side-by-side clip comparison at `:8090` |
 | | Option B YAML Schema & CLI introspection | Open-source ready | Draft-07 JSON Schema + `--describe` / `--show-effective` |
-| | Remote recording (`recording:`) | Optional external ROS 2 pkg | Dedicated ROS 2 client + Viser panel targeting external `capture_recorder` service/status interfaces |
 
 ---
 
@@ -202,103 +199,27 @@ Using `/usr/bin/python3` matches the system ROS 2 native extensions (3.10 on Hum
 
 ### 3. Build and Attach the XRoboToolkit SDK
 
-Keep using the **same terminal** from step 2 and run 3.1–3.3 from the repository root. The build pins two verified commits (using the Axellwppr Pybind fork with native frame callback support and `$ORIGIN` RPATH, plus `pybind11==3.0.1`):
+Keep using the **same terminal** from step 2 and build from the repository root. The build pins two verified commits (using the Axellwppr Pybind fork with native frame callback support and `$ORIGIN` RPATH, plus `pybind11==3.0.1`):
 
 | Component | Upstream Repository | Pinned Commit |
 | --- | --- | --- |
 | Native SDK | [XR-Robotics/XRoboToolkit-PC-Service](https://github.com/XR-Robotics/XRoboToolkit-PC-Service) | `85bac4dbc1fd5cef42c74a160d9c30aa3491f122` |
 | Python binding | [Axellwppr/XRoboToolkit-PC-Service-Pybind](https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind) | `a7ae949849ef335f0fa7bbef1e741c5b35e2124e` |
 
-**3.1 Clone and check out pinned revisions**
+From the project root, set `XROBOT_SRC` to the parent of both Git repositories. Skip the clone commands if the pinned commits are already present. No checkout changes are needed.
 
 ```bash
-export TELEOP_ROOT="$PWD"
 export XROBOT_SRC="$HOME/xrobotoolkit_src_pinned_20260917"
-export XROBOT_NATIVE="$XROBOT_SRC/XRoboToolkit-PC-Service/RoboticsService/PXREARobotSDK"
-export XROBOT_PYBIND="$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
-
 mkdir -p "$XROBOT_SRC"
 git clone https://github.com/XR-Robotics/XRoboToolkit-PC-Service.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service"
 git clone https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
 
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" checkout --detach \
-  85bac4dbc1fd5cef42c74a160d9c30aa3491f122
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" checkout --detach \
-  a7ae949849ef335f0fa7bbef1e741c5b35e2124e
-
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" rev-parse HEAD
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" rev-parse HEAD
+./scripts/setup_pico_sdk.sh
 ```
 
-**3.2 Build the native SDK and stage headers**
-
-```bash
-cmake -S "$XROBOT_NATIVE" -B "$XROBOT_NATIVE/build-teleop" \
-  -DCMAKE_BUILD_TYPE=Release
-cmake --build "$XROBOT_NATIVE/build-teleop" --parallel 2
-
-test -f "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so"
-mkdir -p "$XROBOT_PYBIND/lib" "$XROBOT_PYBIND/include/nlohmann"
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" "$XROBOT_PYBIND/lib/"
-cp "$XROBOT_NATIVE/PXREARobotSDK.h" "$XROBOT_PYBIND/include/"
-cp -r "$XROBOT_NATIVE/nlohmann/." "$XROBOT_PYBIND/include/nlohmann/"
-```
-
-**3.3 Apply the shutdown GIL deadlock fix and build the Python extension**
-
-The pinned Pybind `deinit()` holds the Python GIL while joining the SDK receiver thread, which may itself wait for the GIL in `notifyFrameCallback`. Apply the idempotent patch below before compiling into `.venv/vendor/xrobot/`:
-
-```bash
-"$TELEOP_ROOT/.venv/bin/python" - <<'PY'
-import os
-from pathlib import Path
-
-path = Path(os.environ["XROBOT_PYBIND"]) / "bindings/py_bindings.cpp"
-original = """void deinit() {
-    py::gil_scoped_acquire gil;
-    {
-        std::lock_guard<std::mutex> lock(callbackMutex);
-        FrameCallback = py::function();
-    }
-    PXREADeinit();
-}"""
-fixed = original.replace("    PXREADeinit();",
-    "    // The SDK joins its receiver, which may be waiting for the GIL in notifyFrameCallback.\n"
-    "    py::gil_scoped_release release;\n    PXREADeinit();")
-source = path.read_text()
-if source.count(original) == 1:
-    path.write_text(source.replace(original, fixed))
-elif source.count(fixed) != 1:
-    raise SystemExit("Unexpected SDK deinit implementation; check the pinned binding revision")
-PY
-
-mkdir -p "$TELEOP_ROOT/.venv/vendor/xrobot"
-uv pip install --python "$TELEOP_ROOT/.venv/bin/python" \
-  --target "$TELEOP_ROOT/.venv/sdk-build-deps" 'pybind11==3.0.1'
-
-cmake -S "$XROBOT_PYBIND" -B "$TELEOP_ROOT/.venv/sdk-build" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DPython_EXECUTABLE="$TELEOP_ROOT/.venv/bin/python" \
-  -DPYBIND11_FINDPYTHON=ON \
-  -Dpybind11_DIR="$TELEOP_ROOT/.venv/sdk-build-deps/pybind11/share/cmake/pybind11" \
-  -DPXREA_SDK_LIBRARY="$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$TELEOP_ROOT/.venv/vendor/xrobot" \
-  -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-  '-DCMAKE_INSTALL_RPATH=$ORIGIN'
-cmake --build "$TELEOP_ROOT/.venv/sdk-build" --parallel 2
-
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  "$TELEOP_ROOT/.venv/vendor/xrobot/"
-
-cd "$TELEOP_ROOT"
-teleop_site_packages="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-printf '%s\n' "$TELEOP_ROOT/.venv/vendor/xrobot" \
-  > "$teleop_site_packages/teleop_xrobot_sdk.pth"
-```
-
-> Rebuilding `.venv` requires repeating step 3.3; moving the repository directory requires regenerating `.pth`.
+Stop programs using this environment before rebuilding. The script exports both revisions to a temporary directory and releases the GIL around `PXREADeinit()` there to avoid a shutdown deadlock with the receiver. It builds and tests the native library and callback binding for `.venv/bin/python`, then installs them under `.venv/vendor/xrobot/` with `$ORIGIN` and a `.pth` file. Rerun after moving or recreating the environment. Set `UV_OFFLINE=1` if both commits and `pybind11==3.0.1` are cached.
 
 ### 4. Verify Environment and Assets
 
@@ -397,7 +318,7 @@ All shipped configs use the canonical **6+1 section Option B schema** (while rem
 | `deploy` | Smooth idle-stand / live-reference blending state machine (`idle_preset: rp1_28dof_stand \| rp1_28dof_default`, `transition_steps`, `/start_teleop` & `/stop_teleop` Trigger services) |
 | `visualization` | Local Viser / MuJoCo 3D viewer (`robot_config`, `port`, `render_hz`, `required`, `layers`) |
 | `pico_topics` | In-process `/pico/*` ROS 2 topic bridge sharing the single PICO SDK session |
-| `recording` *(optional)* | Dedicated ROS 2 remote recording client (`start_service`, `stop_service`, `status_topic`, `B`/`Y` rising-edge triggers, Viser status panel) |
+| `control` | ZMQ REQ/REP + PUB · [API](docs/control_api_zh.md) |
 
 Minimal Option B example:
 
@@ -487,13 +408,9 @@ channels:
 - It waits for **A** like every other output and has no stand pose. The receiver needs its own timeout and blending; no robot-side receiver is included yet.
 - A retargeted body can add a `ros2_human_pose` output next to its robot output, but not with `deploy.enabled: true`.
 
-### Optional Remote Recording (`recording:`)
+### Managed control
 
-Setting `recording.enabled: true` spawns a dedicated background ROS 2 daemon thread (`RecordingController`) on its own `rclpy.context.Context` with lazy `capture_recorder` imports so recording never blocks the control loop. On PICO sources:
-
-- Right **B** (`right.secondary`, rising edge): starts recording only; it does not affect teleop start/stop.
-- Left **Y** (`left.secondary`, rising edge, takes precedence over B): stops and saves recording.
-- When `visualization.enabled: true`, Viser automatically displays a read-only **Recording** status panel and elapsed timer. Exiting teleop never sends an unsolicited stop request.
+RoboData owns session recording and button bindings. When a lease is enabled, only the holder may grant publication, unlock input or start following. PICO X, keyboard X and the ROS stop service still stop locally. See the [control protocol](docs/control_api_zh.md).
 
 ### UFO Latent-Space Teleop
 
@@ -563,10 +480,10 @@ RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (2
 - [简体中文 README](README_zh.md) — Complete Chinese guide.
 - [Full Configuration Reference](configs/reference.full.yaml) — Loadable Option B reference with detailed annotations.
 - [Configuration JSON Schema](configs/schema/teleop_config.schema.json) — Draft-07 schema for VS Code completion & validation.
-- [Architecture Guide (Chinese)](docs/architecture_zh.md) — Modular architecture, Option B schema, channels, execution lanes, supervision, and recording.
+- [Architecture Guide (Chinese)](docs/architecture_zh.md) — Modular architecture, Option B schema, channels, execution lanes, supervision, and control.
 - [Runtime & Wire Contracts](docs/runtime_contract.md) — Detailed pipeline semantics, coordinate safety, input delta rules, and transport contracts.
 - [UFO Teleop Guide](docs/ufo_teleop.md) — Specialized ONNX latent-space teleop interface (`bash scripts/run_ros2.sh ufo`).
-- [PICO Button Reference](docs/pico_buttons_zh.md) — Controller and keyboard mappings across generic, deploy, recording, and UFO profiles.
+- [PICO Button Reference](docs/pico_buttons_zh.md) — Controller and keyboard mappings across generic, deploy, managed, and UFO profiles.
 - [PICO Field SOP (Chinese)](docs/pico_sop_zh.md) — Wearing, calibration, client setup, launch, following, shutdown, and troubleshooting.
 - [PN-Link Field SOP (Chinese)](docs/pnlink_sop_zh.md) — Network, suit calibration, reference checks, following, recovery after data loss, and current limitations.
 - [PICO Clip Recording & Calibration](data/pico/README.md) — NPZ format and HHTools calibration workflow.

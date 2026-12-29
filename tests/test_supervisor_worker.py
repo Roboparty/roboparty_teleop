@@ -829,3 +829,48 @@ def test_controller_actions_can_be_delegated_while_keyboard_stop_stays_local():
     assert source_samples == [frame]
     runner._keyboard.handle_key("x")
     assert stops == [1]
+
+
+@pytest.mark.parametrize("publish_mode", ["event_driven", "fixed_rate"])
+def test_managed_expiry_without_server_ticks_finishes_body_and_hand_blends(publish_mode):
+    from roboparty_teleop.control import TeleopController
+
+    worker, body, left, right = _deploy_worker(hands=_HANDS, publish_mode=publish_mode)
+    worker._managed = True
+    worker.set_publish_enabled(False)
+    worker._publish_cycle()
+    body.payloads.clear()
+    left.payloads.clear()
+    right.payloads.clear()
+    now = [0.0]
+    c = TeleopController(worker, source="pico", lease_timeout_s=1.5, monotonic=lambda: now[0])
+    assert c.handle({"cmd": "lease", "args": {"action": "acquire", "token": "rd"}})["ok"]
+    feed = _Feeder(worker, ("left", "right"))
+    worker.start()
+    try:
+        feed(3)
+        assert not body.payloads and not left.payloads and not right.payloads
+        assert c.handle({"cmd": "publish", "args": {"enabled": True, "token": "rd"}})["ok"]
+        feed(3)
+        assert c.handle({"cmd": "follow", "args": {"token": "rd"}})["ok"]
+        feed(6)
+        assert _counts(left) == _counts(right) == _GRIP
+        assert c.snapshot()["hands"]["left"]["fresh"]
+        worker.mark_hand_lost("rp_hand_left")
+        snap = c.snapshot()
+        assert not snap["hands"]["left"]["fresh"] and snap["hands"]["right"]["fresh"]
+        assert worker.request_follow() is not None
+        feed(2)
+        assert not worker.hand_supervisors["rp_hand_left"].released
+        assert worker.request_follow() is None
+        feed(5)
+        now[0] = 2.0  # no control server thread to run the expiry check
+        feed(8)
+        assert not worker.publish_enabled and not worker.publish_off_pending
+        assert _counts(left) == _counts(right) == _OPEN
+        assert body.payloads[-1]["joint_position"] == [0.0] * 28
+        sizes = [len(s.payloads) for s in (body, left, right)]
+        feed(5)
+        assert sizes == [len(s.payloads) for s in (body, left, right)]
+    finally:
+        worker.stop()

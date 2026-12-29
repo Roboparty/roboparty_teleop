@@ -37,6 +37,10 @@ class HandOutputPolicy:
         self._started_s = 0.0
         self._settled = True
 
+    @property
+    def stopped(self) -> bool:
+        return not self.open_on_stop or (self._key == "open" and self._settled)
+
     def is_settled(self, release_id: int) -> bool:
         """Whether the blend of this release is over and its end was sent."""
 

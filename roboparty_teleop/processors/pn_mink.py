@@ -603,11 +603,14 @@ class PNMinkCoreSolver:
         task_gain = float(self.config["solver"]["task_gain"])
         self.tasks: dict[str, Any] = {}
         for body_name, entry in self.config["ik_match_table1"].items():
+            # lm_damping=1 matches the original GMR / rp_teleop pn_solver FrameTask
+            # construction; without it arm joints drift ~2 deg from the legacy output.
             self.tasks[body_name] = mink.FrameTask(
                 frame_name=body_name,
                 frame_type="body",
                 position_cost=float(entry[1]),
                 orientation_cost=float(entry[2]),
+                lm_damping=1.0,
                 gain=task_gain,
             )
 

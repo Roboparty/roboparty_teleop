@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-**RoboParty Teleop**（`roboparty_teleop`）是面向 **RP1 人形机器人**与 **RP-Hand 灵巧手**的模块化 Python 遥操作框架，统一接入 XR 头显与惯性动捕（PICO / XRoboToolkit、诺亦腾 PN-Link），支持可插拔全身/手部重定向后端、进程隔离执行通道（Execution Lanes）、实时安全监督门控、浏览器 3D 可视化、可选远端录制客户端以及 ROS 2 / ZeroMQ 传输协议。
+**RoboParty Teleop**（`roboparty_teleop`）是面向 **RP1 人形机器人**与 **RP-Hand 灵巧手**的模块化 Python 遥操作框架，统一接入 XR 头显与惯性动捕（PICO / XRoboToolkit、诺亦腾 PN-Link），支持可插拔全身/手部重定向后端、进程隔离执行通道（Execution Lanes）、实时安全监督门控、浏览器 3D 可视化、可选的控制接口以及 ROS 2 / ZeroMQ 传输协议。
 
 本项目是通过 `uv` 管理的 Python 包，不包含 ament `package.xml`，**不需要 `colcon build`**；启用 ROS 2 传输时，`rclpy` 与消息包直接由系统 ROS 2 提供。
 
@@ -36,7 +36,6 @@ flowchart LR
     UFO["ROS 2 UFO Latent\n/ufo/live_z & /ufo/pico_control"]
     VIS["异步 Viser / MuJoCo\n3D 可视化 (:8080)"]
     PTOP["可选 /pico/*\nROS 2 原始话题"]
-    REC["可选远端录制客户端\n(capture_recorder + Viser 面板)"]
   end
 
   PICO --> PLAN
@@ -45,7 +44,6 @@ flowchart LR
   DELTA --> BODY
   DELTA --> HANDS
   DELTA -.-> PTOP
-  DELTA -.-> REC
   BODY --> SUP
   BODY -.-> VIS
   HANDS --> SUP
@@ -76,7 +74,6 @@ flowchart LR
 | | `ros2_ufo_latent` | 可选外部模型与部署端 | ONNX Backward Encoder 封装；模型权重与机器人端 actor 未随仓分发，见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
 | **工具与运维** | Viser + MuJoCo 3D 可视化、离线对比与回放 | 开箱即用 | `uv sync --extra viewer`；`:8090` 浏览器并排对比回放 |
 | | Option B YAML Schema 与 CLI 自省 | 开箱即用 | Draft-07 JSON Schema + `--describe` / `--show-effective` |
-| | 远端录制控制（`recording:`） | 可选外部 ROS 2 接口包 | 独立 ROS 2 后台客户端 + Viser 状态面板，对接外部 `capture_recorder` 服务与心跳话题 |
 
 ---
 
@@ -202,103 +199,27 @@ source .venv/bin/activate
 
 ### 3. 从源码构建并接入 XRoboToolkit SDK
 
-继续在**第 2 步的同一个终端**中从仓库根目录依次执行 3.1–3.3。使用以下两个已验证的固定提交（含原生回调支持、`$ORIGIN` 动态库搜索路径与 `pybind11==3.0.1`）：
+继续在**第 2 步的同一个终端**中从仓库根目录构建。使用以下两个已验证的固定提交（含原生回调支持、`$ORIGIN` 动态库搜索路径与 `pybind11==3.0.1`）：
 
 | 组件 | 源码仓库 | 固定提交 |
 | --- | --- | --- |
 | 原生 SDK | [XR-Robotics/XRoboToolkit-PC-Service](https://github.com/XR-Robotics/XRoboToolkit-PC-Service) | `85bac4dbc1fd5cef42c74a160d9c30aa3491f122` |
 | Python binding | [Axellwppr/XRoboToolkit-PC-Service-Pybind](https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind) | `a7ae949849ef335f0fa7bbef1e741c5b35e2124e` |
 
-**3.1 下载并切换至固定提交**
+从仓库根目录执行。若本机已有下列两个 Git 仓库和对应提交，只需设置 `XROBOT_SRC` 并运行构建脚本，无需重复克隆或切换分支。
 
 ```bash
-export TELEOP_ROOT="$PWD"
 export XROBOT_SRC="$HOME/xrobotoolkit_src_pinned_20260917"
-export XROBOT_NATIVE="$XROBOT_SRC/XRoboToolkit-PC-Service/RoboticsService/PXREARobotSDK"
-export XROBOT_PYBIND="$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
-
 mkdir -p "$XROBOT_SRC"
 git clone https://github.com/XR-Robotics/XRoboToolkit-PC-Service.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service"
 git clone https://github.com/Axellwppr/XRoboToolkit-PC-Service-Pybind.git \
   "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind"
 
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" checkout --detach \
-  85bac4dbc1fd5cef42c74a160d9c30aa3491f122
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" checkout --detach \
-  a7ae949849ef335f0fa7bbef1e741c5b35e2124e
-
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service" rev-parse HEAD
-git -C "$XROBOT_SRC/XRoboToolkit-PC-Service-Pybind" rev-parse HEAD
+./scripts/setup_pico_sdk.sh
 ```
 
-**3.2 编译原生 SDK 并复制头文件**
-
-```bash
-cmake -S "$XROBOT_NATIVE" -B "$XROBOT_NATIVE/build-teleop" \
-  -DCMAKE_BUILD_TYPE=Release
-cmake --build "$XROBOT_NATIVE/build-teleop" --parallel 2
-
-test -f "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so"
-mkdir -p "$XROBOT_PYBIND/lib" "$XROBOT_PYBIND/include/nlohmann"
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" "$XROBOT_PYBIND/lib/"
-cp "$XROBOT_NATIVE/PXREARobotSDK.h" "$XROBOT_PYBIND/include/"
-cp -r "$XROBOT_NATIVE/nlohmann/." "$XROBOT_PYBIND/include/nlohmann/"
-```
-
-**3.3 修复退出 GIL 死锁并编译 Python 扩展**
-
-固定版本的 `deinit()` 退出时持有 Python GIL 等待接收线程，而接收线程回调也需获取 GIL。先应用幂等补丁再编译至 `.venv/vendor/xrobot/`：
-
-```bash
-"$TELEOP_ROOT/.venv/bin/python" - <<'PY'
-import os
-from pathlib import Path
-
-path = Path(os.environ["XROBOT_PYBIND"]) / "bindings/py_bindings.cpp"
-original = """void deinit() {
-    py::gil_scoped_acquire gil;
-    {
-        std::lock_guard<std::mutex> lock(callbackMutex);
-        FrameCallback = py::function();
-    }
-    PXREADeinit();
-}"""
-fixed = original.replace("    PXREADeinit();",
-    "    // The SDK joins its receiver, which may be waiting for the GIL in notifyFrameCallback.\n"
-    "    py::gil_scoped_release release;\n    PXREADeinit();")
-source = path.read_text()
-if source.count(original) == 1:
-    path.write_text(source.replace(original, fixed))
-elif source.count(fixed) != 1:
-    raise SystemExit("Unexpected SDK deinit implementation; check the pinned binding revision")
-PY
-
-mkdir -p "$TELEOP_ROOT/.venv/vendor/xrobot"
-uv pip install --python "$TELEOP_ROOT/.venv/bin/python" \
-  --target "$TELEOP_ROOT/.venv/sdk-build-deps" 'pybind11==3.0.1'
-
-cmake -S "$XROBOT_PYBIND" -B "$TELEOP_ROOT/.venv/sdk-build" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DPython_EXECUTABLE="$TELEOP_ROOT/.venv/bin/python" \
-  -DPYBIND11_FINDPYTHON=ON \
-  -Dpybind11_DIR="$TELEOP_ROOT/.venv/sdk-build-deps/pybind11/share/cmake/pybind11" \
-  -DPXREA_SDK_LIBRARY="$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$TELEOP_ROOT/.venv/vendor/xrobot" \
-  -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-  '-DCMAKE_INSTALL_RPATH=$ORIGIN'
-cmake --build "$TELEOP_ROOT/.venv/sdk-build" --parallel 2
-
-cp "$XROBOT_NATIVE/build-teleop/libPXREARobotSDK.so" \
-  "$TELEOP_ROOT/.venv/vendor/xrobot/"
-
-cd "$TELEOP_ROOT"
-teleop_site_packages="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-printf '%s\n' "$TELEOP_ROOT/.venv/vendor/xrobot" \
-  > "$teleop_site_packages/teleop_xrobot_sdk.pth"
-```
-
-> 重建 `.venv` 后需重做 3.3；移动仓库目录后建议重建环境以更新 `.pth` 路径。
+脚本从指定提交导出源码到临时目录，不改动 SDK 检出。在临时副本中对 `deinit()` 加入 GIL 释放，避免退出时与回调线程互等。它为项目 `.venv/bin/python` 编译并验证两个动态库，安装到 `.venv/vendor/xrobot/`，使用 `$ORIGIN` 和 `.pth` 加载。先停止正在使用该环境的程序。重建或移动环境后重新运行脚本。两个提交与 `pybind11==3.0.1` 已缓存时可设置 `UV_OFFLINE=1`。
 
 ### 4. 验证环境和资源
 
@@ -385,7 +306,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 
 ## 配置结构与模块化后端
 
-### Option B 六段式（+ 可选录制）YAML 结构
+### Option B 六段式（+ 可选控制接口）YAML 结构
 
 随仓全部配置采用 **Option B 通道结构**（同时向后兼容旧版 `processing` / `outputs` / `safety` / `supervision` 与 `source: xrobot`）：
 
@@ -397,7 +318,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | `deploy` | 真机平滑过渡与空闲站姿状态机（`idle_preset: rp1_28dof_stand \| rp1_28dof_default`、`transition_steps`、`/start_teleop` 与 `/stop_teleop` Trigger 服务） |
 | `visualization` | 本地 Viser / MuJoCo 实时 3D 可视化（`robot_config`、`port`、`render_hz`、`required`、`layers`） |
 | `pico_topics` | 同进程共享唯一 PICO SDK 实例发布的 `/pico/*` ROS 2 话题桥接 |
-| `recording`（可选） | 独立 ROS 2 后台录制客户端（`start_service`、`stop_service`、`status_topic`、`B`/`Y` 触发与 Viser 状态面板） |
+| `control` | ZMQ REQ/REP + PUB · [API](docs/control_api_zh.md) |
 
 最小示例：
 
@@ -487,13 +408,9 @@ channels:
 - 与其他输出一样，按 **A** 后才发送，且没有站姿。接收端需自行实现超时与平滑过渡；目前还没有机器人侧接收端。
 - 已做重定向的 body 也可以在机器人输出之外再加一个 `ros2_human_pose` 输出，但不能与 `deploy.enabled: true` 同用。
 
-### 可选远端录制模块（`recording:`）
+### RoboData 托管模式
 
-开启 `recording.enabled: true` 后，系统会启动独立的后台 ROS 2 守护线程（`RecordingController`，独占 `rclpy.context.Context`，懒加载 `capture_recorder` 接口），不阻塞主控制循环：
-
-- 右手柄 **B** 键（`right.secondary` 上升沿）：只开始录制，不影响遥操作启停；
-- 左手柄 **Y** 键（`left.secondary` 上升沿，优先级高于 B）：停止并保存录制；
-- 开启 `visualization.enabled: true` 时，Viser 侧边栏自动展示只读「录制 / Recording」状态面板与计时器；退出遥操作进程时不会擅自向远端发送未授权停止请求。
+业务录制与按键映射由 RoboData 负责。启用控制租约后，只有持有者可以授予发布许可 E、解锁输入或请求跟随。手柄 X、键盘 X 和 ROS 停止仍可本地复原。见[控制接口](docs/control_api_zh.md)。
 
 ### UFO 隐向量遥操作接入
 
@@ -563,10 +480,10 @@ RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 �
 - [English README](README.md) — 英文版项目首页。
 - [全量配置参考](configs/reference.full.yaml) — 可直接加载的 Option B 完整参数参考与中文注释。
 - [配置 JSON Schema](configs/schema/teleop_config.schema.json) — VS Code 补全与校验 Schema（由 `roboparty_teleop/config_schema.py` 生成）。
-- [中文架构说明](docs/architecture_zh.md) — 模块化架构、Option B 配置、通道/执行通道、监督与录制说明。
+- [中文架构说明](docs/architecture_zh.md) — 模块化架构、Option B 配置、通道/执行通道、监督与控制接口说明。
 - [运行契约](docs/runtime_contract.md) — 详细数据流、输入语义、坐标安全与传输契约（英文）。
 - [UFO 遥操作专项说明](docs/ufo_teleop.md) — UFO ONNX 隐向量遥操作接入与接口契约（`bash scripts/run_ros2.sh ufo`）。
-- [PICO 手柄按键说明](docs/pico_buttons_zh.md) — 通用、deploy、录制与 UFO 模式下的按键映射。
+- [PICO 手柄按键说明](docs/pico_buttons_zh.md) — 通用、deploy、托管与 UFO 模式下的按键映射。
 - [PICO 全身遥操作现场 SOP](docs/pico_sop_zh.md) — 佩戴校准、客户端连接、启动、跟随、退出与排障。
 - [PN-Link 全身遥操作现场 SOP](docs/pnlink_sop_zh.md) — 网络、穿戴标定、参考核对、跟随、断流恢复与当前限制。
 - [PICO 录制与 HHTools 标定](data/pico/README.md) — NPZ 格式与标定步骤。
