@@ -248,6 +248,54 @@ def test_controller_validates_requests_and_reports_codes():
     assert status["build"] == {"commit": "abc"}
 
 
+@pytest.mark.parametrize("lease_timeout_s", [0.0, 5.0], ids=["no_lease", "lease"])
+def test_controller_refuses_publish_grant_while_returning_to_stand(lease_timeout_s):
+    worker, supervisor, sink = _deploy_worker(
+        publish_enabled=False, policy=_policy(transition_steps=5)
+    )
+    controller = TeleopController(
+        worker, source="pico", lease_timeout_s=lease_timeout_s, monotonic=lambda: 1000.0
+    )
+    token = {"token": "rd"} if lease_timeout_s else {}
+    if token:
+        assert controller.handle({"cmd": "lease", "args": {"action": "acquire", **token}})["ok"]
+    grant = {"id": "grant", "cmd": "publish", "args": {"enabled": True, **token}}
+
+    def cycle_until(predicate) -> None:
+        # The worker thread is not started, so the blend only advances here.
+        for _ in range(50):
+            if predicate():
+                return
+            supervisor.observe(_reference(time.monotonic_ns() // 1000))
+            worker._publish_cycle()
+        assert predicate()
+
+    assert controller.handle(grant)["ok"]
+    cycle_until(lambda: sink.count() > 0)
+    assert controller.handle({"cmd": "follow", "args": token})["ok"]
+    cycle_until(lambda: worker.mode() == "follow")
+    withdrawn = controller.handle({"cmd": "publish", "args": {"enabled": False}})
+    assert withdrawn["ok"] and withdrawn["result"] == {"publish": "off_pending"}
+
+    refused = controller.handle(grant)
+    assert refused["ok"] is False
+    assert refused["code"] == "not_in_stand"
+    assert refused["message"] == "returning to stand"
+    assert refused["result"] == {"publish": "off_pending"}
+    status = controller.snapshot()
+    assert status["publish"] == "off_pending"
+    assert status["last_command"]["code"] == "not_in_stand"
+
+    # The refused grant must not cancel the withdrawal.
+    cycle_until(lambda: not worker.publish_enabled)
+    assert not worker.publish_off_pending
+    assert worker.mode() == "stand"
+    assert sink.last()["root_position"][2] == pytest.approx(0.78)
+
+    granted = controller.handle(grant)
+    assert granted["ok"] and granted["result"] == {"publish": "on"}
+
+
 def test_controller_emits_raw_button_edges_even_when_locked():
     worker, _supervisor, _sink = _deploy_worker(publish_enabled=True)
     worker.set_input_lock(True)

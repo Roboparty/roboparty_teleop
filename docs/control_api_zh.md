@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `ping` / `status` | `{}` | 返回启动 ID `boot_id` / 完整状态 |
 | `lease` | `action: acquire / renew / release`, `token` | `lease_timeout_ms > 0` 时独占，其他 token 不可接管。同 token 重复 acquire 为续租。 |
-| `publish` | `enabled: bool` | 开启需要持有者 token；撤销不需要。deploy 模式先平滑回站（`off_pending`），完成才停发（`off`）。回站中不能用新授权取消撤销。 |
+| `publish` | `enabled: bool` | 开启需要持有者 token；撤销不需要。deploy 模式先平滑回站（`off_pending`），完成才停发（`off`）。回站中不能用新授权取消撤销，此时申请开启会返回 `not_in_stand`，等 `publish` 变为 `off` 后再申请。 |
 | `input_lock` | `locked: bool` | 上锁不需要 token，解锁需要持有者 token。输入锁不是授权：即使解锁，本地 A、终端、Viser 和 ROS 启动服务也不能启动托管跟随。 |
 | `follow` | `token` | 需持有租约、E 已开、参考新鲜且 X 未按住。接受请求不等于过渡完成。 |
 | `restore` | `{}` | 无需租约。X 和 `/stop_teleop` 也可直接停止，不依赖 RoboData。 |
