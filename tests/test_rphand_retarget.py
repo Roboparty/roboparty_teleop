@@ -13,6 +13,7 @@ import pytest
 from roboparty_teleop.config import TeleopConfig, TeleopValidationError, load_config
 from roboparty_teleop.contract import ControllerState, HandState, PoseState, TeleopFrame
 from roboparty_teleop.paths import (
+    DEFAULT_PN_HAND_DEXPILOT_CONFIG,
     DEFAULT_RPHAND_CONFIG,
     DEFAULT_RPHAND_CONTROLLER_CONFIG,
     DEFAULT_RPHAND_COUPLING,
@@ -22,8 +23,11 @@ from roboparty_teleop.paths import (
     PROJECT_ROOT,
 )
 from roboparty_teleop.processors.hands import (
+    DEFAULT_PN_HAND_BASIS,
+    DEFAULT_PN_HAND_TIP_LENGTHS,
     HAND_POINT_INDICES,
     OPENXR_TO_CANONICAL_ORDER,
+    PN_HAND_FINGERS,
     RP_HAND_BASIS,
     TARGET_JOINT_NAMES,
     HandCountMapping,
@@ -34,6 +38,7 @@ from roboparty_teleop.processors.hands import (
     hand_state_to_points,
     load_controller_config,
     openxr_hand_to_points,
+    pn_hand_to_points,
 )
 from roboparty_teleop.processors.rphand import RPHandProcessor
 from roboparty_teleop.runner import build_processors, build_sinks
@@ -72,6 +77,41 @@ def make_mock_dexpilot_solver(side: str, config_path: str | Path) -> _MockDexPil
     return _MockDexPilotSolver(side, config_path)
 
 
+def _make_pn_20_joints(side: str, *, include_explicit_tips: bool = False) -> dict[str, dict[str, Any]]:
+    prefix = side.capitalize()
+    root = f"{prefix}Hand"
+    sign = 1.0 if side == "left" else -1.0
+    joints: dict[str, dict[str, Any]] = {
+        root: {"parent": None, "position": [10.0, 20.0, 30.0], "wxyz": [1.0, 0.0, 0.0, 0.0]},
+    }
+    for f_idx, finger in enumerate(PN_HAND_FINGERS):
+        parent = root
+        y_off = (f_idx - 2) * 1.5  # cm
+        if finger != "Thumb":
+            inhand = f"{prefix}InHand{finger}"
+            joints[inhand] = {
+                "parent": parent,
+                "position": [sign * 4.0, y_off, 0.0],
+                "wxyz": [1.0, 0.0, 0.0, 0.0],
+            }
+            parent = inhand
+        for seg in (1, 2, 3):
+            name = f"{root}{finger}{seg}"
+            joints[name] = {
+                "parent": parent,
+                "position": [sign * 2.5, 0.0 if finger != "Thumb" or seg > 1 else -3.0, 0.0],
+                "wxyz": [1.0, 0.0, 0.0, 0.0],
+            }
+            parent = name
+        if include_explicit_tips:
+            joints[f"{root}{finger}Tip"] = {
+                "parent": parent,
+                "position": [sign * 1.0, 0.0, 0.0],
+                "wxyz": [1.0, 0.0, 0.0, 0.0],
+            }
+    return joints
+
+
 def _make_pico_hand_state(side: str, *, active: bool = True, generation: int | None = None) -> HandState:
     wrist_pos = (0.2, -0.1, 1.0)
     poses: list[PoseState] = []
@@ -97,6 +137,7 @@ def test_hand_model_profile_coupling_and_urdf_validation() -> None:
     assert DEFAULT_RPHAND_RIGHT_URDF.exists()
     assert DEFAULT_RPHAND_COUPLING.exists()
     assert DEFAULT_RPHAND_DEXPILOT_CONFIG.exists()
+    assert DEFAULT_PN_HAND_DEXPILOT_CONFIG.exists()
 
     profile = HandModelProfile.load(DEFAULT_RPHAND_CONFIG)
     assert profile.joint_names == TARGET_JOINT_NAMES
@@ -178,6 +219,34 @@ def test_pico_hand_openxr_reorder_and_left_right_basis() -> None:
     pts_hs = hand_state_to_points(hand_state, "left")
     assert pts_hs.shape == (6, 3)
     np.testing.assert_allclose(pts_hs[0], [0.0, 0.0, 0.0], atol=1e-6)
+
+
+def test_pn_hand_fk_tip_completion_and_basis() -> None:
+    for side in ("left", "right"):
+        joints_no_tips = _make_pn_20_joints(side, include_explicit_tips=False)
+        pts = pn_hand_to_points(joints_no_tips, side)
+        assert pts.shape == (6, 3)
+        np.testing.assert_allclose(pts[0], [0.0, 0.0, 0.0], atol=1e-6)
+        assert np.all(np.isfinite(pts))
+
+        # Verify tip_lengths completion shifts along distal local +X (left) or -X (right)
+        # mapped through DEFAULT_PN_HAND_BASIS[side].
+        # In DEFAULT_PN_HAND_BASIS:
+        #   left:  [[0, 0, 1], [0, -1, 0], [1, 0, 0]]  -> local +X maps to +Z
+        #   right: [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]  -> local -X maps to +Z
+        # So fingertip Z should be positive for both sides!
+        assert np.all(pts[1:, 2] > 0.05)
+
+        # Explicit tip child overrides tip_lengths completion.
+        joints_with_tips = _make_pn_20_joints(side, include_explicit_tips=True)
+        pts_explicit = pn_hand_to_points(joints_with_tips, side)
+        # Explicit tip is 1.0 cm (0.01 m) vs default tip_lengths >= 0.020 m.
+        expected_delta = np.asarray(DEFAULT_PN_HAND_TIP_LENGTHS) - 0.01
+        np.testing.assert_allclose(pts[1:, 2] - pts_explicit[1:, 2], expected_delta, atol=1e-5)
+
+        # Custom improper basis is rejected.
+        with pytest.raises(ValueError, match="proper rotation"):
+            pn_hand_to_points(joints_no_tips, side, options={"basis": -np.eye(3)})
 
 
 def test_ros2_dexhand_sink_publish_validation_and_qos(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -348,6 +417,18 @@ def test_rphand_processor_dexpilot_lanes_and_resets(execution: str) -> None:
         assert ref_gen2 is not None
         assert ref_gen2.metadata["reset"] is True
         assert ref_gen2.joint_position[0] == 2000  # 0.1 * reset_count(2) * 10000
+
+        # 5. PN-Link 20-joint input (generation 2 -> 3) goes through the same lane.
+        pn_joints = _make_pn_20_joints("right", include_explicit_tips=False)
+        frame_pn = TeleopFrame(
+            timestamp_ns=5000,
+            sequence=5,
+            hands={"right": HandState(joints=None, active=True, timestamp_ns=5000, pn_joints=pn_joints, generation=3)},
+        )
+        ref_pn = proc.process(frame_pn)
+        assert ref_pn is not None
+        assert ref_pn.metadata["reset"] is True
+        assert ref_pn.joint_position[0] == 3000  # 0.1 * reset_count(3) * 10000
     finally:
         proc.close()
 
@@ -364,8 +445,19 @@ def test_modular_yaml_configs_load_validate_and_build() -> None:
     body_output = next(o for o in pico_cfg.outputs if o["processor"] == "rp1_gmr")
     assert body_output["qos"] == "reliable_history_21"
 
+    pn_cfg = load_config(PROJECT_ROOT / "configs" / "teleop_modular_pnlink_body_hands.yaml")
+    assert pn_cfg.source == "pnlink"
+    assert pn_cfg.rate_hz == pytest.approx(100.0)
+    assert pn_cfg.processors == ("rp1_body", "rp_hand_left", "rp_hand_right")
+    assert pn_cfg.processor_options["rp_hand_left"]["retargeter"] == "dexpilot"
+    assert pn_cfg.processor_options["rp_hand_right"]["retargeter"] == "dexpilot"
+    assert pn_cfg.supervision["enabled"] is True
+    assert pn_cfg.supervision.get("publish_mode", "fixed_rate") == "fixed_rate"
+    assert pn_cfg.deploy["enabled"] is True
+    assert pn_cfg.deploy["transition_steps"] == 100
+
     # Build sinks for both configs (does not open ROS 2).
-    for cfg in (pico_cfg,):
+    for cfg in (pico_cfg, pn_cfg):
         routes, sinks = build_sinks(cfg)
         assert len(sinks) == 3
         assert len(routes["rp_hand_left"]) == 1
@@ -516,6 +608,49 @@ def test_supervised_output_worker_multi_channel_body_and_hands() -> None:
         worker.stop()
 
 
+def test_pnlink_sdk_hand_extraction_feeds_pn_hand_to_points() -> None:
+    from roboparty_teleop.normalizer import PNLinkFrameNormalizer
+    from roboparty_teleop.sources.base import SourceFrame
+    from roboparty_teleop.sources.pnlink import PNJointRecord, _extract_pn_hand_joints
+
+    # Build local PNJointRecord entries simulating SDK avatar traversal where
+    # LeftHand's parent in the full body tree is LeftForeArm.
+    hand_dict = _make_pn_20_joints("left", include_explicit_tips=False)
+    records = [
+        PNJointRecord(name="LeftForeArm", position=(0.0, 0.0, 0.0), quaternion_wxyz=(1.0, 0.0, 0.0, 0.0), parent="LeftArm"),
+    ]
+    for name, entry in hand_dict.items():
+        parent = "LeftForeArm" if name == "LeftHand" else entry["parent"]
+        records.append(
+            PNJointRecord(
+                name=name,
+                position=tuple(entry["position"]),
+                quaternion_wxyz=tuple(entry["wxyz"]),
+                parent=parent,
+            )
+        )
+
+    extracted = _extract_pn_hand_joints(records, "left")
+    assert "LeftHand" in extracted
+    assert extracted["LeftHand"]["parent"] is None
+    assert "LeftInHandIndex" in extracted
+    assert len(extracted) == 20
+
+    raw_frame = SourceFrame(
+        timestamp_ns=12345,
+        hands={"left": extracted},
+        component_timestamps={"hands": 12345},
+    )
+    frame = PNLinkFrameNormalizer().normalize(raw_frame)
+    assert "left" in frame.hands
+    assert frame.hands["left"].pn_joints is not None
+    points = pn_hand_to_points(frame.hands["left"].pn_joints, "left")
+    assert points.shape == (6, 3)
+    np.testing.assert_allclose(points[0], np.zeros(3), atol=1e-6)
+    expected = pn_hand_to_points(hand_dict, "left")
+    np.testing.assert_allclose(points, expected, atol=1e-6)
+
+
 def test_thumb_flexion_side_coupling_behavior_and_validation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -530,6 +665,10 @@ def test_thumb_flexion_side_coupling_behavior_and_validation(
     assert THUMB_SIDE_JOINT == "finger11"
     assert THUMB_FLEXION_JOINT == "finger12"
 
+    # Shipped PN-Link DexPilot config declares thumb_flexion_side_coupling: 0.0 on both sides.
+    pn_doc = yaml.safe_load(DEFAULT_PN_HAND_DEXPILOT_CONFIG.read_text(encoding="utf-8"))
+    assert pn_doc["left"]["thumb_flexion_side_coupling"] == pytest.approx(0.0)
+    assert pn_doc["right"]["thumb_flexion_side_coupling"] == pytest.approx(0.0)
 
     # Validation rejects bool, out-of-range, and non-finite coupling before importing DexPilot.
     def _write_cfg(coupling: Any) -> Path:

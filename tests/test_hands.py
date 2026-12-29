@@ -19,9 +19,11 @@ from roboparty_teleop.processors import RPHandProcessor, RobotReference, rphand
 from roboparty_teleop.runner import UnifiedTeleopRunner
 from roboparty_teleop.runtime.component_delta import SourceComponentTracker
 from roboparty_teleop.runtime.lanes import SpawnLane, without_ros_paths
-from roboparty_teleop.sources import SourceFrame
+from roboparty_teleop.sources import SourceFrame, pnlink
+from tests.test_pnlink_commands import FakeSDK
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+PNLINK = CONFIGS / "teleop_modular_pnlink_body_hands.yaml"
 PICO = CONFIGS / "teleop_modular_pico_body_hands.yaml"
 OPEN = (8000, 0, 0, 0, 0, 0)
 GRIP = (0, 10000, 10000, 10000, 10000, 10000)
@@ -76,6 +78,129 @@ def test_hold_option_never_sends_an_open_hand_on_the_first_a():
     # From now on the last command is known, and a new start blends from it.
     assert _tick(policy, 3.0, counts=OPEN, released=True, release_id=2) == GRIP
     assert _tick(policy, 3.3, counts=OPEN, released=True, release_id=2) == OPEN
+
+
+# --- PN-Link source ---
+
+
+def _joint(parent, position=(1.0, 0.0, 0.0), wxyz=(1.0, 0.0, 0.0, 0.0)):
+    return {"parent": parent, "position": list(position), "wxyz": list(wxyz)}
+
+
+def _records(**bad):
+    """A full avatar with both gloves; ``bad`` replaces the position of a joint."""
+
+    joints = dict(pnlink.PN_PARENTS)
+    for side in ("Left", "Right"):
+        joints[f"{side}HandThumb1"] = f"{side}Hand"
+        joints[f"{side}InHandIndex"] = f"{side}Hand"
+    return [
+        pnlink.PNJointRecord(name, bad.get(name, (0.0, 1.0, 0.0)), (1.0, 0.0, 0.0, 0.0), parent)
+        for name, parent in joints.items()
+    ]
+
+
+@pytest.fixture
+def sdk_poll(monkeypatch):
+    sdk = FakeSDK()
+    source = pnlink.PNLinkPollingSource(
+        acquisition_plan=AcquisitionPlan.from_input(("body", "hands"))
+    )
+    source._api, source._app, source._started = sdk.api, sdk.app, True
+
+    def poll(records):
+        monkeypatch.setattr(pnlink, "_extract_avatar_joints", lambda *_args: records)
+        sdk.avatar()
+        return source.poll()
+
+    return poll
+
+
+NAN = (float("nan"), 0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    "bad, body, hands",
+    [
+        ({}, True, {"left", "right"}),
+        ({"LeftHandThumb1": NAN}, True, {"right"}),
+        ({"RightInHandIndex": NAN}, True, {"left"}),
+        ({"Spine": NAN}, False, {"left", "right"}),
+        # The wrist belongs to the arm and to its hand.
+        ({"LeftHand": NAN}, False, {"right"}),
+    ],
+)
+def test_sdk_sample_is_checked_per_channel(sdk_poll, bad, body, hands):
+    frame = sdk_poll(_records(**bad))
+    assert (frame.body is not None) is body
+    assert set(frame.hands) == hands
+    assert set(frame.component_timestamps) == ({"body"} if body else set()) | {"hands"}
+
+
+def test_unknown_intermediate_body_joint_keeps_the_parent_chain(sdk_poll):
+    records = [
+        replace(record, parent="Spine3") if record.name == "Neck" else record
+        for record in _records()
+    ]
+    records.append(pnlink.PNJointRecord("Spine3", (0.0, 1.0, 0.0), (1.0, 0.0, 0.0, 0.0), "Spine2"))
+    assert sdk_poll(records).body is not None
+
+
+def test_fully_unusable_sample_neither_crashes_nor_floods_the_terminal(sdk_poll, capsys):
+    bad = _records(Hips=NAN, LeftHandThumb1=NAN, RightHandThumb1=NAN)
+    for _ in range(5):
+        frame = sdk_poll(bad)
+        assert frame.body is None and frame.hands == {} and frame.component_timestamps == {}
+    printed = capsys.readouterr().out
+    for channel in ("body", "left hand", "right hand"):
+        assert printed.count(f"dropped an invalid {channel} sample") == 1
+    assert sdk_poll(_records()).body is not None
+
+
+@pytest.mark.parametrize(
+    "hand",
+    [
+        {},
+        None,
+        {"LeftHand": [[0, 0, 0], [1, 0, 0, 0]]},
+        {"LeftHand": {"parent": None, "position": [0, 0, 0]}},
+        {"LeftHand": _joint(None, position=(0.0, 0.0))},
+        {"LeftHand": _joint(None, wxyz=(0.0, 0.0, 0.0, 0.0))},
+    ],
+)
+def test_replay_drops_only_the_malformed_hand(tmp_path, hand):
+    replay = tmp_path / "pn.jsonl"
+    good = {"RightHand": _joint(None)}
+    replay.write_text(
+        json.dumps({
+            "timestamp_ns": 7,
+            "hands": {"left": hand, "right": {"pn_joints": good, "generation": 3}},
+        }) + "\n",
+        encoding="utf-8",
+    )
+    source = pnlink.PNLinkPollingSource(
+        provider="jsonl",
+        replay_path=replay,
+        acquisition_plan=AcquisitionPlan.from_input(("hands",)),
+    )
+    with source:
+        frame = source.poll()
+    assert frame.hands == {"right": {"pn_joints": good, "generation": 3, "timestamp_ns": 7}}
+
+
+# --- freshness ---
+
+
+def test_a_repeated_glove_pose_is_new_because_it_arrived():
+    tracker = SourceComponentTracker(("hands",))
+
+    def frame(timestamp_ns):
+        state = {"pn_joints": {"LeftHand": _joint(None)}, "timestamp_ns": timestamp_ns}
+        return SourceFrame(timestamp_ns=timestamp_ns, hands={"left": state})
+
+    tracker.observe(frame(1))
+    assert tracker.observe(frame(2)) == {"hands", "hand:left"}
+    assert tracker.observe(frame(2)) == frozenset()
 
 
 def test_hand_processors_listen_only_to_their_own_side():
@@ -185,13 +310,14 @@ def test_bad_pico_body_frame_is_dropped_and_the_hands_continue():
     assert worker.hand_supervisors["rp_hand_left"].latest_reference() is not None
 
 
-def test_body_loss_does_not_restart_the_hand_solvers():
-    runner = UnifiedTeleopRunner(load_config(PICO))
+@pytest.mark.parametrize("config, body", [(PICO, "rp1_gmr"), (PNLINK, "rp1_body")])
+def test_body_loss_does_not_restart_the_hand_solvers(config, body):
+    runner = UnifiedTeleopRunner(load_config(config))
     resets = []
     for processor in runner.pipeline.processors:
         processor.on_tracking_lost = lambda name=processor.name: resets.append(name)
     runner._on_input_stale()
-    assert resets == ["rp1_gmr"]
+    assert resets == [body]
 
 
 def test_pad_buttons_reach_a_hand_next_to_a_ufo_output():
@@ -255,15 +381,19 @@ def _edited(tmp_path, source, old, new):
 
 def test_hand_options_defaults_and_effective_config(tmp_path, monkeypatch):
     monkeypatch.setenv("XR_SOURCE_MODE", "polling")
-    pico = load_config(PICO)
+    pn, pico = load_config(PNLINK), load_config(PICO)
+    assert pn.supervision["hand_stale_after_ms"] == 300.0
     assert pico.supervision["hand_stale_after_ms"] == 1000.0
-    assert pico.deploy["hand_stop"] == "open"
-    effective = config_to_effective_dict(pico)
-    assert effective["runtime"]["hand_stale_after_ms"] == 1000.0
+    assert pn.deploy["hand_stop"] == pico.deploy["hand_stop"] == "open"
+    effective = config_to_effective_dict(pn)
+    assert effective["runtime"]["hand_stale_after_ms"] == 300.0
     assert effective["deploy"]["hand_stop"] == "open"
+    assert config_to_effective_dict(pico)["runtime"]["hand_stale_after_ms"] == 1000.0
 
     body_only = load_config(CONFIGS / "teleop_ros2_28dof.yaml")
     assert body_only.supervision["hand_stale_after_ms"] == 1000.0
+    pn_body_only = load_config(CONFIGS / "teleop_ros2_pnlink_28dof.yaml")
+    assert pn_body_only.supervision["hand_stale_after_ms"] == 300.0
 
     held = load_config(_edited(tmp_path, PICO, "hand_stop: open", "hand_stop: hold"))
     policies = UnifiedTeleopRunner(held)._supervisor_worker.hand_policies

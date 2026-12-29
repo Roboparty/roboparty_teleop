@@ -30,7 +30,7 @@
 # 输入源与采集计划（PICO XRobot SDK）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
   # polling 兼容官方 Getter API；callback 需使用支持原生回调的 xrobotoolkit_sdk 构建。
   mode: "${XR_SOURCE_MODE}"  # 采集模式：polling | callback
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）

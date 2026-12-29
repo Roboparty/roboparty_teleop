@@ -204,6 +204,14 @@ def test_skeleton_rejects_the_operators_own_height(tmp_path, height):
         _deploy_config(tmp_path, "uniform_scale", height)
 
 
+def test_pn_link_input_rejects_a_skeleton_method():
+    config = load_config(ROOT / "configs/teleop_modular_pnlink_body_hands.yaml")
+    name = next(n for n in config.processors if n.startswith("rp1"))
+    options = {**config.processor_options, name: {**config.processor_options[name], "skeleton": "uniform_scale"}}
+    with pytest.raises(TeleopValidationError, match="input.source: pico"):
+        replace(config, processor_options=options)
+
+
 def test_schema_lists_every_method():
     text = json.dumps(build_config_json_schema())
     assert json.dumps(["none", *SKELETON_METHODS]) in text

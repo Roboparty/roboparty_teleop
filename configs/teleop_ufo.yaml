@@ -32,7 +32,7 @@
 # 输入源与采集计划（PICO XRobot SDK 原生回调模式）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
   # 固定使用 callback 模式：保证 SDK 快照中手柄 A/B 按键与身体位姿/IMU 时间戳严格同步，
   # 不允许被通用 XR_SOURCE_MODE=polling 覆盖破坏同步性。
   mode: callback

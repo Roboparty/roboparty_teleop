@@ -13,12 +13,13 @@ import pytest
 
 from roboparty_teleop.config import TeleopConfig, load_config
 from roboparty_teleop.contract import BODY_JOINT_NAMES, TeleopValidationError
-from roboparty_teleop.normalizer import XRobotFrameNormalizer
+from roboparty_teleop.normalizer import PNLinkFrameNormalizer, XRobotFrameNormalizer
 from roboparty_teleop.processors import RP1BodyProcessor
 from roboparty_teleop.runner import UnifiedTeleopRunner, build_processors
 from roboparty_teleop.runtime import TeleopPipeline
 from roboparty_teleop.sinks import Ros2HumanPoseSink, build_sim2real_motion_payload
 from roboparty_teleop.sources import SourceFrame
+from roboparty_teleop.sources.pnlink import PN_BODY_JOINT_NAMES
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -123,6 +124,17 @@ def test_orientation_is_reordered_from_wxyz_to_ros_xyzw(monkeypatch):
     rotation = sent[0].transforms[0].rotation
     assert (rotation.w, rotation.x, rotation.y, rotation.z) == (0.5, 0.1, 0.2, 0.3)
     assert (sent[0].header.stamp.sec, sent[0].header.stamp.nanosec) == (1, 500_000_007)
+
+
+def test_pnlink_joints_keep_their_own_names():
+    processor = build_processors(_config(source="pnlink"))[0]
+    body = {name: ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 0.0)) for name in PN_BODY_JOINT_NAMES}
+    frame = PNLinkFrameNormalizer().normalize(
+        SourceFrame(timestamp_ns=1, body_timestamp_ns=1, body=body, component_timestamps={"body": 1})
+    )
+    human = processor.process(frame).human_pose
+    assert human["joint_names"] == tuple(PN_BODY_JOINT_NAMES)
+    assert human["position"].shape == (len(PN_BODY_JOINT_NAMES), 3)
 
 
 def test_retargeted_reference_can_carry_the_human_pose_too():

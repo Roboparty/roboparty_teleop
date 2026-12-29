@@ -31,7 +31,7 @@
 # 输入源与采集计划（PICO XRobot SDK：全身 + 手柄姿态/扳机/握持/主副按键）
 # ------------------------------------------------------------------------------
 input:
-  source: pico     # 输入源类型：pico（兼容旧别名 xrobot）
+  source: pico     # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
   mode: polling    # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
   rate_hz: 50      # 期望输入采样频率（Hz，须 > 0）
   # 采集字段矩阵（Form A）：

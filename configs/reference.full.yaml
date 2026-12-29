@@ -31,9 +31,13 @@
 #   RP1_28DOF_URDF                28-DoF RP1 URDF 模型路径（FRAX 必需）
 #   RP1_28DOF_FRAX_SPHERES        28-DoF FRAX 碰撞球 YAML 路径
 #   FRAX_PYTHON                   FRAX 独立 Python >= 3.11 解释器（默认 .venv-frax/bin/python）
+#   PN_CALIBRATION                PN-Link 操作员当前标定 JSON（默认 assets/pn/...）
+#   PN_NEUTRAL_CALIBRATION        PN-Link 中立姿态标定 JSON
+#   PN_RP1_SDK_DIR                PN-Link SDK 目录（默认随仓 roboparty_teleop/vendor/pnlink）
 #   RPHAND_CONFIG                 RP-Hand 机械手通用配置（configs/hands/rphand.yaml）
 #   RPHAND_CONTROLLER_CONFIG      RP-Hand 手柄映射配置（configs/hands/controller.yaml）
 #   RPHAND_DEXPILOT_CONFIG        RP-Hand PICO DexPilot 配置（configs/hands/rp_hand_dexpilot.yaml）
+#   PN_HAND_DEXPILOT_CONFIG       RP-Hand PN-Link DexPilot 配置（configs/hands/pn_hand_dexpilot.yaml）
 #
 # ------------------------------------------------------------------------------
 # VS Code Schema 智能提示与 CLI 自省命令：
@@ -53,6 +57,7 @@
 input:
   # 输入源类型（必填枚举）：
   #   - pico   : PICO XR 头显 / 体感追踪（通过 XRobot SDK，兼容旧别名 xrobot）
+  #   - pnlink : 诺亦腾 Perception Neuron Link（PN-Link）惯性全身动捕
   source: pico
 
   # 采集驱动模式（枚举，默认 polling）：
@@ -61,8 +66,30 @@ input:
   #   - polling_callback : 混合回调+轮询兜底模式
   mode: "${XR_SOURCE_MODE:-polling}"
 
-  # 期望输入采样频率（Hz，须 > 0；PICO 通常 50 Hz）
+  # 期望输入采样频率（Hz，须 > 0；PICO 通常 50 Hz，PN-Link 100 Hz）
   rate_hz: 50
+
+  # ----------------------------------------------------------------------------
+  # PN-Link 专属连接与回放参数（仅当 input.source: pnlink 时启用，替代旧版 input.pn）：
+  # ----------------------------------------------------------------------------
+  # pnlink:
+  #   provider: sdk                # 数据提供方：sdk（实时 UDP SDK）| jsonl（离线 JSONL 录制回放）
+  #   sdk_dir: "${PN_RP1_SDK_DIR}" # PN-Link SDK 目录路径（provider: sdk 时使用，默认随仓 SDK）
+  #   local_ip: "10.42.0.101"      # 本机接收 PN-Link UDP 流的绑定网卡 IP
+  #   local_port: 8002             # 本机接收 UDP 端口号
+  #   server_ip: "10.42.0.202"     # PN-Link 动捕服务端（Axis Studio）IP
+  #   server_port: 8080            # PN-Link 服务端端口号
+  #   # network:                   # 可选嵌套网络写法，等价于上面的平铺 4 个网络字段
+  #   #   local_ip: "10.42.0.101"
+  #   #   local_port: 8002
+  #   #   server_ip: "10.42.0.202"
+  #   #   server_port: 8080
+  #   # replay_path: "/path/to/pn_recording.jsonl" # provider: jsonl 时必填：离线录制文件路径
+  #   # loop_replay: true          # JSONL 播完后是否循环播放（默认 false）
+  #   # position_scale: 1.0        # 骨骼位置缩放系数（米制单位校准，默认 1.0）
+  #   # native_axes: false         # true 保留 PN 原生坐标轴；false 转换为标准右手系
+  #   auto_start_capture: true     # 启动后自动开始采集（仅 provider: sdk）；false 时按 N 开始
+  #   calibration_delay_s: 10      # 按 C 回到站姿后，开始标定前的倒计时（秒，0–120）
 
   # ----------------------------------------------------------------------------
   # input.capture —— 传感器采集矩阵（支持三种写法，覆盖全部 5 个组件、16 个布尔字段）
@@ -140,7 +167,7 @@ runtime:
   # （ms，须满足 0 < delayed_after_ms < stale_after_ms <= freshness_timeout_ms）
   stale_after_ms: 200
 
-  # 每只手各自的断流时间（ms，须 > 0；默认 PICO 1000）：
+  # 每只手各自的断流时间（ms，须 > 0；默认 PN-Link 300、PICO 1000）：
   # 超过后只停这只手并保持姿势，身体和另一只手不受影响；恢复后须重新按 A。
   hand_stale_after_ms: 1000
 
@@ -152,10 +179,10 @@ runtime:
   # 实时输出频率统计滑动窗口长度（秒，须 > 0，默认 1.0）
   rate_window_s: 1.0
 
-  # 手柄左 X 是否停止输出（布尔，默认 pico 源为 true）：
+  # 手柄左 X 是否停止输出（布尔，默认 pico 源为 true，pnlink 源为 false）：
   #   - true  : 左 X 停止，右 A 重新开始
   #   - false : 忽略手柄左 X，终端 X、网页 Stop 和停止服务仍然有效
-  #             （UFO 等外部消费端接管按键时设为 false）
+  #             （PN-Link 无手柄，或 UFO 等外部消费端接管按键时设为 false）
   controller_stop: true
 
 # ==============================================================================
@@ -170,19 +197,19 @@ runtime:
 channels:
   # ----------------------------------------------------------------------------
   # 3.1 body 通道 —— 全身重定向
-  # 支持 retargeter 后端：gmr | frax | soma | none
+  # 支持 retargeter 后端：gmr | pn_mink | frax | soma | none
   # 支持 execution 执行模式：
   #   - inproc          : 同进程直接求解（最低延迟，适合 GMR / 轻量控制器）
-  #   - spawn           : 同虚拟环境独立子进程隔离（隔离 GIL/崩溃）
+  #   - spawn           : 同虚拟环境独立子进程隔离（隔离 GIL/崩溃，适合 PN-Mink）
   #   - external_python : 独立外部 Python 环境子进程（适合依赖特定 Python/JAX/HHTools 版本的 FRAX / SOMA）
   #     对象写法示例：
   #       execution: { mode: external_python, python: "${FRAX_PYTHON}", timeout_ms: 500, startup_timeout_ms: 30000 }
   # ----------------------------------------------------------------------------
   body:
     enabled: true                  # 是否启用本通道（布尔，默认 true）
-    retargeter: gmr                # 重定向后端：gmr | frax | soma | none
+    retargeter: gmr                # 重定向后端：gmr | pn_mink | frax | soma | none
     robot: rp1_3_28dof             # 目标机器人布局预设：rp1_3_28dof（28-DoF）| rp1_3_24dof（24-DoF）
-    # processor: rp1_gmr           # 可选显式内部处理器名（默认自动推断：none/UFO -> rp1_body，其余 -> rp1_gmr）
+    # processor: rp1_gmr           # 可选显式内部处理器名（默认自动推断：pn_mink/none/UFO -> rp1_body，其余 -> rp1_gmr）
     execution: inproc              # 执行模式：inproc | spawn | external_python（或 { mode, python, timeout_ms, startup_timeout_ms }）
     # timeout_ms: 200              # 单帧处理超时阈值（ms，未填时继承 runtime.freshness_timeout_ms）
 
@@ -207,6 +234,24 @@ channels:
       # verbose: false                     # 是否打印 GMR 求解器调试信息
 
     # --- 互斥 Body 后端替代配置参考（按需替换上面的 retargeter / execution / retarget）---
+    #
+    # [替代方案 1：PN-Mink（搭配 input.source: pnlink，spawn 子进程）]
+    #   retargeter: pn_mink
+    #   robot: rp1_3_28dof
+    #   execution: spawn
+    #   retarget:
+    #     joint_count: 28
+    #     build_fk_reference: true
+    #     align_pelvis_xy_yaw: false
+    #     height_strategy: none
+    #     robot_xml: "${RP1_28DOF_ROBOT_XML}"
+    #     pn_mink:
+    #       calibration: "${PN_CALIBRATION}" # PN-Link 标定文件路径
+    #       dt: 0.02                         # 微分 IK 积分步长（秒，范围 [0.001, 0.1]）
+    #       solver_backend: daqp             # QP 求解器：daqp | quadprog | proxqp | osqp | null
+    #       verify_sha256: true              # 是否校验标定与资产 SHA-256
+    #       timeout_ms: 500                  # 单帧 IPC/求解超时（ms）
+    #       startup_timeout_ms: 30000        # 子进程冷启动超时（ms）
     #
     # [替代方案 2：FRAX（微分 QP IK + 碰撞球防自碰/防穿地，external_python 子进程）]
     #   retargeter: frax
@@ -314,7 +359,7 @@ channels:
     #         robot_xml: "${RP1_ROBOT_XML}"
     #         checkpoint_id: abbbc302953e5e87fe174327d110ad619b8c24f23c5bb74f6fe92600dfd6fdea
     #   - 人体关节位姿输出（retargeter: none 时单独使用，或与机器人输出并列写入 outputs）：
-    #       PICO 24 个关节；位置为米，四元数为 xyzw，都在 header.frame_id 坐标系下；
+    #       PICO 24 个或 PN-Link 21 个关节；位置为米，四元数为 xyzw，都在 header.frame_id 坐标系下；
     #       未按机器人缩放。同样按 A 才发布，没有站姿，接收端须自带超时与过渡。
     #       不能与 deploy.enabled: true 同用。
     #       output:
@@ -349,7 +394,7 @@ channels:
       timeout_ms: 500                        # 单帧手部求解超时（ms）
       startup_timeout_ms: 30000              # 子进程冷启动超时（ms）
     retarget:
-      config_path: "${RPHAND_DEXPILOT_CONFIG}" # PICO 用 RPHAND_DEXPILOT_CONFIG
+      config_path: "${RPHAND_DEXPILOT_CONFIG}" # PICO 用 RPHAND_DEXPILOT_CONFIG；PN-Link 用 PN_HAND_DEXPILOT_CONFIG
     output:
       type: ros2_dexhand                     # RP-Hand 6 轴灵巧手 ROS 2 控制 Sink
       side: right                            # 手侧：right

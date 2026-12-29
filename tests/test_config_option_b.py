@@ -69,8 +69,7 @@ def test_source_canonicalization_yaml_and_direct(tmp_path: Path) -> None:
     assert normalize_source("pico") == "pico"
     assert normalize_source("xrobot") == "pico"
     assert normalize_source("  XRobot ") == "pico"
-    with pytest.raises(TeleopValidationError):
-        normalize_source("pnlink")
+    assert normalize_source("pnlink") == "pnlink"
 
     pico_cfg = load_config(
         _write_yaml(
@@ -100,6 +99,19 @@ runtime:
     )
     assert legacy_xrobot_cfg.source == "pico"
 
+    pnlink_cfg = load_config(
+        _write_yaml(
+            tmp_path / "pnlink.yaml",
+            """
+input:
+  source: pnlink
+channels: {}
+runtime:
+  supervision: false
+""",
+        )
+    )
+    assert pnlink_cfg.source == "pnlink"
 
     default_cfg = load_config(
         _write_yaml(
@@ -178,6 +190,76 @@ channels:
 """,
     )
     with pytest.raises(TeleopValidationError, match="STRICT_MISSING_OPT_B_VAR"):
+        load_config(cfg_path)
+
+
+# ---------------------------------------------------------------------------
+# 3. input.pnlink and TeleopConfig.pnlink
+# ---------------------------------------------------------------------------
+
+
+def test_input_pnlink_lowers_to_pn_and_legacy_pn_works(tmp_path: Path) -> None:
+    pnlink_cfg = load_config(
+        _write_yaml(
+            tmp_path / "pnlink.yaml",
+            """
+input:
+  source: pnlink
+  rate_hz: 100.0
+  pnlink:
+    provider: jsonl
+    replay_path: /tmp/pn_recording.jsonl
+    loop_replay: true
+    local_port: 7001
+channels: {}
+runtime:
+  supervision: false
+""",
+        )
+    )
+    assert pnlink_cfg.pn["provider"] == "jsonl"
+    assert pnlink_cfg.pn["replay_path"] == "/tmp/pn_recording.jsonl"
+    assert pnlink_cfg.pn["loop_replay"] is True
+    assert pnlink_cfg.pn["local_port"] == 7001
+    assert pnlink_cfg.pnlink == pnlink_cfg.pn
+
+    legacy_pn_cfg = load_config(
+        _write_yaml(
+            tmp_path / "legacy_pn.yaml",
+            """
+input:
+  source: pnlink
+  pn:
+    provider: sdk
+    server_ip: 127.0.0.1
+    server_port: 7002
+channels: {}
+runtime:
+  supervision: false
+""",
+        )
+    )
+    assert legacy_pn_cfg.pn["provider"] == "sdk"
+    assert legacy_pn_cfg.pn["server_ip"] == "127.0.0.1"
+    assert legacy_pn_cfg.pnlink == legacy_pn_cfg.pn
+
+
+def test_input_pn_and_pnlink_conflict_raises(tmp_path: Path) -> None:
+    cfg_path = _write_yaml(
+        tmp_path / "pn_conflict.yaml",
+        """
+input:
+  source: pnlink
+  pn:
+    provider: sdk
+  pnlink:
+    provider: sdk
+channels: {}
+runtime:
+  supervision: false
+""",
+    )
+    with pytest.raises(TeleopValidationError, match="input.pnlink or legacy input.pn"):
         load_config(cfg_path)
 
 
@@ -317,6 +399,28 @@ channels:
     assert plan["hands"]["active"] is True
     assert plan["head"]["pose"] is False
 
+    # PN-Link with body + supervision (controller_stop defaults to false, no controllers required)
+    pn_cfg = load_config(
+        _write_yaml(
+            tmp_path / "auto_pnlink.yaml",
+            """
+input:
+  source: pnlink
+channels:
+  body:
+    retargeter: none
+    retarget:
+      joint_count: 28
+runtime:
+  supervision: true
+""",
+        )
+    )
+    assert pn_cfg.components == ("body",)
+    assert pn_cfg.acquisition_plan.as_dict()["body"]["pose"] is True
+    assert not any(pn_cfg.acquisition_plan.as_dict()["controllers"].values())
+
+
 
 def test_input_capture_conflicts_with_legacy_blocks_and_mismatched_components(
     tmp_path: Path,
@@ -422,7 +526,7 @@ runtime:
     assert cfg.supervision["rate_window_s"] == pytest.approx(2.5)
 
 
-def test_runtime_omission_rules_and_controller_stop_default(
+def test_runtime_omission_rules_and_pnlink_controller_stop_default(
     tmp_path: Path,
 ) -> None:
     # Pico with default publish_mode: fixed_rate and controller_stop: true -> omitted in supervision dict
@@ -447,6 +551,26 @@ runtime:
     )
     assert "publish_mode" not in pico_cfg.supervision
     assert "controller_stop" not in pico_cfg.supervision
+
+    # PN-Link defaults controller_stop to False
+    pn_cfg = load_config(
+        _write_yaml(
+            tmp_path / "runtime_pnlink_defaults.yaml",
+            """
+input:
+  source: pnlink
+  capture:
+    body: [pose]
+channels:
+  body:
+    retargeter: none
+runtime:
+  supervision: true
+""",
+        )
+    )
+    assert pn_cfg.supervision["controller_stop"] is False
+    assert "publish_mode" not in pn_cfg.supervision
 
 
 _BODY_TO_ROBOT = """
@@ -658,6 +782,39 @@ channels:
     assert gmr_cfg.processor_options["rp1_gmr"]["target_robot"] == "rp1_28dof"
     assert gmr_cfg.outputs[0]["processor"] == "rp1_gmr"
     assert gmr_cfg.outputs[0]["type"] == "sim2real_zmq"
+
+    # pn_mink with execution mapping
+    pn_mink_cfg = load_config(
+        _write_yaml(
+            tmp_path / "ch_pn_mink.yaml",
+            """
+input:
+  source: pnlink
+channels:
+  body:
+    retargeter: pn_mink
+    execution:
+      mode: external_python
+      python: /tmp/mink_py
+      timeout_ms: 80.0
+      startup_timeout_ms: 9000.0
+    retarget:
+      calibration: /tmp/cal.json
+      dt: 0.01
+      joint_count: 28
+""",
+        )
+    )
+    assert pn_mink_cfg.processors == ("rp1_body",)
+    pn_opts = pn_mink_cfg.processor_options["rp1_body"]["pn_mink"]
+    assert pn_opts["execution"] == "external_python"
+    assert pn_opts["python"] == "/tmp/mink_py"
+    assert pn_opts["calibration"] == "/tmp/cal.json"
+    assert pn_opts["dt"] == pytest.approx(0.01)
+    assert pn_opts["timeout_ms"] == pytest.approx(80.0)
+    assert pn_opts["startup_timeout_ms"] == pytest.approx(9000.0)
+    assert pn_mink_cfg.channels["body"]["execution"] == "external_python"
+    assert pn_mink_cfg.channels["body"]["timeout_ms"] == pytest.approx(80.0)
 
     # frax with execution mapping (python packed into frax sub-dict)
     frax_cfg = load_config(
@@ -1003,6 +1160,8 @@ def test_inspect_yaml_body_retarget_option_b_preserves_unexpanded_env_vars(
         "UNSET_SOMA_PY",
         "UNSET_FRAX_PY",
         "UNSET_FRAX_URDF",
+        "UNSET_PN_CAL",
+        "UNSET_PN_PY",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -1066,6 +1225,26 @@ channels:
     assert frax_info["frax"]["python"] == "${UNSET_FRAX_PY}"
     assert frax_info["frax"]["urdf"] == "${UNSET_FRAX_URDF}"
     assert frax_info["ik_config"] == "${UNSET_IK_CONFIG}"
+
+    pn_mink_info = inspect_yaml_body_retarget(
+        _write_yaml(
+            tmp_path / "inspect_pn_mink.yaml",
+            """
+channels:
+  body:
+    retargeter: pn_mink
+    execution:
+      mode: external_python
+      python: "${UNSET_PN_PY}"
+    retarget:
+      calibration: "${UNSET_PN_CAL}"
+""",
+        )
+    )
+    assert pn_mink_info["processor"] == "rp1_body"
+    assert pn_mink_info["kind"] == "pn_mink"
+    assert pn_mink_info["pn_mink"]["calibration"] == "${UNSET_PN_CAL}"
+    assert pn_mink_info["pn_mink"]["python"] == "${UNSET_PN_PY}"
 
     none_info = inspect_yaml_body_retarget(
         _write_yaml(
@@ -1172,6 +1351,48 @@ runtime:
     assert reloaded.visualization == original.visualization
     assert reloaded.pico_topics == original.pico_topics
     assert reloaded.deploy == original.deploy
+    assert reloaded.pn == original.pn
+
+
+def test_config_to_effective_dict_round_trip_pnlink(tmp_path: Path) -> None:
+    original = load_config(
+        _write_yaml(
+            tmp_path / "orig_pnlink.yaml",
+            """
+input:
+  source: pnlink
+  rate_hz: 100.0
+  pnlink:
+    provider: jsonl
+    replay_path: /tmp/sample.jsonl
+    loop_replay: false
+channels:
+  body:
+    retargeter: pn_mink
+    execution:
+      mode: spawn
+      timeout_ms: 60.0
+    retarget:
+      calibration: /tmp/pn_cal.json
+      joint_count: 28
+runtime:
+  supervision: true
+  publish_mode: event_driven
+  stale_after_ms: 250.0
+""",
+        )
+    )
+    effective = config_to_effective_dict(original)
+    _assert_plain_serializable(effective)
+    dumped = yaml.safe_dump(effective, sort_keys=False, allow_unicode=True)
+    reloaded = load_config(_write_yaml(tmp_path / "reloaded_pnlink.yaml", dumped))
+    assert reloaded.source == "pnlink"
+    assert reloaded.pnlink == original.pnlink
+    assert reloaded.processors == original.processors
+    assert reloaded.processor_options == original.processor_options
+    assert reloaded.supervision == original.supervision
+    assert reloaded.acquisition_plan.as_dict() == original.acquisition_plan.as_dict()
+
 
 def test_config_to_effective_dict_round_trip_deploy_enabled(tmp_path: Path) -> None:
     original = load_config(
@@ -1365,6 +1586,9 @@ _DUMMY_ENV_DEFAULTS: dict[str, str] = {
     "SOMA_PYTHON": "/tmp/soma_python",
     "HHTOOLS_PYTHON": "/tmp/hhtools_python",
     "RP1_SOMA_CALIBRATION": "/tmp/rp1_soma_calibration.yaml",
+    "PN_SDK_DIR": "/tmp/pn_sdk",
+    "PN_RP1_SDK_DIR": "/tmp/pn_sdk",
+    "PN_CALIBRATION": "/tmp/pn_calibration.json",
     "RP1_HUMAN_HEIGHT": "1.75",
     "RP1_ZMQ_ENDPOINT": "tcp://127.0.0.1:28701",
     "UFO_BACKWARD_ONNX": "/tmp/ufo_backward.onnx",
@@ -1372,6 +1596,7 @@ _DUMMY_ENV_DEFAULTS: dict[str, str] = {
     "RPHAND_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "rphand.yaml"),
     "RPHAND_CONTROLLER_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "controller.yaml"),
     "RPHAND_DEXPILOT_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "rp_hand_dexpilot.yaml"),
+    "PN_HAND_DEXPILOT_CONFIG": str(PROJECT_ROOT / "configs" / "hands" / "pn_hand_dexpilot.yaml"),
 }
 
 

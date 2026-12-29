@@ -22,10 +22,12 @@ from .config import (
     resolve_retargeter,
 )
 from .integrations import create_rp1_gmr
-from .normalizer import XRobotFrameNormalizer
+from .normalizer import PNLinkFrameNormalizer, XRobotFrameNormalizer
+from .paths import DEFAULT_PN_CALIBRATION
 from .processors import (
     GMRBodyRetargeter,
     MuJoCoFKReferenceBuilder,
+    PNMinkBodyRetargeter,
     RP1BodyProcessor,
     RPHandProcessor,
 )
@@ -60,6 +62,9 @@ from .sinks import (
     ZmqSink,
 )
 from .sources import (
+    PNLinkNetworkConfig,
+    PN_OPERATOR_KEYS,
+    PNLinkPollingSource,
     PollingCallbackAdapter,
     SourceFrame,
     XRobotNativeCallbackSource,
@@ -100,10 +105,33 @@ def _build_body_backend(
     options.pop("retargeter", None)
     soma_options = dict(options.pop("soma", {}) or {})
     frax_options = dict(options.pop("frax", {}) or {})
+    pn_mink_options = dict(options.pop("pn_mink", {}) or {})
     joint_names = options.pop("joint_names", None)
     if kind == "none":
         options.clear()
         return None
+    if kind == "pn_mink":
+        calibration = pn_mink_options.pop("calibration", None) or DEFAULT_PN_CALIBRATION
+        robot_xml = pn_mink_options.pop("robot_xml", None) or options.pop("robot_xml", None)
+        execution = str(pn_mink_options.pop("execution", "inproc"))
+        python = pn_mink_options.pop("python", None)
+        dt = float(pn_mink_options.pop("dt", 1.0 / max(float(config.rate_hz), 10.0)))
+        dt = min(max(dt, 0.001), 0.1)
+        solver_backend = pn_mink_options.pop("solver_backend", None)
+        verify_sha256 = bool(pn_mink_options.pop("verify_sha256", True))
+        timeout_ms = float(pn_mink_options.pop("timeout_ms", max(config.freshness_timeout_ms, 500.0)))
+        startup_timeout_ms = float(pn_mink_options.pop("startup_timeout_ms", config.startup_timeout_ms))
+        return PNMinkBodyRetargeter(
+            calibration=calibration,
+            robot_xml=robot_xml,
+            dt=dt,
+            execution=execution,  # type: ignore[arg-type]
+            python=python,
+            solver_backend=solver_backend,
+            verify_sha256=verify_sha256,
+            timeout_ms=timeout_ms,
+            startup_timeout_ms=startup_timeout_ms,
+        )
     if kind == "gmr":
         factory_kwargs = _pop_known(options, _GMR_FACTORY_OPTION_KEYS)
         factory_kwargs.update(options)
@@ -333,6 +361,15 @@ class UnifiedTeleopRunner:
             on_stop=self._request_stop,
             reference_only=self._ufo_output,
         )
+        self._pnlink_source: PNLinkPollingSource | None = None
+        if config.source == "pnlink" and (config.pn or {}).get("provider", "sdk") == "sdk":
+            self._keyboard.commands = {
+                key: partial(self._request_pn_command, key) for key in PN_OPERATOR_KEYS
+            }
+            self._keyboard.command_help = (
+                "PN-Link: N start capture, F stop capture, C calibrate, R restore hand posture "
+                "(F/C/R first return to stand)"
+            )
         self._body_restart_clock = 0
         robot_visualization_config = None
         capture_visualization = False
@@ -439,8 +476,13 @@ class UnifiedTeleopRunner:
         routes, self._sinks = build_sinks(config)
         self._source_sinks = [sink for sink in self._sinks if hasattr(sink, "on_source_sample")]
         self._controller_stop = config.supervision.get("controller_stop", True)
+        normalizer = (
+            PNLinkFrameNormalizer()
+            if config.source == "pnlink"
+            else XRobotFrameNormalizer()
+        )
         self.pipeline = TeleopPipeline(
-            XRobotFrameNormalizer(), self._input_selector, self._processors,
+            normalizer, self._input_selector, self._processors,
             freshness_timeout_ms=config.freshness_timeout_ms,
             observers=self._observers,
             frame_snapshot_factory=frame_snapshot_factory,
@@ -667,11 +709,34 @@ class UnifiedTeleopRunner:
             return "start requires the control lease"
         return self._request_start()
 
+    def _follow_allowed(self) -> bool:
+        source = getattr(self, "_pnlink_source", None)
+        return source is None or source.follow_allowed
+
+    def _request_pn_command(self, key: str) -> None:
+        source = self._pnlink_source
+        if source is None:
+            return
+        policy = getattr(self._supervisor_worker, "deploy_policy", None)
+        ready = None if policy is None else (lambda: policy.mode == "idle")
+        if source.request_command(key, ready=ready) and key != "n":
+            self._request_stop()
+
+    def _startup_clock(self, last_new_frame: float, ever_received: bool) -> float:
+        """Keep the first-frame timeout from expiring during a calibration."""
+
+        source = getattr(self, "_pnlink_source", None)
+        if ever_received or source is None:
+            return last_new_frame
+        return max(last_new_frame, source.calibration_activity_s)
+
     def _request_start(self) -> str | None:
         """Start following; return why not. Shared by keyboard, web, and service."""
 
         if self._supervisor_worker is None:
             return "this configuration has no robot output"
+        if not self._follow_allowed():
+            return "PN-Link: wait for capture data or the running command"
         return self._supervisor_worker.request_start()
 
     def _request_stop(self) -> None:
@@ -851,6 +916,30 @@ class UnifiedTeleopRunner:
         return routed, primary_changed, primary_key
 
     def _build_polling_source(self) -> Any:
+        if self.config.source == "pnlink":
+            pn = dict(self.config.pn or {})
+            raw_network = pn.get("network") if isinstance(pn.get("network"), Mapping) else {}
+            network_fields = {
+                key: pn[key]
+                for key in ("local_ip", "local_port", "server_ip", "server_port")
+                if key in pn
+            }
+            network_fields.update(raw_network)
+            network = PNLinkNetworkConfig(**network_fields) if network_fields else PNLinkNetworkConfig()
+            self._pnlink_source = PNLinkPollingSource(
+                network,
+                sdk_dir=pn.get("sdk_dir"),
+                rate_hz=self.config.rate_hz,
+                acquisition_plan=self._input_selector.acquisition_plan,
+                provider=str(pn.get("provider", "sdk")),
+                replay_path=pn.get("replay_path"),
+                loop_replay=bool(pn.get("loop_replay", False)),
+                position_scale=float(pn.get("position_scale", 0.01)),
+                native_axes=bool(pn.get("native_axes", True)),
+                auto_start_capture=pn.get("auto_start_capture", True),
+                calibration_delay_s=pn.get("calibration_delay_s", 10.0),
+            )
+            return self._pnlink_source
         return XRobotPollingSource(
             self.sdk,
             require_body="body" in self.config.components,
@@ -907,6 +996,7 @@ class UnifiedTeleopRunner:
             if check_error is not None:
                 check_error()
             now = time.monotonic()
+            last_new_frame = self._startup_clock(last_new_frame, ever_received)
             if (
                 ever_received
                 and not input_stale

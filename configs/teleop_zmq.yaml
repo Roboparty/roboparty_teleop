@@ -29,7 +29,7 @@
 # 输入源与采集计划（PICO XRobot SDK）
 # ------------------------------------------------------------------------------
 input:
-  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）
+  source: pico               # 输入源类型：pico（兼容旧别名 xrobot）| pnlink
   mode: "${XR_SOURCE_MODE}"  # 采集模式：polling（轮询，兼容官方 Pybind）| callback（回调）
   rate_hz: 50                # 期望输入采样频率（Hz，须 > 0）
   # 采集字段矩阵（Form A）：仅开启实际消费的组件与字段，降低 SDK 轮询开销。
@@ -62,7 +62,7 @@ runtime:
 channels:
   body:
     enabled: true            # 启用全身重定向通道
-    retargeter: gmr          # 重定向后端：gmr | soma | frax（切换 SOMA 可参考 teleop_zmq_soma.yaml）
+    retargeter: gmr          # 重定向后端：gmr | soma | frax | pn_mink（切换 SOMA 可参考 teleop_zmq_soma.yaml）
     robot: rp1_3_24dof       # 目标机器人布局预设（24-DoF RP1）
     execution: inproc        # 执行模式：inproc（同进程）| spawn | external_python
     retarget:
