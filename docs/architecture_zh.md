@@ -5,8 +5,8 @@
 `roboparty_teleop` 将输入采集、数据标准化、多通道重定向算法、进程隔离执行、运行时监督/部署状态机、可视化观测与传输协议解耦，支持在统一配置框架下按通道自由组合：
 
 ```text
-PICO (24 点全身 / 26 点手部 / 手柄 / 头显)
-  ├─ channels.body        -> GMR | FRAX | SOMA        -> RP1 24-DoF (31-D) / 28-DoF (35-D) [+ sparse5 (42-D)]
+PICO (24 点全身 / 26 点手部 / 手柄 / 头显) 或 PN-Link (100 Hz 惯性全身 + 手套)
+  ├─ channels.body        -> GMR | PN-Mink | FRAX | SOMA        -> RP1 24-DoF (31-D) / 28-DoF (35-D) [+ sparse5 (42-D)]
   │                       -> none                               -> 人体关节位姿（ros2_human_pose）
   ├─ channels.left_hand   -> controller | dexpilot | none       -> RP-Hand 左手 6 路整数指令 [0, 10000]
   └─ channels.right_hand  -> controller | dexpilot | none       -> RP-Hand 右手 6 路整数指令 [0, 10000]
@@ -23,14 +23,15 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
   -> AcquisitionPlan（polling 模式下在调用 SDK getter 前过滤组件与字段）
   -> Source：
        ├─ PICO: XRobotPollingSource / XRobotNativeCallbackSource / PollingCallbackAdapter
+       └─ PN-Link: PNLinkPollingSource（100 Hz UDP SDK 或离线 JSONL 回放）
   -> SourceFrame（厂商原生坐标与四元数）
   -> SourceComponentTracker（组件级变化检测：Body / 左手 / 右手 / 左手柄 / 右手柄 / Head / Trackers）
-  -> Normalizer：XRobotFrameNormalizer
+  -> Normalizer：XRobotFrameNormalizer / PNLinkFrameNormalizer
   -> TeleopFrame（米、wxyz、统一右手系、独立组件时间戳）
   -> FrameSelector（normalize 后的防御边界）
   -> 依赖路由分发（Observer 与 Processor 始终运行，不受启停影响）：
        ├─ [旁路] pico_topics（/pico/* 原始 ROS 2 话题）
-       ├─ channels.body -> RP1BodyProcessor（GMR / FRAX / SOMA / none）
+       ├─ channels.body -> RP1BodyProcessor（GMR / PN-Mink / FRAX / SOMA / none）
        │    ├─ Execution Lane：inproc | spawn | external_python（二进制管道 IPC）
        │    ├─ MuJoCo FK -> 内存 raw RobotReference（31-D / 35-D + 27/31 刚体位姿；none 只含人体关节位姿）
        │    └─ [旁路] 异步 Viser / MuJoCo Viewer（normalized / scaled / robot_reference + 健康面板）
@@ -49,11 +50,11 @@ Option B YAML (input / runtime / channels / deploy / visualization / pico_topics
 
 ## 3. Option B 六段式（+ 可选控制接口）配置与 Schema 自省
 
-仓库所有随附 YAML 均采用 **Option B 通道结构**（同时向后兼容旧版顶层 `processing:` / `outputs:` / `safety:` / `supervision:`、`input.components` 与 `source: xrobot`）：
+仓库所有随附 YAML 均采用 **Option B 通道结构**（同时向后兼容旧版顶层 `processing:` / `outputs:` / `safety:` / `supervision:`、`input.components`、`input.pn` 与 `source: xrobot`）：
 
 | 顶层段落 | 核心职责 |
 | --- | --- |
-| `input` | 输入源（`source: pico`）、采集驱动（`mode: polling \| callback \| polling_callback`）、`rate_hz`，以及统一采集矩阵 `input.capture` |
+| `input` | 输入源（`source: pico \| pnlink`）、采集驱动（`mode: polling \| callback \| polling_callback`）、`rate_hz`、`input.pnlink` 网络/回放参数，以及统一采集矩阵 `input.capture` |
 | `runtime` | 统一旧版 `safety` + `supervision`：`publish_mode`（`fixed_rate \| event_driven`）、`output_rate_hz`、`startup_timeout_ms`、`freshness_timeout_ms`、`delayed_after_ms`、`stale_after_ms`、`stale_action`、`rate_window_s`、`controller_stop` |
 | `channels` | 按物理通道组织重定向、执行隔离与输出：`body`、`left_hand`、`right_hand`；仅采集/自检模式可写 `channels: {}` |
 | `deploy` | 真机平滑过渡与空闲站姿状态机：`enabled`、`idle_preset`（`rp1_28dof_stand \| rp1_28dof_default`）、单字段站姿覆盖、在线偏置、`transition_steps`、`/start_teleop` 与 `/stop_teleop` 服务 |
@@ -118,13 +119,23 @@ SDK 回调给出完整 snapshot，adapter 将其送入单槽 latest-frame buffer
 
 `SourceComponentTracker` 在单份 SDK snapshot 内分别维护 Body、左右 Hand、左右 Controller pose、左右 Controller joy/button、Head 和 Motion Trackers 的内容指纹。辅助组件指纹不使用 device-wide 全局时间戳，避免 Body 推进误触发所有辅助组件。
 
-- **Body 变化**：发布 Body topic，只触发依赖 Body 的处理器（GMR / FRAX / SOMA）。
+- **Body 变化**：发布 Body topic，只触发依赖 Body 的处理器（GMR / PN-Mink / FRAX / SOMA）。
 - **某侧 Hand 变化**：只发布该侧 Hand active/poses，并触发依赖该侧 Hand 的处理器（如 `RPHandProcessor` `dexpilot` 模式）。
 - **某侧 Controller joy/button 变化**：发布该侧 joy，触发依赖按键/扳机的处理器（如 `RPHandProcessor` `controller` 模式）。Supervisor 与 `control` 的按键由采集线程直接读取，不等待求解。
 - **某侧 Controller pose 变化**：发布该侧 pose，并触发依赖 controller pose 的处理器。
 - **Head 变化**：仅触发明确依赖 Head 的处理器。
 
 Observer 与 Processor 都不受 Supervisor 启停影响。Body 新鲜度严格只看 Body 时间戳、24 个 IMU 时间戳和 24 点 Body 内容；Hand/Controller 活跃绝不会延长 Body 有效期或刷新 Supervisor age。
+
+### 4.5 PN-Link 输入源（`input.source: pnlink`）
+
+[`roboparty_teleop/sources/pnlink.py`](../roboparty_teleop/sources/pnlink.py) 接入诺亦腾 Perception Neuron Link（PN-Link / Axis Studio）100 Hz 惯性全身与数据手套动捕流：
+
+- **随仓附带 SDK**：实时模式（`provider: sdk`）在运行时懒加载 `mocap_api.py`（及可选 `mocap_main_base.py`），查找顺序为 `input.pnlink.sdk_dir`、环境变量 `PN_RP1_SDK_DIR`、随仓 [`roboparty_teleop/vendor/pnlink/`](../roboparty_teleop/vendor/pnlink/ORIGIN.md)。随仓动态库支持 Linux x86_64 / arm64，来源与供应商条款见 `ORIGIN.md`。
+- **无 SDK 离线回放**：配置 `provider: jsonl` 与 `replay_path`（可选 `loop_replay: true`）即可在无供应商 SDK 环境下重放录制流。
+- **采集与标定按键**：键盘线程通过 `request_command` 登记 N/F/C/R，由采集线程的 `poll()` 发送命令并处理回执。启动时自动开始采集（`auto_start_capture`）；C 先触发站姿过渡，到位后倒计时 `calibration_delay_s` 秒再标定。F/C/R 执行期间丢弃姿态并忽略 A。
+- **网络预检与坐标转换**：`validate_pn_network` / `preflight_pn_network` 校验单播 IPv4 端点、端口范围与本机 UDP 绑定可用性（配置文件中 `10.42.0.101` / `10.42.0.202` 仅为局域网示例默认值）；`PNLinkFrameNormalizer` 完成局部骨骼树到世界系的正运动学展开（21 个身体关节点 + 左右各 20 个手指关节点）及 PN 原生轴（`+X 左 / +Y 上 / +Z 前`）到统一右手系（`+X 前 / +Y 左 / +Z 上`）的旋转映射。
+- **运行热键代际号（generation）**：支持 `c`/`0`/`o`/`z` 等校准/归零命令触发 generation 递增，通知下游重置连续求解器状态。
 
 ---
 
@@ -135,6 +146,7 @@ Observer 与 Processor 都不受 Supervisor 启停影响。Body 新鲜度严格�
 - 长度单位固定为**米**，四元数固定为 **`wxyz`**，统一右手系。
 - XRobot/Unity 位姿 `[x, y, z, qx, qy, qz, qw]` 经位置映射 `(x, -z, y)` 及对应基变换转入统一右手系。
 - PICO Body 固定 24 个命名节点及顺序；active Hand 固定 26 个关节点（第 0 点为 wrist）。
+- PN-Link Body 包含 21 个命名节点（`PN_BODY_JOINT_NAMES`），Hand 包含每侧 20 个命名手指节点。
 - Head、Controller、Hand、Body 分别保留组件时间戳。
 - 严格拒绝 NaN、Inf、零范数四元数、负时间戳和非法数组长度。
 
@@ -151,6 +163,7 @@ Observer 与 Processor 都不受 Supervisor 启停影响。Body 新鲜度严格�
 | 后端 | 内部处理器名 | 典型执行模式 | 核心机制与资产 |
 | --- | --- | --- | --- |
 | `gmr` | `rp1_gmr`（UFO 为 `rp1_body`） | `inproc` | 锁定官方 [`YanjieZe/GMR`](https://github.com/YanjieZe/GMR)（`bb1bbe40774794fceb2a7c579a3464a28e68c844`），经 `import_gmr_solver()` 仅加载 `motion_retarget` / `params` 并动态注入仓库内 RP1 MJCF 与 `assets/gmr/xrobot_to_rp1_{24dof,28dof,ufo}.json` |
+| `pn_mink` | `rp1_body` | `spawn` | 面向 PN-Link 的微分 QP IK（Mink + `daqp` / `quadprog` / `proxqp` / `osqp`），启动校验标定与资产 SHA-256（`assets/pn/pn_axis_to_rp1_28dof_*.json`），关闭额外 pelvis/高度对齐（由 PN 标定接管） |
 | `frax` | `rp1_gmr` | `external_python`（`.venv-frax`） | 复用与 GMR 完全一致的 IK JSON 目标（`GMRTargetMapper`），替换求解器为单步微分 QP（ElastiQP），将关节限位、地面（`floor: auto` 或固定米数）与全身碰撞球自碰撞（`assets/frax/rp1_28dof_spheres.yml` + `assets/robots/rp1_description/urdf/rp1.urdf`）作为显式约束；丢跟踪首帧迭代至收敛 |
 | `soma` | `rp1_gmr` | `external_python`（`HHTOOLS_PYTHON`） | 映射 24 点至 HHTools canonical 关节名并在独立 Python 3.12 进程运行 `NewtonBasicPipeline`，按关节名重排回 RP1 合同；默认 `persist_ik_solver: true`、`apply_feet_stabilizer: false`、`clip_floor_snap: false` |
 | `none` | `rp1_body` | `inproc` | 不加载任何 IK 求解器，不输出机器人关节；只输出对齐后的人体关节，可接 `ros2_human_pose` 或通用 `zmq`，接机器人关节输出会在加载时报错 |
@@ -186,14 +199,14 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 [`roboparty_teleop/runtime/lanes.py`](../roboparty_teleop/runtime/lanes.py) 与 [`binary_ipc.py`](../roboparty_teleop/runtime/binary_ipc.py) 为通道处理器提供三种统一隔离模型（通过 `channels.<name>.execution` 配置字符串简写或 `{ mode, python, timeout_ms, startup_timeout_ms }`）：
 
 - **`InprocLane` (`inproc`)**：同进程直接调用，最低延迟，适合 GMR 与 `controller` 手部映射。
-- **`SpawnLane` (`spawn`)**：使用当前 Python 解释器拉起独立 `spawn` 子进程，通过二进制管道传递 NumPy 数组与元数据（`MSG_FRAME` / `MSG_RESULT` / `MSG_ERROR` / `FLAG_RESET`），隔离 GIL 竞争与求解器崩溃，适合 `dexpilot`。
+- **`SpawnLane` (`spawn`)**：使用当前 Python 解释器拉起独立 `spawn` 子进程，通过二进制管道传递 NumPy 数组与元数据（`MSG_FRAME` / `MSG_RESULT` / `MSG_ERROR` / `FLAG_RESET`），隔离 GIL 竞争与求解器崩溃，适合 `pn_mink` 与 `dexpilot`。
 - **`ExternalPythonLane` (`external_python`)**：使用指定外部 Python 解释器拉起独立子进程，并自动清理宿主 `PYTHONPATH`（`hhtools_worker_env`），彻底隔离 Ubuntu 22.04 ROS 2 Humble 系统 Python 3.10 与 Python 3.12 求解器环境（如 FRAX / JAX、HHTools、独立 DexPilot 环境）。
 
 ### 6.4 MuJoCo FK、ZMQ、人体关节位姿与 UFO 编码接口
 
 - **MuJoCo FK（`MuJoCoFKReferenceBuilder`）**：启动时校验模型 `nq`（24-DoF 为 31、28-DoF 为 35）、唯一 free joint 位于 `qpos[0:7]`、电机关节名称与地址严格一致，每帧 `mj_forward` 生成 27（24-DoF）或 31（28-DoF）个 `body_pos_w` / `body_quat_w`。
 - **sim2real ZMQ（`sim2real_zmq`）**：默认绑定 `tcp://*:28701`，发送无 topic 前缀的单帧 JSON（`seq`, `publish_t_ns`, `smplx_t_ns`, `pico_recv_time_ns`, `motion_first_frame`, `joint_names`, `body_names`, `joint_pos`, `body_pos_w`, `body_quat_w`），要求 `build_fk_reference: true`。
-- **人体关节位姿（`ros2_human_pose`）**：发布 `sensor_msgs/MultiDOFJointState`。`joint_names` 为关节名（PICO 24 个）；`transforms` 是各关节在 `header.frame_id` 坐标系中的位姿（米、`xyzw`），不是相对父关节的位姿；`header.stamp` 为本机接收时间。位姿未按机器人尺寸缩放。最小配置：
+- **人体关节位姿（`ros2_human_pose`）**：发布 `sensor_msgs/MultiDOFJointState`。`joint_names` 为关节名（PICO 24 个，PN-Link 21 个）；`transforms` 是各关节在 `header.frame_id` 坐标系中的位姿（米、`xyzw`），不是相对父关节的位姿；`header.stamp` 为本机接收时间。位姿未按机器人尺寸缩放。最小配置：
 
   ```yaml
   input: {source: pico, mode: polling}
@@ -213,10 +226,10 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 [`roboparty_teleop/processors/rphand.py`](../roboparty_teleop/processors/rphand.py)（`RPHandProcessor`，内部路由名 `rp_hand_left` / `rp_hand_right`）支持三种模式，均输出对应手侧的 **6 路 `[0, 10000]` 整数电机计数**（`finger11`, `finger12`, `finger21`, `finger31`, `finger41`, `finger51`）：
 
 1. **`controller`**：同进程读取 `frame.controllers[side]` 的 trigger / grip，按 `configs/hands/controller.yaml` 映射为 6 路计数。
-2. **`dexpilot`**：将 PICO 26 关节（`pico_hand.py`）转为腕部局部 6 关键点 `(6, 3)`，经懒加载 Pinocchio/NLopt DexPilot 求解器（`dexpilot.py`，支持 `thumb_flexion_side_coupling` 拇指侧摆-弯曲耦合与可配 `max_solve_time_s` / `low_pass_alpha`）求解，再经 `HandCountMapping` 转为 6 路整数计数。支持 `inproc`、`spawn` 与 `external_python` 三种执行通道。
+2. **`dexpilot`**：将 PICO 26 关节（`pico_hand.py`）或 PN-Link 20 关节（`pn_hand.py`）转为腕部局部 6 关键点 `(6, 3)`，经懒加载 Pinocchio/NLopt DexPilot 求解器（`dexpilot.py`，支持 `thumb_flexion_side_coupling` 拇指侧摆-弯曲耦合与可配 `max_solve_time_s` / `low_pass_alpha`）求解，再经 `HandCountMapping` 转为 6 路整数计数。支持 `inproc`、`spawn` 与 `external_python` 三种执行通道。
 3. **`none`**：透传空操作，不加载任何手部求解器。
 
-配套输出 `ros2_dexhand`（`Ros2DexHandSink`）以 `std_msgs/Int32MultiArray`（默认 QoS `reliable_latest`：`RELIABLE / KEEP_LAST(1) / VOLATILE`）发布至 `/dexhand_left/cmd` 与 `/dexhand_right/cmd`。每只手有自己的 `ReferenceSupervisor`：A / X 同时作用于身体和双手，断流则各自判断（`runtime.hand_stale_after_ms`，默认 PICO 1000 ms）。启用 `deploy` 时，[`HandOutputPolicy`](../roboparty_teleop/deploy/hands.py) 让双手在启动后张开，A 后用 0.3 秒过渡到跟随，X 后用 0.3 秒张开（`deploy.hand_stop: hold` 改为不发送）。某只手的数据无效或断流时只停这只手并保持姿势，重新按 A 才恢复。未启用 `deploy` 时没有张开姿势和过渡，只在放行期间每条新指令发送一次。`spawn` 与 `external_python` 手部求解进程会去掉 ROS 的 Python 路径和 `LD_LIBRARY_PATH`，避免加载 ROS 自带的 Pinocchio。
+配套输出 `ros2_dexhand`（`Ros2DexHandSink`）以 `std_msgs/Int32MultiArray`（默认 QoS `reliable_latest`：`RELIABLE / KEEP_LAST(1) / VOLATILE`）发布至 `/dexhand_left/cmd` 与 `/dexhand_right/cmd`。每只手有自己的 `ReferenceSupervisor`：A / X 同时作用于身体和双手，断流则各自判断（`runtime.hand_stale_after_ms`，默认 PN-Link 300 ms、PICO 1000 ms）。启用 `deploy` 时，[`HandOutputPolicy`](../roboparty_teleop/deploy/hands.py) 让双手在启动后张开，A 后用 0.3 秒过渡到跟随，X 后用 0.3 秒张开（`deploy.hand_stop: hold` 改为不发送）。某只手的数据无效或断流时只停这只手并保持姿势，重新按 A 才恢复。未启用 `deploy` 时没有张开姿势和过渡，只在放行期间每条新指令发送一次。`spawn` 与 `external_python` 手部求解进程会去掉 ROS 的 Python 路径和 `LD_LIBRARY_PATH`，避免加载 ROS 自带的 Pinocchio。
 
 ---
 
@@ -225,7 +238,8 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 ### 8.1 通用 ROS 2 / ZMQ / 模块化组合模式
 
 - **通用全身 ROS 2**（`configs/teleop_ros2.yaml`、`teleop_ros2_28dof.yaml`、`teleop_ros2_frax_28dof.yaml`）：向 `/tracking/current_reference` 发布 `std_msgs/Float32MultiArray`（24-DoF 31 维 / 28-DoF 35 维），默认 QoS `best_effort_latest`（`BEST_EFFORT / KEEP_LAST(1) / VOLATILE`）。
-- **模块化全身 + 灵巧手**（`configs/teleop_modular_pico_body_hands.yaml`）：同时运行 `body` + `left_hand` + `right_hand`。两个配置都启用 `deploy`：启动后先发布站姿，`A` 用 2 秒过渡到跟随，`X` 退回站姿；身体固定 50 Hz 发布，灵巧手启动后张开，A / X 各用 0.3 秒过渡到跟随或张开。PICO 配置另设 `runtime.publish_mode: event_driven`，手部指令算出后立即发送。
+- **PN-Link 全身 ROS 2**（`configs/teleop_ros2_pnlink_28dof.yaml`）：启用 `deploy` 状态机，以 50 Hz、`reliable_history_21` 持续发布站姿或跟随参考，终端 `A` / `X` 触发 100 步平滑过渡；`A` 还要求已开始采集且没有命令在执行。
+- **模块化全身 + 灵巧手**（`configs/teleop_modular_pico_body_hands.yaml`、`teleop_modular_pnlink_body_hands.yaml`）：同时运行 `body` + `left_hand` + `right_hand`。两个配置都启用 `deploy`：启动后先发布站姿，`A` 用 2 秒过渡到跟随，`X` 退回站姿；身体固定 50 Hz 发布，灵巧手启动后张开，A / X 各用 0.3 秒过渡到跟随或张开。PICO 配置另设 `runtime.publish_mode: event_driven`，手部指令算出后立即发送。
 - **ZMQ 仿真输出**（`configs/teleop_zmq*.yaml`）：默认绑定 `tcp://*:28701`（可用 `RP1_ZMQ_ENDPOINT` 覆盖），输出 `sim2real` JSON。
 
 ### 8.2 RP1 Deploy 推理与 Sparse5 模式
@@ -266,13 +280,13 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 - `runtime.freshness_timeout_ms`：输入新鲜度超时，超过后重置重定向连续状态（默认 200 ms，须 `>= stale_after_ms`）。
 - `runtime.delayed_after_ms` / `runtime.stale_after_ms`：延迟告警（100 ms）与过时停发（200 ms）阈值，viewer、Supervisor 与 `deploy` 共享同一配置。
 - `runtime.stale_action`：`stop`（过时即停发，推荐默认）或 `hold_last`；仅用于未启用 `deploy` 的配置，`deploy` 断流后总是退回站姿。
-- `runtime.controller_stop`：是否允许 PICO 左 X 停止输出（PICO 默认 `true`；UFO 外部接管按键时设为 `false`）。终端与网页的 `X` 不受此项影响。
+- `runtime.controller_stop`：是否允许 PICO 左 X 停止输出（PICO 默认 `true`；PN-Link 无手柄及 UFO 外部接管按键时设为 `false`）。终端与网页的 `X` 不受此项影响。
 
 启停与断流语义：
 
 - **启动 (`WAIT_START`)**：输出初始锁定，收到新鲜数据后提示按 A 开始。例外：唯一输出为 `ros2_ufo_latent` 的配置启动即放行。
 - **A 的规则**：右 A 须先松开再按下，且按下时存在新鲜数据；否则本次按键被忽略并打印原因，不会留到数据恢复后生效。按住左 X 时 A 无效；跟随中再按 A 只恢复因断流停下的手，不影响仍在跟随的部分。未启用 `deploy` 的配置中，按住右 B 时 A 也无效。
-- **直接请求**：终端 `A` / `X`、网页 Start / Stop 按钮与 `/start_teleop`、`/stop_teleop` 服务遵循同样的规则，手柄没有数据时也可用。
+- **直接请求**：终端 `A` / `X`、网页 Start / Stop 按钮与 `/start_teleop`、`/stop_teleop` 服务遵循同样的规则，手柄没有数据时也可用。PN-Link 还要求已开始采集且没有命令在执行，控制接口的 `follow` 同样受此限制（返回 `pn_busy`）。
 
 - **手动停止 (`MANUAL_STOP`)**：左 X 上升沿立即停止实时参考（retarget 与 viewer 继续更新，即使配置 `hold_last` 也不重发旧帧；左 X 与右 A 同帧时停止优先）。普通配置停止发布，`deploy` 配置平滑退回站姿。恢复须松开左 X，再松开并重新按右 A。
 - **过时等待恢复 (`STALE` -> `WAIT_REARM`)**：Body 过时后停止实时参考并重置重定向连续状态（UFO 保留 IK 状态与高度基线直至重启）；新 Body 返回后求解与 viewer 自动恢复，但最终输出仍保持阻断，直到再次按 A。没有输出的纯预览配置在数据恢复后自动继续，无需按 A。
@@ -296,12 +310,14 @@ assets/
   robots/rp1_description/   RP1 24-DoF / 28-DoF MJCF、URDF 与网格
   gmr/                      GMR / FRAX 共用 IK 映射 JSON（24dof / 28dof / ufo）
   frax/                     FRAX 28-DoF 碰撞球配置（rp1_28dof_spheres.yml）
+  pico/                     骨架统一的骨长模板（standard_skeleton.json）
+  pn/                       PN-Link 操作员与中立姿态标定 JSON
   hands/rphand/             RP-Hand 纯运动学 URDF 与主动/被动耦合表
 configs/
   reference.full.yaml       Option B 全量参数参考模板
   schema/                   Draft-07 JSON Schema（teleop_config.schema.json）
   robots/                   24-DoF / 28-DoF 关节与 FK 拓扑配置
-  hands/                    RP-Hand controller 与 DexPilot 配置（PICO）
+  hands/                    RP-Hand controller 与 DexPilot 配置（PICO / PN-Link）
   soma/                     HHTools SMPL 标定 YAML
   rp1_deploy/               真机 deploy 配置与 Fast DDS XML
 ```
@@ -321,6 +337,7 @@ configs/
 
 - **无硬件开发与单测**：仅需 `uv sync --locked --extra test`（加 `--extra gmr --extra viewer --extra zmq` 可运行 GMR、ZMQ 与离线回放预览），直接执行 `.venv/bin/python -m pytest -q`。
 - **PICO 实时遥操作**：需运行 XRoboToolkit PC Service、连接头显并启用人体/手部跟踪，且已在 `.venv` 中编译固定版本 `xrobotoolkit_sdk`；ROS 2 模式需系统安装 Humble/Jazzy。
+- **PN-Link 实时动捕**：默认使用随仓 SDK，需配置正确网段；换用其他 SDK 版本时导出 `PN_RP1_SDK_DIR`（离线 `jsonl` 回放不加载 SDK）。
 - **可选后端**：FRAX 需运行 `./scripts/setup_frax_env.sh` 创建 `.venv-frax`；SOMA 需独立 `HHTOOLS_PYTHON` 环境；RP-Hand DexPilot 需 `--extra dexpilot`；UFO 需外部 ONNX 权重与配套部署端。
 
 ### 当前已知边界
