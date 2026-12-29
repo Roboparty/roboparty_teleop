@@ -26,6 +26,7 @@ from .base import RobotReference
 from .hands.controller import controller_target, load_controller_config
 from .hands.dexpilot import TARGET_JOINT_NAMES
 from .hands.pico_hand import hand_state_to_points
+from .hands.pn_hand import pn_hand_to_points
 
 HandSide = Literal["left", "right"]
 HandRetargeterMode = Literal["controller", "dexpilot", "none"]
@@ -42,7 +43,7 @@ class RPHandProcessor:
     - ``none``: passthrough (returns ``None``, loads no solver).
     - ``controller``: runs in-process, maps ``frame.controllers[side]`` trigger/grip
       to six integer motor counts in ``[0, 10000]``.
-    - ``dexpilot``: converts PICO 26-pose hand input to ``(6, 3)``
+    - ``dexpilot``: converts PICO 26-pose or PN 20-joint hand input to ``(6, 3)``
       wrist-local points and solves via ``InprocLane``, ``SpawnLane``, or
       ``ExternalPythonLane``.
     """
@@ -60,6 +61,7 @@ class RPHandProcessor:
         python: str | Path | None = None,
         timeout_ms: float = 500.0,
         startup_timeout_ms: float = 30000.0,
+        pn_hand_options: Mapping[str, Any] | None = None,
         solver_factory: Callable[..., Any] | str | None = None,
     ) -> None:
         retargeter = str(retargeter).strip().lower()
@@ -93,6 +95,7 @@ class RPHandProcessor:
             raise ValueError("timeout_ms must be finite and positive")
         if not math.isfinite(self.startup_timeout_s) or self.startup_timeout_s <= 0:
             raise ValueError("startup_timeout_ms must be finite and positive")
+        self.pn_hand_options = dict(pn_hand_options or {})
         self.solver_factory = solver_factory
 
         if self.retargeter == "none":
@@ -219,6 +222,11 @@ class RPHandProcessor:
         joints = getattr(hand, "joints", None)
         if joints is not None:
             return hand_state_to_points(hand, self.side)
+        pn_joints = getattr(hand, "pn_joints", None)
+        if pn_joints is not None:
+            return pn_hand_to_points(pn_joints, self.side, options=self.pn_hand_options)
+        if isinstance(hand, Mapping):
+            return pn_hand_to_points(hand, self.side, options=self.pn_hand_options)
         return None
 
     def process(self, frame: Any) -> RobotReference | None:
