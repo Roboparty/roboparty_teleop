@@ -566,6 +566,8 @@ class UnifiedTeleopRunner:
                 publish_enabled=not config.control["enabled"] or config.control["publish_on_start"],
                 managed=config.control["enabled"] and config.control["lease_timeout_ms"] > 0,
             )
+            # The control API calls request_follow directly; gate it here too.
+            self._supervisor_worker.follow_allowed = self._follow_allowed
         self._control: Any = None
         self._control_server: Any = None
         if self._supervisor_worker is not None and (config.control or {}).get("enabled"):

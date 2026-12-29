@@ -193,6 +193,30 @@ def test_input_lock_masks_local_follow_but_not_api_or_stop():
     assert not supervisor.decide().released
 
 
+def test_source_follow_gate_blocks_api_and_local_follow():
+    # PN-Link withholds poses while capture is stopped or a command such as
+    # calibration runs. The control API must not bypass that gate.
+    from roboparty_teleop.runtime.supervisor_worker import PN_BUSY
+
+    worker, supervisor, _sink = _deploy_worker(publish_enabled=True)
+    controller = TeleopController(worker, source="pnlink")
+    allowed = False
+    worker.follow_allowed = lambda: allowed
+    supervisor.observe(_reference(1))
+
+    refused = controller.handle({"id": "f1", "cmd": "follow"})
+    assert refused["ok"] is False and refused["code"] == P.PN_BUSY
+    assert refused["message"] == PN_BUSY
+    assert worker.request_start() == PN_BUSY
+    assert not supervisor.decide().released
+    assert worker.mode() == "stand"
+    assert controller.snapshot()["last_command"]["code"] == P.PN_BUSY
+
+    allowed = True
+    assert controller.handle({"id": "f2", "cmd": "follow"})["ok"]
+    assert supervisor.decide().released
+
+
 def test_without_control_api_worker_keeps_always_publish_default():
     sink = _Sink()
     worker = SupervisedOutputWorker(

@@ -322,6 +322,57 @@ def test_c_key_stands_first_and_a_cannot_resume_until_calibrated(wired, sdk, cap
     assert policy.live_requested
 
 
+def test_control_api_follow_obeys_the_capture_gate(wired, sdk):
+    pytest.importorskip("zmq")
+    from roboparty_teleop.control import TeleopController
+    from roboparty_teleop.control import protocol as P
+
+    runner, source, policy, tick = wired
+    controller = TeleopController(runner._supervisor_worker, source="pnlink")
+
+    def follow():
+        return controller.handle({"cmd": "follow"})
+
+    def refused():
+        reply = follow()
+        return reply["ok"] is False and reply["code"] == P.PN_BUSY
+
+    tick()
+    assert not source.follow_allowed
+    assert refused()  # capture has not delivered data yet
+    capture(source, sdk)
+    tick()
+    assert follow()["ok"]
+    tick(policy.transition_steps)
+    assert policy.mode == "live"
+
+    # C returns to the stand, then calibrates. RoboData cannot resume meanwhile.
+    assert runner._keyboard.handle_key("C")
+    assert refused()
+    assert not supervisor_of(runner).released
+    tick(policy.transition_steps)
+    sdk.now += 60
+    source.poll()
+    tick()
+    assert policy.mode == "idle"
+    source.poll()
+    sdk.now += 10
+    source.poll()
+    assert sdk.queued == ["CommandCalibrateMotion"]
+    assert refused()
+    tick(5)
+    assert policy.mode == "idle" and not supervisor_of(runner).released
+
+    sdk.reply()
+    source.poll()
+    assert source.follow_allowed  # calibration done, capture continues
+    capture(source, sdk)
+    tick()
+    assert follow()["ok"]
+    tick()
+    assert policy.live_requested
+
+
 def test_rejected_key_keeps_following_and_f_returns_to_stand(wired, sdk):
     runner, source, policy, tick = wired
     key = runner._keyboard.handle_key

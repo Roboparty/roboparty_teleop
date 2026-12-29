@@ -42,6 +42,7 @@ _STATE_HINTS = {
 
 
 PUBLISH_DISABLED = "publish permission is off"
+PN_BUSY = "PN-Link: wait for capture data or the running command"
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +121,10 @@ class SupervisedOutputWorker:
         self._output_lock = threading.RLock()
         self._managed = managed
         self.check_lease: Callable[[], bool] | None = None
+        # Source gate shared by every follow path (A/terminal/service and the
+        # control API): PN-Link withholds poses while capture is stopped or a
+        # N/F/C/R command such as calibration is running. Must not block.
+        self.follow_allowed: Callable[[], bool] | None = None
         self._input_lock = managed
         self._publish_enabled = publish_enabled
         self._publish_off_pending = False
@@ -315,6 +320,8 @@ class SupervisedOutputWorker:
         with self._output_lock:
             if self._gate() != "on":
                 return PUBLISH_DISABLED
+            if self.follow_allowed is not None and not self.follow_allowed():
+                return PN_BUSY
             if self._managed and self.deploy_policy is not None and not self._stand_sent and not self.supervisor.released:
                 return "waiting for the stand"
             if self._managed:

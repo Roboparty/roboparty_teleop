@@ -12,7 +12,7 @@ from typing import Any
 import uuid
 
 from ..runtime.supervisor import STOP_HELD
-from ..runtime.supervisor_worker import PUBLISH_DISABLED
+from ..runtime.supervisor_worker import PN_BUSY, PUBLISH_DISABLED
 from . import protocol as P
 
 _BUTTONS = ("primary", "secondary", "axis_click")
@@ -160,6 +160,8 @@ class TeleopController:
             return P.PUBLISH_DISABLED, error, {}
         if error == STOP_HELD:
             return P.STOP_HELD, error, {}
+        if error == PN_BUSY:
+            return P.PN_BUSY, error, {}
         return P.NO_FRESH_FRAME, error, {}
 
     def _cmd_restore(self, args: Mapping[str, Any]) -> tuple[str, str, dict]:
