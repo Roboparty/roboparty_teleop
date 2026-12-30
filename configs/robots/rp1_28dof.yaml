@@ -10,7 +10,7 @@
 #           configs/rp1_deploy/teleop_ros2_28dof.yaml、
 #           configs/rp1_deploy/teleop_ros2_soma_28dof.yaml
 #           （对应启动脚本：scripts/run_*_28dof.sh、run_zmq_gmr_hands.sh、
-#             scripts/rp1_deploy/run_local*.sh）
+#             scripts/rp1_deploy/wbc*.sh、run_local_soma.sh）
 # 环境变量：${RP1_28DOF_VISUALIZATION_CONFIG}（默认指向本文件）
 # 加载入口：roboparty_teleop/visualization/config.py（load_robot_visualization_config）
 #           roboparty_teleop/visualization/mjviser.py（MjviserBackend）

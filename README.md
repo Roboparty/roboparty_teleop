@@ -280,8 +280,8 @@ Run one profile at a time to avoid contention over the SDK connection, viewer po
 | RP1 28-DoF GMR + Hands Overlay | `scripts/run_zmq_gmr_hands.sh` | ZMQ whole-body reference + PICO hand overlay in viewer |
 | RP1 28-DoF FRAX + ZMQ | `scripts/run_zmq_frax_28dof.sh` | `sim2real` JSON via `.venv-frax` |
 | RP1 24/28-DoF SOMA + ZMQ | `scripts/run_zmq_soma.sh` / `scripts/run_zmq_soma_28dof.sh` | `sim2real` JSON via HHTools |
-| Deploy Inference (GMR / SOMA) | `scripts/rp1_deploy/run_local.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` continuous idle/live blend |
-| Deploy Sparse5 | `scripts/rp1_deploy/run_sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
+| Deploy Inference (GMR / SOMA) | `scripts/rp1_deploy/wbc.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` continuous idle/live blend |
+| Deploy Sparse5 | `scripts/rp1_deploy/wbc__sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
 | UFO RP1 24-DoF + ROS 2 | `scripts/rp1_deploy/ufo.sh` | GMR + ONNX latent encoder (`/ufo/live_z` & `/ufo/pico_control`); see [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
 | PICO Raw Topics Only | `scripts/run_pico_topics.sh` | `/pico/*` + Viser viewer (no GMR or MJCF loaded) |
 | Offline Replay Viewer | `scripts/replay_retarget_viewer.py` | Side-by-side 3D browser playback (`http://localhost:8090`) |

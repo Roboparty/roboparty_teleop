@@ -244,11 +244,11 @@ skeleton: {method: standard_bones, leg_length_m: 0.794, template: "${TELEOP_ASSE
 
 ### 8.2 RP1 Deploy 推理与 Sparse5 模式
 
-`configs/rp1_deploy/teleop_ros2_28dof.yaml`（GMR，`./scripts/rp1_deploy/run_local.sh`）与 `teleop_ros2_soma_28dof.yaml`（SOMA，`run_local_soma.sh`）面向真机部署策略推理：
+`configs/rp1_deploy/teleop_ros2_28dof.yaml`（GMR，`./scripts/rp1_deploy/wbc.sh`）与 `teleop_ros2_soma_28dof.yaml`（SOMA，`run_local_soma.sh`）面向真机部署策略推理：
 
 - **话题与 QoS**：`/tracking/current_reference`（`std_msgs/Float32MultiArray`，35 维，强制 `reliable_history_21`：`RELIABLE / KEEP_LAST(21) / VOLATILE`），启动后持续以 50 Hz 发布（初始为空闲站姿，由 `deploy.idle_preset: rp1_28dof_stand` 生成，支持单字段覆盖与仅作用于实时帧的在线偏置微调）。
 - **状态过渡与服务**：右 A / 键盘 A / `ros2 service call /start_teleop std_srvs/srv/Trigger '{}'` 启动 100 帧（2 秒）平滑过渡至实时参考（XY/yaw 对齐，保留源 Z）；左 X / 键盘 X / `/stop_teleop` 或数据中断达到 `runtime.stale_after_ms`（200 ms）后，用 2 秒平滑退回空闲站姿。没有新鲜数据时按 A 会被忽略，服务返回失败及原因。右 B 在 deploy 配置中不影响启停。
-- **Sparse5 扩展**：`./scripts/rp1_deploy/run_sparse5.sh`（或 `--sparse5 [--sparse5-view]`）在同一 ROS 节点同步发布 42 维 `/tracking/sparse5_reference`（按 PartyMimic 顺序打包 6 个刚体的 `x, y, z, qw, qx, qy, qz`：`base_link`, `waist_yaw_link`, `left_wrist_pitch_link`, `right_wrist_pitch_link`, `left_ankle_roll_link`, `right_ankle_roll_link`），并在独立端口（默认 `http://127.0.0.1:8081`）提供 5 点预览。该模式只发送身体；配置含手部通道时会打印手部输出已关闭。
+- **Sparse5 扩展**：`./scripts/rp1_deploy/wbc__sparse5.sh`（或 `--sparse5 [--sparse5-view]`）在同一 ROS 节点同步发布 42 维 `/tracking/sparse5_reference`（按 PartyMimic 顺序打包 6 个刚体的 `x, y, z, qw, qx, qy, qz`：`base_link`, `waist_yaw_link`, `left_wrist_pitch_link`, `right_wrist_pitch_link`, `left_ankle_roll_link`, `right_ankle_roll_link`），并在独立端口（默认 `http://127.0.0.1:8081`）提供 5 点预览。该模式只发送身体；配置含手部通道时会打印手部输出已关闭。
 - 脚本默认加载 `rmw_fastrtps_cpp` 与 `configs/rp1_deploy/fastdds_profile.xml`；追加 `--check` 可仅做环境与 SDK 预检。切勿在同机重复启动外部部署发布器争抢 `/tracking/current_reference`。
 
 ### 8.3 三层浏览器可视化（Viser + MuJoCo）

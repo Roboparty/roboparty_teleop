@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEPLOY_CONFIG = str(PROJECT_ROOT / "configs/rp1_deploy/teleop_ros2_28dof.yaml")
 UFO_CONFIG = str(PROJECT_ROOT / "configs/teleop_ufo.yaml")
 UNSET = (
     "UNIFIED_TELEOP_PYTHON", "TELEOP_CONFIG", "RP1_DEPLOY_CONFIG", "FASTRTPS_DEFAULT_PROFILES_FILE",
@@ -52,6 +53,19 @@ def ufo_env(tmp_path):
     model = tmp_path / "backward_encoder.onnx"
     model.write_bytes(b"onnx")
     return {"RP1_HUMAN_HEIGHT": "1.75", "UFO_BACKWARD_ONNX": str(model)}
+
+
+@pytest.mark.parametrize("script, args, expected", [
+    ("scripts/rp1_deploy/wbc.sh", (), ["--check-sdk", "--run"]),
+    ("scripts/rp1_deploy/wbc.sh", ("--check",), ["--check-sdk"]),
+    ("scripts/rp1_deploy/wbc__sparse5.sh", (), ["--check-sdk", "--run", "--sparse5", "--sparse5-view"]),
+    ("scripts/rp1_deploy/wbc__sparse5.sh", ("--no-view",), ["--check-sdk", "--run", "--sparse5"]),
+])
+def test_wbc_launchers_start_deploy_profile(tmp_path, script, args, expected):
+    result, launched = _launch(tmp_path, script, *args)
+    assert result.returncode == 0, result.stderr
+    assert launched["argv"] == ["-m", "roboparty_teleop", "--config", DEPLOY_CONFIG, *expected]
+    assert launched["env"]["RMW_FASTRTPS_USE_QOS_FROM_XML"] == "1"
 
 
 @pytest.mark.parametrize("script, args, expected", [

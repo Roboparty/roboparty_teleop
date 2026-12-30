@@ -13,8 +13,8 @@
 #           + MjviserBackend 3D 可视化 + pico_topics（同进程共享 SDK 发布 /pico/* 话题）。
 #
 # 典型启动命令：
-#   ./scripts/rp1_deploy/run_local.sh
-#   （或叠加 5 点稀疏参考模式：./scripts/rp1_deploy/run_sparse5.sh）
+#   ./scripts/rp1_deploy/wbc.sh
+#   （或叠加 5 点稀疏参考模式：./scripts/rp1_deploy/wbc__sparse5.sh）
 #   直接运行：
 #   .venv/bin/python -m roboparty_teleop --config configs/rp1_deploy/teleop_ros2_28dof.yaml --check-sdk --run
 #

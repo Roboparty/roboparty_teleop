@@ -2,4 +2,4 @@
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-exec "${script_dir}/run_local.sh" --sparse5 --sparse5-view "$@"
+exec "${script_dir}/wbc.sh" --sparse5 --sparse5-view "$@"

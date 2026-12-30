@@ -2,7 +2,7 @@
 
 操作顺序：**启动 PC Service → 佩戴追踪器并在头显内校准 → 连接客户端 → 启动电脑端，确认站姿和预览 → 机器人使能、复位、开始推理 → 右 A 跟随 → 左 X 回站姿 → 停止推理并失能 → 退出电脑端**。
 
-本文对应本仓库的 `./scripts/rp1_deploy/run_local.sh` 与机器人端 `rp1_deploy_new`。环境安装见 [README_zh.md](../README_zh.md#实机与实时环境构建ubuntu--ros-2--xrobotoolkit-sdk)，按键的完整说明见 [PICO 手柄按键](pico_buttons_zh.md)。
+本文对应本仓库的 `./scripts/rp1_deploy/wbc.sh` 与机器人端 `rp1_deploy_new`。环境安装见 [README_zh.md](../README_zh.md#实机与实时环境构建ubuntu--ros-2--xrobotoolkit-sdk)，按键的完整说明见 [PICO 手柄按键](pico_buttons_zh.md)。
 
 现场有两只手柄，不要混淆：
 
@@ -84,7 +84,7 @@ ip -br -4 address
 在仓库根目录先做检查：
 
 ```bash
-./scripts/rp1_deploy/run_local.sh --check
+./scripts/rp1_deploy/wbc.sh --check
 ```
 
 输出的 JSON 中不应出现任何 `*_error` 字段。
@@ -92,7 +92,7 @@ ip -br -4 address
 启动前，穿戴者先**站直并保持静止**，直到预览里出现骨架后再过 1–2 秒。程序在收到数据约 0.6 秒后确定地面高度，之后不再更新；这时弯腰会让参考姿态一直偏高。检查通过后启动：
 
 ```bash
-./scripts/rp1_deploy/run_local.sh
+./scripts/rp1_deploy/wbc.sh
 ```
 
 脚本会加载 ROS 2 和项目环境，默认使用 `ROS_DOMAIN_ID=0`，机器人端必须一致。同一台电脑上不要同时运行 `start_rp1_motion_tracking_teleop_local.sh`。
@@ -198,7 +198,7 @@ trigger 对应抓握，grip 对应捏合，幅度见 [controller.yaml](../config
 
 ### 7.2 使用 rp1_deploy_wbc
 
-机器人端改用 `rp1_deploy_wbc` 时，将 `wbc.yaml` 中的 `wbc_runtime_mode` 设为 `teleop`。电脑端改用该仓库的 `tools/start_wbc_teleop_local.sh`，它会以 WBC 专用配置调用本仓库的 `run_local.sh`。启动顺序和按键以该仓库的文档为准。需要骨架统一时，在 WBC 专用配置 `teleop_wbc_28dof.yaml` 里开启，方法同 7.4 节。
+机器人端改用 `rp1_deploy_wbc` 时，将 `wbc.yaml` 中的 `wbc_runtime_mode` 设为 `teleop`。电脑端改用该仓库的 `tools/start_wbc_teleop_local.sh`，它会以 WBC 专用配置调用本仓库的 `wbc.sh`。启动顺序和按键以该仓库的文档为准。需要骨架统一时，在 WBC 专用配置 `teleop_wbc_28dof.yaml` 里开启，方法同 7.4 节。
 
 ### 7.4 不同身高的人共用（骨架统一）
 

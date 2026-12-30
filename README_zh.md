@@ -280,8 +280,8 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 28-DoF GMR + 手部叠加 | `scripts/run_zmq_gmr_hands.sh` | ZMQ 全身参考 + Viewer 手部骨架叠加 |
 | RP1 28-DoF FRAX + ZMQ | `scripts/run_zmq_frax_28dof.sh` | `sim2real` JSON（`.venv-frax`） |
 | RP1 24/28-DoF SOMA + ZMQ | `scripts/run_zmq_soma.sh` / `scripts/run_zmq_soma_28dof.sh` | `sim2real` JSON（HHTools） |
-| 真机部署推理（GMR / SOMA） | `scripts/rp1_deploy/run_local.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` 持续站姿/实时参考混合 |
-| 真机部署 Sparse5 | `scripts/rp1_deploy/run_sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
+| 真机部署推理（GMR / SOMA） | `scripts/rp1_deploy/wbc.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` 持续站姿/实时参考混合 |
+| 真机部署 Sparse5 | `scripts/rp1_deploy/wbc__sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
 | UFO RP1 24-DoF + ROS 2 | `scripts/rp1_deploy/ufo.sh` | GMR + ONNX 隐向量编码（`/ufo/live_z` 与 `/ufo/pico_control`）；见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
 | 仅发布 PICO 原始数据 | `scripts/run_pico_topics.sh` | `/pico/*` 与 Viser（不加载 GMR 或 MJCF） |
 | 离线回放对比 | `scripts/replay_retarget_viewer.py` | 浏览器并排 3D 回放（`http://localhost:8090`） |
