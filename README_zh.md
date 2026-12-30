@@ -282,7 +282,7 @@ ros2 topic echo /tracking/current_reference std_msgs/msg/Float32MultiArray \
 | RP1 24/28-DoF SOMA + ZMQ | `scripts/run_zmq_soma.sh` / `scripts/run_zmq_soma_28dof.sh` | `sim2real` JSON（HHTools） |
 | 真机部署推理（GMR / SOMA） | `scripts/rp1_deploy/run_local.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` 持续站姿/实时参考混合 |
 | 真机部署 Sparse5 | `scripts/rp1_deploy/run_sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
-| UFO RP1 24-DoF + ROS 2 | `bash scripts/run_ros2.sh ufo` | GMR + ONNX 隐向量编码（`/ufo/live_z` 与 `/ufo/pico_control`）；见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
+| UFO RP1 24-DoF + ROS 2 | `scripts/rp1_deploy/ufo.sh` | GMR + ONNX 隐向量编码（`/ufo/live_z` 与 `/ufo/pico_control`）；见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
 | 仅发布 PICO 原始数据 | `scripts/run_pico_topics.sh` | `/pico/*` 与 Viser（不加载 GMR 或 MJCF） |
 | 离线回放对比 | `scripts/replay_retarget_viewer.py` | 浏览器并排 3D 回放（`http://localhost:8090`） |
 | 录制标定 / 动作片段 | `scripts/record_pico_npz.sh` | 生成原始 24 点 NPZ 与 HHTools NPZ（`data/pico/`） |
@@ -414,7 +414,7 @@ channels:
 
 ### UFO 隐向量遥操作接入
 
-24-DoF UFO ONNX Backward Encoder 专项接口（`/ufo/live_z` 与 `/ufo/pico_control`，通过 `bash scripts/run_ros2.sh ufo` 启动）详见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md)。
+24-DoF UFO ONNX Backward Encoder 专项接口（`/ufo/live_z` 与 `/ufo/pico_control`，通过 `./scripts/rp1_deploy/ufo.sh` 启动）详见 [`docs/ufo_teleop.md`](docs/ufo_teleop.md)。
 
 ---
 
@@ -449,7 +449,7 @@ RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 �
 | `XR_SOURCE_MODE` | 默认 `polling`；`callback` 需支持原生回调的 SDK 构建 |
 | `TELEOP_PYTHON_SITE` | 启动时附加到 `PYTHONPATH` 的额外 SDK 目录 |
 | `TELEOP_ASSETS` | 资源根目录（默认仓库 `assets/`） |
-| `TELEOP_CONFIG` | 覆盖 `scripts/run_ros2.sh` 的 YAML（`run_ros2.sh ufo` 固定使用 `configs/teleop_ufo.yaml`） |
+| `TELEOP_CONFIG` | 覆盖 `scripts/run_ros2.sh` 的 YAML（`run_ros2.sh ufo` 会转到 `scripts/rp1_deploy/ufo.sh`，固定使用 `configs/teleop_ufo.yaml`） |
 | `ROS_SETUP` | 自定义 ROS 2 `setup.bash` 路径（未设置时自动匹配 Humble/Jazzy） |
 | `RP1_ROBOT_XML` / `RP1_GMR_IK_CONFIG` / `RP1_VISUALIZATION_CONFIG` | 24-DoF MJCF、GMR IK 表与 viewer 配置 |
 | `RP1_28DOF_ROBOT_XML` / `RP1_28DOF_GMR_IK_CONFIG` / `RP1_28DOF_VISUALIZATION_CONFIG` | 28-DoF MJCF、GMR IK 表与 viewer 配置 |
@@ -482,7 +482,7 @@ RP1 参考顺序固定为 `root xyz (3) + quaternion wxyz (4) + 关节角 (24 �
 - [配置 JSON Schema](configs/schema/teleop_config.schema.json) — VS Code 补全与校验 Schema（由 `roboparty_teleop/config_schema.py` 生成）。
 - [中文架构说明](docs/architecture_zh.md) — 模块化架构、Option B 配置、通道/执行通道、监督与控制接口说明。
 - [运行契约](docs/runtime_contract.md) — 详细数据流、输入语义、坐标安全与传输契约（英文）。
-- [UFO 遥操作专项说明](docs/ufo_teleop.md) — UFO ONNX 隐向量遥操作接入与接口契约（`bash scripts/run_ros2.sh ufo`）。
+- [UFO 遥操作专项说明](docs/ufo_teleop.md) — UFO ONNX 隐向量遥操作接入与接口契约（`./scripts/rp1_deploy/ufo.sh`）。
 - [PICO 手柄按键说明](docs/pico_buttons_zh.md) — 通用、deploy、托管与 UFO 模式下的按键映射。
 - [PICO 全身遥操作现场 SOP](docs/pico_sop_zh.md) — 佩戴校准、客户端连接、启动、跟随、退出与排障。
 - [PN-Link 全身遥操作现场 SOP](docs/pnlink_sop_zh.md) — 网络、穿戴标定、参考核对、跟随、断流恢复与当前限制。

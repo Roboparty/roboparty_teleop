@@ -71,13 +71,14 @@ export UFO_PICO_SERVICE=/opt/apps/roboticsservice/runService.sh
 
 ### 2.3 启动前端
 
-在仓库根目录执行（注意参数为位置参数 `ufo`，**不是** `--ufo`）：
+在仓库根目录执行：
 
 ```bash
-bash scripts/run_ros2.sh ufo
+./scripts/rp1_deploy/ufo.sh --check   # 只做启动前检查，不发布
+./scripts/rp1_deploy/ufo.sh
 ```
 
-脚本会自动加载 `ufo.env`，设置 `TELEOP_CONFIG=configs/teleop_ufo.yaml`、默认 `ROS_DOMAIN_ID=42` 与 `ROS_LOCALHOST_ONLY=0`（允许跨机 DDS 通信），按需拉起校时服务与 PICO PC Service，并在 `http://127.0.0.1:8080` 提供 Viser 预览。头显连接电脑后完成全身校准，双脚踩地直立即可开始发送。
+脚本会自动加载 `ufo.env`，固定使用 `configs/teleop_ufo.yaml`，设置默认 `ROS_DOMAIN_ID=42` 与 `ROS_LOCALHOST_ONLY=0`（允许跨机 DDS 通信），检查 `RP1_HUMAN_HEIGHT`、`UFO_BACKWARD_ONNX` 与 `onnxruntime`，按需拉起校时服务与 PICO PC Service，并在 `http://127.0.0.1:8080` 提供 Viser 预览。头显连接电脑后完成全身校准，双脚踩地直立即可开始发送。旧命令 `bash scripts/run_ros2.sh ufo` 仍可使用，会直接转到该脚本。
 
 > **跨机时间同步要求**：运行环境的 Python 主/次版本须与系统 ROS 2 一致，且能同时导入 `rclpy`、`xrobotoolkit_sdk`、GMR 与 `onnxruntime`。操作端与机器人端必须使用相同 `ROS_DOMAIN_ID`、允许跨机 DDS 通信并同步系统时钟。接收端允许时间戳最多领先本机 5 ms（按 0 延迟计）；领先超过 5 ms 或帧龄超过 200 ms 的消息会被丢弃且不刷新 watchdog。
 

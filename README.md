@@ -282,7 +282,7 @@ Run one profile at a time to avoid contention over the SDK connection, viewer po
 | RP1 24/28-DoF SOMA + ZMQ | `scripts/run_zmq_soma.sh` / `scripts/run_zmq_soma_28dof.sh` | `sim2real` JSON via HHTools |
 | Deploy Inference (GMR / SOMA) | `scripts/rp1_deploy/run_local.sh` / `run_local_soma.sh` | 35-D 50 Hz `RELIABLE KEEP_LAST(21)` continuous idle/live blend |
 | Deploy Sparse5 | `scripts/rp1_deploy/run_sparse5.sh` | 35-D `/tracking/current_reference` + 42-D `/tracking/sparse5_reference` |
-| UFO RP1 24-DoF + ROS 2 | `bash scripts/run_ros2.sh ufo` | GMR + ONNX latent encoder (`/ufo/live_z` & `/ufo/pico_control`); see [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
+| UFO RP1 24-DoF + ROS 2 | `scripts/rp1_deploy/ufo.sh` | GMR + ONNX latent encoder (`/ufo/live_z` & `/ufo/pico_control`); see [`docs/ufo_teleop.md`](docs/ufo_teleop.md) |
 | PICO Raw Topics Only | `scripts/run_pico_topics.sh` | `/pico/*` + Viser viewer (no GMR or MJCF loaded) |
 | Offline Replay Viewer | `scripts/replay_retarget_viewer.py` | Side-by-side 3D browser playback (`http://localhost:8090`) |
 | Record PICO NPZ Clips | `scripts/record_pico_npz.sh` | Saves raw 24-point NPZ + HHTools NPZ under `data/pico/` |
@@ -414,7 +414,7 @@ RoboData owns session recording and button bindings. When a lease is enabled, on
 
 ### UFO Latent-Space Teleop
 
-For the specialized 24-DoF UFO ONNX backward encoder interface (`/ufo/live_z` + `/ufo/pico_control`, launched via `bash scripts/run_ros2.sh ufo`), see [`docs/ufo_teleop.md`](docs/ufo_teleop.md).
+For the specialized 24-DoF UFO ONNX backward encoder interface (`/ufo/live_z` + `/ufo/pico_control`, launched via `./scripts/rp1_deploy/ufo.sh`), see [`docs/ufo_teleop.md`](docs/ufo_teleop.md).
 
 ---
 
@@ -449,7 +449,7 @@ RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (2
 | `XR_SOURCE_MODE` | `polling` (default) or `callback` (requires callback-enabled SDK) |
 | `TELEOP_PYTHON_SITE` | Optional extra directory appended to `PYTHONPATH` for SDK lookup |
 | `TELEOP_ASSETS` | Asset root directory (default `<repo>/assets`) |
-| `TELEOP_CONFIG` | Overrides YAML for `scripts/run_ros2.sh` (`run_ros2.sh ufo` always uses `configs/teleop_ufo.yaml`) |
+| `TELEOP_CONFIG` | Overrides YAML for `scripts/run_ros2.sh` (`run_ros2.sh ufo` hands off to `scripts/rp1_deploy/ufo.sh`, which always uses `configs/teleop_ufo.yaml`) |
 | `ROS_SETUP` | Custom ROS 2 `setup.bash` path (auto-detects Humble/Jazzy when unset) |
 | `RP1_ROBOT_XML` / `RP1_GMR_IK_CONFIG` / `RP1_VISUALIZATION_CONFIG` | 24-DoF MJCF, GMR IK JSON, viewer config |
 | `RP1_28DOF_ROBOT_XML` / `RP1_28DOF_GMR_IK_CONFIG` / `RP1_28DOF_VISUALIZATION_CONFIG` | 28-DoF MJCF, GMR IK JSON, viewer config |
@@ -482,7 +482,7 @@ RP1 reference layout is `root xyz (3) + quaternion wxyz (4) + joint positions (2
 - [Configuration JSON Schema](configs/schema/teleop_config.schema.json) — Draft-07 schema for VS Code completion & validation.
 - [Architecture Guide (Chinese)](docs/architecture_zh.md) — Modular architecture, Option B schema, channels, execution lanes, supervision, and control.
 - [Runtime & Wire Contracts](docs/runtime_contract.md) — Detailed pipeline semantics, coordinate safety, input delta rules, and transport contracts.
-- [UFO Teleop Guide](docs/ufo_teleop.md) — Specialized ONNX latent-space teleop interface (`bash scripts/run_ros2.sh ufo`).
+- [UFO Teleop Guide](docs/ufo_teleop.md) — Specialized ONNX latent-space teleop interface (`./scripts/rp1_deploy/ufo.sh`).
 - [PICO Button Reference](docs/pico_buttons_zh.md) — Controller and keyboard mappings across generic, deploy, managed, and UFO profiles.
 - [PICO Field SOP (Chinese)](docs/pico_sop_zh.md) — Wearing, calibration, client setup, launch, following, shutdown, and troubleshooting.
 - [PN-Link Field SOP (Chinese)](docs/pnlink_sop_zh.md) — Network, suit calibration, reference checks, following, recovery after data loss, and current limitations.
